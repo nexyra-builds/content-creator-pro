@@ -20,9 +20,6 @@
 
 **Calculation:** `speed multiplier = before time / after time`, and `time reduction = (before time - after time) / before time`. Speedup is the ratio of elapsed times for the *same* task and environment. The 4K cache figure compares fundamentally different stages (first computation versus a warmed result lookup); use only with an explicit “previously analyzed” qualifier.
 
-## Why not “Adobe and Final Cut are 20% to 20,000% slower”?
-
-No attached source records a side-by-side, same-hardware benchmark of CC Pro against either competing application on the same footage, codecs, operations, settings and output quality. An internal speedup does not establish a competitor's speed; those products may use their own acceleration and caches. A numerical comparative claim would require independent controlled tests. The public README therefore reports genuine CC Pro improvements but does not assign invented performance measurements to competitors.
 
 ## Business-friendly explanation
 
