@@ -7,11 +7,12 @@
 <img src="../assets/Nexyra_pipeline_cleaned.png" alt="Nexyra Content Creator Pro — Create more. Edit less. A cinematic illustration of a seamless video-creation workflow." width="85%" />
 
 <br />
+<br />
 
 [![Windows](https://img.shields.io/badge/Windows-Desktop-162E4F?style=for-the-badge&logo=windows11&logoColor=white)](#download)
 [![macOS](https://img.shields.io/badge/macOS-Desktop-162E4F?style=for-the-badge&logo=apple&logoColor=white)](#download)
 [![Linux](https://img.shields.io/badge/Linux-Desktop-162E4F?style=for-the-badge&logo=linux&logoColor=white)](#download)
-[![Open Source](https://img.shields.io/badge/Open_Source-GPL--3.0-00BDD3?style=for-the-badge)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
 ### The creator-first studio designed to turn more of your time into more of your best work.
 
