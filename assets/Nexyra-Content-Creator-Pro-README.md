@@ -4,7 +4,7 @@
 
 <div align="center">
 
-<img src="assets/readme/hero.png" alt="Nexyra Content Creator Pro — Create more. Edit less. A cinematic illustration of a seamless video-creation workflow." width="100%" />
+<img src="assets/Nexyra_pipeline_cleaned.png" alt="Nexyra Content Creator Pro — Create more. Edit less. A cinematic illustration of a seamless video-creation workflow." width="100%" />
 
 <br />
 
