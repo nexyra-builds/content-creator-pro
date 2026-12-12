@@ -19,14 +19,3 @@
 | Native Performance tuning screen: 32-frame scene-analysis batch (source development profile) | 196 ms single worker | 123 ms tuned mode | **1.59×** | 37.24% | The actual performance screen's locally measured scene-analysis batch; not representative of complete video processing. |
 
 **Calculation:** `speed multiplier = before time / after time`, and `time reduction = (before time - after time) / before time`. Speedup is the ratio of elapsed times for the *same* task and environment. The 4K cache figure compares fundamentally different stages (first computation versus a warmed result lookup); use only with an explicit “previously analyzed” qualifier.
-
-
-## Business-friendly explanation
-
-Use: **“CC Pro's latest engine tests show far less waiting for everyday tasks: up to nine times quicker to open Settings, around two-and-a-half times faster to synchronize four cameras, and almost immediate access when revisiting footage already analyzed.”**
-
-Avoid: **“CC Pro exports 4K 20,000% faster than Premiere”** or **“Final Cut Pro is 200 times slower”**—neither has been measured. Also avoid treating cached lookup speed as 4K encoding throughput.
-
-## Development status
-
-The latest provided source and prior Jira summaries confirm significant backend development, but final screen capture from the GUI, automatic polishing, complete multitrack editing and production 4K MP4 export were still incomplete in the last audited development iteration. Figures are engineering results, not a production-performance guarantee. A finished production release requires user acceptance tests and comparable native Windows, macOS and Linux qualifications.
