@@ -243,7 +243,7 @@ This project is open source because great creative tools get better when the peo
 <a id="license"></a>
 ## 📄 License
 
-Content Creator Pro by Nexyra is distributed under **GPL-3.0-or-later**. See [LICENSE](LICENSE) for details.
+Content Creator Pro by Nexyra is distributed under **Apche 2.0**. See [LICENSE](LICENSE) for details.
 
 ---
 
