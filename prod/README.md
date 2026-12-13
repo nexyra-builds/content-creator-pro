@@ -93,7 +93,7 @@ cargo run --locked -p creator-pack -- --linux-deb target/preview dist
 
 Adjust the input folder if you set `CARGO_TARGET_DIR`. The packager refuses to overwrite an existing package. The current DEB needs glibc 2.39 or newer, FFmpeg 7 or later, and the desktop dependencies listed in its control file. It is unsigned and intended for local development. Its extracted launcher was inspected without modifying the host's installed packages.
 
-Linux RPM and AppImage, Windows EXE and MSI, and the four macOS packages have Rust task boundaries only. All nine production artifacts still require release payloads, platform evidence and signing. See [the release table](planning/COVERAGE.md) and [CC-279](planning/tickets/CC-279.md).
+The authorized [installer CI workflow](docs/INSTALLER_CI.md) builds a Debian amd64 DEB, Windows x64 NSIS EXE and Apple silicon DMG after updates to main and publishes a complete preview set to the separate installer repository. Optional credentials enable Windows signing and Apple notarization. Native CI and installation qualification remain distinct from implementing the scripts. RPM, AppImage, managed MSI/PKG and Intel Mac automatic delivery remain outside this change. See [the release table](planning/COVERAGE.md) and [CC-279](planning/tickets/CC-279.md) for the full production requirements.
 
 ## 5. Read the source material
 

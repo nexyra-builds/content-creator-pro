@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "release": "autobuild-2026-11-30-12-45",
+  "recipe": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/autobuild-2026-11-30-12-45",
+  "source": "https://github.com/FFmpeg/FFmpeg/tree/945159fc5b",
+  "retention_note": "Month-end builds are retained upstream for two years. Refresh this lock before November 2028; never substitute latest without reviewing and updating digests.",
+  "linux": {
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz",
+    "sha256": "3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da"
+  },
+  "windows": {
+    "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
+    "sha256": "69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264"
+  },
+  "macos": {
+    "formula": "ffmpeg@8",
+    "minimum_version": "8.1.4",
+    "provenance": "Record installed Homebrew formula versions, source checksums, recipes and runtime dependency closure for every build. Bottles are not a reproducible input lock."
+  }
+}
