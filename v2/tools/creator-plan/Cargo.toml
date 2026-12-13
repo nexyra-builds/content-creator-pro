@@ -1,9 +1,0 @@
-# CC-02 · Independent of the app and worker dependencies.
-[package]
-name = "creator-plan"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
-serde_json = "1"

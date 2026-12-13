@@ -1,0 +1,3700 @@
+[
+  {
+    "position": 1,
+    "id": "CC-01",
+    "title": "Freeze and reproduce the 0.1.0 development baseline",
+    "kind": "original",
+    "prerequisites": []
+  },
+  {
+    "position": 2,
+    "id": "CC-02",
+    "title": "Bind release decisions to the requirements register",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01"
+    ]
+  },
+  {
+    "position": 3,
+    "id": "CC-03",
+    "title": "Keep the engineering acceptance guide usable and auditable",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02"
+    ]
+  },
+  {
+    "position": 4,
+    "id": "CC-04",
+    "title": "Define typed Rust commands and supervision across workers",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02"
+    ]
+  },
+  {
+    "position": 5,
+    "id": "CC-05",
+    "title": "Reproduce the HD and UHD timing fixtures",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01"
+    ]
+  },
+  {
+    "position": 6,
+    "id": "CC-06",
+    "title": "Enforce free local operation without artificial quotas",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01",
+      "CC-02"
+    ]
+  },
+  {
+    "position": 7,
+    "id": "CC-07",
+    "title": "Keep publisher branding out of every export",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01",
+      "CC-02"
+    ]
+  },
+  {
+    "position": 8,
+    "id": "CC-08",
+    "title": "Create native desktop and worker entry points",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01",
+      "CC-04"
+    ]
+  },
+  {
+    "position": 9,
+    "id": "CC-09",
+    "title": "Build each supported Rust target on a native runner",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01"
+    ]
+  },
+  {
+    "position": 10,
+    "id": "CC-10",
+    "title": "Audit distributable media runtimes and publish corresponding source",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01"
+    ]
+  },
+  {
+    "position": 11,
+    "id": "CC-11",
+    "title": "Stage a self-contained native payload for each target",
+    "kind": "original",
+    "prerequisites": [
+      "CC-08",
+      "CC-09",
+      "CC-10"
+    ]
+  },
+  {
+    "position": 12,
+    "id": "CC-12",
+    "title": "Prepare a relocatable Linux runtime and launcher",
+    "kind": "original",
+    "prerequisites": [
+      "CC-11"
+    ]
+  },
+  {
+    "position": 13,
+    "id": "CC-13",
+    "title": "Produce the Ubuntu and Debian amd64 DEB",
+    "kind": "original",
+    "prerequisites": [
+      "CC-12"
+    ]
+  },
+  {
+    "position": 14,
+    "id": "CC-14",
+    "title": "Produce the signed Fedora x86-64 RPM",
+    "kind": "original",
+    "prerequisites": [
+      "CC-12"
+    ]
+  },
+  {
+    "position": 15,
+    "id": "CC-15",
+    "title": "Produce the portable x86-64 AppImage",
+    "kind": "original",
+    "prerequisites": [
+      "CC-12"
+    ]
+  },
+  {
+    "position": 16,
+    "id": "CC-16",
+    "title": "Sign and verify publisher-owned Windows binaries",
+    "kind": "original",
+    "prerequisites": [
+      "CC-11"
+    ]
+  },
+  {
+    "position": 17,
+    "id": "CC-17",
+    "title": "Build a signed per-user NSIS setup EXE",
+    "kind": "original",
+    "prerequisites": [
+      "CC-16"
+    ]
+  },
+  {
+    "position": 18,
+    "id": "CC-18",
+    "title": "Build a signed managed MSI with repair and rollback",
+    "kind": "original",
+    "prerequisites": [
+      "CC-16"
+    ]
+  },
+  {
+    "position": 19,
+    "id": "CC-19",
+    "title": "Stage and sign native Mac app bundles inside out",
+    "kind": "original",
+    "prerequisites": [
+      "CC-11"
+    ]
+  },
+  {
+    "position": 20,
+    "id": "CC-20",
+    "title": "Build the arm64 drag-install DMG",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19"
+    ]
+  },
+  {
+    "position": 21,
+    "id": "CC-21",
+    "title": "Build the arm64 managed PKG",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19"
+    ]
+  },
+  {
+    "position": 22,
+    "id": "CC-22",
+    "title": "Build the Intel drag-install DMG",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19"
+    ]
+  },
+  {
+    "position": 23,
+    "id": "CC-23",
+    "title": "Build the Intel managed PKG",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19"
+    ]
+  },
+  {
+    "position": 24,
+    "id": "CC-24",
+    "title": "Notarize and staple all four Mac containers",
+    "kind": "original",
+    "prerequisites": [
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23"
+    ]
+  },
+  {
+    "position": 25,
+    "id": "CC-25",
+    "title": "Install the first native shell on all targets",
+    "kind": "original",
+    "prerequisites": [
+      "CC-11",
+      "CC-12"
+    ]
+  },
+  {
+    "position": 26,
+    "id": "CC-26",
+    "title": "Represent source, sequence and sample clocks exactly",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01"
+    ]
+  },
+  {
+    "position": 27,
+    "id": "CC-27",
+    "title": "Identify media separately from timeline occurrences",
+    "kind": "original",
+    "prerequisites": [
+      "CC-26"
+    ]
+  },
+  {
+    "position": 28,
+    "id": "CC-28",
+    "title": "Map source events through constant and variable retiming",
+    "kind": "original",
+    "prerequisites": [
+      "CC-27"
+    ]
+  },
+  {
+    "position": 29,
+    "id": "CC-29",
+    "title": "Connect timeline elements and nested scenes to their anchors",
+    "kind": "original",
+    "prerequisites": [
+      "CC-27",
+      "CC-28"
+    ]
+  },
+  {
+    "position": 30,
+    "id": "CC-30",
+    "title": "Define a project-owned v2 document",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-29"
+    ]
+  },
+  {
+    "position": 31,
+    "id": "CC-31",
+    "title": "Migrate v1 projects without altering the originals",
+    "kind": "original",
+    "prerequisites": [
+      "CC-30"
+    ]
+  },
+  {
+    "position": 32,
+    "id": "CC-32",
+    "title": "Create a transactional local project and snapshot store",
+    "kind": "original",
+    "prerequisites": [
+      "CC-30"
+    ]
+  },
+  {
+    "position": 33,
+    "id": "CC-33",
+    "title": "Commit edits through one reversible Rust command path",
+    "kind": "original",
+    "prerequisites": [
+      "CC-32"
+    ]
+  },
+  {
+    "position": 34,
+    "id": "CC-34",
+    "title": "Persist worker jobs and recover expired leases",
+    "kind": "original",
+    "prerequisites": [
+      "CC-32",
+      "CC-33"
+    ]
+  },
+  {
+    "position": 35,
+    "id": "CC-35",
+    "title": "Relink missing originals by verified identity",
+    "kind": "original",
+    "prerequisites": [
+      "CC-30",
+      "CC-33"
+    ]
+  },
+  {
+    "position": 36,
+    "id": "CC-36",
+    "title": "Create and reopen portable project bundles",
+    "kind": "original",
+    "prerequisites": [
+      "CC-32",
+      "CC-35"
+    ]
+  },
+  {
+    "position": 37,
+    "id": "CC-37",
+    "title": "Qualify one CPU-capable composition engine",
+    "kind": "original",
+    "prerequisites": [
+      "CC-26",
+      "CC-28"
+    ]
+  },
+  {
+    "position": 38,
+    "id": "CC-38",
+    "title": "Define the typed Rust render-worker boundary",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-30",
+      "CC-37"
+    ]
+  },
+  {
+    "position": 39,
+    "id": "CC-39",
+    "title": "Compile an immutable scene plan for preview and export",
+    "kind": "original",
+    "prerequisites": [
+      "CC-38"
+    ]
+  },
+  {
+    "position": 40,
+    "id": "CC-40",
+    "title": "Synchronize transport, bounded playback and scrubbing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39"
+    ]
+  },
+  {
+    "position": 41,
+    "id": "CC-41",
+    "title": "Build one role-aware mixer and stem contract",
+    "kind": "original",
+    "prerequisites": [
+      "CC-38",
+      "CC-39"
+    ]
+  },
+  {
+    "position": 42,
+    "id": "CC-42",
+    "title": "Compare preview and export before and after encoding",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-40",
+      "CC-41"
+    ]
+  },
+  {
+    "position": 43,
+    "id": "CC-43",
+    "title": "Generate time-indexed proxies and optimized media",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-39"
+    ]
+  },
+  {
+    "position": 44,
+    "id": "CC-44",
+    "title": "Virtualize visible lanes, thumbnails and waveform tiles",
+    "kind": "original",
+    "prerequisites": [
+      "CC-33",
+      "CC-38"
+    ]
+  },
+  {
+    "position": 45,
+    "id": "CC-45",
+    "title": "Budget workers, frame pools and cache bytes without quotas",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-38",
+      "CC-41"
+    ]
+  },
+  {
+    "position": 46,
+    "id": "CC-46",
+    "title": "Measure long-project behavior and offline cache recovery",
+    "kind": "original",
+    "prerequisites": [
+      "CC-40",
+      "CC-43",
+      "CC-44",
+      "CC-45"
+    ]
+  },
+  {
+    "position": 47,
+    "id": "CC-47",
+    "title": "Qualify the native Rust UI on every platform",
+    "kind": "original",
+    "prerequisites": [
+      "CC-08"
+    ]
+  },
+  {
+    "position": 48,
+    "id": "CC-48",
+    "title": "Implement the Nexyra visual tokens and type system",
+    "kind": "original",
+    "prerequisites": [
+      "CC-47"
+    ]
+  },
+  {
+    "position": 49,
+    "id": "CC-49",
+    "title": "Build the reference workspace and adaptive layouts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-48"
+    ]
+  },
+  {
+    "position": 50,
+    "id": "CC-50",
+    "title": "Restore the brand-only viewer and safe New Video flow",
+    "kind": "original",
+    "prerequisites": [
+      "CC-33",
+      "CC-49"
+    ]
+  },
+  {
+    "position": 51,
+    "id": "CC-51",
+    "title": "Wire header, rail and searchable two-column assets",
+    "kind": "original",
+    "prerequisites": [
+      "CC-49",
+      "CC-50"
+    ]
+  },
+  {
+    "position": 52,
+    "id": "CC-52",
+    "title": "Connect playback transport and inspection-only navigation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-40",
+      "CC-49"
+    ]
+  },
+  {
+    "position": 53,
+    "id": "CC-53",
+    "title": "Implement the timeline chooser and nested inspector",
+    "kind": "original",
+    "prerequisites": [
+      "CC-51",
+      "CC-52"
+    ]
+  },
+  {
+    "position": 54,
+    "id": "CC-54",
+    "title": "Surface asynchronous jobs and recoverable UI errors",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-49"
+    ]
+  },
+  {
+    "position": 55,
+    "id": "CC-55",
+    "title": "Centralize commands and editable keyboard shortcuts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-53"
+    ]
+  },
+  {
+    "position": 56,
+    "id": "CC-56",
+    "title": "Expose semantic navigation and assistive editing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-49",
+      "CC-54",
+      "CC-55"
+    ]
+  },
+  {
+    "position": 57,
+    "id": "CC-57",
+    "title": "Externalize and qualify multilingual UI catalogs",
+    "kind": "original",
+    "prerequisites": [
+      "CC-48",
+      "CC-55"
+    ]
+  },
+  {
+    "position": 58,
+    "id": "CC-58",
+    "title": "Implement interruptible liquid transitions in Rust",
+    "kind": "original",
+    "prerequisites": [
+      "CC-48",
+      "CC-49"
+    ]
+  },
+  {
+    "position": 59,
+    "id": "CC-59",
+    "title": "Measure native frame pacing and editing latency",
+    "kind": "original",
+    "prerequisites": [
+      "CC-44",
+      "CC-52",
+      "CC-54",
+      "CC-58"
+    ]
+  },
+  {
+    "position": 60,
+    "id": "CC-60",
+    "title": "Create deterministic upright visual regression checks",
+    "kind": "original",
+    "prerequisites": [
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-53",
+      "CC-58"
+    ]
+  },
+  {
+    "position": 61,
+    "id": "CC-61",
+    "title": "Teach first-time users one reversible edit",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-50",
+      "CC-53",
+      "CC-56",
+      "CC-58"
+    ]
+  },
+  {
+    "position": 62,
+    "id": "CC-62",
+    "title": "Support searchable commands and workspace layouts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-55"
+    ]
+  },
+  {
+    "position": 63,
+    "id": "CC-63",
+    "title": "Create the native recorder state machine",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-26"
+    ]
+  },
+  {
+    "position": 64,
+    "id": "CC-64",
+    "title": "Preflight the selected sources and recording destination",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63"
+    ]
+  },
+  {
+    "position": 65,
+    "id": "CC-65",
+    "title": "Persist independent stream packets and geometry events",
+    "kind": "original",
+    "prerequisites": [
+      "CC-27",
+      "CC-63"
+    ]
+  },
+  {
+    "position": 66,
+    "id": "CC-66",
+    "title": "Synchronize device clocks through pauses and reconnects",
+    "kind": "original",
+    "prerequisites": [
+      "CC-26",
+      "CC-65"
+    ]
+  },
+  {
+    "position": 67,
+    "id": "CC-67",
+    "title": "Implement native Wayland portal and PipeWire video",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63",
+      "CC-65",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 68,
+    "id": "CC-68",
+    "title": "Implement X11 screen and window recording",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63",
+      "CC-65",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 69,
+    "id": "CC-69",
+    "title": "Capture Linux microphone, monitor audio and optional camera independently",
+    "kind": "original",
+    "prerequisites": [
+      "CC-64",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 70,
+    "id": "CC-70",
+    "title": "Capture desktop windows through Windows.Graphics.Capture",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63",
+      "CC-65",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 71,
+    "id": "CC-71",
+    "title": "Separate WASAPI recording and Media Foundation camera sources",
+    "kind": "original",
+    "prerequisites": [
+      "CC-64",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 72,
+    "id": "CC-72",
+    "title": "Implement ScreenCaptureKit content filters and system sound",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63",
+      "CC-65",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 73,
+    "id": "CC-73",
+    "title": "Synchronize AVFoundation camera and microphone samples",
+    "kind": "original",
+    "prerequisites": [
+      "CC-64",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 74,
+    "id": "CC-74",
+    "title": "Record consent-scoped pointer metadata and fallback capabilities",
+    "kind": "original",
+    "prerequisites": [
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72"
+    ]
+  },
+  {
+    "position": 75,
+    "id": "CC-75",
+    "title": "Implement countdown, pause and compact recording controls",
+    "kind": "original",
+    "prerequisites": [
+      "CC-63",
+      "CC-66",
+      "CC-74"
+    ]
+  },
+  {
+    "position": 76,
+    "id": "CC-76",
+    "title": "Run local scheduled and overnight recordings with explicit consent",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-64",
+      "CC-75"
+    ]
+  },
+  {
+    "position": 77,
+    "id": "CC-77",
+    "title": "Journal independently recoverable recording fragments",
+    "kind": "original",
+    "prerequisites": [
+      "CC-32",
+      "CC-65",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 78,
+    "id": "CC-78",
+    "title": "Record live picture-in-picture while retaining independent originals",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-41",
+      "CC-64",
+      "CC-66",
+      "CC-69",
+      "CC-71",
+      "CC-73",
+      "CC-77"
+    ]
+  },
+  {
+    "position": 79,
+    "id": "CC-79",
+    "title": "Keep presenter notes and capture warnings out of the take",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-64"
+    ]
+  },
+  {
+    "position": 80,
+    "id": "CC-80",
+    "title": "Run real-device capture, drift and recovery acceptance",
+    "kind": "original",
+    "prerequisites": [
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72",
+      "CC-74",
+      "CC-75",
+      "CC-76",
+      "CC-77",
+      "CC-78",
+      "CC-79"
+    ]
+  },
+  {
+    "position": 81,
+    "id": "CC-81",
+    "title": "Unify selection, snapping and drag interpretation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-33",
+      "CC-53",
+      "CC-55"
+    ]
+  },
+  {
+    "position": 82,
+    "id": "CC-82",
+    "title": "Implement precise trims and magnetic assembly",
+    "kind": "original",
+    "prerequisites": [
+      "CC-29",
+      "CC-81"
+    ]
+  },
+  {
+    "position": 83,
+    "id": "CC-83",
+    "title": "Implement roll, slip, slide and split-audio edits",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82"
+    ]
+  },
+  {
+    "position": 84,
+    "id": "CC-84",
+    "title": "Import video, audio, images and safe graphics",
+    "kind": "original",
+    "prerequisites": [
+      "CC-27",
+      "CC-35",
+      "CC-51"
+    ]
+  },
+  {
+    "position": 85,
+    "id": "CC-85",
+    "title": "Distinguish insert, replacement and picture-over-voice",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-84"
+    ]
+  },
+  {
+    "position": 86,
+    "id": "CC-86",
+    "title": "Expose connected groups and nested demo steps",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-85"
+    ]
+  },
+  {
+    "position": 87,
+    "id": "CC-87",
+    "title": "Add pitch-preserving speed presets and editable waiting segments",
+    "kind": "original",
+    "prerequisites": [
+      "CC-41",
+      "CC-82"
+    ]
+  },
+  {
+    "position": 88,
+    "id": "CC-88",
+    "title": "Map ramps, freezes, reverse and replay",
+    "kind": "original",
+    "prerequisites": [
+      "CC-87"
+    ]
+  },
+  {
+    "position": 89,
+    "id": "CC-89",
+    "title": "Make cut transitions and jump-cut smoothing reviewable",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-88"
+    ]
+  },
+  {
+    "position": 90,
+    "id": "CC-90",
+    "title": "Reconstruct editable pointer movement in source space",
+    "kind": "original",
+    "prerequisites": [
+      "CC-74",
+      "CC-81",
+      "CC-84"
+    ]
+  },
+  {
+    "position": 91,
+    "id": "CC-91",
+    "title": "Pulse the actual arrow around its pointing hotspot",
+    "kind": "original",
+    "prerequisites": [
+      "CC-90"
+    ]
+  },
+  {
+    "position": 92,
+    "id": "CC-92",
+    "title": "Build Focus here for a selected sidebar",
+    "kind": "original",
+    "prerequisites": [
+      "CC-52",
+      "CC-81"
+    ]
+  },
+  {
+    "position": 93,
+    "id": "CC-93",
+    "title": "Add live Ken Burns pan and pointer-follow modes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-90",
+      "CC-92"
+    ]
+  },
+  {
+    "position": 94,
+    "id": "CC-94",
+    "title": "Suggest useful zooms and resolve a single camera path",
+    "kind": "original",
+    "prerequisites": [
+      "CC-92",
+      "CC-93"
+    ]
+  },
+  {
+    "position": 95,
+    "id": "CC-95",
+    "title": "Enable direct drag, selection and resize for all overlays",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-81",
+      "CC-84"
+    ]
+  },
+  {
+    "position": 96,
+    "id": "CC-96",
+    "title": "Edit placement, layer order and attachment space",
+    "kind": "original",
+    "prerequisites": [
+      "CC-92",
+      "CC-95"
+    ]
+  },
+  {
+    "position": 97,
+    "id": "CC-97",
+    "title": "Provide independent Enter, During and Exit animation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-96"
+    ]
+  },
+  {
+    "position": 98,
+    "id": "CC-98",
+    "title": "Fit animation handles to the visible interval",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-97"
+    ]
+  },
+  {
+    "position": 99,
+    "id": "CC-99",
+    "title": "Ship editable broadcast groups and callout templates",
+    "kind": "original",
+    "prerequisites": [
+      "CC-96",
+      "CC-97"
+    ]
+  },
+  {
+    "position": 100,
+    "id": "CC-100",
+    "title": "Create title cards, endings and exportable chapters",
+    "kind": "original",
+    "prerequisites": [
+      "CC-86",
+      "CC-99"
+    ]
+  },
+  {
+    "position": 101,
+    "id": "CC-101",
+    "title": "Support every background and frame control",
+    "kind": "original",
+    "prerequisites": [
+      "CC-84",
+      "CC-96"
+    ]
+  },
+  {
+    "position": 102,
+    "id": "CC-102",
+    "title": "Preserve independent aspect-ratio variants",
+    "kind": "original",
+    "prerequisites": [
+      "CC-101"
+    ]
+  },
+  {
+    "position": 103,
+    "id": "CC-103",
+    "title": "Edit the independent live webcam layout after recording",
+    "kind": "original",
+    "prerequisites": [
+      "CC-78",
+      "CC-95",
+      "CC-102"
+    ]
+  },
+  {
+    "position": 104,
+    "id": "CC-104",
+    "title": "Layer multiple imported video insets with explicit sound",
+    "kind": "original",
+    "prerequisites": [
+      "CC-85",
+      "CC-103"
+    ]
+  },
+  {
+    "position": 105,
+    "id": "CC-105",
+    "title": "Resolve conflicts among focus, captions, graphics and PiP",
+    "kind": "original",
+    "prerequisites": [
+      "CC-92",
+      "CC-99",
+      "CC-102",
+      "CC-103"
+    ]
+  },
+  {
+    "position": 106,
+    "id": "CC-106",
+    "title": "Manage verified local speech model packs",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-54"
+    ]
+  },
+  {
+    "position": 107,
+    "id": "CC-107",
+    "title": "Transcribe selected narration with whisper.cpp on CPU",
+    "kind": "original",
+    "prerequisites": [
+      "CC-106"
+    ]
+  },
+  {
+    "position": 108,
+    "id": "CC-108",
+    "title": "Align words across chunk boundaries and retain uncertainty",
+    "kind": "original",
+    "prerequisites": [
+      "CC-107"
+    ]
+  },
+  {
+    "position": 109,
+    "id": "CC-109",
+    "title": "Edit caption wording and repair untimed legacy cues",
+    "kind": "original",
+    "prerequisites": [
+      "CC-108"
+    ]
+  },
+  {
+    "position": 110,
+    "id": "CC-110",
+    "title": "Cut and restore video through transcript selections",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-108",
+      "CC-109"
+    ]
+  },
+  {
+    "position": 111,
+    "id": "CC-111",
+    "title": "Export original and finished transcripts without rendering video",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-109",
+      "CC-110"
+    ]
+  },
+  {
+    "position": 112,
+    "id": "CC-112",
+    "title": "Provide eight editable offline caption styles",
+    "kind": "original",
+    "prerequisites": [
+      "CC-105",
+      "CC-109"
+    ]
+  },
+  {
+    "position": 113,
+    "id": "CC-113",
+    "title": "Import and deliver timed SRT and WebVTT tracks",
+    "kind": "original",
+    "prerequisites": [
+      "CC-109",
+      "CC-110",
+      "CC-112"
+    ]
+  },
+  {
+    "position": 114,
+    "id": "CC-114",
+    "title": "Qualify iTT and CEA-608 separately by output profile",
+    "kind": "original",
+    "prerequisites": [
+      "CC-113"
+    ]
+  },
+  {
+    "position": 115,
+    "id": "CC-115",
+    "title": "Detect pauses and acoustic hesitations independently of text",
+    "kind": "original",
+    "prerequisites": [
+      "CC-41",
+      "CC-108"
+    ]
+  },
+  {
+    "position": 116,
+    "id": "CC-116",
+    "title": "Calibrate conservative cleanup for meaning and screen action",
+    "kind": "original",
+    "prerequisites": [
+      "CC-115"
+    ]
+  },
+  {
+    "position": 117,
+    "id": "CC-117",
+    "title": "Preview and commit synchronized cleanup cuts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-110",
+      "CC-116"
+    ]
+  },
+  {
+    "position": 118,
+    "id": "CC-118",
+    "title": "Clean and level narration with reversible processing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-52"
+    ]
+  },
+  {
+    "position": 119,
+    "id": "CC-119",
+    "title": "Arrange music and effects using editable waveform lanes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-41",
+      "CC-82"
+    ]
+  },
+  {
+    "position": 120,
+    "id": "CC-120",
+    "title": "Build beat and shot suggestions with dialogue protection",
+    "kind": "original",
+    "prerequisites": [
+      "CC-82",
+      "CC-108",
+      "CC-119"
+    ]
+  },
+  {
+    "position": 121,
+    "id": "CC-121",
+    "title": "Fit music to scope and duck only beneath chosen speech",
+    "kind": "original",
+    "prerequisites": [
+      "CC-118",
+      "CC-119",
+      "CC-120"
+    ]
+  },
+  {
+    "position": 122,
+    "id": "CC-122",
+    "title": "Route subroles and export recoverable channel stems",
+    "kind": "original",
+    "prerequisites": [
+      "CC-119",
+      "CC-121"
+    ]
+  },
+  {
+    "position": 123,
+    "id": "CC-123",
+    "title": "Curate licensed sound cues and music moods with credits",
+    "kind": "original",
+    "prerequisites": [
+      "CC-119"
+    ]
+  },
+  {
+    "position": 124,
+    "id": "CC-124",
+    "title": "Build stable recipe identities and immutable analysis inputs",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-81",
+      "CC-86"
+    ]
+  },
+  {
+    "position": 125,
+    "id": "CC-125",
+    "title": "Commit reviewed automation as one reversible transaction",
+    "kind": "original",
+    "prerequisites": [
+      "CC-54",
+      "CC-124"
+    ]
+  },
+  {
+    "position": 126,
+    "id": "CC-126",
+    "title": "Orchestrate Polish my recording from narration to focus",
+    "kind": "original",
+    "prerequisites": [
+      "CC-94",
+      "CC-105",
+      "CC-112",
+      "CC-117",
+      "CC-118",
+      "CC-121",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 127,
+    "id": "CC-127",
+    "title": "Add impact to a single event with coordinated sound and motion",
+    "kind": "original",
+    "prerequisites": [
+      "CC-91",
+      "CC-94",
+      "CC-98",
+      "CC-123",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 128,
+    "id": "CC-128",
+    "title": "Apply Add music to an explicit selection",
+    "kind": "original",
+    "prerequisites": [
+      "CC-121",
+      "CC-123",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 129,
+    "id": "CC-129",
+    "title": "Create a reviewable short without altering the original",
+    "kind": "original",
+    "prerequisites": [
+      "CC-29",
+      "CC-102",
+      "CC-105",
+      "CC-110",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 130,
+    "id": "CC-130",
+    "title": "Finish approved layouts for LinkedIn and YouTube",
+    "kind": "original",
+    "prerequisites": [
+      "CC-102",
+      "CC-105",
+      "CC-111",
+      "CC-113",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 131,
+    "id": "CC-131",
+    "title": "Guarantee a complete forced CPU path",
+    "kind": "original",
+    "prerequisites": [
+      "CC-08",
+      "CC-37",
+      "CC-41"
+    ]
+  },
+  {
+    "position": 132,
+    "id": "CC-132",
+    "title": "Replace one-frame checks with per-profile probes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-131"
+    ]
+  },
+  {
+    "position": 133,
+    "id": "CC-133",
+    "title": "Route each processing stage independently",
+    "kind": "original",
+    "prerequisites": [
+      "CC-132"
+    ]
+  },
+  {
+    "position": 134,
+    "id": "CC-134",
+    "title": "Protect live capture and playback from accelerator contention",
+    "kind": "original",
+    "prerequisites": [
+      "CC-133"
+    ]
+  },
+  {
+    "position": 135,
+    "id": "CC-135",
+    "title": "Recover a failed accelerator without damaging output",
+    "kind": "original",
+    "prerequisites": [
+      "CC-133",
+      "CC-134"
+    ]
+  },
+  {
+    "position": 136,
+    "id": "CC-135-sub-1",
+    "title": "Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-49",
+      "CC-55",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 137,
+    "id": "CC-135-sub-2",
+    "title": "Apply shared-memory budgets, qualification caching and bounded recovery across accelerator routes",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-45",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1"
+    ]
+  },
+  {
+    "position": 138,
+    "id": "CC-136",
+    "title": "Qualify NVDEC and hardware frame transfers",
+    "kind": "original",
+    "prerequisites": [
+      "CC-38",
+      "CC-132",
+      "CC-133",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 139,
+    "id": "CC-136-sub-1",
+    "title": "Qualify AMD decode profiles and hardware transfers independently of ROCm compute",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-38",
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136"
+    ]
+  },
+  {
+    "position": 140,
+    "id": "CC-137",
+    "title": "Qualify NVENC independently at 1080p60 and 4K60",
+    "kind": "original",
+    "prerequisites": [
+      "CC-132",
+      "CC-133",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 141,
+    "id": "CC-137-sub-1",
+    "title": "Qualify AMD H.264 encoder sessions and CPU-input interoperability",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-137"
+    ]
+  },
+  {
+    "position": 142,
+    "id": "CC-138",
+    "title": "Qualify accelerated drawing and composition separately",
+    "kind": "original",
+    "prerequisites": [
+      "CC-47",
+      "CC-131",
+      "CC-133",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 143,
+    "id": "CC-138-sub-1",
+    "title": "Implement cross-vendor GPU composition with equivalent CPU effects",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-38",
+      "CC-39",
+      "CC-42",
+      "CC-47",
+      "CC-131",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138"
+    ]
+  },
+  {
+    "position": 144,
+    "id": "CC-139",
+    "title": "Probe CUDA speech and analysis on Linux and Windows",
+    "kind": "original",
+    "prerequisites": [
+      "CC-107",
+      "CC-133",
+      "CC-134",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 145,
+    "id": "CC-139-sub-1",
+    "title": "Integrate qualified AMD HIP speech on Windows and Linux",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139"
+    ]
+  },
+  {
+    "position": 146,
+    "id": "CC-139-sub-2",
+    "title": "Add separately qualified Vulkan speech for supported Windows and Linux devices",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139"
+    ]
+  },
+  {
+    "position": 147,
+    "id": "CC-140",
+    "title": "Verify VideoToolbox hardware decode and encode",
+    "kind": "original",
+    "prerequisites": [
+      "CC-132",
+      "CC-133",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 148,
+    "id": "CC-140-sub-1",
+    "title": "Connect qualified decode routes to playback and bounded hardware surfaces",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-52",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136",
+      "CC-136-sub-1",
+      "CC-138",
+      "CC-138-sub-1",
+      "CC-140"
+    ]
+  },
+  {
+    "position": 149,
+    "id": "CC-141",
+    "title": "Integrate local Metal transcription independently of MLX",
+    "kind": "original",
+    "prerequisites": [
+      "CC-107",
+      "CC-133",
+      "CC-134",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 150,
+    "id": "CC-142",
+    "title": "Create the Rust reference detector for shot suggestions",
+    "kind": "original",
+    "prerequisites": [
+      "CC-120",
+      "CC-131"
+    ]
+  },
+  {
+    "position": 151,
+    "id": "CC-142-sub-1",
+    "title": "Add AMD HIP and rocBLAS parity for the existing scene-scoring worker",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139",
+      "CC-142"
+    ]
+  },
+  {
+    "position": 152,
+    "id": "CC-143",
+    "title": "Isolate an optional signed arm64 MLX worker",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19",
+      "CC-131",
+      "CC-132"
+    ]
+  },
+  {
+    "position": 153,
+    "id": "CC-144",
+    "title": "Compute MLX scene scores and compare them to Rust",
+    "kind": "original",
+    "prerequisites": [
+      "CC-135",
+      "CC-142",
+      "CC-143"
+    ]
+  },
+  {
+    "position": 154,
+    "id": "CC-145",
+    "title": "Offer offline MLX Whisper using verified local models",
+    "kind": "original",
+    "prerequisites": [
+      "CC-107",
+      "CC-135",
+      "CC-143"
+    ]
+  },
+  {
+    "position": 155,
+    "id": "CC-145-sub-1",
+    "title": "Qualify independent Apple speech routes from M1 through current Apple silicon",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-141",
+      "CC-143",
+      "CC-145"
+    ]
+  },
+  {
+    "position": 156,
+    "id": "CC-145-sub-2",
+    "title": "Offload bounded offline audio analysis while preserving CPU playback and cleanup",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-41",
+      "CC-44",
+      "CC-52",
+      "CC-118",
+      "CC-119",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138",
+      "CC-143",
+      "CC-145",
+      "CC-145-sub-1"
+    ]
+  },
+  {
+    "position": 157,
+    "id": "CC-146",
+    "title": "Persist versioned animation source and complete replay metadata",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-30"
+    ]
+  },
+  {
+    "position": 158,
+    "id": "CC-147",
+    "title": "Build animation authoring in the existing Graphics panel",
+    "kind": "original",
+    "prerequisites": [
+      "CC-53",
+      "CC-146"
+    ]
+  },
+  {
+    "position": 159,
+    "id": "CC-148",
+    "title": "Install and roll back pinned scene runtime packs",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-146"
+    ]
+  },
+  {
+    "position": 160,
+    "id": "CC-149",
+    "title": "Confine arbitrary Python execution on Linux",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148"
+    ]
+  },
+  {
+    "position": 161,
+    "id": "CC-150",
+    "title": "Confine authored scenes in a Windows worker",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148"
+    ]
+  },
+  {
+    "position": 162,
+    "id": "CC-151",
+    "title": "Confine authored scenes in a signed macOS helper",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148"
+    ]
+  },
+  {
+    "position": 163,
+    "id": "CC-152",
+    "title": "Implement the pinned 3b1b ManimGL adapter",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151"
+    ]
+  },
+  {
+    "position": 164,
+    "id": "CC-153",
+    "title": "Qualify the independent Manim Community adapter",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151"
+    ]
+  },
+  {
+    "position": 165,
+    "id": "CC-154",
+    "title": "Implement the provider-neutral Manim dispatch boundary",
+    "kind": "original",
+    "prerequisites": [
+      "CC-146"
+    ]
+  },
+  {
+    "position": 166,
+    "id": "CC-155",
+    "title": "Verify rendered scene artifacts before timeline use",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-146",
+      "CC-152",
+      "CC-153"
+    ]
+  },
+  {
+    "position": 167,
+    "id": "CC-156",
+    "title": "Fit generated clips to the requested edit scope",
+    "kind": "original",
+    "prerequisites": [
+      "CC-85",
+      "CC-95",
+      "CC-154",
+      "CC-155"
+    ]
+  },
+  {
+    "position": 168,
+    "id": "CC-157",
+    "title": "Implement connection profiles and explicit context sharing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-155"
+    ]
+  },
+  {
+    "position": 169,
+    "id": "CC-158",
+    "title": "Connect the OpenAI API to the local animation broker",
+    "kind": "original",
+    "prerequisites": [
+      "CC-157"
+    ]
+  },
+  {
+    "position": 170,
+    "id": "CC-159",
+    "title": "Connect Ollama and an installed Qwen model",
+    "kind": "original",
+    "prerequisites": [
+      "CC-157"
+    ]
+  },
+  {
+    "position": 171,
+    "id": "CC-160",
+    "title": "Connect a self-hosted vLLM endpoint",
+    "kind": "original",
+    "prerequisites": [
+      "CC-157"
+    ]
+  },
+  {
+    "position": 172,
+    "id": "CC-161",
+    "title": "Define the optional local MCP adapter boundary",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154"
+    ]
+  },
+  {
+    "position": 173,
+    "id": "CC-162",
+    "title": "manim_get_runtime — Inspect Manim runtimes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148",
+      "CC-154"
+    ]
+  },
+  {
+    "position": 174,
+    "id": "CC-163",
+    "title": "manim_search_reference — Search or read pinned reference material",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-162"
+    ]
+  },
+  {
+    "position": 175,
+    "id": "CC-164",
+    "title": "manim_read_selection — Read authorized editor context",
+    "kind": "original",
+    "prerequisites": [
+      "CC-146",
+      "CC-154"
+    ]
+  },
+  {
+    "position": 176,
+    "id": "CC-165",
+    "title": "manim_inspect_project — Inspect an animation project",
+    "kind": "original",
+    "prerequisites": [
+      "CC-146",
+      "CC-154"
+    ]
+  },
+  {
+    "position": 177,
+    "id": "CC-166",
+    "title": "manim_read_files — Read authorized project files",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-165"
+    ]
+  },
+  {
+    "position": 178,
+    "id": "CC-167",
+    "title": "manim_create_project — Create an authored Manim project",
+    "kind": "original",
+    "prerequisites": [
+      "CC-146",
+      "CC-154",
+      "CC-162"
+    ]
+  },
+  {
+    "position": 179,
+    "id": "CC-168",
+    "title": "manim_apply_files — Atomically edit project files",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-166",
+      "CC-167"
+    ]
+  },
+  {
+    "position": 180,
+    "id": "CC-169",
+    "title": "manim_list_scenes — Discover scene candidates without execution",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-165"
+    ]
+  },
+  {
+    "position": 181,
+    "id": "CC-170",
+    "title": "manim_discover_scenes — Discover dynamic scenes in an isolated worker",
+    "kind": "original",
+    "prerequisites": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-169"
+    ]
+  },
+  {
+    "position": 182,
+    "id": "CC-171",
+    "title": "manim_validate_scene — Validate syntax or run isolated validation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-169"
+    ]
+  },
+  {
+    "position": 183,
+    "id": "CC-172",
+    "title": "manim_render — Render a scene with an explicit delivery contract",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-155",
+      "CC-171"
+    ]
+  },
+  {
+    "position": 184,
+    "id": "CC-173",
+    "title": "manim_job_status — Read validation/render job status",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-172"
+    ]
+  },
+  {
+    "position": 185,
+    "id": "CC-174",
+    "title": "manim_cancel_job — Cancel an isolated job",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-173"
+    ]
+  },
+  {
+    "position": 186,
+    "id": "CC-175",
+    "title": "manim_preview_frames — Return actual rendered preview frames",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-157",
+      "CC-173"
+    ]
+  },
+  {
+    "position": 187,
+    "id": "CC-176",
+    "title": "manim_propose_dependencies — Propose app-managed dependency changes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-148",
+      "CC-154",
+      "CC-165"
+    ]
+  },
+  {
+    "position": 188,
+    "id": "CC-177",
+    "title": "manim_expose_controls — Expose optional editable scene parameters",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-168",
+      "CC-171"
+    ]
+  },
+  {
+    "position": 189,
+    "id": "CC-178",
+    "title": "manim_insert_timeline — Insert a verified animation into the timeline",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-156",
+      "CC-173"
+    ]
+  },
+  {
+    "position": 190,
+    "id": "CC-179",
+    "title": "manim_update_timeline — Update an existing animation clip",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-178"
+    ]
+  },
+  {
+    "position": 191,
+    "id": "CC-180",
+    "title": "manim_restore_revision — Restore project source as a new revision",
+    "kind": "original",
+    "prerequisites": [
+      "CC-154",
+      "CC-168"
+    ]
+  },
+  {
+    "position": 192,
+    "id": "CC-181",
+    "title": "Close the draft, repair and verified insertion loop",
+    "kind": "original",
+    "prerequisites": [
+      "CC-147",
+      "CC-156",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180"
+    ]
+  },
+  {
+    "position": 193,
+    "id": "CC-182",
+    "title": "Organize libraries and audition alternate takes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-33",
+      "CC-35"
+    ]
+  },
+  {
+    "position": 194,
+    "id": "CC-183",
+    "title": "Find spoken phrases and visible controls offline",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-34",
+      "CC-108",
+      "CC-182"
+    ]
+  },
+  {
+    "position": 195,
+    "id": "CC-184",
+    "title": "Qualify spoken languages independently of the interface",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02",
+      "CC-107",
+      "CC-112",
+      "CC-183"
+    ]
+  },
+  {
+    "position": 196,
+    "id": "CC-185",
+    "title": "Synchronize camera angles using timecode and waveform alignment",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-29",
+      "CC-66"
+    ]
+  },
+  {
+    "position": 197,
+    "id": "CC-186",
+    "title": "Switch camera angles without changing the master voice",
+    "kind": "original",
+    "prerequisites": [
+      "CC-41",
+      "CC-185"
+    ]
+  },
+  {
+    "position": 198,
+    "id": "CC-187",
+    "title": "Add a desktop live multicamera workflow",
+    "kind": "original",
+    "prerequisites": [
+      "CC-78",
+      "CC-185",
+      "CC-186"
+    ]
+  },
+  {
+    "position": 199,
+    "id": "CC-188",
+    "title": "Correct webcam lighting and match selected camera shots",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-103"
+    ]
+  },
+  {
+    "position": 200,
+    "id": "CC-189",
+    "title": "Preserve color intent through high-precision HDR and SDR delivery",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-42",
+      "CC-188"
+    ]
+  },
+  {
+    "position": 201,
+    "id": "CC-190",
+    "title": "Enforce complete privacy-mask coverage across frames",
+    "kind": "original",
+    "prerequisites": [
+      "CC-29",
+      "CC-39",
+      "CC-42",
+      "CC-96"
+    ]
+  },
+  {
+    "position": 202,
+    "id": "CC-191",
+    "title": "Protect a selected region with Hide this",
+    "kind": "original",
+    "prerequisites": [
+      "CC-89",
+      "CC-96",
+      "CC-125",
+      "CC-190"
+    ]
+  },
+  {
+    "position": 203,
+    "id": "CC-192",
+    "title": "Validate the editable narrated-demo recipe with first-time creators",
+    "kind": "original",
+    "prerequisites": [
+      "CC-61",
+      "CC-100",
+      "CC-103",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-191"
+    ]
+  },
+  {
+    "position": 204,
+    "id": "CC-193",
+    "title": "Isolate presenters and key backgrounds with editable edges",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-190"
+    ]
+  },
+  {
+    "position": 205,
+    "id": "CC-194",
+    "title": "Track subjects, masks and attached graphics through occlusion",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-190",
+      "CC-193"
+    ]
+  },
+  {
+    "position": 206,
+    "id": "CC-195",
+    "title": "Stabilize shaky recordings and correct rolling shutter",
+    "kind": "original",
+    "prerequisites": [
+      "CC-39",
+      "CC-194"
+    ]
+  },
+  {
+    "position": 207,
+    "id": "CC-196",
+    "title": "Qualify optical-flow retiming and motion-aware blur",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-39",
+      "CC-42"
+    ]
+  },
+  {
+    "position": 208,
+    "id": "CC-197",
+    "title": "Qualify professional camera profiles and RAW decoding",
+    "kind": "original",
+    "prerequisites": [
+      "CC-43",
+      "CC-189"
+    ]
+  },
+  {
+    "position": 209,
+    "id": "CC-198",
+    "title": "Qualify depth-aware and Cinematic focus controls",
+    "kind": "original",
+    "prerequisites": [
+      "CC-197"
+    ]
+  },
+  {
+    "position": 210,
+    "id": "CC-199",
+    "title": "Implement spherical preview, orientation and 360-degree export",
+    "kind": "original",
+    "prerequisites": [
+      "CC-197"
+    ]
+  },
+  {
+    "position": 211,
+    "id": "CC-200",
+    "title": "Preserve paired-eye spatial video through edits",
+    "kind": "original",
+    "prerequisites": [
+      "CC-197"
+    ]
+  },
+  {
+    "position": 212,
+    "id": "CC-201",
+    "title": "Implement a documented FCPXML 1.15 exchange adapter",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-30",
+      "CC-36",
+      "CC-39"
+    ]
+  },
+  {
+    "position": 213,
+    "id": "CC-202",
+    "title": "Implement and validate OpenTimelineIO exchange",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-30",
+      "CC-36",
+      "CC-39"
+    ]
+  },
+  {
+    "position": 214,
+    "id": "CC-203",
+    "title": "Maintain a versioned professional feature comparison",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02"
+    ]
+  },
+  {
+    "position": 215,
+    "id": "CC-204",
+    "title": "Add advanced rotoscoping and surface or camera tracking",
+    "kind": "original",
+    "prerequisites": [
+      "CC-194",
+      "CC-203"
+    ]
+  },
+  {
+    "position": 216,
+    "id": "CC-205",
+    "title": "Author reusable motion templates and ordered adjustment layers",
+    "kind": "original",
+    "prerequisites": [
+      "CC-29",
+      "CC-39",
+      "CC-97",
+      "CC-203"
+    ]
+  },
+  {
+    "position": 217,
+    "id": "CC-206",
+    "title": "Run versioned effect extensions outside the editor",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-38",
+      "CC-205"
+    ]
+  },
+  {
+    "position": 218,
+    "id": "CC-207",
+    "title": "Build licensed asset discovery and optional local image tools",
+    "kind": "original",
+    "prerequisites": [
+      "CC-36",
+      "CC-182",
+      "CC-203",
+      "CC-205"
+    ]
+  },
+  {
+    "position": 219,
+    "id": "CC-208",
+    "title": "Capture and retime editable live drawing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-29",
+      "CC-41",
+      "CC-78",
+      "CC-96",
+      "CC-205"
+    ]
+  },
+  {
+    "position": 220,
+    "id": "CC-209",
+    "title": "Verify professional coverage and beginner completion with real users",
+    "kind": "original",
+    "prerequisites": [
+      "CC-42",
+      "CC-80",
+      "CC-183",
+      "CC-186",
+      "CC-189",
+      "CC-190",
+      "CC-192",
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-205"
+    ]
+  },
+  {
+    "position": 221,
+    "id": "CC-210",
+    "title": "Qualify desktop live-angle capture and timed drawing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-187",
+      "CC-203",
+      "CC-208"
+    ]
+  },
+  {
+    "position": 222,
+    "id": "CC-211",
+    "title": "Create reviewable montages and adaptive music edits",
+    "kind": "original",
+    "prerequisites": [
+      "CC-120",
+      "CC-121",
+      "CC-125",
+      "CC-182",
+      "CC-203"
+    ]
+  },
+  {
+    "position": 223,
+    "id": "CC-212",
+    "title": "Generate, repair and replace an editable animation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-147",
+      "CC-156",
+      "CC-179",
+      "CC-181"
+    ]
+  },
+  {
+    "position": 224,
+    "id": "CC-213",
+    "title": "Create editable destination variants with honest estimates",
+    "kind": "original",
+    "prerequisites": [
+      "CC-08",
+      "CC-102"
+    ]
+  },
+  {
+    "position": 225,
+    "id": "CC-214",
+    "title": "Implement CPU-first H.264 and AAC MP4 profiles",
+    "kind": "original",
+    "prerequisites": [
+      "CC-42",
+      "CC-131"
+    ]
+  },
+  {
+    "position": 226,
+    "id": "CC-214-sub-1",
+    "title": "Integrate qualified NVIDIA AMD and Apple encoders into production MP4 delivery",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-39",
+      "CC-41",
+      "CC-42",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-137",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-140",
+      "CC-140-sub-1",
+      "CC-213",
+      "CC-214"
+    ]
+  },
+  {
+    "position": 227,
+    "id": "CC-214-sub-2",
+    "title": "Reuse qualified acceleration for existing proxies thumbnails and batched analysis",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138-sub-1",
+      "CC-140-sub-1",
+      "CC-142",
+      "CC-142-sub-1",
+      "CC-144",
+      "CC-214",
+      "CC-214-sub-1"
+    ]
+  },
+  {
+    "position": 228,
+    "id": "CC-215",
+    "title": "Automate the nine-second edit acceptance scenario",
+    "kind": "original",
+    "prerequisites": [
+      "CC-05",
+      "CC-25",
+      "CC-42",
+      "CC-87",
+      "CC-214"
+    ]
+  },
+  {
+    "position": 229,
+    "id": "CC-216",
+    "title": "Qualify MOV and WebM container combinations",
+    "kind": "original",
+    "prerequisites": [
+      "CC-131",
+      "CC-213"
+    ]
+  },
+  {
+    "position": 230,
+    "id": "CC-217",
+    "title": "Deliver animated GIF and standalone MP3 and WAV",
+    "kind": "original",
+    "prerequisites": [
+      "CC-131",
+      "CC-213"
+    ]
+  },
+  {
+    "position": 231,
+    "id": "CC-218",
+    "title": "Package caption, transcript, chapter and credit sidecars",
+    "kind": "original",
+    "prerequisites": [
+      "CC-100",
+      "CC-111",
+      "CC-113",
+      "CC-123",
+      "CC-213"
+    ]
+  },
+  {
+    "position": 232,
+    "id": "CC-219",
+    "title": "Reconcile edited transcripts and subtitles after retiming",
+    "kind": "original",
+    "prerequisites": [
+      "CC-111",
+      "CC-113",
+      "CC-117",
+      "CC-218"
+    ]
+  },
+  {
+    "position": 233,
+    "id": "CC-220",
+    "title": "Render declared masters, frame sequences, stills and audio stems",
+    "kind": "original",
+    "prerequisites": [
+      "CC-122",
+      "CC-131",
+      "CC-213"
+    ]
+  },
+  {
+    "position": 234,
+    "id": "CC-221",
+    "title": "Validate and atomically publish each destination",
+    "kind": "original",
+    "prerequisites": [
+      "CC-42",
+      "CC-214",
+      "CC-214-sub-1"
+    ]
+  },
+  {
+    "position": 235,
+    "id": "CC-222",
+    "title": "Polish, review, undo and export a narrated take",
+    "kind": "original",
+    "prerequisites": [
+      "CC-126",
+      "CC-192",
+      "CC-221"
+    ]
+  },
+  {
+    "position": 236,
+    "id": "CC-223",
+    "title": "Combine a moving headline and snap on a selected slice",
+    "kind": "original",
+    "prerequisites": [
+      "CC-42",
+      "CC-99",
+      "CC-123",
+      "CC-127",
+      "CC-221"
+    ]
+  },
+  {
+    "position": 237,
+    "id": "CC-224",
+    "title": "Persist and recover multi-output batches",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-213",
+      "CC-221"
+    ]
+  },
+  {
+    "position": 238,
+    "id": "CC-225",
+    "title": "Recover a long 4K project and finish a multi-output batch",
+    "kind": "original",
+    "prerequisites": [
+      "CC-36",
+      "CC-46",
+      "CC-221",
+      "CC-224"
+    ]
+  },
+  {
+    "position": 239,
+    "id": "CC-226",
+    "title": "Restrict optional rendering to trusted workers",
+    "kind": "original",
+    "prerequisites": [
+      "CC-224"
+    ]
+  },
+  {
+    "position": 240,
+    "id": "CC-227",
+    "title": "Authenticate updates and recover interrupted upgrades",
+    "kind": "original",
+    "prerequisites": [
+      "CC-09",
+      "CC-11"
+    ]
+  },
+  {
+    "position": 241,
+    "id": "CC-228",
+    "title": "Run the installed offline creator acceptance suite",
+    "kind": "original",
+    "prerequisites": [
+      "CC-06",
+      "CC-07",
+      "CC-25",
+      "CC-80",
+      "CC-135",
+      "CC-192",
+      "CC-213",
+      "CC-214",
+      "CC-215",
+      "CC-218",
+      "CC-221",
+      "CC-227"
+    ]
+  },
+  {
+    "position": 242,
+    "id": "CC-229",
+    "title": "Install, record, edit and finish a window demo",
+    "kind": "original",
+    "prerequisites": [
+      "CC-80",
+      "CC-103",
+      "CC-221",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 243,
+    "id": "CC-230",
+    "title": "Certify DEB, RPM and AppImage on real Linux desktops",
+    "kind": "original",
+    "prerequisites": [
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 244,
+    "id": "CC-231",
+    "title": "Certify EXE and MSI on clean Windows x64",
+    "kind": "original",
+    "prerequisites": [
+      "CC-17",
+      "CC-18",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 245,
+    "id": "CC-232",
+    "title": "Certify DMG and PKG on M1 and newer Macs",
+    "kind": "original",
+    "prerequisites": [
+      "CC-20",
+      "CC-21",
+      "CC-24",
+      "CC-138",
+      "CC-140",
+      "CC-141",
+      "CC-144",
+      "CC-145",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 246,
+    "id": "CC-233",
+    "title": "Certify Intel DMG and PKG without MLX",
+    "kind": "original",
+    "prerequisites": [
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-140",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 247,
+    "id": "CC-234",
+    "title": "Block promotion unless every artifact and signed proof passes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02",
+      "CC-10",
+      "CC-24",
+      "CC-216",
+      "CC-217",
+      "CC-220",
+      "CC-224",
+      "CC-226",
+      "CC-227",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  {
+    "position": 248,
+    "id": "CC-235",
+    "title": "Verify PROD-01 — Native Rust interface, gel/water motion and measured responsiveness",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02",
+      "CC-04",
+      "CC-07",
+      "CC-08",
+      "CC-11",
+      "CC-25",
+      "CC-38",
+      "CC-46",
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-54",
+      "CC-58",
+      "CC-59",
+      "CC-60",
+      "CC-61",
+      "CC-138",
+      "CC-138-sub-1"
+    ]
+  },
+  {
+    "position": 249,
+    "id": "CC-236",
+    "title": "Verify PROD-02 — Common preview/export rendering and audio behavior",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-07",
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-42",
+      "CC-43",
+      "CC-52",
+      "CC-119",
+      "CC-121",
+      "CC-138",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-221",
+      "CC-138-sub-1",
+      "CC-140-sub-1",
+      "CC-214-sub-1"
+    ]
+  },
+  {
+    "position": 250,
+    "id": "CC-237",
+    "title": "Verify PROD-03 — Proxies, virtualized timelines, bounded caches and incremental media analysis",
+    "kind": "original",
+    "prerequisites": [
+      "CC-06",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-59",
+      "CC-134",
+      "CC-225",
+      "CC-145-sub-2",
+      "CC-214-sub-2"
+    ]
+  },
+  {
+    "position": 251,
+    "id": "CC-238",
+    "title": "Verify PROD-04 — Disk-backed history, durable jobs, relinking and portable projects",
+    "kind": "original",
+    "prerequisites": [
+      "CC-04",
+      "CC-06",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-35",
+      "CC-36",
+      "CC-45",
+      "CC-51",
+      "CC-54",
+      "CC-77",
+      "CC-84",
+      "CC-135",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-227"
+    ]
+  },
+  {
+    "position": 252,
+    "id": "CC-239",
+    "title": "Verify PROD-05 — Complete keyboard editing, accessibility, localization and workspace control",
+    "kind": "original",
+    "prerequisites": [
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-58",
+      "CC-60",
+      "CC-61",
+      "CC-62",
+      "CC-75",
+      "CC-192",
+      "CC-209"
+    ]
+  },
+  {
+    "position": 253,
+    "id": "CC-240",
+    "title": "Verify PROD-06 — Windows/macOS/AppImage releases and clean-machine acceptance",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-05",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-143",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ]
+  },
+  {
+    "position": 254,
+    "id": "CC-241",
+    "title": "Verify PROD-07 — Project-owned settings, canonical timing and edit consistency",
+    "kind": "original",
+    "prerequisites": [
+      "CC-01",
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-29",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-35",
+      "CC-50",
+      "CC-215"
+    ]
+  },
+  {
+    "position": 255,
+    "id": "CC-242",
+    "title": "Verify PROD-08 — Native whole-screen/window capture on all three platforms",
+    "kind": "original",
+    "prerequisites": [
+      "CC-12",
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  {
+    "position": 256,
+    "id": "CC-243",
+    "title": "Verify PROD-09 — Device preflight, independent audio and synchronized source acquisition",
+    "kind": "original",
+    "prerequisites": [
+      "CC-19",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-69",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-78",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-231"
+    ]
+  },
+  {
+    "position": 257,
+    "id": "CC-244",
+    "title": "Verify PROD-10 — Countdown, pause/resume, take controls and recording shortcuts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-55",
+      "CC-63",
+      "CC-66",
+      "CC-75",
+      "CC-79",
+      "CC-80"
+    ]
+  },
+  {
+    "position": 258,
+    "id": "CC-245",
+    "title": "Verify PROD-11 — Scheduled, overnight and interruption-recoverable recording",
+    "kind": "original",
+    "prerequisites": [
+      "CC-64",
+      "CC-76",
+      "CC-77",
+      "CC-80",
+      "CC-135"
+    ]
+  },
+  {
+    "position": 259,
+    "id": "CC-246",
+    "title": "Verify PROD-12 — Optional live webcam PiP with independent editing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-64",
+      "CC-69",
+      "CC-71",
+      "CC-73",
+      "CC-78",
+      "CC-80",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-193",
+      "CC-228",
+      "CC-229"
+    ]
+  },
+  {
+    "position": 260,
+    "id": "CC-247",
+    "title": "Verify PROD-13 — Pointer telemetry, editable cursor and pulse/ripple effects",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-65",
+      "CC-67",
+      "CC-70",
+      "CC-72",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-127",
+      "CC-222",
+      "CC-228",
+      "CC-230"
+    ]
+  },
+  {
+    "position": 261,
+    "id": "CC-248",
+    "title": "Verify PROD-14 — Manual focus, sidebar zoom and live-video Ken Burns/pan",
+    "kind": "original",
+    "prerequisites": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-105",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 262,
+    "id": "CC-249",
+    "title": "Verify PROD-15 — Automatic zoom suggestions and pointer-follow framing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-74",
+      "CC-93",
+      "CC-94",
+      "CC-126",
+      "CC-222"
+    ]
+  },
+  {
+    "position": 263,
+    "id": "CC-250",
+    "title": "Verify PROD-16 — Offline speech recognition and model lifecycle",
+    "kind": "original",
+    "prerequisites": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-222",
+      "CC-228",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-145-sub-1"
+    ]
+  },
+  {
+    "position": 264,
+    "id": "CC-251",
+    "title": "Verify PROD-17 — Editable captions, eight styles and subtitle delivery",
+    "kind": "original",
+    "prerequisites": [
+      "CC-57",
+      "CC-105",
+      "CC-108",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-126",
+      "CC-184",
+      "CC-218",
+      "CC-219",
+      "CC-222",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 265,
+    "id": "CC-252",
+    "title": "Verify PROD-18 — Transcript export and editing the video through its transcript",
+    "kind": "original",
+    "prerequisites": [
+      "CC-31",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-130",
+      "CC-218",
+      "CC-219",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 266,
+    "id": "CC-253",
+    "title": "Verify PROD-19 — Automatic pause and filler-sound removal",
+    "kind": "original",
+    "prerequisites": [
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-126",
+      "CC-222"
+    ]
+  },
+  {
+    "position": 267,
+    "id": "CC-254",
+    "title": "Verify PROD-20 — Voice denoise, hum removal, clarity and level matching",
+    "kind": "original",
+    "prerequisites": [
+      "CC-118",
+      "CC-126",
+      "CC-145-sub-2"
+    ]
+  },
+  {
+    "position": 268,
+    "id": "CC-255",
+    "title": "Verify PROD-21 — Drag-based and precision timeline editing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-40",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-61",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-85",
+      "CC-87",
+      "CC-209"
+    ]
+  },
+  {
+    "position": 269,
+    "id": "CC-256",
+    "title": "Verify PROD-22 — Importing, splicing and layering videos, images and graphics",
+    "kind": "original",
+    "prerequisites": [
+      "CC-84",
+      "CC-85",
+      "CC-104",
+      "CC-156"
+    ]
+  },
+  {
+    "position": 270,
+    "id": "CC-257",
+    "title": "Verify PROD-23 — Connected elements, grouped demo steps and nested scenes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-27",
+      "CC-29",
+      "CC-33",
+      "CC-82",
+      "CC-85",
+      "CC-86",
+      "CC-110",
+      "CC-117",
+      "CC-124",
+      "CC-125"
+    ]
+  },
+  {
+    "position": 271,
+    "id": "CC-258",
+    "title": "Verify PROD-24 — Advanced speed changes, holds, reverse and transitions",
+    "kind": "original",
+    "prerequisites": [
+      "CC-28",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-196",
+      "CC-215",
+      "CC-219"
+    ]
+  },
+  {
+    "position": 272,
+    "id": "CC-259",
+    "title": "Verify PROD-25 — Broadcast graphics, annotations, title cards and chapters",
+    "kind": "original",
+    "prerequisites": [
+      "CC-95",
+      "CC-96",
+      "CC-99",
+      "CC-100",
+      "CC-127",
+      "CC-192",
+      "CC-208",
+      "CC-210",
+      "CC-218",
+      "CC-223"
+    ]
+  },
+  {
+    "position": 273,
+    "id": "CC-260",
+    "title": "Verify PROD-26 — Direct placement and combined Enter/During/Exit animation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-99",
+      "CC-112",
+      "CC-205",
+      "CC-208",
+      "CC-223"
+    ]
+  },
+  {
+    "position": 274,
+    "id": "CC-261",
+    "title": "Verify PROD-27 — Backgrounds, frames, crop and multi-aspect layouts",
+    "kind": "original",
+    "prerequisites": [
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-129",
+      "CC-207",
+      "CC-213"
+    ]
+  },
+  {
+    "position": 275,
+    "id": "CC-262",
+    "title": "Verify PROD-28 — Audio timeline editing, music fit, fades, ducking and stems",
+    "kind": "original",
+    "prerequisites": [
+      "CC-41",
+      "CC-42",
+      "CC-98",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-128",
+      "CC-192",
+      "CC-217",
+      "CC-220",
+      "CC-223",
+      "CC-145-sub-2"
+    ]
+  },
+  {
+    "position": 276,
+    "id": "CC-263",
+    "title": "Verify PROD-29 — Licensed sound/music catalog, attention cues and beat/shot analysis",
+    "kind": "original",
+    "prerequisites": [
+      "CC-10",
+      "CC-120",
+      "CC-123",
+      "CC-127",
+      "CC-128",
+      "CC-142",
+      "CC-144",
+      "CC-192",
+      "CC-211",
+      "CC-142-sub-1"
+    ]
+  },
+  {
+    "position": 277,
+    "id": "CC-264",
+    "title": "Verify PROD-30 — One-click polish and range-scoped automation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02",
+      "CC-53",
+      "CC-61",
+      "CC-81",
+      "CC-92",
+      "CC-94",
+      "CC-124",
+      "CC-125",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-191",
+      "CC-192",
+      "CC-209",
+      "CC-211",
+      "CC-222",
+      "CC-223",
+      "CC-228"
+    ]
+  },
+  {
+    "position": 278,
+    "id": "CC-265",
+    "title": "Verify PROD-31 — Full Manim authoring and managed rendering runtimes",
+    "kind": "original",
+    "prerequisites": [
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-155",
+      "CC-156",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  {
+    "position": 279,
+    "id": "CC-266",
+    "title": "Verify PROD-32 — OpenAI API, Ollama/Qwen and vLLM connections",
+    "kind": "original",
+    "prerequisites": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  {
+    "position": 280,
+    "id": "CC-267",
+    "title": "Verify PROD-33 — Manim tools, generation/repair loop and safe timeline insertion",
+    "kind": "original",
+    "prerequisites": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  {
+    "position": 281,
+    "id": "CC-268",
+    "title": "Verify PROD-34 — Complete CPU operation and optional NVIDIA/Apple/MLX acceleration",
+    "kind": "original",
+    "prerequisites": [
+      "CC-06",
+      "CC-10",
+      "CC-11",
+      "CC-19",
+      "CC-22",
+      "CC-37",
+      "CC-45",
+      "CC-107",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-153",
+      "CC-226",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136-sub-1",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-140-sub-1",
+      "CC-142-sub-1",
+      "CC-145-sub-1",
+      "CC-145-sub-2",
+      "CC-214-sub-1",
+      "CC-214-sub-2"
+    ]
+  },
+  {
+    "position": 282,
+    "id": "CC-268-sub-1",
+    "title": "Extend the accelerator qualification gate to AMD and Apple M1 onward parity",
+    "kind": "additive",
+    "prerequisites": [
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136-sub-1",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-140-sub-1",
+      "CC-142-sub-1",
+      "CC-145-sub-1",
+      "CC-145-sub-2",
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-268"
+    ]
+  },
+  {
+    "position": 283,
+    "id": "CC-269",
+    "title": "Verify PROD-35 — Media organization, alternative takes and content search",
+    "kind": "original",
+    "prerequisites": [
+      "CC-51",
+      "CC-182",
+      "CC-183",
+      "CC-184",
+      "CC-207"
+    ]
+  },
+  {
+    "position": 284,
+    "id": "CC-270",
+    "title": "Verify PROD-36 — Multicam synchronization and angle switching",
+    "kind": "original",
+    "prerequisites": [
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-210"
+    ]
+  },
+  {
+    "position": 285,
+    "id": "CC-271",
+    "title": "Verify PROD-37 — Color correction, matching and end-to-end HDR",
+    "kind": "original",
+    "prerequisites": [
+      "CC-188",
+      "CC-189"
+    ]
+  },
+  {
+    "position": 286,
+    "id": "CC-272",
+    "title": "Verify PROD-38 — Privacy masks, keying, background removal and object tracking",
+    "kind": "original",
+    "prerequisites": [
+      "CC-42",
+      "CC-89",
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-204"
+    ]
+  },
+  {
+    "position": 287,
+    "id": "CC-273",
+    "title": "Verify PROD-39 — Stabilization, rolling-shutter repair and motion blur",
+    "kind": "original",
+    "prerequisites": [
+      "CC-88",
+      "CC-89",
+      "CC-93",
+      "CC-195",
+      "CC-196"
+    ]
+  },
+  {
+    "position": 288,
+    "id": "CC-274",
+    "title": "Verify PROD-40 — Professional camera/RAW, depth/Cinematic, 360 and spatial media",
+    "kind": "original",
+    "prerequisites": [
+      "CC-197",
+      "CC-198",
+      "CC-199",
+      "CC-200"
+    ]
+  },
+  {
+    "position": 289,
+    "id": "CC-275",
+    "title": "Verify PROD-41 — Advanced motion authoring, effect extensions and ecosystem equivalents",
+    "kind": "original",
+    "prerequisites": [
+      "CC-97",
+      "CC-99",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211"
+    ]
+  },
+  {
+    "position": 290,
+    "id": "CC-276",
+    "title": "Verify PROD-42 — Qualified 1080p/4K60 exports and destination-specific finishing",
+    "kind": "original",
+    "prerequisites": [
+      "CC-05",
+      "CC-07",
+      "CC-37",
+      "CC-39",
+      "CC-100",
+      "CC-102",
+      "CC-113",
+      "CC-114",
+      "CC-129",
+      "CC-130",
+      "CC-131",
+      "CC-137",
+      "CC-140",
+      "CC-213",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-219",
+      "CC-220",
+      "CC-221",
+      "CC-225",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-214-sub-1"
+    ]
+  },
+  {
+    "position": 291,
+    "id": "CC-277",
+    "title": "Verify PROD-43 — FCPXML/OTIO editorial interchange",
+    "kind": "original",
+    "prerequisites": [
+      "CC-201",
+      "CC-202",
+      "CC-203"
+    ]
+  },
+  {
+    "position": 292,
+    "id": "CC-278",
+    "title": "Verify PROD-44 — Batch variants, mastering and durable/distributed delivery",
+    "kind": "original",
+    "prerequisites": [
+      "CC-34",
+      "CC-54",
+      "CC-122",
+      "CC-130",
+      "CC-135",
+      "CC-213",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-226",
+      "CC-234"
+    ]
+  },
+  {
+    "position": 293,
+    "id": "CC-279",
+    "title": "Decide readiness against every mapped obligation",
+    "kind": "original",
+    "prerequisites": [
+      "CC-02",
+      "CC-234",
+      "CC-235",
+      "CC-236",
+      "CC-237",
+      "CC-238",
+      "CC-239",
+      "CC-240",
+      "CC-241",
+      "CC-242",
+      "CC-243",
+      "CC-244",
+      "CC-245",
+      "CC-246",
+      "CC-247",
+      "CC-248",
+      "CC-249",
+      "CC-250",
+      "CC-251",
+      "CC-252",
+      "CC-253",
+      "CC-254",
+      "CC-255",
+      "CC-256",
+      "CC-257",
+      "CC-258",
+      "CC-259",
+      "CC-260",
+      "CC-261",
+      "CC-262",
+      "CC-263",
+      "CC-264",
+      "CC-265",
+      "CC-266",
+      "CC-267",
+      "CC-268",
+      "CC-269",
+      "CC-270",
+      "CC-271",
+      "CC-272",
+      "CC-273",
+      "CC-274",
+      "CC-275",
+      "CC-276",
+      "CC-277",
+      "CC-278",
+      "CC-268-sub-1"
+    ]
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "render_submits": 6,
+    "max_render_ms": 153.259
+  },
+  {
+    "render_submits": 8,
+    "max_render_ms": 147.251
+  },
+  {
+    "render_submits": 6,
+    "max_render_ms": 141.608
+  }
+]

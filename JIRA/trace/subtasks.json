@@ -1,0 +1,1647 @@
+{
+  "CC-135-sub-1": {
+    "id": "CC-135-sub-1",
+    "anchor": "CC-135",
+    "ordinal": 1,
+    "title": "Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes",
+    "deps": [
+      "CC-49",
+      "CC-55",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135"
+    ],
+    "what": "Extend the existing hardware-aware configuration to identify actual adapters and independently configure video, graphics, scene, speech and eligible offline audio operations. This is the common contract required before the new vendor adapters.",
+    "outcome": "A user can start on CPU, retain CPU/RAM choices and override eligible operations in Settings > Performance while seeing the actual route and reason for fallback.",
+    "checks": [
+      "Discover actual adapter identity, runtime and driver on the existing background startup/configuration path; support Windows/Linux NVIDIA or AMD and native Apple silicon M1 onward without inferring backend from OS or vendor alone.",
+      "Extend Backend, Capability and saved settings compatibly with explicit AMD media/compute identities and operation profiles: video codec/format/size/rate, speech verified model digest/precision/audio format, and graphics or audio operation/version/input properties.",
+      "Qualify draw, decode, compose, scene analysis, speech, eligible audio processing and encode independently; a codec engine must not require CUDA/ROCm compute eligibility and a failed operation must not disable unrelated qualified routes.",
+      "Add persisted per-stage device/backend preferences and preferred-versus-actual diagnostics in the existing Performance page; migrate existing settings without resetting CPU/RAM percentages, mode or saved choices.",
+      "Retain fresh-profile 80% CPU/80% RAM and Prefer device defaults. CPU only skips optional processing runtime loads; Auto requires a complete-operation benefit; Prefer device still requires correctness, resources and an exact qualified profile.",
+      "Represent untested, unavailable, busy and failed separately; preserve a stale saved preference for user visibility when hardware disappears, select a safe actual route and explain why.",
+      "Bound optional discovery/probe work, publish usable CPU state independently and reject stale asynchronous results after settings or device changes; never load GPU runtimes on the UI or real-time audio thread."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-resources/src/lib.rs",
+        "function": "Hardware::detect"
+      },
+      {
+        "file": "crates/creator-resources/src/preferences.rs",
+        "function": "Settings::load_with_setup"
+      },
+      {
+        "file": "crates/creator-resources/src/preferences.rs",
+        "function": "Settings::save"
+      },
+      {
+        "file": "apps/creator-desktop/src/performance.rs",
+        "function": "Snapshot::read"
+      },
+      {
+        "file": "apps/creator-desktop/src/performance.rs",
+        "function": "State::configure"
+      },
+      {
+        "file": "apps/creator-desktop/src/ui/performance_page.rs",
+        "function": "performance_page"
+      }
+    ],
+    "references": [
+      {
+        "title": "wgpu 0.19.4 Adapter API",
+        "url": "https://docs.rs/wgpu/0.19.4/wgpu/struct.Adapter.html",
+        "accessed": "2026-12-13",
+        "scope": "Repository Cargo.lock pins wgpu 0.19.4: get_info, features, limits and get_texture_format_features expose candidate properties, not operation qualification."
+      },
+      {
+        "title": "NVIDIA CUDA device management",
+        "url": "https://docs.nvidia.com/cuda/cuda-runtime-api/cuda_runtime_api/group__CUDART__DEVICE.html",
+        "accessed": "2026-12-13",
+        "scope": "cudaGetDeviceCount/cudaGetDeviceProperties identify compute devices; codec enumeration is separate."
+      },
+      {
+        "title": "AMD ROCm compatibility matrix",
+        "url": "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html",
+        "accessed": "2026-12-13",
+        "scope": "Match the selected supported GPU/APU, native OS, driver and runtime tuple; support is not implied by an AMD CPU."
+      },
+      {
+        "title": "Apple capability-based graphics configuration",
+        "url": "https://developer.apple.com/documentation/Metal/improving-your-games-graphics-performance-and-settings",
+        "accessed": "2026-12-13",
+        "scope": "Use MTLDevice.supportsFamily and operation features rather than a fixed M-series chip allowlist."
+      }
+    ],
+    "api_notes": [
+      "wgpu latest documentation currently describes a newer major version; use the repository-pinned 0.19.4 API unless a scoped dependency change is required and documented by this ticket. Graphics adapter properties are only candidates.",
+      "Explicitly authorized supporting edits: domain.rs operation/profile contracts, preferences serialization, background configuration and Performance controls. Keep saved data compatible and existing callers connected."
+    ],
+    "scope_boundaries": [
+      "Do not implement codec/speech/effect algorithms in this foundation ticket; later subtickets own their adapters.",
+      "No installer work, implicit runtime downloads, unrelated UI redesign or new tests."
+    ],
+    "validation": "Use directly relevant existing checks and native manual runs only; never write new tests or add test cases. Record unavailable hardware as unqualified, not passed. A successful build alone does not establish the requested operation.",
+    "evidence": "Retain exact revision, existing command, input/profile digest, OS/architecture, device/driver/runtime, preferred and actual backend, output verification and raw timings where measured. Human UAT requires recorded human acceptance; this planning record supplies none.",
+    "ccp": [
+      "CCP-014",
+      "CCP-016",
+      "CCP-017",
+      "CCP-019",
+      "CCP-029",
+      "CCP-030",
+      "CCP-045",
+      "CCP-046",
+      "CCP-050",
+      "CCP-051",
+      "CCP-B03"
+    ],
+    "prod": [
+      "PROD-01",
+      "PROD-03",
+      "PROD-04",
+      "PROD-05",
+      "PROD-10",
+      "PROD-11",
+      "PROD-21",
+      "PROD-34",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-21"
+    ],
+    "blocks": [
+      "CC-135-sub-2",
+      "CC-136-sub-1",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-140-sub-1",
+      "CC-142-sub-1",
+      "CC-145-sub-1",
+      "CC-145-sub-2",
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-135-sub-2": {
+    "id": "CC-135-sub-2",
+    "anchor": "CC-135",
+    "ordinal": 2,
+    "title": "Apply shared-memory budgets, qualification caching and bounded recovery across accelerator routes",
+    "deps": [
+      "CC-45",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1"
+    ],
+    "what": "Connect the expanded operation profiles to existing admission, probe-cache and recovery owners, accounting for discrete and unified memory without changing project intent.",
+    "outcome": "Optional work yields to recording, playback and audio delivery, cached qualification remains specific and fresh, and eligible device failures recover once without changing requested output.",
+    "checks": [
+      "Key reusable evidence by actual adapter, OS/driver/runtime and worker digest plus exact operation profile; invalidate on relevant binary/model/profile changes, device loss or memory failure and do not equate discovery with qualification.",
+      "Admit bounded workers, surfaces, scratch and model allocations against CPU, current host RAM and device budgets; count Apple and AMD shared-memory allocations against the same host allowance instead of adding fictitious extra RAM.",
+      "Treat memory-query results as advisory and combine them with current platform budgets, own reservations and allocation outcomes; account for Windows HIP free-memory reporting limitations and changing competing applications.",
+      "Reserve capacity for recording, playback and real-time audio first; defer or reduce background speech, analysis, proxies and export concurrency while retaining required work and avoiding nested thread-pool oversubscription.",
+      "Measure complete operation cost including cold initialization, upload/download, synchronization, queue delay and peak allocation; keep stage results separate from application-wide presentation claims.",
+      "Retire the failed route and release or reap resources before one eligible CPU retry with identical immutable inputs/settings. Preserve checkpoints, committed words and outputs; do not retry cancellation, invalid content or storage exhaustion as device errors.",
+      "Restart indivisible encode attempts in a new staging file, never append incompatible output, and surface actual fallback/deferred state through the existing Performance diagnostics without silently reducing quality."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_134.rs",
+        "function": "reserve_realtime_capacity"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_135.rs",
+        "function": "resume_failed_stage"
+      },
+      {
+        "file": "crates/creator-media/src/cc_045.rs",
+        "function": "allocate_worker_resources"
+      },
+      {
+        "file": "crates/creator-resources/src/lib.rs",
+        "function": "Hardware::budget"
+      }
+    ],
+    "references": [
+      {
+        "title": "HIP memory-management reference",
+        "url": "https://rocm.docs.amd.com/projects/HIP/en/latest/doxygen/html/group___memory.html",
+        "accessed": "2026-12-13",
+        "scope": "hipMemGetInfo documents optimistic Windows free-memory reporting limited to allocations by this process."
+      },
+      {
+        "title": "DXGI current video-memory budget",
+        "url": "https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo",
+        "accessed": "2026-12-13",
+        "scope": "IDXGIAdapter3::QueryVideoMemoryInfo returns current budget and process usage for local/non-local segments."
+      },
+      {
+        "title": "Apple GPU working-set guidance",
+        "url": "https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize",
+        "accessed": "2026-12-13",
+        "scope": "recommendedMaxWorkingSetSize is a performance estimate; currentAllocatedSize and hasUnifiedMemory inform resource accounting."
+      }
+    ],
+    "api_notes": [
+      "Keep native API objects within their owning worker/context. The existing scheduler/admission contracts are the extension points; this task does not authorize a replacement scheduler.",
+      "Exact library/driver versions must be recorded when implementing. A vendor memory number is neither a reservation nor proof that a following allocation will succeed."
+    ],
+    "scope_boundaries": [
+      "Preserve original CC-132/134/135 behavior; this subtask extends it to the newly represented cross-vendor operation profiles.",
+      "Do not place waits, inference or device synchronization in audio callbacks; no unrelated performance benchmarks or new tests."
+    ],
+    "validation": "Use directly relevant existing checks and native manual runs only; never write new tests or add test cases. Record unavailable hardware as unqualified, not passed. A successful build alone does not establish the requested operation.",
+    "evidence": "Retain exact revision, existing command, input/profile digest, OS/architecture, device/driver/runtime, preferred and actual backend, output verification and raw timings where measured. Human UAT requires recorded human acceptance; this planning record supplies none.",
+    "ccp": [
+      "CCP-016",
+      "CCP-017",
+      "CCP-029",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B03"
+    ],
+    "prod": [
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-34",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [],
+    "blocks": [
+      "CC-136-sub-1",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-140-sub-1",
+      "CC-142-sub-1",
+      "CC-145-sub-1",
+      "CC-145-sub-2",
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-136-sub-1": {
+    "id": "CC-136-sub-1",
+    "title": "Qualify AMD decode profiles and hardware transfers independently of ROCm compute",
+    "anchor": "CC-136",
+    "ordinal": 1,
+    "what": "Add AMD decoding parity to the generic stage/profile probe and capability record. Reuse the original NVDEC fixture and transfer semantics without modifying the NVIDIA-specific probe into an AMD implementation.",
+    "outcome": "An AMD machine exposes only successfully qualified decode routes for its exact source profile; missing HIP/ROCm does not hide otherwise working native video decoding.",
+    "deps": [
+      "CC-38",
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      }
+    ],
+    "checks": [
+      "Add AMD media candidates to the shared device/profile inventory using the actual selected adapter and driver. Qualify Windows D3D11VA/AMF and Linux VA-API/AMF independently of HIP, rocBLAS and speech backends.",
+      "Discover the exact deployed FFmpeg executable, digest, version, build configuration, supported hardware-device types and decoder paths; run a bounded actual decode before recording Supported. A name in -hwaccels is insufficient.",
+      "Decode the existing HD fixture and supported UHD/source profiles through actual hardware surfaces. Negotiate NV12 only for compatible 8-bit 4:2:0; preserve other supported depth/chroma formats or use CPU without truncation.",
+      "Preserve display order, original PTS, dimensions, color metadata and owner lifetime across download; bound the hardware-frame pool by the shared resource budget and release it on cancellation.",
+      "Where a matching supported runtime exists, admit optional rocDecode as a separate decode candidate using a pinned release tuple and genuine hardware session. Missing rocDecode leaves native media paths and CPU usable.",
+      "Record source/profile/device-specific results and end-to-end cost including transfer. On unsupported profile, missing driver or failed session use the existing bounded CPU fallback, without disabling independent encode or compute routes."
+    ],
+    "validation": "Use existing CC-136 HD/UHD media and FFmpeg/ffprobe commands on Windows AMD and Linux/Ubuntu AMD; compare forced CPU and each actually available AMD candidate, including missing driver and unsupported-profile manual runs. Existing cargo check for creator-compute and creator-media is a build check only. Never add tests or cases.",
+    "evidence": "Retain revision, exact executable/runtime/driver/device identifiers, commands, fixture digest, requested/actual backend, frame counts/PTS/color/format, cold/warm sample details, raw timings including copies and fallback result. Untested devices remain unqualified.",
+    "api_notes": [
+      "Windows: ID3D11VideoDevice::GetVideoDecoderProfile and CheckVideoDecoderFormat; FFmpeg -hwaccel d3d11va and actual matching surface formats. Linux: vaQueryConfigProfiles/vaQueryConfigEntrypoints/vaGetConfigAttributes and actual VA-API device.",
+      "Current AMF guide documents newer -hwaccel amf/-hwaccel_output_format amf paths on supported Windows/Linux. Do not assume these flags exist in the repository's deployed FFmpeg or add a dependency on them merely because the latest guide contains them.",
+      "rocDecode uses rocDecGetDecoderCaps/rocDecCreateDecoder/rocDecDecodeFrame and is decoder-only. Observed SDK10.2 release notes describe rocDecode1.12 initial Windows vaon12 requiring HIP/TheRock; older component landing pages still advertise Linux-only. Pin one coherent supported version/OS/GPU/driver tuple and record unsupported otherwise.",
+      "Explicitly permit an AMD probe adapter/supporting records within creator-compute and contracts only as needed by this ticket; preserve probe_nvdec_transfer and the CPU path."
+    ],
+    "references": [
+      {
+        "title": "AMD AMF FFmpeg hardware acceleration guide",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration",
+        "accessed": "2026-12-13",
+        "scope": "D3D11VA/native AMF decoding, AMF encoders, device selection and hardware-surface interoperability; exact binary availability must be probed."
+      },
+      {
+        "title": "FFmpeg advanced video options",
+        "url": "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options",
+        "accessed": "2026-12-13",
+        "scope": "Hardware device selection, output surfaces and distinction between compiled accelerators and runtime availability."
+      },
+      {
+        "title": "libva core API",
+        "url": "https://intel.github.io/libva/group__api__core.html",
+        "accessed": "2026-12-13",
+        "scope": "vaQueryConfigProfiles, vaQueryConfigEntrypoints and vaGetConfigAttributes qualify each profile/entrypoint independently."
+      },
+      {
+        "title": "Microsoft D3D11 decoder format qualification",
+        "url": "https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11videodevice-checkvideodecoderformat",
+        "accessed": "2026-12-13",
+        "scope": "CheckVideoDecoderFormat checks a given decoder profile and DXGI format; enumerate profiles before actual session probe."
+      },
+      {
+        "title": "ROCm Core SDK release notes",
+        "url": "https://rocm.docs.amd.com/en/latest/about/release-notes.html",
+        "accessed": "2026-12-13",
+        "scope": "Observed SDK10.2/rocDecode1.12 notes add initial Windows vaon12 decoding; pin coherent component/runtime/driver tuple."
+      },
+      {
+        "title": "rocDecode hardware decoder API",
+        "url": "https://rocm.docs.amd.com/projects/rocDecode/en/latest/reference/rocDecode-hw-decoder.html",
+        "accessed": "2026-12-13",
+        "scope": "Optional AMD decode capability/session API, distinct from encoder and graphics support."
+      }
+    ],
+    "scope_boundaries": [
+      "No installer or driver installation work.",
+      "No claim that AMD compute support implies codec support, or that an API probe completes playback integration.",
+      "No new codec product promises; qualify existing source profiles only.",
+      "No new tests or test cases."
+    ],
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-029",
+      "CCP-045",
+      "CCP-046"
+    ],
+    "prod": [
+      "PROD-01",
+      "PROD-02",
+      "PROD-04",
+      "PROD-11",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [],
+    "blocks": [
+      "CC-140-sub-1",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-137-sub-1": {
+    "id": "CC-137-sub-1",
+    "title": "Qualify AMD H.264 encoder sessions and CPU-input interoperability",
+    "anchor": "CC-137",
+    "ordinal": 1,
+    "what": "Extend the generic encoder-profile qualification path with AMD candidates, using the same requested H.264 output semantics as the original NVIDIA encoder qualification.",
+    "outcome": "AMD H.264 encoding is selected only for a proven encoder session/profile and remains independently usable when decode or ROCm compute is unavailable.",
+    "deps": [
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-137"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_135.rs",
+        "function": "resume_failed_stage"
+      }
+    ],
+    "checks": [
+      "Discover h264_amf on supported Windows/Linux builds and h264_vaapi where qualified on Linux, tied to the selected adapter and exact runtime. Do not infer availability from GPU vendor, installed ROCm or a listed encoder name.",
+      "Run the existing 120-frame 1080p60 generator and separate UHD reference through a real session; verify dimensions, rate, frame count, timestamps and declared profile with independent decoding.",
+      "Qualify software-decode/CPU-frame input to the encoder separately from device-surface input; make encode-only hardware useful without requiring AMD decoding or shared graphics support.",
+      "Map requested quality/rate-control/pixel-format intent to supported backend options; reject incompatible combinations or choose equivalent CPU encoding without silently changing output size, precision, timing or quality policy.",
+      "Capture encoder busy, unavailable profile and device-loss failures through the shared recovery policy. Preserve complete frame/audio timing in the CPU retry and avoid retry loops or duplicate publication.",
+      "Record encoder/session evidence and complete throughput/memory cost independently from CUDA/HIP/MLX scene scoring or UI rendering, exposing actual backend and fallback reason to the existing capability consumer."
+    ],
+    "validation": "Reuse original CC-137 HD/UHD generator/timing checker and existing native commands. Manually exercise CPU input, hardware input where available, encoder busy/device loss and unavailable profile on Windows/Linux AMD. Existing creator-compute cargo check validates compilation only; no tests added.",
+    "evidence": "Exact source/build/runtime/GPU/driver and FFmpeg digest; requested/actual encoder/profile; decoded output checks; fixture digest; raw timing/memory samples; failure and recovery observations.",
+    "api_notes": [
+      "FFmpeg h264_amf and h264_vaapi are separately discovered candidates, not mandatory interchangeable aliases. Native AMF frame/device initialization varies by OS and binary version.",
+      "The current AMF guide's multi-device D3D11-to-AMF initialization example is Windows-specific; it explicitly does not establish macOS support or generic Vulkan AMF initialization on Linux.",
+      "Explicitly authorize only AMD encoder probe/supporting records here. Actual edited-project export routing is CC-214-sub-1; the existing NVIDIA-specific probe_nvenc_profile retains its scope."
+    ],
+    "references": [
+      {
+        "title": "AMD AMF FFmpeg hardware acceleration guide",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration",
+        "accessed": "2026-12-13",
+        "scope": "D3D11VA/native AMF decoding, AMF encoders, device selection and hardware-surface interoperability; exact binary availability must be probed."
+      },
+      {
+        "title": "libva core API",
+        "url": "https://intel.github.io/libva/group__api__core.html",
+        "accessed": "2026-12-13",
+        "scope": "vaQueryConfigProfiles, vaQueryConfigEntrypoints and vaGetConfigAttributes qualify each profile/entrypoint independently."
+      },
+      {
+        "title": "FFmpeg advanced video options",
+        "url": "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options",
+        "accessed": "2026-12-13",
+        "scope": "Hardware device selection, output surfaces and distinction between compiled accelerators and runtime availability."
+      },
+      {
+        "title": "NVIDIA Video Codec SDK13.0 NVENC application note",
+        "url": "https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-application-note/index.html",
+        "accessed": "2026-12-13",
+        "scope": "NVENC is an independent media engine; codec/profile support varies by generation and must be qualified separately."
+      }
+    ],
+    "scope_boundaries": [
+      "No new HEVC/AV1 delivery requirement, encoder preset library, installer or driver work.",
+      "A successful synthetic encoder probe does not complete edited-sequence export.",
+      "No new tests or cases."
+    ],
+    "ccp": [
+      "CCP-016",
+      "CCP-029",
+      "CCP-045",
+      "CCP-B03"
+    ],
+    "prod": [
+      "PROD-04",
+      "PROD-11",
+      "PROD-34",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [],
+    "blocks": [
+      "CC-214-sub-1",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-138-sub-1": {
+    "id": "CC-138-sub-1",
+    "title": "Implement cross-vendor GPU composition with equivalent CPU effects",
+    "anchor": "CC-138",
+    "ordinal": 1,
+    "what": "Extend the existing shared scene rendering contract to compatible AMD/NVIDIA graphics adapters and Apple Metal, while keeping the desktop UI draw backend and media compositor as distinct capabilities.",
+    "outcome": "The same immutable scene produces equivalent visible content on qualified graphics hardware with per-operation CPU fallback and bounded transfer cost.",
+    "deps": [
+      "CC-38",
+      "CC-39",
+      "CC-42",
+      "CC-47",
+      "CC-131",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_138.rs",
+        "function": "probe_graphics_stages"
+      },
+      {
+        "file": "crates/creator-media/src/cc_038.rs",
+        "function": "request_render_buffers"
+      },
+      {
+        "file": "crates/creator-media/src/cc_039.rs",
+        "function": "compile_shared_scene"
+      },
+      {
+        "file": "crates/creator-media/src/cc_042.rs",
+        "function": "review_preview_export_parity"
+      }
+    ],
+    "checks": [
+      "Select an actual compatible graphics adapter and qualify required texture formats, limits and operations; keep successful Iced/wgpu UI drawing separate from successful video Compose/Draw/effect stages.",
+      "Execute existing scene transforms, composition, color conversion and supported effects using the frozen shared scene plan; use the same source decisions, timing, typography and operation order as CPU.",
+      "Preserve premultiplied/straight alpha conventions, color/range/transfer intent, shaped glyphs, masks, protected source regions, focus geometry and pointer timing across CPU/GPU boundaries; never remove an unsupported effect.",
+      "Retain an equivalent CPU implementation for each admitted operation and select it on unsupported features or GPU failure. A device loss invalidates affected resources and replays safe work under the existing recovery policy.",
+      "Reuse bounded textures/buffers and cached compiled pipelines by device, format and effect version. Keep GPU waits, uploads and readbacks off the UI thread and under shared admission/cancellation control.",
+      "Qualify end-to-end scene output and timing including all copies on Windows/Linux AMD and NVIDIA and Apple Metal; keep shared audio mix independent and prefer CPU when acceleration loses after full costs."
+    ],
+    "validation": "Use existing CC-39/42/138 matched-scene fixtures/checks and native manual runs with text, alpha, protected fields and animated pointer. Repeat CPU and selected hardware and disable one supported GPU effect to observe equivalent CPU fallback. Existing cargo check --locked -p creator-compute -p creator-media plus existing desktop gpu-ui feature build are relevant checks; add no tests.",
+    "evidence": "Identical project revision/time/profile, source digest, adapter/backend/driver, rendered artifacts, alpha/color/geometry comparisons, transfer-inclusive raw timing/memory measurements and failure recovery. UI GPU availability is recorded separately.",
+    "api_notes": [
+      "Repository Cargo.lock currently pins wgpu0.19.4 and iced_wgpu0.13.5. Latest wgpu docs were researched but cannot be copied as if they describe the pinned API; verify adapter.features(), limits(), get_info() and get_texture_format_features() against that version.",
+      "Use graphics APIs for graphics; HIP/cuBLAS/MLX support alone does not qualify a compositor. Optional Metal is independent of the MLX runtime.",
+      "Explicitly permit the smallest renderer adapter/kernel/supporting contract additions necessary to execute existing scene operations; this is not a new effect or architecture redesign."
+    ],
+    "references": [
+      {
+        "title": "wgpu 0.19.4 Adapter API",
+        "url": "https://docs.rs/wgpu/0.19.4/wgpu/struct.Adapter.html",
+        "accessed": "2026-12-13",
+        "scope": "Adapter identity, features, limits and texture-format capabilities; repository locks wgpu0.19.4, not the latest API version."
+      },
+      {
+        "title": "FFmpeg hardware frame API",
+        "url": "https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html",
+        "accessed": "2026-12-13",
+        "scope": "AVHWDeviceContext/AVHWFramesContext, transfer format negotiation, reference ownership and hardware/software frame copies; use APIs present in pinned build."
+      }
+    ],
+    "scope_boundaries": [
+      "No new effect family, color standard, privacy feature, UI redesign or CUDA/HIP requirement for generic graphics.",
+      "No universal zero-copy or real-time claim from an isolated draw/kernel probe.",
+      "No new tests or test cases."
+    ],
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-017",
+      "CCP-028",
+      "CCP-029",
+      "CCP-037",
+      "CCP-040",
+      "CCP-045",
+      "CCP-046",
+      "CCP-050",
+      "CCP-051",
+      "CCP-B03",
+      "CCP-B07"
+    ],
+    "prod": [
+      "PROD-01",
+      "PROD-02",
+      "PROD-03",
+      "PROD-04",
+      "PROD-05",
+      "PROD-11",
+      "PROD-28",
+      "PROD-34",
+      "PROD-38",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-12",
+      "FCP-16"
+    ],
+    "blocks": [
+      "CC-140-sub-1",
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-235",
+      "CC-236",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-139-sub-1": {
+    "id": "CC-139-sub-1",
+    "title": "Integrate qualified AMD HIP speech on Windows and Linux",
+    "anchor": "CC-139",
+    "ordinal": 1,
+    "what": "Add AMD local transcription parity to the completed CPU speech and shared capability foundation; retain the original NVIDIA-specific CC-139 obligations.",
+    "outcome": "A supported AMD device can transcribe verified local narration through an optional HIP worker, with accurate Performance routing and local recovery.",
+    "deps": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139"
+    ],
+    "checks": [
+      "Pin compatible whisper.cpp/ggml, HIP, hipBLAS and rocBLAS revisions and native target architectures. Make AMD libraries optional worker dependencies; ordinary CPU editing and transcription must launch without them.",
+      "Discover and identify the actual AMD worker/device/runtime on Windows and Linux separately, validate against the corresponding vendor compatibility matrix, and return unavailable for unsupported combinations. A Windows build or WSL run does not qualify native Windows.",
+      "Invoke the verified local model and immutable narration job from CC-106/107. Preserve language selection, mono-16-kHz source offsets, word/source IDs and the CC-108 chunk-overlap contract; do not create a separate transcript format.",
+      "Produce speech-specific evidence keyed by model digest, model format/precision, audio format, actual adapter, runtime and worker digest. Keep scene-scoring, HIP speech and AMD media engine evidence independent.",
+      "Use admitted CPU/RAM/device-memory budgets and bounded model contexts. Retain a worker-owned context only while its model/profile and reservation remain valid; cancel promptly and release its resources.",
+      "Connect Auto/CPU only/Prefer device and per-stage overrides to actual HIP selection and clear fallback reasons. Require complete-job benefit including initialization, conversion, synchronization and transfers before Auto prefers HIP.",
+      "On eligible device failure retire the HIP capability and perform at most one compatible CPU retry without losing verified segments, duplicating words or replacing the existing transcript with partial/stale results."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_107.rs",
+        "function": "transcribe_cpu_narration"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_108.rs",
+        "function": "stitch_recognition_chunks"
+      }
+    ],
+    "references": [
+      {
+        "title": "whisper.cpp optional GPU backends",
+        "url": "https://github.com/ggml-org/whisper.cpp",
+        "accessed": "2026-12-13",
+        "scope": "GGML_HIP build option and GPU architecture targets; CUDA remains a separate upstream backend."
+      },
+      {
+        "title": "whisper.cpp HIP build requirements",
+        "url": "https://github.com/ggml-org/whisper.cpp/blob/master/ggml/src/ggml-hip/CMakeLists.txt",
+        "accessed": "2026-12-13",
+        "scope": "Current source requires HIP at least 6.3, hipBLAS and rocBLAS, has a Windows build branch, and rejects GGML_STATIC for HIP. Pin a coherent revision rather than treating master as a release."
+      },
+      {
+        "title": "whisper.cpp C speech boundary",
+        "url": "https://github.com/ggml-org/whisper.cpp/blob/master/include/whisper.h",
+        "accessed": "2026-12-13",
+        "scope": "whisper_init_from_file_with_params, whisper_full, abort_callback, segment/token data and explicit resource release."
+      },
+      {
+        "title": "AMD ROCm compatibility matrix",
+        "url": "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html",
+        "accessed": "2026-12-13",
+        "scope": "Current 10.2.0 matrix; match actual GPU/APU, OS and runtime rather than assume all AMD hardware qualifies."
+      }
+    ],
+    "api_notes": [
+      "whisper_context is not safe for simultaneous calls on the same context. GPU selection must be verified for the pinned ggml backend; the public gpu_device field is documented as CUDA-oriented, so it alone is not proof of AMD adapter identity.",
+      "Shared foundation tasks must extend the current VideoProfile-only probe to speech profiles and AMD identities before this work. Map AMD qualification to shared probe/routing functions; do not rename or repurpose probe_cuda_analysis.",
+      "This ticket explicitly permits the necessary optional AMD speech-worker adapter, narrow FFI ownership and IPC wiring supporting these mapped functions; it does not authorize unrelated worker restructuring.",
+      "transcribe_cpu_narration remains the CPU-only baseline and shared narration contract. Add the explicitly authorized optional GPU worker adapter beside it; never silently route the forced-CPU function through HIP or Vulkan."
+    ],
+    "scope_boundaries": [
+      "Do not implement installers, cloud transcription, new speech models/features or GPU audio mixing.",
+      "Do not mark base CC-139 complete from AMD evidence; NVIDIA requirements remain independent.",
+      "Never author tests or add test cases."
+    ],
+    "validation": "Use existing relevant creator-speech/creator-compute checks and the existing build command. Perform the original offline speech, cancellation and failure scenarios using installed labeled audio on native Windows and Linux AMD hosts; record unsupported hosts as unqualified. Verify missing HIP leaves CPU speech and independently qualified codecs usable.",
+    "evidence": "Retain pinned worker/runtime/model digests, GPU/OS/driver manifest, forced route, immutable input digest, CPU comparison, aligned transcript/timing review, cold/warm complete-job raw timings and memory reservations, cancellation/recovery observation and exact commands. Human UAT is separate; no measurements exist from this planning task.",
+    "ccp": [
+      "CCP-016",
+      "CCP-017",
+      "CCP-023",
+      "CCP-029",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B02"
+    ],
+    "prod": [
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-16",
+      "PROD-17",
+      "PROD-18",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-18"
+    ],
+    "blocks": [
+      "CC-250",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-139-sub-2": {
+    "id": "CC-139-sub-2",
+    "title": "Add separately qualified Vulkan speech for supported Windows and Linux devices",
+    "anchor": "CC-139",
+    "ordinal": 2,
+    "what": "Provide a cross-vendor local speech option for a compatible device even when its CUDA or HIP compute runtime is unavailable.",
+    "outcome": "Vulkan speech is selectable only for its own validated device/model profile and preserves the same local transcript and recovery behavior.",
+    "deps": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139"
+    ],
+    "checks": [
+      "Add an optional whisper.cpp GGML_VULKAN worker using a pinned revision and actual supported physical-device/feature information; enumerate actual backend identity and distinguish integrated, discrete and software devices.",
+      "Qualify the exact verified model format/precision and source-audio contract independently of CUDA/HIP, UI rendering or Vulkan API presence. Unsupported model/device features return unavailable instead of silently enabling software under a GPU label.",
+      "Reuse CC-107 narration selection/language/cancellation and CC-108 sample-time alignment and overlap ownership. Load only local verified models and preserve the prior transcript until replacement is verified.",
+      "Use foundation memory reservations, bounded contexts/queues and cached qualification. Vulkan on an AMD APU shares host-memory accounting where applicable; do not count shared memory as a second independent capacity pool.",
+      "Expose Vulkan as an independently qualified speech preference in Settings > Performance with actual adapter and fallback reason. Auto chooses it only with correctness and complete-cost benefit under the active budget.",
+      "Use the shared one-retry CPU recovery contract for eligible device loss/OOM; preserve verified segments and word identity and reject stale results on cancellation or revision changes."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_107.rs",
+        "function": "transcribe_cpu_narration"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_108.rs",
+        "function": "stitch_recognition_chunks"
+      }
+    ],
+    "references": [
+      {
+        "title": "whisper.cpp Vulkan backend",
+        "url": "https://github.com/ggml-org/whisper.cpp",
+        "accessed": "2026-12-13",
+        "scope": "GGML_VULKAN is a separate cross-vendor GPU build option, not evidence that every Vulkan GPU/model qualifies."
+      },
+      {
+        "title": "ggml device registry and properties",
+        "url": "https://github.com/ggml-org/whisper.cpp/blob/master/ggml/include/ggml-backend.h",
+        "accessed": "2026-12-13",
+        "scope": "ggml_backend_dev_count/get/get_props/memory expose backend/device inventory; explicit library load paths support the existing trusted worker boundary."
+      },
+      {
+        "title": "Vulkan physical-device feature query",
+        "url": "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPhysicalDeviceFeatures2.html",
+        "accessed": "2026-12-13",
+        "scope": "vkGetPhysicalDeviceFeatures2 reports fine-grained supported features through its pNext chain; requires Vulkan 1.1 or the documented extension equivalent."
+      }
+    ],
+    "api_notes": [
+      "Use ggml_backend_dev_get_props and its backend registration/device ID rather than inferring Vulkan eligibility from vendor or OS. Device enumeration is discovery; a real model run supplies qualification.",
+      "The Vulkan candidate is independent of HIP; its execution order follows HIP for readability, but HIP availability is not a runtime prerequisite.",
+      "This ticket explicitly permits the minimal optional Vulkan speech adapter/worker binding and shared IPC support needed by the mapped probe, route and speech functions.",
+      "transcribe_cpu_narration remains the CPU-only baseline and shared narration contract. Add the explicitly authorized optional GPU worker adapter beside it; never silently route the forced-CPU function through HIP or Vulkan."
+    ],
+    "scope_boundaries": [
+      "Windows and Linux/Ubuntu scope; preserve Apple Metal as the native Mac speech route rather than adding a MoltenVK dependency.",
+      "No new speech UI features, cloud calls, installers or GPU audio callback work.",
+      "Never author tests or add test cases."
+    ],
+    "validation": "Run directly relevant existing checks and native offline speech scenarios on a supported AMD device with HIP absent, and on supported NVIDIA hardware if declaring that route. Exercise CPU-only override, unavailable Vulkan, cancellation and eligible failure through existing controls; document unqualified combinations.",
+    "evidence": "Retain worker/model/runtime and device/driver identity, supported feature inventory, exact forced route, CPU transcript/alignment review, raw cold/warm complete-job timings including transfers, memory use and local recovery observation. No native Vulkan evidence is claimed by this planning record.",
+    "ccp": [
+      "CCP-016",
+      "CCP-017",
+      "CCP-023",
+      "CCP-029",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B02"
+    ],
+    "prod": [
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-16",
+      "PROD-17",
+      "PROD-18",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-18"
+    ],
+    "blocks": [
+      "CC-250",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-140-sub-1": {
+    "id": "CC-140-sub-1",
+    "title": "Connect qualified decode routes to playback and bounded hardware surfaces",
+    "anchor": "CC-140",
+    "ordinal": 1,
+    "what": "Connect the existing render request and source-viewer decode paths to qualified per-stage media backends, then preserve compatible device surfaces across decode and composition where the installed APIs allow it.",
+    "outcome": "Actual playback/render work uses the reported decode backend with safe bounded ownership, current generations and truthful copy/fallback behavior across all supported platforms.",
+    "deps": [
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-52",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136",
+      "CC-136-sub-1",
+      "CC-138",
+      "CC-138-sub-1",
+      "CC-140"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-media/src/cc_038.rs",
+        "function": "request_render_buffers"
+      },
+      {
+        "file": "crates/creator-ui/src/cc_052.rs",
+        "function": "apply_viewer_navigation"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      }
+    ],
+    "checks": [
+      "Pass the qualified source/profile/device route into both existing render-buffer requests and source-viewer playback rather than hardcoding software FFmpeg or assuming a probe controls the real consumer.",
+      "Retain bounded decode sessions/pools across compatible sequential requests and respect seeks, source changes, exact PTS and generation cancellation; discard obsolete preview results while preserving required export frames.",
+      "Pass hardware surfaces between compatible same-device decode/composition stages when format and API interoperation are verified. Otherwise negotiate explicit download/upload with the correct depth, chroma, alpha and color metadata.",
+      "Represent surface ownership and completion explicitly within the worker/render contract. Prevent premature reuse, use-after-free and resource leaks during cancellation, device loss, format changes and shutdown.",
+      "Keep software RGBA output and existing CPU rendering available for incompatible consumers; charge pool memory and copies to shared budgets and avoid blocking UI/audio delivery.",
+      "Report the actual active backend and transfer path per request, and use shared one-retry CPU recovery for a failed accelerator without changing timing or disabling unrelated encoders/inference."
+    ],
+    "validation": "Run existing CC-38 render path and CC-52 playback checks/manual native workflows with same HD/UHD sources in forced CPU and available backends. Reuse existing seek/cancel/generation/failure checks, observe memory bounds and copy path. Existing creator-media/creator-ui/creator-ipc builds only; no new tests.",
+    "evidence": "Actual consumer command/runtime, device identity, requested and actual route, frame/surface format and PTS, queue/pool limits, seek/cancel/fallback observations, raw full-pipeline measurements and compared revision.",
+    "api_notes": [
+      "FFmpeg AVHWDeviceContext/AVHWFramesContext, av_hwframe_transfer_get_formats and av_hwframe_transfer_data are reference APIs if direct bindings are required; retain existing process architecture where it can express the contract.",
+      "NVDEC cuvidMapVideoFrame may block and every mapped output requires unmap; bounded ownership must prevent decoder surface reuse until consumers finish.",
+      "AMF/D3D11/VAAPI/VideoToolbox/Metal/wgpu surface interoperability is conditional, not a universal shared handle. MLX unified memory does not prove media surface interoperability.",
+      "Explicitly authorize necessary worker/IPC surface ownership extensions and decoder adapter helpers tied to these mapped callers. Do not change encode_cpu_mp4 or final export behavior here.",
+      "On M1 and later, qualify VideoToolbox hardware sessions explicitly, request compatible pixel buffers and use CVMetalTextureCacheCreateTextureFromImage only with matched plane formats. Retain CVMetalTexture ownership through GPU completion; MLX is not required for this route."
+    ],
+    "references": [
+      {
+        "title": "FFmpeg hardware frame API",
+        "url": "https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html",
+        "accessed": "2026-12-13",
+        "scope": "AVHWDeviceContext/AVHWFramesContext, transfer format negotiation, reference ownership and hardware/software frame copies; use APIs present in pinned build."
+      },
+      {
+        "title": "FFmpeg advanced video options",
+        "url": "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options",
+        "accessed": "2026-12-13",
+        "scope": "Hardware device selection, output surfaces and distinction between compiled accelerators and runtime availability."
+      },
+      {
+        "title": "NVIDIA Video Codec SDK13.0 NVDEC guide",
+        "url": "https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvdec-video-decoder-api-prog-guide/index.html",
+        "accessed": "2026-12-13",
+        "scope": "Profile-specific capability query, surface ownership, bounded decode/map pipeline and map/unmap lifetime."
+      },
+      {
+        "title": "AMD AMF FFmpeg hardware acceleration guide",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration",
+        "accessed": "2026-12-13",
+        "scope": "D3D11VA/native AMF decoding, AMF encoders, device selection and hardware-surface interoperability; exact binary availability must be probed."
+      },
+      {
+        "title": "Apple hardware decode session requirement",
+        "url": "https://developer.apple.com/documentation/videotoolbox/kvtvideodecoderspecification_requirehardwareacceleratedvideodecoder.md",
+        "accessed": "2026-12-13",
+        "scope": "Set kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder during qualification; unavailable, incompatible or busy hardware fails session creation."
+      },
+      {
+        "title": "Apple actual hardware decoder use",
+        "url": "https://developer.apple.com/documentation/videotoolbox/kvtdecompressionpropertykey_usinghardwareacceleratedvideodecoder.md",
+        "accessed": "2026-12-13",
+        "scope": "VTSessionCopyProperty with kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder identifies the actual decoder session."
+      },
+      {
+        "title": "Core Video to Metal texture ownership",
+        "url": "https://developer.apple.com/documentation/corevideo/cvmetaltexturecachecreatetexturefromimage(_:_:_:_:_:_:_:_:_:).md",
+        "accessed": "2026-12-13",
+        "scope": "CVMetalTextureCacheCreateTextureFromImage binds a compatible pixel-buffer plane to a Metal texture; retain the texture wrapper until commands complete."
+      }
+    ],
+    "scope_boundaries": [
+      "No new capture backend, codecs or unrelated scheduler rewrite.",
+      "No universal zero-copy guarantee; an explicit bounded transfer is valid when required.",
+      "No new tests or test cases."
+    ],
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-019",
+      "CCP-028",
+      "CCP-029",
+      "CCP-045",
+      "CCP-046",
+      "CCP-050",
+      "CCP-051",
+      "CCP-B03",
+      "CCP-B07"
+    ],
+    "prod": [
+      "PROD-01",
+      "PROD-02",
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-21",
+      "PROD-34",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-12"
+    ],
+    "blocks": [
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-236",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-142-sub-1": {
+    "id": "CC-142-sub-1",
+    "anchor": "CC-142",
+    "ordinal": 1,
+    "title": "Add AMD HIP and rocBLAS parity for the existing scene-scoring worker",
+    "deps": [
+      "CC-132",
+      "CC-133",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-139",
+      "CC-142"
+    ],
+    "what": "Add a native AMD session alongside the current CUDA/MLX scene sessions and select it by actual qualified adapter identity.",
+    "outcome": "An eligible AMD GPU or APU can compute the same timestamp-preserving normalized-luma scores as the CPU reference; unsupported or slower Auto candidates remain on CPU.",
+    "checks": [
+      "Add an isolated AMD HIP plus hipBLAS/rocBLAS session for supported native Windows/Linux tuples, with a pinned coherent ABI/runtime and trusted native library/dependency discovery; missing runtimes leave CPU startup usable.",
+      "Extend Engine candidate selection and real backend identity without replacing the working NVIDIA CUDA or Apple MLX sessions; remove the analysis router assumption that every non-macOS accelerator is CUDA.",
+      "Compute the existing full-range 160x90 normalized float mean absolute difference using equivalent AXPY/ASUM operations or a scoped equivalent; preserve immutable host inputs, newer-frame PTS, batch predecessor handling and existing shot-suggestion semantics.",
+      "Reuse bounded device buffers, stream and BLAS handle on their owning worker thread; check every API result, finish synchronization before scalar use, clean up safely and reject nonfinite/out-of-range results.",
+      "Qualify numerical agreement against the existing CPU reference using its current tolerance and transfer-inclusive comparison; Auto chooses AMD only when the complete scoring operation benefits, while explicit preference still requires correctness and capacity.",
+      "Apply shared admission and same-input bounded CPU recovery to allocation, launch, device-loss and timeout failures; expose actual AMD adapter/runtime and fallback cause in Performance diagnostics.",
+      "Keep the capability limited to scene scoring: successful HIP/BLAS work must not mark AMD decode, encode, graphics, speech or offline audio as ready."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-accelerate/src/lib.rs",
+        "function": "Engine::open"
+      },
+      {
+        "file": "crates/creator-accelerate/src/lib.rs",
+        "function": "Engine::mean_abs_diff"
+      },
+      {
+        "file": "workers/creator-analysis/src/route.rs",
+        "function": "qualify"
+      },
+      {
+        "file": "workers/creator-analysis/src/route.rs",
+        "function": "Scorer::score"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_142.rs",
+        "function": "score_cpu_shot_changes"
+      }
+    ],
+    "references": [
+      {
+        "title": "hipBLAS API reference",
+        "url": "https://rocm.docs.amd.com/projects/hipBLAS/en/latest/reference/hipblas-api-functions.html",
+        "accessed": "2026-12-13",
+        "scope": "hipblasSaxpy and hipblasSasum provide a float difference/reduction route through the AMD rocBLAS backend; handle and stream lifetimes remain caller-owned."
+      },
+      {
+        "title": "hipBLAS on Windows",
+        "url": "https://rocm.docs.amd.com/projects/hipBLAS/en/latest/install/Windows_Install_Guide.html",
+        "accessed": "2026-12-13",
+        "scope": "Use compatible HIP/hipBLAS/rocBLAS components. hipBLAS cuBLAS backend is unsupported on Windows; retain the existing NVIDIA implementation."
+      },
+      {
+        "title": "AMD ROCm compatibility matrix",
+        "url": "https://rocm.docs.amd.com/en/latest/compatibility/compatibility-matrix.html",
+        "accessed": "2026-12-13",
+        "scope": "Qualify supported AMD GPU/APU and native OS/driver/runtime combinations independently."
+      }
+    ],
+    "api_notes": [
+      "This ticket explicitly authorizes the required AMD adapter module beside cuda.rs/mlx.rs and the corresponding loader bindings in creator-accelerate. They must implement the existing Engine/session contract and carry this subticket checklist when implementation begins.",
+      "No requirement to replace the scoring operation with a custom kernel, add a new scene detector or assume all ROCm releases support every AMD consumer device."
+    ],
+    "scope_boundaries": [
+      "CC-142 remains the CPU scene reference; this subtask supplies the missing AMD backend, not a duplicate CPU detector.",
+      "No installer development or tests; do not infer native qualification from Linux compilation or a different GPU family."
+    ],
+    "validation": "Use directly relevant existing checks and native manual runs only; never write new tests or add test cases. Record unavailable hardware as unqualified, not passed. A successful build alone does not establish the requested operation.",
+    "evidence": "Retain exact revision, existing command, input/profile digest, OS/architecture, device/driver/runtime, preferred and actual backend, output verification and raw timings where measured. Human UAT requires recorded human acceptance; this planning record supplies none.",
+    "ccp": [
+      "CCP-016",
+      "CCP-017",
+      "CCP-029",
+      "CCP-033",
+      "CCP-045",
+      "CCP-B02"
+    ],
+    "prod": [
+      "PROD-04",
+      "PROD-11",
+      "PROD-16",
+      "PROD-29",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-08"
+    ],
+    "blocks": [
+      "CC-214-sub-2",
+      "CC-263",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-145-sub-1": {
+    "id": "CC-145-sub-1",
+    "title": "Qualify independent Apple speech routes from M1 through current Apple silicon",
+    "anchor": "CC-145",
+    "ordinal": 1,
+    "what": "Integrate the completed CPU, Metal and optional MLX speech paths with runtime capability and model compatibility checks across native Apple silicon.",
+    "outcome": "M1 and newer Macs select a compatible local speech route without making MLX availability a prerequisite for CPU, Metal or media operations.",
+    "deps": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-141",
+      "CC-143",
+      "CC-145"
+    ],
+    "checks": [
+      "Replace chip-name or OS-only eligibility assumptions with native arm64, actual device features, compatible deployment target and verified optional-runtime checks. Preserve base CPU operation on unsupported environments.",
+      "Keep CPU whisper.cpp, Metal whisper.cpp and MLX speech as separate capabilities and Performance preferences. Missing, incompatible or corrupted MLX must leave CPU and qualified Metal speech usable and must not disable independently qualified media engines.",
+      "Extend verified model manifests to represent each supported runtime's local format/precision and compatible fallback pack explicitly. Never pass a missing local path or remote repository identifier into an upstream resolver that may download.",
+      "Connect all Apple routes to the same revisioned narration and CC-108 alignment boundary, retaining original sample offsets, source language, uncertainty and verified segment identities.",
+      "Account CPU, Metal and MLX against one shared host-memory allowance plus applicable device working-set guidance. Avoid concurrent model pools exceeding the reservation; measure initialization separately from retained-model jobs.",
+      "Preserve the CC-143 narrow, verified optional helper boundary. Resolve the difference between the app's pinned MLX-C runtime and upstream Python MLX Whisper explicitly inside that worker; a working array-scoring binding alone must not advertise speech.",
+      "Qualify native M1 and available newer Apple silicon/OS combinations through the same profiles. Record actual capabilities and fallback causes instead of promising later-chip features or speed on every M1."
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_141.rs",
+        "function": "transcribe_metal_speech"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_143.rs",
+        "function": "activate_mlx_worker"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_145.rs",
+        "function": "transcribe_mlx_speech"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_106.rs",
+        "function": "manage_speech_pack"
+      },
+      {
+        "file": "crates/creator-speech/src/cc_108.rs",
+        "function": "stitch_recognition_chunks"
+      },
+      {
+        "file": "crates/creator-resources/src/macos.rs",
+        "function": "detect"
+      }
+    ],
+    "references": [
+      {
+        "title": "MLX current installation requirements",
+        "url": "https://ml-explore.github.io/mlx/build/html/install.html",
+        "accessed": "2026-12-13",
+        "scope": "MLX 0.32.5 documentation requires Apple silicon/native runtime and macOS 14 or later; independently qualify the app's pinned runtime."
+      },
+      {
+        "title": "MLX C API version",
+        "url": "https://ml-explore.github.io/mlx-c/build/html/index.html",
+        "accessed": "2026-12-13",
+        "scope": "MLX-C 0.4.1 is an array C binding and language bridge, not a prebuilt Whisper application API."
+      },
+      {
+        "title": "MLX-C Metal availability",
+        "url": "https://ml-explore.github.io/mlx-c/build/html/metal.html",
+        "accessed": "2026-12-13",
+        "scope": "mlx_metal_is_available and mlx_metal_device_info expose availability and device details for the pinned C API."
+      },
+      {
+        "title": "MLX Whisper model resolution",
+        "url": "https://github.com/ml-explore/mlx-examples/blob/main/whisper/mlx_whisper/load_models.py",
+        "accessed": "2026-12-13",
+        "scope": "load_model calls snapshot_download when the supplied path does not exist; verify a local manifest/path before invocation and prohibit implicit remote resolution."
+      },
+      {
+        "title": "MLX Whisper transcription boundary",
+        "url": "https://github.com/ml-explore/mlx-examples/blob/main/whisper/mlx_whisper/transcribe.py",
+        "accessed": "2026-12-13",
+        "scope": "transcribe accepts local model path, waveform and word_timestamps; its Python entrypoint is distinct from the pinned MLX-C ABI."
+      },
+      {
+        "title": "Metal working-set guidance",
+        "url": "https://developer.apple.com/documentation/metal/mtldevice/recommendedmaxworkingsetsize.md",
+        "accessed": "2026-12-13",
+        "scope": "recommendedMaxWorkingSetSize is approximate performance guidance, not a separate RAM pool or a guaranteed allocatable budget."
+      },
+      {
+        "title": "Metal feature-family query",
+        "url": "https://developer.apple.com/documentation/metal/mtldevice/supportsfamily(_:).md",
+        "accessed": "2026-12-13",
+        "scope": "supportsFamily reports the GPU family's supported features; real workload evidence remains required."
+      }
+    ],
+    "api_notes": [
+      "Current upstream MLX minimum OS is a research snapshot, not permission to silently raise the whole application's deployment target. Disable only the incompatible optional route.",
+      "MLX Whisper converted weights and whisper.cpp GGML packs are different formats; fallback requires an explicitly verified compatible local pack, or a clear model-selection state.",
+      "Limit supporting edits to runtime/model compatibility, worker protocol, resource accounting and Performance wiring required for these existing speech entrypoints; preserve CC-143 ownership/signature rules."
+    ],
+    "scope_boundaries": [
+      "Do not duplicate original Metal/MLX speech implementation tickets or claim their completion from this integration record.",
+      "No installer work, mandatory Python/MLX linkage in the editor, remote model resolution, or CPU/Metal removal.",
+      "Never author tests or add test cases."
+    ],
+    "validation": "Use existing relevant checks plus native M1 and available newer-Mac offline runs. Reuse CC-141/143/145 specified missing-runtime, absent-model, cancellation and helper-failure scenarios. Verify CPU/Metal independence with MLX absent and accurate route feedback. Record untested OS/chip/runtime combinations.",
+    "evidence": "Retain native architecture/OS/device identity, pinned MLX/MLX-C/helper/model formats and digests, library-load observation, forced backend, matched labeled audio, aligned output review, shared-memory reservations, cold/warm raw measurements and local fallback result. Human UAT and measured throughput remain unclaimed until recorded.",
+    "ccp": [
+      "CCP-016",
+      "CCP-017",
+      "CCP-018",
+      "CCP-023",
+      "CCP-029",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B02"
+    ],
+    "prod": [
+      "PROD-03",
+      "PROD-04",
+      "PROD-06",
+      "PROD-11",
+      "PROD-16",
+      "PROD-17",
+      "PROD-18",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-18"
+    ],
+    "blocks": [
+      "CC-145-sub-2",
+      "CC-250",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-145-sub-2": {
+    "id": "CC-145-sub-2",
+    "title": "Offload bounded offline audio analysis while preserving CPU playback and cleanup",
+    "anchor": "CC-145",
+    "ordinal": 2,
+    "what": "Apply optional compute to existing waveform/level-analysis workloads and concrete implemented narration-cleanup stages only when complete-cost benefit and equivalent sample behavior are demonstrated.",
+    "outcome": "Eligible offline audio jobs can use qualified NVIDIA/AMD graphics compute or Apple Metal/MLX while recording, playback, shared CPU mixing and reversible narration remain dependable.",
+    "deps": [
+      "CC-41",
+      "CC-44",
+      "CC-52",
+      "CC-118",
+      "CC-119",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138",
+      "CC-143",
+      "CC-145",
+      "CC-145-sub-1"
+    ],
+    "checks": [
+      "Use existing streamed waveform bins, absolute peaks and RMS as the first concrete optional offload workload. Preserve source/sample offsets, finite-input rejection, peaks above unity, bin boundaries and output/cache identities.",
+      "Implement bounded reusable compute batches behind the existing audio analysis function using qualified wgpu compute for NVIDIA/AMD and Metal or optional MLX on Apple. Keep CPU processing for small workloads or devices whose total allocation/transfer/synchronization cost loses.",
+      "Preserve the existing f64 square-sum accuracy contract. Do not replace it with an unqualified lower-precision GPU reduction; retain that component on CPU unless its equivalent numeric behavior is established for the implemented operation.",
+      "After CC-118 is implemented, evaluate only its actual heavy offline cleanup operations for reuse through the same capability and reservation contract. Enable a concrete stage only when it has a matching CPU result, preserved algorithm-delay compensation and measurable whole-operation benefit; explicitly report retained CPU stages.",
+      "Keep CC-118's CPU RNNoise candidate and full bypass, editable settings and unmodified source samples. GPU array or shader availability alone cannot establish RNNoise, voice isolation or quality parity.",
+      "Schedule background audio work with the shared admission/cancellation/revision checks and bounded cache/buffer ownership. Release device resources on cancellation; retry eligible immutable jobs once on CPU without publishing stale or incomplete analysis.",
+      "Keep CPAL delivery and CC-138's shared CPU mix independent of GPU queues, model load and device synchronization. Expose preferred versus actual offline audio backend and a readable retained-CPU/fallback reason in Performance."
+    ],
+    "entrypoints": [
+      {
+        "file": "workers/creator-analysis/src/streams.rs",
+        "function": "audio"
+      },
+      {
+        "file": "crates/creator-audio/src/cc_118.rs",
+        "function": "enhance_narration"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_132.rs",
+        "function": "probe_stage_profile"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-media/src/cc_044.rs",
+        "function": "query_visible_timeline_tiles"
+      }
+    ],
+    "references": [
+      {
+        "title": "wgpu 0.19.4 compute and platform support",
+        "url": "https://docs.rs/wgpu/0.19.4/wgpu/",
+        "accessed": "2026-12-13",
+        "scope": "Cross-platform graphics/compute API and platform backend feature flags matching the repository Cargo.lock version."
+      },
+      {
+        "title": "wgpu 0.19.4 source API",
+        "url": "https://github.com/gfx-rs/wgpu/blob/v0.19.4/wgpu/src/lib.rs",
+        "accessed": "2026-12-13",
+        "scope": "ComputePipeline, Device::create_compute_pipeline, command buffers and Queue::submit; actual operation/device capability must still be qualified."
+      },
+      {
+        "title": "MLX-C 0.4.1 reductions",
+        "url": "https://ml-explore.github.io/mlx-c/build/html/ops.html",
+        "accessed": "2026-12-13",
+        "scope": "mlx_abs, mlx_max and mlx_sum are candidate array primitives; they do not establish identical RMS precision or an audio-cleanup implementation."
+      },
+      {
+        "title": "RNNoise official C API",
+        "url": "https://github.com/xiph/rnnoise/blob/main/include/rnnoise.h",
+        "accessed": "2026-12-13",
+        "scope": "rnnoise_get_frame_size, rnnoise_create/process_frame/destroy and explicit custom-model lifetimes support the required CPU candidate; no GPU adapter is promised by this API."
+      }
+    ],
+    "api_notes": [
+      "Current streams::audio performs a single bounded pass with f64 square accumulation and f32 output; an accelerator must preserve that numerical contract or leave the affected reduction on CPU.",
+      "Native wgpu hardware backend and optional MLX array reduction are alternatives qualified per operation, not reasons to require CUDA or ROCm for audio analysis on every supported GPU.",
+      "This task permits only the compute kernels/adapters and supporting stage-profile/worker wiring necessary for the named existing operations. It does not authorize a generic new audio engine or new AI effect."
+    ],
+    "scope_boundaries": [
+      "Real-time capture/playback callbacks and the shared sample-timed mix stay on the existing CPU/native path.",
+      "No unsupported RNNoise-GPU claim, new cleanup feature, source-sample mutation, installer or mandatory accelerator.",
+      "Never author tests or add test cases; no invented quality thresholds or performance claims."
+    ],
+    "validation": "Use existing audio/render checks and native runs with current audio fixtures. Compare peak/bin/sample identity and RMS against CPU, use existing CC-118 quiet/noisy level-matched bypass and delay checks for any enabled cleanup stage, and observe recording/playback while background analysis runs. If complete-cost benefit is absent, record the CPU decision without claiming acceleration.",
+    "evidence": "Retain exact input/operation/settings digests, GPU/runtime/worker identity, numerical comparisons, batch sizes, resident/transferred bytes, cold and warm timing samples, queue contention and actual audio-delivery observation. Distinguish kernel time from complete operation and preserve raw comparison data; planning provides no speedup evidence.",
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-017",
+      "CCP-018",
+      "CCP-020",
+      "CCP-021",
+      "CCP-029",
+      "CCP-040",
+      "CCP-045",
+      "CCP-046",
+      "CCP-050",
+      "CCP-051",
+      "CCP-B02"
+    ],
+    "prod": [
+      "PROD-01",
+      "PROD-02",
+      "PROD-03",
+      "PROD-04",
+      "PROD-06",
+      "PROD-11",
+      "PROD-16",
+      "PROD-20",
+      "PROD-28",
+      "PROD-34",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-05",
+      "FCP-17"
+    ],
+    "blocks": [
+      "CC-237",
+      "CC-254",
+      "CC-262",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-214-sub-1": {
+    "id": "CC-214-sub-1",
+    "title": "Integrate qualified NVIDIA AMD and Apple encoders into production MP4 delivery",
+    "anchor": "CC-214",
+    "ordinal": 1,
+    "what": "Add a separate hardware export route around the completed CPU-first delivery baseline, connecting qualified encoders to the shared immutable render/audio plan and existing delivery controls.",
+    "outcome": "A user can export the same selected H.264/AAC project through a qualified GPU media encoder or the CPU baseline without losing edits, timing, selected quality or explicit backend reporting.",
+    "deps": [
+      "CC-39",
+      "CC-41",
+      "CC-42",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-137",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-140",
+      "CC-140-sub-1",
+      "CC-213",
+      "CC-214"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-compute/src/cc_133.rs",
+        "function": "choose_stage_routes"
+      },
+      {
+        "file": "crates/creator-delivery/src/cc_213.rs",
+        "function": "estimate_delivery_variants"
+      },
+      {
+        "file": "crates/creator-media/src/cc_038.rs",
+        "function": "request_render_buffers"
+      }
+    ],
+    "checks": [
+      "Keep encode_cpu_mp4 a CPU-only, independently working baseline; explicitly add a separate hardware encoder adapter/dispatch extension in creator-delivery and connect it through existing render/delivery consumers.",
+      "Resolve requested output profile against qualified NVENC, AMD AMF/VAAPI or VideoToolbox encode capabilities independently of decode, compositor and scene/speech choices; honor CPU-only and Performance overrides.",
+      "Use original media and the same frozen scene/audio/caption interpretation as CPU. Preserve exact chosen dimensions/rational rate, VFR mapping, frame conversion, color/precision and selected quality policy.",
+      "Accept compatible device surfaces only when the full pipeline qualifies; support CPU-rendered input to a hardware encoder and safe transfers without pretending all stages run on GPU.",
+      "Encode/mux the same audio intent and preserve timestamps, synchronization, duration and complete required frame delivery. Produce a unique staged artifact and cancellation state for the downstream CC-221 validation/publication contract; never overwrite the last successful destination in the encoder.",
+      "On busy encoder, unsupported profile or device loss use the documented recoverable CPU route once, preserving requested result, or explain a specific nonrecoverable incompatibility. Show requested versus actual backend in estimates and job progress."
+    ],
+    "validation": "Reuse existing HD/UHD timing fixtures and independent timing_lab.py/ffprobe checks against staged app outputs; use only directly relevant existing checks, without writing new cases. Compare CPU/NVENC/AMD/VideoToolbox staged exports and device failure for the same project/profile. Final destination publication is verified under downstream CC-221. Existing creator-delivery/media/compute build checks are relevant; native availability remains required.",
+    "evidence": "Frozen project/source/fixture digests, binary/runtime/driver/encoder identity, exact invocation, requested/actual profile, decoded frame/timestamp/audio checks, target-player observation, cancellation/retry trace, raw throughput/memory and output digest.",
+    "api_notes": [
+      "The new ticket explicitly authorizes a separate encode_accelerated_mp4-style helper/adapter and narrowly scoped export dispatch wiring; its exact function name must be recorded in entrypoints.tsv when implementation creates it. Do not turn encode_cpu_mp4 into a hardware selector.",
+      "NVENC and AMD hardware encoders are video-only routes; AAC and shared audio processing remain the separately qualified audio path.",
+      "Query VideoToolbox actual hardware-session property; a successful API call or software-assisted session is not hardware evidence.",
+      "AMF/VAAPI options and encoder presets differ from libx264. Preserve the product's requested quality semantics; do not copy an unsupported option or use a lower profile silently.",
+      "CC-221 owns independent final validation, atomic destination replacement and publication UI. This task supplies the staged hardware artifact and failure metadata for that existing contract; CC-221 explicitly depends on this addition in the expanded graph."
+    ],
+    "references": [
+      {
+        "title": "AMD AMF FFmpeg hardware acceleration guide",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration",
+        "accessed": "2026-12-13",
+        "scope": "D3D11VA/native AMF decoding, AMF encoders, device selection and hardware-surface interoperability; exact binary availability must be probed."
+      },
+      {
+        "title": "libva core API",
+        "url": "https://intel.github.io/libva/group__api__core.html",
+        "accessed": "2026-12-13",
+        "scope": "vaQueryConfigProfiles, vaQueryConfigEntrypoints and vaGetConfigAttributes qualify each profile/entrypoint independently."
+      },
+      {
+        "title": "NVIDIA Video Codec SDK13.0 NVENC application note",
+        "url": "https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-application-note/index.html",
+        "accessed": "2026-12-13",
+        "scope": "NVENC is an independent media engine; codec/profile support varies by generation and must be qualified separately."
+      },
+      {
+        "title": "Apple hardware encoder session property",
+        "url": "https://developer.apple.com/documentation/videotoolbox/kvtcompressionpropertykey_usinghardwareacceleratedvideoencoder",
+        "accessed": "2026-12-13",
+        "scope": "Query the actual VideoToolbox session rather than equating API availability with hardware use."
+      },
+      {
+        "title": "FFmpeg advanced video options",
+        "url": "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options",
+        "accessed": "2026-12-13",
+        "scope": "Hardware device selection, output surfaces and distinction between compiled accelerators and runtime availability."
+      }
+    ],
+    "scope_boundaries": [
+      "Only existing H.264/AAC MP4 profiles; no new delivery formats, upload integration or codec licensing work.",
+      "No installer, packaging or new tests/test cases.",
+      "Completion of this task does not fabricate CC-215 or platform UAT acceptance."
+    ],
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-020",
+      "CCP-026",
+      "CCP-028",
+      "CCP-029",
+      "CCP-037",
+      "CCP-040",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B03",
+      "CCP-B07"
+    ],
+    "prod": [
+      "PROD-02",
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-27",
+      "PROD-28",
+      "PROD-34",
+      "PROD-38",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-05",
+      "FCP-12",
+      "FCP-16",
+      "FCP-17"
+    ],
+    "blocks": [
+      "CC-214-sub-2",
+      "CC-221",
+      "CC-236",
+      "CC-268",
+      "CC-268-sub-1",
+      "CC-276"
+    ]
+  },
+  "CC-214-sub-2": {
+    "id": "CC-214-sub-2",
+    "title": "Reuse qualified acceleration for existing proxies thumbnails and batched analysis",
+    "anchor": "CC-214",
+    "ordinal": 2,
+    "what": "Apply already-qualified media/graphics routes to existing derivative and visible-tile work, sharing source decode and bounded intermediate data where safe and beneficial.",
+    "outcome": "Background derivatives and visual analysis use available hardware when full-operation cost improves, while preserving visible-work priority, source indexes and recording/audio headroom.",
+    "deps": [
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-138-sub-1",
+      "CC-140-sub-1",
+      "CC-142",
+      "CC-142-sub-1",
+      "CC-144",
+      "CC-214",
+      "CC-214-sub-1"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-media/src/cc_043.rs",
+        "function": "build_indexed_proxy"
+      },
+      {
+        "file": "crates/creator-media/src/cc_044.rs",
+        "function": "query_visible_timeline_tiles"
+      },
+      {
+        "file": "crates/creator-compute/src/cc_134.rs",
+        "function": "reserve_realtime_capacity"
+      }
+    ],
+    "checks": [
+      "Use qualified decode/scaling/graphics/analysis routes for existing proxy and thumbnail operations; only use an encoder compatible with the existing derivative format/profile rather than changing proxy semantics to force GPU usage.",
+      "Share decoded/downscaled batches or cached intermediates only when source digest, revision, time/index, parameters, output format and device/runtime generation agree.",
+      "Preserve proxy source indexes and verified-range publication, thumbnail PTS/color and visible-tile revision checks; never publish unverified derivative ranges or stale results.",
+      "Admit bounded background batches under existing CPU/RAM/device budgets, prioritize visible requests and release offscreen/cancelled intermediates; protect recording, playback and audio callback headroom.",
+      "Measure complete derivative/thumbnail/analysis work including setup/copies/readback; Auto retains CPU for small or slower workloads, while reporting actual fallback and honoring explicit user policy.",
+      "Preserve current CPU waveform/min-max behavior unless an independently qualified audio operation provides equivalent results; GPU video work must not change the audio reference or trigger unrelated audio features."
+    ],
+    "validation": "Run only existing CC-43/44/142/144 checks and manual existing proxy/timeline/scene workflows with the same media and hardware routes. Reuse cancellation/verified-range/visible-tile scenarios already specified by original tickets. Existing creator-media and compute builds are relevant; no new tests/cases.",
+    "evidence": "Requested and actual route, identical source/revision/cache state, full-operation raw timings/sample counts, memory/headroom observations, resulting source index/PTS/tiles and stale/cancelled-publication evidence.",
+    "api_notes": [
+      "Hardware video encode capability does not guarantee support for current MJPEG/ProRes proxy formats. Accelerated decode/scaling with CPU derivative encoding is valid; do not change formats solely to label the proxy GPU-accelerated.",
+      "This ticket consumes existing qualified graphics/media/scene adapters. New kernels are allowed only for these already-defined operations and must preserve their CPU semantics and resource contracts.",
+      "No reuse of device buffers across incompatible devices or destroyed contexts; cache admission/invalidation belongs the shared foundation."
+    ],
+    "references": [
+      {
+        "title": "FFmpeg hardware frame API",
+        "url": "https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html",
+        "accessed": "2026-12-13",
+        "scope": "AVHWDeviceContext/AVHWFramesContext, transfer format negotiation, reference ownership and hardware/software frame copies; use APIs present in pinned build."
+      },
+      {
+        "title": "FFmpeg advanced video options",
+        "url": "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options",
+        "accessed": "2026-12-13",
+        "scope": "Hardware device selection, output surfaces and distinction between compiled accelerators and runtime availability."
+      },
+      {
+        "title": "wgpu 0.19.4 Adapter API",
+        "url": "https://docs.rs/wgpu/0.19.4/wgpu/struct.Adapter.html",
+        "accessed": "2026-12-13",
+        "scope": "Adapter identity, features, limits and texture-format capabilities; repository locks wgpu0.19.4, not the latest API version."
+      }
+    ],
+    "scope_boundaries": [
+      "No new proxy codec/product feature, universal audio offload, background service or speculative benchmark framework.",
+      "No new tests or test cases.",
+      "Recorded CC-43 completion does not excuse its original verified-range requirement; preserve and consult that contract."
+    ],
+    "ccp": [
+      "CCP-002",
+      "CCP-016",
+      "CCP-028",
+      "CCP-029",
+      "CCP-033",
+      "CCP-045",
+      "CCP-051",
+      "CCP-B03"
+    ],
+    "prod": [
+      "PROD-02",
+      "PROD-03",
+      "PROD-04",
+      "PROD-11",
+      "PROD-29",
+      "PROD-34",
+      "PROD-42",
+      "PROD-44"
+    ],
+    "fcp": [
+      "FCP-07",
+      "FCP-08"
+    ],
+    "blocks": [
+      "CC-237",
+      "CC-268",
+      "CC-268-sub-1"
+    ]
+  },
+  "CC-268-sub-1": {
+    "id": "CC-268-sub-1",
+    "title": "Extend the accelerator qualification gate to AMD and Apple M1 onward parity",
+    "anchor": "CC-268",
+    "ordinal": 1,
+    "what": "Extend the existing per-stage hardware qualification review to the additive AMD and cross-vendor integration tasks, retaining the original release and CPU requirements.",
+    "outcome": "The project reports precisely which native devices and operations were verified and refuses to treat missing AMD, Apple-generation or fallback evidence as complete parity.",
+    "deps": [
+      "CC-135-sub-1",
+      "CC-135-sub-2",
+      "CC-136-sub-1",
+      "CC-137-sub-1",
+      "CC-138-sub-1",
+      "CC-139-sub-1",
+      "CC-139-sub-2",
+      "CC-140-sub-1",
+      "CC-142-sub-1",
+      "CC-145-sub-1",
+      "CC-145-sub-2",
+      "CC-214-sub-1",
+      "CC-214-sub-2",
+      "CC-268"
+    ],
+    "entrypoints": [
+      {
+        "file": "crates/creator-quality/src/cc_268.rs",
+        "function": "review_accelerator_matrix"
+      }
+    ],
+    "checks": [
+      "Extend the existing stage/device evidence matrix to qualified Windows/Linux AMD, Windows/Linux NVIDIA and Apple silicon M1 onward, with CPU baseline results on all supported OSs and exact model/OS/runtime/driver identifiers.",
+      "Keep video decode, encode, graphics/composition, scene analysis, speech and any admitted heavy audio operation separate. GPU UI rendering, CUDA/HIP presence and MLX availability cannot stand in for another stage.",
+      "For the same candidate and project/profile, review CPU-only, Auto and explicit Performance choices, no-accelerator startup, incompatible profile/model, cancellation and backend/device failure observations using existing checks and manual qualification.",
+      "Require recorded actual backend, correctness and full-operation transfer/warm-up/memory costs for each claimed supported route; keep untested tuples unqualified rather than promising every M-series model or Radeon architecture behaves identically.",
+      "Verify that background acceleration respects resource budgets and does not alter required recording/playback/audio delivery, committed edits or selected export quality; preserve the existing one-retry recovery contract.",
+      "Retain the original CC-268 prerequisites and release evidence requirements. Local source builds and developer human UAT can supply implementation evidence now, while deferred package/release qualification and human sign-off remain explicitly outstanding."
+    ],
+    "validation": "Run existing stage-specific checks and manual native qualification already required by parent tickets against the same identifiable candidate. No new tests/test cases or installer work. Reuse the original matrix's missing-evidence/failure review behavior; do not fabricate native observations.",
+    "evidence": "Candidate/revision digest, source/project/profile artifacts, native OS/GPU/CPU/RAM/runtime manifests, exact commands, observed backend and failure traces, comparable raw measurements, reviewer and separately recorded human acceptance. Missing native environments remain open.",
+    "api_notes": [
+      "M1 onward is capability-based hardware selection, not a hardcoded marketing-name whitelist or claim of all codec features on every chip. MLX remains optional and independently version-qualified.",
+      "ROCm compute compatibility, graphics support and dedicated codec support are independent. Record the actually verified AMD route rather than flattening all into a single Supported GPU flag.",
+      "This additive review must be consumed by any final completion/release calculation alongside original CC-268; a parent original pass must not hide an open additive gate."
+    ],
+    "references": [
+      {
+        "title": "AMD AMF FFmpeg hardware acceleration guide",
+        "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration",
+        "accessed": "2026-12-13",
+        "scope": "D3D11VA/native AMF decoding, AMF encoders, device selection and hardware-surface interoperability; exact binary availability must be probed."
+      },
+      {
+        "title": "ROCm Core SDK release notes",
+        "url": "https://rocm.docs.amd.com/en/latest/about/release-notes.html",
+        "accessed": "2026-12-13",
+        "scope": "Observed SDK10.2/rocDecode1.12 notes add initial Windows vaon12 decoding; pin coherent component/runtime/driver tuple."
+      },
+      {
+        "title": "NVIDIA Video Codec SDK13.0 NVENC application note",
+        "url": "https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/nvenc-application-note/index.html",
+        "accessed": "2026-12-13",
+        "scope": "NVENC is an independent media engine; codec/profile support varies by generation and must be qualified separately."
+      },
+      {
+        "title": "wgpu 0.19.4 Adapter API",
+        "url": "https://docs.rs/wgpu/0.19.4/wgpu/struct.Adapter.html",
+        "accessed": "2026-12-13",
+        "scope": "Adapter identity, features, limits and texture-format capabilities; repository locks wgpu0.19.4, not the latest API version."
+      },
+      {
+        "title": "Apple hardware encoder session property",
+        "url": "https://developer.apple.com/documentation/videotoolbox/kvtcompressionpropertykey_usinghardwareacceleratedvideoencoder",
+        "accessed": "2026-12-13",
+        "scope": "Query the actual VideoToolbox session rather than equating API availability with hardware use."
+      }
+    ],
+    "scope_boundaries": [
+      "No installer construction or expansion of original release requirements.",
+      "No synthetic evidence, new acceptance thresholds, new tests or test cases.",
+      "No human UAT credit without recorded human acceptance."
+    ],
+    "ccp": [
+      "CCP-016",
+      "CCP-017"
+    ],
+    "prod": [
+      "PROD-34"
+    ],
+    "fcp": [],
+    "blocks": [
+      "CC-279"
+    ]
+  }
+}

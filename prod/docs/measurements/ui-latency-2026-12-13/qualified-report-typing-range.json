@@ -1,0 +1,6 @@
+{
+  "start_line": 1303,
+  "end_line": 4843,
+  "actions": "Title and description typing; 35ms between key events; no submission",
+  "display": "Xvfb :97; CPU software renderer; 1536x1152 client"
+}

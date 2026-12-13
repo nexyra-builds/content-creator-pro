@@ -1,0 +1,201 @@
+542876 1797153136.166499 execve("./target/preview/creator-desktop", ["./target/preview/creator-desktop"], 0x7ffdb9bdb088 /* 85 vars */) = 0 <0.000137>
+542919 1797153136.334825 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-analysis", ["/home/linux/Desktop/nexyra/conte"..., "--calibrate", "{\"cpu_percent\":80,\"ram_percent\":"...], 0x7d17e8002bf0 /* 89 vars */) = 0 <0.000296>
+542920 1797153138.075365 +++ exited with 0 +++
+542934 1797153138.091575 +++ exited with 0 +++
+542936 1797153138.092051 +++ exited with 0 +++
+542935 1797153138.143061 +++ exited with 0 +++
+542940 1797153138.147239 +++ exited with 0 +++
+542942 1797153138.147252 +++ exited with 0 +++
+542941 1797153138.147359 +++ exited with 0 +++
+542939 1797153138.147362 +++ exited with 0 +++
+542938 1797153138.147364 +++ exited with 0 +++
+542937 1797153138.147366 +++ exited with 0 +++
+542921 1797153138.147368 +++ exited with 0 +++
+542943 1797153138.197303 +++ exited with 0 +++
+542919 1797153138.197320 +++ exited with 0 +++
+542910 1797153138.197329 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=542919, si_uid=1000, si_status=0, si_utime=16 /* 0.16 s */, si_stime=126 /* 1.26 s */} ---
+542912 1797153146.236200 +++ exited with 0 +++
+542913 1797153146.236302 +++ exited with 0 +++
+542911 1797153146.238066 +++ exited with 0 +++
+542910 1797153148.203963 +++ exited with 0 +++
+543354 1797153148.316184 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-analysis", ["/home/linux/Desktop/nexyra/conte"..., "--calibrate", "{\"cpu_percent\":80,\"ram_percent\":"...], 0x7d17e8004420 /* 89 vars */) = 0 <0.000158>
+543355 1797153148.379443 +++ exited with 0 +++
+543362 1797153148.379950 +++ exited with 0 +++
+543361 1797153148.379954 +++ exited with 0 +++
+543360 1797153148.379956 +++ exited with 0 +++
+543359 1797153148.379959 +++ exited with 0 +++
+543358 1797153148.379961 +++ exited with 0 +++
+543357 1797153148.379963 +++ exited with 0 +++
+543356 1797153148.379965 +++ exited with 0 +++
+543354 1797153148.379970 +++ exited with 0 +++
+543353 1797153148.379985 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=543354, si_uid=1000, si_status=0, si_utime=7 /* 0.07 s */, si_stime=2 /* 0.02 s */} ---
+543353 1797153158.381059 +++ exited with 0 +++
+543810 1797153164.923050 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/.tmpu2YuvB", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/performance.json") = 0 <0.000038>
+543810 1797153180.057716 +++ exited with 0 +++
+545988 1797153183.100761 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-render", ["/home/linux/Desktop/nexyra/conte"..., "--probe", "/home/linux/Desktop/nexyra/conte"...], 0x7ffd0d52e528 /* 85 vars */) = 0 <0.000683>
+545990 1797153183.105500 execve("/usr/bin/ffprobe", ["/usr/bin/ffprobe", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-show_entries", "format=format_name,duration:stre"..., "-of", "json", "fd:"], 0x630743227dd0 /* 90 vars */) = 0 <0.000187>
+545990 1797153183.159858 +++ exited with 0 +++
+545988 1797153183.159903 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=545990, si_uid=1000, si_status=0, si_utime=1 /* 0.01 s */, si_stime=2 /* 0.02 s */} ---
+545991 1797153183.159934 +++ exited with 0 +++
+545992 1797153183.161237 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-nostdin", "-xerror", "-filter_threads", "1", "-max_pixels", "33554432", "-i", "fd:", "-map", "0:V:0?", "-map", "0:a:0?", "-t", "0.05", "-threads", "1", "-f", "null", ...], 0x63074322be50 /* 90 vars */) = 0 <0.000241>
+546004 1797153183.216210 +++ exited with 0 +++
+546002 1797153183.216268 +++ exited with 0 +++
+546006 1797153183.220967 +++ exited with 0 +++
+546003 1797153183.223452 +++ exited with 0 +++
+546001 1797153183.223531 +++ exited with 0 +++
+546008 1797153183.223714 +++ exited with 0 +++
+546005 1797153183.224077 +++ exited with 0 +++
+546007 1797153183.224086 +++ exited with 0 +++
+545992 1797153183.225646 +++ exited with 0 +++
+545993 1797153183.225669 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=545992, si_uid=1000, si_status=0, si_utime=2 /* 0.02 s */, si_stime=1 /* 0.01 s */} ---
+545993 1797153183.225788 +++ exited with 0 +++
+545988 1797153183.226345 +++ exited with 0 +++
+545987 1797153183.226354 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=545988, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+545989 1797153183.226428 +++ exited with 0 +++
+546009 1797153183.229880 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-analysis", ["/home/linux/Desktop/nexyra/conte"..., "--stream", "{\"cpu_percent\":80,\"ram_percent\":"..., "/home/linux/Desktop/nexyra/conte"..., "9000", "1920", "1080"], 0x7d17e8005430 /* 89 vars */) = 0 <0.000227>
+546012 1797153183.232745 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-render", ["/home/linux/Desktop/nexyra/conte"..., "--probe", "/home/linux/Desktop/nexyra/conte"...], 0x7ffef6f5c408 /* 89 vars */) = 0 <0.000186>
+546014 1797153183.234471 execve("/usr/bin/ffprobe", ["/usr/bin/ffprobe", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-show_entries", "format=format_name,duration:stre"..., "-of", "json", "fd:"], 0x602f40b05df0 /* 92 vars */) = 0 <0.000148>
+546014 1797153183.286383 +++ exited with 0 +++
+546012 1797153183.286416 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546014, si_uid=1000, si_status=0, si_utime=1 /* 0.01 s */, si_stime=1 /* 0.01 s */} ---
+546015 1797153183.286443 +++ exited with 0 +++
+546016 1797153183.287904 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-nostdin", "-xerror", "-filter_threads", "1", "-max_pixels", "33554432", "-i", "fd:", "-map", "0:V:0?", "-map", "0:a:0?", "-t", "0.05", "-threads", "1", "-f", "null", ...], 0x602f40b05df0 /* 92 vars */) = 0 <0.000310>
+546021 1797153183.337987 +++ exited with 0 +++
+546019 1797153183.338116 +++ exited with 0 +++
+546023 1797153183.343099 +++ exited with 0 +++
+546020 1797153183.344999 +++ exited with 0 +++
+546018 1797153183.345053 +++ exited with 0 +++
+546025 1797153183.345117 +++ exited with 0 +++
+546024 1797153183.345223 +++ exited with 0 +++
+546022 1797153183.345415 +++ exited with 0 +++
+546016 1797153183.346870 +++ exited with 0 +++
+546017 1797153183.346893 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546016, si_uid=1000, si_status=0, si_utime=2 /* 0.02 s */, si_stime=2 /* 0.02 s */} ---
+546017 1797153183.347028 +++ exited with 0 +++
+546012 1797153183.347264 +++ exited with 0 +++
+546009 1797153183.347274 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546012, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+546013 1797153183.347353 +++ exited with 0 +++
+546027 1797153183.347986 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "error", "-xerror", "-filter_threads", "1", "-filter_complex_threads", "1", "-protocol_whitelist", "fd", "-threads", "1", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-vn", "-i", "fd:", "-sn", "-dn", "-threads", "1", "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", ...], 0x78e41c004d20 /* 92 vars */) = 0 <0.000331>
+546036 1797153183.410546 +++ exited with 0 +++
+546035 1797153183.410749 +++ exited with 0 +++
+546034 1797153183.411032 +++ exited with 0 +++
+546033 1797153183.411179 +++ exited with 0 +++
+546037 1797153183.411305 +++ exited with 0 +++
+546027 1797153183.412232 +++ exited with 0 +++
+546009 1797153183.412249 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546027, si_uid=1000, si_status=0, si_utime=2 /* 0.02 s */, si_stime=2 /* 0.02 s */} ---
+546028 1797153183.412445 +++ exited with 0 +++
+546026 1797153183.412539 +++ exited with 0 +++
+546041 1797153183.519444 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "error", "-xerror", "-filter_threads", "1", "-filter_complex_threads", "1", "-protocol_whitelist", "fd", "-threads", "5", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-max_pixels:v", "2490368", "-an", "-i", "fd:", "-sn", "-dn", "-threads", "1", "-map", "0:V:0", "-an", "-vf", "fps=4:round=up,scale=320:180:fla"..., "-c:v", ...], 0x5d109ad33b70 /* 92 vars */) = 0 <0.000278>
+546051 1797153183.740082 +++ exited with 0 +++
+546050 1797153183.744925 +++ exited with 0 +++
+546049 1797153183.744961 +++ exited with 0 +++
+546048 1797153183.745005 +++ exited with 0 +++
+546052 1797153183.745011 +++ exited with 0 +++
+546043 1797153183.745235 +++ exited with 0 +++
+546044 1797153183.745382 +++ exited with 0 +++
+546045 1797153183.745520 +++ exited with 0 +++
+546046 1797153183.745660 +++ exited with 0 +++
+546047 1797153183.745797 +++ exited with 0 +++
+546041 1797153183.753682 +++ exited with 0 +++
+546009 1797153183.753706 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546041, si_uid=1000, si_status=0, si_utime=57 /* 0.57 s */, si_stime=9 /* 0.09 s */} ---
+546042 1797153183.754844 +++ exited with 0 +++
+546056 1797153183.754946 +++ exited with 0 +++
+546010 1797153183.756539 +++ exited with 0 +++
+546038 1797153183.772117 +++ exited with 0 +++
+546040 1797153183.772613 +++ exited with 0 +++
+546039 1797153183.826275 +++ exited with 0 +++
+546054 1797153183.832588 +++ exited with 0 +++
+546053 1797153183.832635 +++ exited with 0 +++
+546029 1797153183.832640 +++ exited with 0 +++
+546011 1797153183.832644 +++ exited with 0 +++
+546055 1797153183.890586 +++ exited with 0 +++
+546009 1797153183.890623 +++ exited with 0 +++
+545987 1797153183.890644 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=546009, si_uid=1000, si_status=0, si_utime=4 /* 0.04 s */, si_stime=23 /* 0.23 s */} ---
+545987 1797153184.014069 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/.cc-32-bl0Eoz/.tmp30EhaJ", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/project.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000019>
+545987 1797153184.021202 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/.cc-32-bl0Eoz/.tmpaidVnB", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/project.ccp", RENAME_NOREPLACE) = 0 <0.000015>
+545987 1797153184.113840 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/.cc-32-e5DpuE/.tmpBFBJQp", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/project.sqlite.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000013>
+545987 1797153184.121032 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/.cc-32-e5DpuE/.tmprZHdqe", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/project.sqlite", RENAME_NOREPLACE) = 0 <0.000012>
+545987 1797153184.243192 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/.cc-32-fFLG8r/.tmpOgz1X9", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/verified.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000029>
+545987 1797153184.251983 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/.cc-36-gwtpFv/project.sqlite.r0.snapshot", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/project.ccpro", RENAME_NOREPLACE) = 0 <0.000023>
+545987 1797153184.262412 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-paWtBH/project.ccpro", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/Untitled project.ccpro", RENAME_NOREPLACE) = 0 <0.000013>
+545987 1797153184.276270 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/.tmpRiNWKB", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/recovery.json") = 0 <0.000023>
+546066 1797153184.337774 +++ exited with 0 +++
+545987 1797153194.375317 +++ exited with 0 +++
+546609 1797153202.822770 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/.cc-32-c1kJ72/.tmpeFsLtO", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/project.sqlite.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000020>
+546609 1797153202.829853 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/.cc-32-c1kJ72/.tmpwEwnZS", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/project.sqlite", RENAME_NOREPLACE) = 0 <0.000016>
+546609 1797153202.945969 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/.cc-32-CTvepm/.tmpjEDjTm", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/verified.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000013>
+546609 1797153202.955003 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/.cc-36-lHowTt/project.sqlite.r0.snapshot", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/project.ccpro", RENAME_NOREPLACE) = 0 <0.000013>
+546609 1797153202.964949 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/.ccpro-save-ewZdOB/project.ccpro", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/projects/project-YTqb36/Untitled project.ccpro") = 0 <0.000034>
+546609 1797153202.979353 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/.tmpk4KC0N", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/recovery.json") = 0 <0.000021>
+546609 1797153212.987652 +++ exited with 0 +++
+548338 1797153242.437258 +++ exited with 0 +++
+548671 1797153246.611139 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/.cc-32-0DFL03/.tmpLyNfl6", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/project.sqlite.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000015>
+548671 1797153246.618412 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/.cc-32-0DFL03/.tmpWCZ0Cy", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/project.sqlite", RENAME_NOREPLACE) = 0 <0.000010>
+548671 1797153246.741292 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/.cc-32-6sr4sC/.tmpMkOhol", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/verified.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000018>
+548671 1797153246.751114 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/.cc-36-5sMR2a/project.sqlite.r0.snapshot", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/project.ccpro", RENAME_NOREPLACE) = 0 <0.000019>
+548671 1797153246.762322 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/.ccpro-save-8yBL4O/project.ccpro", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/Export-Profile.ccpro", RENAME_NOREPLACE) = 0 <0.000017>
+548671 1797153246.776502 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/.tmp83zoBv", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-workspaces/ccpro-workspace-Axfq5M/recovery.json") = 0 <0.000024>
+548671 1797153256.784689 +++ exited with 0 +++
+550102 1797153298.545454 execve("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/preview/creator-render", ["/home/linux/Desktop/nexyra/conte"..., "--probe", "/home/linux/Desktop/nexyra/conte"...], 0x7ffd0d52e528 /* 85 vars */) = 0 <0.000521>
+550104 1797153298.547762 execve("/usr/bin/ffprobe", ["/usr/bin/ffprobe", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-show_entries", "format=format_name,duration:stre"..., "-of", "json", "fd:"], 0x5f9018d89dd0 /* 90 vars */) = 0 <0.000241>
+550105 1797153298.601128 +++ exited with 0 +++
+550104 1797153298.601150 +++ exited with 0 +++
+550102 1797153298.601160 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=550104, si_uid=1000, si_status=0, si_utime=1 /* 0.01 s */, si_stime=2 /* 0.02 s */} ---
+550106 1797153298.602640 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-nostdin", "-xerror", "-filter_threads", "1", "-max_pixels", "33554432", "-i", "fd:", "-map", "0:V:0?", "-map", "0:a:0?", "-t", "0.05", "-threads", "1", "-f", "null", ...], 0x5f9018d8de50 /* 90 vars */) = 0 <0.000672>
+550111 1797153298.653308 +++ exited with 0 +++
+550109 1797153298.653377 +++ exited with 0 +++
+550113 1797153298.658273 +++ exited with 0 +++
+550110 1797153298.660304 +++ exited with 0 +++
+550108 1797153298.660342 +++ exited with 0 +++
+550115 1797153298.660390 +++ exited with 0 +++
+550112 1797153298.660721 +++ exited with 0 +++
+550114 1797153298.660769 +++ exited with 0 +++
+550106 1797153298.662170 +++ exited with 0 +++
+550107 1797153298.662203 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=550106, si_uid=1000, si_status=0, si_utime=2 /* 0.02 s */, si_stime=2 /* 0.02 s */} ---
+550107 1797153298.662317 +++ exited with 0 +++
+550102 1797153298.662581 +++ exited with 0 +++
+550103 1797153298.662603 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=550102, si_uid=1000, si_status=0, si_utime=0, si_stime=0} ---
+550103 1797153298.662710 +++ exited with 0 +++
+550101 1797153308.663577 +++ exited with 0 +++
+552872 1797153436.294269 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.state-CYds5C/.cc-32-Pp78Vl/.tmpnctTMe", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.state-CYds5C/state.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000016>
+552872 1797153436.301753 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.state-CYds5C/.cc-32-Pp78Vl/.tmpRFS4Me", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.state-CYds5C/state.ccp", RENAME_NOREPLACE) = 0 <0.000009>
+552872 1797153436.398137 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/.cc-32-3M4DA6/.tmp1czKZ7", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/project.sqlite.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000038>
+552872 1797153436.405939 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/.cc-32-3M4DA6/.tmp4FUG2v", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/project.sqlite", RENAME_NOREPLACE) = 0 <0.000012>
+552872 1797153436.520672 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/.cc-32-8jKrT7/.tmpp3T8Hs", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/verified.ccp.r0.snapshot", RENAME_NOREPLACE) = 0 <0.000017>
+552872 1797153436.529353 renameat2(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.cc-36-1T9l6F/project.sqlite.r0.snapshot", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/project.ccpro", RENAME_NOREPLACE) = 0 <0.000012>
+552872 1797153436.545344 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/.tmp4dwrg6", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd/version.json") = 0 <0.000011>
+552872 1797153436.561914 rename("/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.pending-version-gz61Cd", "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/v1.0.1") = 0 <0.000011>
+552872 1797153436.576132 renameat(AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/.tmpbXrQf8", AT_FDCWD, "/home/linux/Desktop/nexyra/content-creator-pro/prod/target/export-profile/fresh-config/nexyra/content-creator-pro/project-history/195640457320142081886117880275852814731/counter.json") = 0 <0.000013>
+552872 1797153446.585760 +++ exited with 0 +++
+542890 1797153468.250311 +++ exited with 0 +++
+542888 1797153468.250342 +++ exited with 0 +++
+542886 1797153468.250513 +++ exited with 0 +++
+542882 1797153468.250522 +++ exited with 0 +++
+542883 1797153468.250555 +++ exited with 0 +++
+542891 1797153468.250577 +++ exited with 0 +++
+542881 1797153468.250586 +++ exited with 0 +++
+542892 1797153468.250606 +++ exited with 0 +++
+542885 1797153468.250612 +++ exited with 0 +++
+542877 1797153468.250620 +++ exited with 0 +++
+542878 1797153468.250702 +++ exited with 0 +++
+542880 1797153468.250745 +++ exited with 0 +++
+542884 1797153468.250755 +++ exited with 0 +++
+542889 1797153468.250868 +++ exited with 0 +++
+542879 1797153468.250876 +++ exited with 0 +++
+542887 1797153468.251007 +++ exited with 0 +++
+542909 1797153468.252805 +++ exited with 0 +++
+542908 1797153468.252848 +++ exited with 0 +++
+542906 1797153468.252861 +++ exited with 0 +++
+542905 1797153468.252872 +++ exited with 0 +++
+542904 1797153468.252884 +++ exited with 0 +++
+542903 1797153468.252896 +++ exited with 0 +++
+542902 1797153468.252907 +++ exited with 0 +++
+542901 1797153468.252919 +++ exited with 0 +++
+542900 1797153468.252930 +++ exited with 0 +++
+542899 1797153468.252942 +++ exited with 0 +++
+542898 1797153468.252953 +++ exited with 0 +++
+542897 1797153468.252964 +++ exited with 0 +++
+542896 1797153468.252976 +++ exited with 0 +++
+542895 1797153468.252996 +++ exited with 0 +++
+542894 1797153468.253013 +++ exited with 0 +++
+542893 1797153468.253029 +++ exited with 0 +++
+542907 1797153468.256542 +++ exited with 0 +++
+542876 1797153468.256548 +++ exited with 0 +++

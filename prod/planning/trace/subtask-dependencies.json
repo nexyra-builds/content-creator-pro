@@ -1,0 +1,114 @@
+[
+  {
+    "prerequisite": "CC-214-sub-1",
+    "blocked": "CC-221"
+  },
+  {
+    "prerequisite": "CC-138-sub-1",
+    "blocked": "CC-235"
+  },
+  {
+    "prerequisite": "CC-138-sub-1",
+    "blocked": "CC-236"
+  },
+  {
+    "prerequisite": "CC-140-sub-1",
+    "blocked": "CC-236"
+  },
+  {
+    "prerequisite": "CC-214-sub-1",
+    "blocked": "CC-236"
+  },
+  {
+    "prerequisite": "CC-145-sub-2",
+    "blocked": "CC-237"
+  },
+  {
+    "prerequisite": "CC-214-sub-2",
+    "blocked": "CC-237"
+  },
+  {
+    "prerequisite": "CC-139-sub-1",
+    "blocked": "CC-250"
+  },
+  {
+    "prerequisite": "CC-139-sub-2",
+    "blocked": "CC-250"
+  },
+  {
+    "prerequisite": "CC-145-sub-1",
+    "blocked": "CC-250"
+  },
+  {
+    "prerequisite": "CC-145-sub-2",
+    "blocked": "CC-254"
+  },
+  {
+    "prerequisite": "CC-145-sub-2",
+    "blocked": "CC-262"
+  },
+  {
+    "prerequisite": "CC-142-sub-1",
+    "blocked": "CC-263"
+  },
+  {
+    "prerequisite": "CC-135-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-135-sub-2",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-136-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-137-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-138-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-139-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-139-sub-2",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-140-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-142-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-145-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-145-sub-2",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-214-sub-1",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-214-sub-2",
+    "blocked": "CC-268"
+  },
+  {
+    "prerequisite": "CC-214-sub-1",
+    "blocked": "CC-276"
+  },
+  {
+    "prerequisite": "CC-268-sub-1",
+    "blocked": "CC-279"
+  }
+]

@@ -1,0 +1,29 @@
+CC-08 / CC-47 native startup observation — 2026-12-13
+Host: Linux Wayland, native desktop, tiny-skia software renderer.
+Build: cargo build --locked --offline --workspace --profile preview
+Invocation from prod:
+timeout --signal=TERM 12s env WAYLAND_DEBUG=client ./target/preview/creator-desktop > /tmp/cc-native-startup.log 2>&1
+
+Exit: 124 from the deliberate timeout; no panic/error marker observed.
+This is a bounded startup observation, not a completed human UAT session.
+No issue was submitted and no project was opened.
+
+The separate Iced compositor bootstrap toplevel is excluded below.
+Application surface: wl_surface#55 / xdg_surface#56 / xdg_toplevel#57.
+The fullscreen request precedes the first application configure and first attached buffer.
+Initial logical geometry: 2560x1440. First buffer: 3840x2160 at display scale.
+No smaller application configure occurs in the captured run.
+
+Selected unmodified protocol lines, with original log line numbers:
+262: [3960544.597]  -> xdg_wm_base#14.get_xdg_surface(new id xdg_surface#56, wl_surface#55)
+263: [3960544.602]  -> xdg_surface#56.get_toplevel(new id xdg_toplevel#57)
+274: [3960544.644]  -> xdg_toplevel#57.set_fullscreen(nil)
+287: [3960550.431] xdg_toplevel#57.configure(2560, 1440, array[4])
+290: [3960550.447]  -> xdg_surface#56.ack_configure(1271)
+311: [3960563.860]  -> xdg_surface#56.set_window_geometry(0, 0, 2560, 1440)
+389: [3960665.005]  -> wl_shm_pool#78.create_buffer(new id wl_buffer#79, 0, 3840, 2160, 15360, 1)
+409: [3960744.854]  -> wl_surface#55.attach(wl_buffer#79, 0, 0)
+446: [3960824.406] xdg_toplevel#57.configure(2560, 1440, array[8])
+449: [3960824.439]  -> xdg_surface#56.ack_configure(1273)
+
+No before/after latency benchmark or universal platform presentation guarantee is claimed.

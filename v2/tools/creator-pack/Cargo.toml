@@ -1,9 +1,0 @@
-# CC-11 / CC-12 / CC-13 — development packaging only.
-[package]
-name = "creator-pack"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-authors.workspace = true
-publish = false
-description = "Content Creator Pro by Nexyra — development package staging"

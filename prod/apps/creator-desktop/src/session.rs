@@ -1,0 +1,1723 @@
+//! CC-08, CC-30, CC-32, CC-33, CC-36, CC-50, CC-84. Project packets and live stores.
+//! Legacy stored paths never authorize reads; packet assets are validated before use.
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::Arc};
+mod history;
+pub use history::Version;
+
+/// CC-45. The UI hands off a constant-time immutable snapshot on Save.
+/// Serialization and storage stay on the blocking executor.
+type Assets = Arc<Vec<Asset>>;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Asset {
+    pub path: PathBuf,
+    /// CC-30 / CC-36 / CC-84. Display text never supplies an I/O path or grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    pub format: String,
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub streams: Vec<creator_probe::StreamInfo>,
+    #[serde(skip)]
+    pub inspected: bool,
+    /// CC-33. Identity of the explicitly inspected bytes, never read from a list.
+    #[serde(skip)]
+    pub identity: Option<([u8; 32], u64)>,
+    /// CC-35. Preserve the source ID independently of its current path.
+    #[serde(skip)]
+    pub source_id: Option<[u8; 32]>,
+    #[serde(skip)]
+    pub sampled_sha256: Option<[u8; 32]>,
+    /// CC-35. A stat result is status information, never a read grant.
+    #[serde(skip)]
+    pub unavailable: Option<&'static str>,
+}
+impl Asset {
+    pub fn name(&self) -> String {
+        self.display_name.as_deref().map(std::borrow::Cow::Borrowed)
+            .unwrap_or_else(|| self.path.file_name().unwrap_or_default().to_string_lossy())
+            .chars()
+            .filter(|v| !v.is_control())
+            .collect()
+    }
+}
+#[derive(Debug, Clone, Default)]
+pub struct Session {
+    /// CC-32. The writable local store; never point writers at a packet.
+    pub file: Option<PathBuf>,
+    /// CC-36 / CC-50. Public document name, independent of its local working store.
+    pub document: Option<PathBuf>,
+    /// CC-36. Bind replacement to the exact packet last opened or published.
+    pub packet_identity: Option<([u8; 32], u64)>,
+    /// CC-32 / CC-36. Every worker retains the files and their recovery lease.
+    pub workspace: Option<Arc<Workspace>>,
+    /// CC-32 / CC-36 / CC-50. Independently recoverable historical packets.
+    pub versions: Arc<Vec<Version>>,
+    pub active_version: Option<u64>,
+    /// CC-32 / CC-36. Validated authored-document digest -> portable digest.
+    /// This cache owns no paths or read grants and never keys by revision alone.
+    pub history_fingerprint: Option<([u8; 32], [u8; 32])>,
+    /// CC-32 / CC-36. Keep an explicitly opened retained version immutable.
+    pub history_access: Option<Arc<std::fs::File>>,
+    /// CC-32 / CC-33. Only the current project and revision can accept edits.
+    pub project: Option<(u128, u64)>,
+    pub maintenance_pending: bool,
+    /// CC-34. A one-time reopening status, never a grant to read media.
+    pub job_notice: Option<&'static str>,
+    /// CC-50. Open never inherits permission from a different project.
+    pub approved: Arc<std::collections::BTreeMap<PathBuf, ([u8; 32], u64)>>,
+    pub items: Assets,
+    pub selected: Option<usize>,
+    pub dirty: bool,
+}
+
+/// CC-32.02–06 / CC-36.05. A private working directory is recoverable only
+/// after its owning process exits. The final live worker performs cleanup.
+#[derive(Debug)]
+pub struct Workspace {
+    directory: PathBuf,
+    _lease: std::fs::File,
+    cleanup: std::sync::atomic::AtomicBool,
+}
+impl Workspace {
+    pub fn path(&self) -> &std::path::Path {
+        &self.directory
+    }
+    /// CC-32 / CC-50. Only the accepted UI result may own recovery cleanup.
+    pub fn accept(&self) {
+        self.cleanup.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        // Retain the lease through deletion so another app cannot recover a
+        // directory while its last asynchronous worker is releasing it.
+        if self.cleanup.load(std::sync::atomic::Ordering::Acquire) {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Recovery {
+    schema: u8,
+    document: PathBuf,
+    sha256: [u8; 32],
+    bytes: u64,
+    project: String,
+    #[serde(default)]
+    restored_revision: Option<u64>,
+    #[serde(default)]
+    active_version: Option<u64>,
+}
+#[derive(Serialize, Deserialize)]
+struct List {
+    schema: String,
+    items: Assets,
+}
+const FORMAT: &str = "nexyra/ccp-media-list/1";
+
+/// CC-35. Detached, revision-bound candidate rows shown before any reassignment.
+#[derive(Clone, Debug)]
+pub struct RelinkFile {
+    pub path: PathBuf,
+    pub sha256: [u8; 32],
+    pub bytes: u64,
+    pub sampled_sha256: [u8; 32],
+    pub metadata: Option<(String, u64, u32, u32)>,
+    pub verified: bool,
+}
+#[derive(Clone, Debug)]
+pub struct RelinkSource {
+    pub id: [u8; 32],
+    pub original: PathBuf,
+    pub state: &'static str,
+    pub candidates: Vec<RelinkFile>,
+    pub selected: Option<usize>,
+    pub notices: Vec<String>,
+}
+#[derive(Clone, Debug)]
+pub struct RelinkPreview {
+    pub project: (u128, u64),
+    pub sources: Vec<RelinkSource>,
+}
+/// CC-36. Retain only the explicit portable-open inputs while dependencies
+/// are resolved. The current editor session remains separate and untouched.
+#[derive(Clone, Debug)]
+pub struct PortableReview {
+    pub bundle: (PathBuf, [u8; 32], u64),
+    pub destination: PathBuf,
+    pub originals: Vec<(PathBuf, [u8; 32], u64)>,
+    pub issues: Vec<String>,
+}
+#[derive(Clone, Debug)]
+pub enum Change {
+    Imported(Asset),
+    Reopened(Session),
+    Saved(Session),
+    History(Session),
+    Restored(Session),
+    Edited(Session, &'static str),
+    RelinkPreview(Arc<RelinkPreview>),
+    PortableCreated(PathBuf, bool),
+    PortableNeeds(Arc<PortableReview>),
+    DependencyIssues(Arc<Vec<String>>),
+    Cancelled,
+}
+pub type Reply = Result<Change, String>;
+
+/// CC-08, CC-84. Local permission comes from the picker or an explicit drop.
+/// Probe in a separate process, then commit in one update only on success.
+pub fn inspect(path: PathBuf) -> Reply {
+    let info = creator_probe::inspect(&path)?;
+    Ok(Change::Imported(Asset {
+        display_name: path.file_name().map(|name| name.to_string_lossy()
+            .chars().filter(|ch| !ch.is_control()).collect::<String>())
+            .filter(|name| !name.is_empty()),
+        path,
+        format: info.format,
+        duration_ms: info.duration_ms,
+        width: info.width,
+        height: info.height,
+        streams: info.streams,
+        inspected: true,
+        identity: None,
+        source_id: None,
+        sampled_sha256: None,
+        unavailable: None,
+    }))
+}
+/// CC-50. Decode the entire staged document before replacing the current list.
+fn read_list(path: PathBuf) -> Reply {
+    // CC-50.03–05. Bind Save only to an actual project file. Do not open
+    // through a symlink that a later atomic replacement would overwrite.
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ccplist"))
+        || !path.symlink_metadata().is_ok_and(|m| m.is_file())
+    {
+        return Err("Choose a regular .ccplist project file.".into());
+    }
+    let file =
+        std::fs::File::open(&path).map_err(|_| "Cannot open this list. Check file permissions.")?;
+    let draft: List = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|_| "This file is not a readable Content Creator Pro media list.")?;
+    if draft.schema != FORMAT
+        || draft.items.iter().any(|a| {
+            a.path.as_os_str().is_empty()
+                || a.display_name.as_ref().is_some_and(|name| name.is_empty()
+                    || name.len() > 4096 || name.chars().any(char::is_control))
+                || (a.duration_ms == 0
+                    && !(creator_probe::is_still(&a.format) && a.width > 0 && a.height > 0))
+                || (a.width == 0) != (a.height == 0)
+        })
+    {
+        return Err("Unsupported or incomplete media list. Your current list is unchanged.".into());
+    }
+    Ok(Change::Reopened(Session {
+        file: Some(path),
+        items: draft.items,
+        ..Session::default()
+    }))
+}
+pub enum Job {
+    Import(Option<PathBuf>, Session),
+    /// CC-50 / CC-84. Typed pickers reuse the existing verified import transaction.
+    Upload(&'static str, Session),
+    New,
+    Open,
+    /// CC-36 / CC-50. An OS document-open event supplies the explicit file grant.
+    OpenPath(PathBuf),
+    /// CC-36 / CC-50. Internal restore reads the exact historical packet.
+    OpenSnapshot(PathBuf),
+    Save(Session),
+    /// CC-32 / CC-50. Background protection never opens a naming dialog.
+    AutoSave(Session),
+    /// CC-32 / CC-36. Independent five-minute historical snapshot.
+    Snapshot(Session, String),
+    History(Session),
+    Restore(Session, Version),
+    /// CC-32 / CC-36 / CC-50. Publish a named packet without dropping live history.
+    SaveAs(Session),
+    Undo(Session),
+    Redo(Session),
+    /// CC-35. Preview first; only an explicit Apply writes the project.
+    Locate(Session, usize),
+    RelinkFolder(Session),
+    ApplyRelink(Session, Arc<RelinkPreview>),
+    /// CC-36. An empty selection is a project snapshot with external originals.
+    Consolidate(Session, Vec<[u8; 32]>),
+    ResolvePortable(Arc<PortableReview>),
+}
+/// CC-32 / CC-33 / CC-34 / CC-35 / CC-36 / CC-50 / CC-51 / CC-54 / CC-84.
+/// The native dialog runs asynchronously with the application's native parent.
+/// Hashing, snapshot recovery and commits stay off the window thread.
+pub async fn handle(
+    job: Job,
+    context: Arc<creator_contracts::TaskContext>,
+    dialog: rfd::AsyncFileDialog,
+) -> Reply {
+    use creator_contracts::{Failure, TaskContext, domain::*};
+    use creator_storage::cc_032::save_transactional_snapshot;
+    use sha2::{Digest as _, Sha256};
+    use std::{
+        hash::{BuildHasher, RandomState},
+        io::{Read, Seek, SeekFrom},
+        sync::atomic::Ordering,
+    };
+
+    let job = match job {
+        Job::Restore(active, version) => {
+            let worker = context.clone();
+            let preservation = tokio::task::spawn_blocking(move || history::prepare_restore(worker.as_ref(), active, version))
+                .await.map_err(|_| "Version preservation was interrupted. Your active project was kept.".to_owned())??;
+            let result = Box::pin(handle(Job::OpenSnapshot(preservation.selected.packet.clone()), context.clone(), dialog)).await?;
+            let Change::Reopened(restored) = result else {
+                return Err("The historical packet could not be completely opened. Your active project was kept.".into());
+            };
+            return tokio::task::spawn_blocking(move || history::finish_restore(context.as_ref(), restored, &preservation).map(Change::Restored))
+                .await.map_err(|_| "Version restoration was interrupted. Your previous work remains preserved.".to_owned())?;
+        }
+        job => job,
+    };
+    let restoring = matches!(job, Job::OpenSnapshot(_));
+    let mut draft_directory = None;
+    let f = dialog.clone();
+    let pick = |h: rfd::FileHandle| h.path().to_owned();
+    let target = match &job {
+        Job::Import(Some(path), _) => Some(path.clone()),
+        Job::Import(None, _) => f
+            .set_title("Import Media")
+            .add_filter("Media", &["mp4", "mov", "mkv", "avi", "webm", "mpeg", "mpg", "m4v", "mts", "m2ts", "ts", "mp3", "wav", "aac", "flac", "ogg", "m4a", "aif", "aiff", "opus", "png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"])
+            .add_filter("All files", &["*"])
+            .pick_file()
+            .await
+            .map(pick),
+        Job::Upload(kind, _) => match *kind {
+            "video" => f.set_title("Upload Video").add_filter("Video", &["mp4", "mov", "mkv", "avi", "webm", "mpeg", "mpg", "m4v", "mts", "m2ts", "ts"]),
+            "audio" => f.set_title("Upload Sound File").add_filter("Sound", &["mp3", "wav", "aac", "flac", "ogg", "m4a", "aif", "aiff", "opus"]),
+            "image" => f.set_title("Upload Image").add_filter("Image", &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"]),
+            _ => return Err("Unknown media upload type.".into()),
+        }.add_filter("All files", &["*"]).pick_file().await.map(pick),
+        Job::SaveAs(active) => {
+            let name = active.document.as_ref().or(active.file.as_ref())
+                .and_then(|path| path.file_stem()).and_then(|name| name.to_str())
+                .map_or_else(|| "Untitled project.ccpro".to_owned(), |name| format!("{name} copy.ccpro"));
+            f.set_title("Save Project As")
+                .set_file_name(name)
+                .add_filter("Content Creator Pro project", &["ccpro"])
+                .save_file().await.map(pick)
+        }
+        Job::Open => f
+            .set_title("Open Project")
+            .add_filter("Content Creator Pro", &["ccpro", "ccp", "ccplist", "ccpbundle"])
+            .pick_file()
+            .await
+            .map(pick),
+        Job::OpenPath(path) => Some(path.clone()),
+        Job::OpenSnapshot(path) => Some(path.clone()),
+        Job::Save(active) if active.document.is_some() => active.document.clone(),
+        Job::AutoSave(active) if active.document.is_some() => active.document.clone(),
+        Job::AutoSave(_) => {
+            let folder = tokio::task::spawn_blocking(|| -> Result<tempfile::TempDir, String> {
+                let settings = creator_resources::Settings::path()?;
+                let root = settings.parent().ok_or("No application data directory is configured.")?.join("projects");
+                let mut builder = std::fs::DirBuilder::new();
+                builder.recursive(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    builder.mode(0o700);
+                }
+                builder.create(&root).map_err(|_| "Cannot create the automatic project directory.")?;
+                if !root.symlink_metadata().is_ok_and(|metadata| metadata.is_dir()) {
+                    return Err("The automatic project directory is not a regular directory.".into());
+                }
+                let mut builder = tempfile::Builder::new();
+                builder.prefix("project-");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    builder.permissions(std::fs::Permissions::from_mode(0o700));
+                }
+                builder.tempdir_in(root).map_err(|_| "Cannot create an automatic project file.".into())
+            }).await.map_err(|_| "Automatic project creation was interrupted.".to_owned())??;
+            let path = folder.path().join("Untitled project.ccpro");
+            draft_directory = Some(folder);
+            Some(path)
+        }
+        Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
+        Job::Restore(..) => return Err("Invalid nested version restore.".into()),
+        Job::Undo(active) | Job::Redo(active) => active.file.clone(),
+        Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
+        Job::RelinkFolder(_) => f.set_title("Relink Folder").pick_folder().await.map(pick),
+        Job::ApplyRelink(active, _) => active.file.clone(),
+        Job::Consolidate(_, _) => f
+            .set_title("Save Portable Project")
+            .set_file_name("Project.ccpbundle")
+            .add_filter("Portable project", &["ccpbundle"])
+            .save_file()
+            .await
+            .map(pick),
+        Job::ResolvePortable(review) => Some(review.bundle.0.clone()),
+        Job::Save(_) | Job::New => f
+            .set_title("Save New Project")
+            .set_file_name("Untitled project.ccpro")
+            .add_filter("Content Creator Pro project", &["ccpro"])
+            .save_file()
+            .await
+            .map(pick),
+    };
+    let Some(mut path) = target else {
+        return Ok(Change::Cancelled);
+    };
+
+    // Picker filters are guidance. Validate actual probed content so a valid
+    // renamed file never needs a manual conversion merely for its suffix.
+    let upload_kind = match &job { Job::Upload(kind, _) => Some(*kind), _ => None };
+    let job = match job {
+        Job::OpenPath(_) | Job::OpenSnapshot(_) => Job::Open,
+        Job::Upload(kind, active) => {
+            if !matches!(kind, "video" | "audio" | "image") { return Err("Unknown media upload type.".into()); }
+            Job::Import(Some(path.clone()), active)
+        }
+        other => other,
+    };
+
+    // CC-36. Pick a fresh project destination before staging the portable
+    // document. Cancelling either picker leaves the live project untouched.
+    let portable_destination = if matches!(job, Job::Open)
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ccpbundle"))
+    {
+        let Some(destination) = dialog.clone()
+            .set_title("Reopen Portable Project As")
+            .set_file_name("Restored.ccp")
+            .add_filter("Content Creator Pro project", &["ccp"])
+            .save_file()
+            .await
+            .map(pick)
+        else {
+            return Ok(Change::Cancelled);
+        };
+        Some(destination)
+    } else if let Job::ResolvePortable(review) = &job {
+        Some(review.destination.clone())
+    } else {
+        None
+    };
+    let supplied_originals = if matches!(job, Job::ResolvePortable(_)) {
+        let Some(files) = dialog
+            .set_title("Choose Required Originals")
+            .pick_files()
+            .await
+        else {
+            return Ok(Change::Cancelled);
+        };
+        files.into_iter().map(pick).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    tokio::task::spawn_blocking(move || {
+        let ctx = context.as_ref();
+        let check = || {
+            if ctx.cancelled.load(Ordering::Acquire) {
+                Err("Project action cancelled.".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        check()?;
+        let mut active = match &job {
+            Job::Import(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
+            | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
+            | Job::Undo(s) | Job::Redo(s)
+            | Job::Locate(s, _) | Job::RelinkFolder(s) | Job::ApplyRelink(s, _)
+            | Job::Consolidate(s, _) => s.clone(),
+            Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
+        };
+        // CC-33 / CC-50. Read only an explicit picker or drop and the
+        // authorized sources of an unsaved workspace, never stored paths.
+        let verified_source = |path: &Path, previous: Option<&Asset>| -> Result<Asset, String> {
+            check()?;
+            if previous.is_some_and(|a| !a.inspected || a.identity.is_none() || a.path != path) {
+                return Err("Select this original before creating a project.".into());
+            }
+            let unreadable = "Cannot read the selected media. Check the original and retry.";
+            let mut file = std::fs::File::open(path).map_err(|_| unreadable)?;
+            let before = file.metadata().map_err(|_| unreadable)?;
+            if !before.is_file() || before.len() == 0 {
+                return Err(unreadable.into());
+            }
+            let mut asset = match previous {
+                Some(a) => a.clone(),
+                None => {
+                    let Change::Imported(a) = inspect(path.to_owned())? else {
+                        return Err(unreadable.into());
+                    };
+                    a
+                }
+            };
+            if let Some(kind) = upload_kind {
+                let image = creator_probe::is_still(&asset.format) || matches!(asset.format.as_str(), "GIF" | "APNG");
+                let matches = match kind {
+                    "image" => image,
+                    "video" => !creator_probe::is_still(&asset.format) && asset.width > 0,
+                    "audio" => asset.width == 0 && asset.height == 0,
+                    _ => false,
+                };
+                if !matches { return Err("The selected file's actual media type does not match this upload action. Your project was kept.".into()); }
+            }
+            let mut hash = Sha256::new();
+            let mut block = vec![0; 256 * 1024];
+            let mut remaining = before.len();
+            while remaining != 0 {
+                check()?;
+                let n = remaining.min(block.len() as u64) as usize;
+                file.read_exact(&mut block[..n]).map_err(|_| unreadable)?;
+                hash.update(&block[..n]);
+                remaining -= n as u64;
+            }
+            // CC-35.03. Persist the same bounded sample fingerprint used by
+            // relinking. Old documents without it retain full-digest checks.
+            let window = before.len().min(65_536);
+            let mut offsets = [0, (before.len() - window) / 2, before.len() - window].to_vec();
+            offsets.sort_unstable();
+            offsets.dedup();
+            let mut sample = Sha256::new();
+            sample.update(b"ccp-media-samples/1\0");
+            sample.update(before.len().to_le_bytes());
+            for offset in offsets {
+                check()?;
+                file.seek(SeekFrom::Start(offset)).map_err(|_| unreadable)?;
+                file.read_exact(&mut block[..window as usize]).map_err(|_| unreadable)?;
+                sample.update(offset.to_le_bytes());
+                sample.update(window.to_le_bytes());
+                sample.update(&block[..window as usize]);
+            }
+            let after = path.metadata().map_err(|_| unreadable)?;
+            if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
+                return Err("Media changed during import. Select it again.".into());
+            }
+            let identity = (hash.finalize().into(), before.len());
+            if asset.identity.is_some_and(|stored| stored != identity) {
+                return Err(
+                    "An imported source changed. Import that file again before saving.".into(),
+                );
+            }
+            asset.identity = Some(identity);
+            asset.source_id = Some(asset.source_id.unwrap_or(identity.0));
+            asset.sampled_sha256 = Some(sample.finalize().into());
+            asset.unavailable = None;
+            Ok(asset)
+        };
+
+        // CC-36. Read only the bundle and originals explicitly chosen for
+        // this open. Validate stable bytes before handing the grants to storage.
+        let hash_file = |path: &Path| -> Result<FileRecord, String> {
+            check()?;
+            let fail = "A selected file is missing, inaccessible or changed. Choose it again.";
+            let before = path.symlink_metadata().map_err(|_| fail)?;
+            if !before.is_file() || before.len() == 0 {
+                return Err(fail.into());
+            }
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.custom_flags(0x0020_0000);
+            }
+            let mut file = options.open(path).map_err(|_| fail)?;
+            let stable = |other: &std::fs::Metadata| {
+                if !other.is_file() || other.len() != before.len()
+                    || other.modified().ok() != before.modified().ok()
+                {
+                    return false;
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if other.dev() != before.dev() || other.ino() != before.ino()
+                        || other.ctime() != before.ctime() || other.ctime_nsec() != before.ctime_nsec()
+                    {
+                        return false;
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if (other.file_attributes() | before.file_attributes()) & 0x400 != 0
+                        || other.creation_time() != before.creation_time()
+                    {
+                        return false;
+                    }
+                }
+                true
+            };
+            if !stable(&file.metadata().map_err(|_| fail)?) {
+                return Err(fail.into());
+            }
+            let mut hash = Sha256::new();
+            let mut buffer = [0u8; 65_536];
+            let mut remaining = before.len();
+            while remaining > 0 {
+                check()?;
+                let count = remaining.min(buffer.len() as u64) as usize;
+                file.read_exact(&mut buffer[..count]).map_err(|_| fail)?;
+                hash.update(&buffer[..count]);
+                remaining -= count as u64;
+            }
+            if !stable(&file.metadata().map_err(|_| fail)?)
+                || !stable(&path.symlink_metadata().map_err(|_| fail)?)
+            {
+                return Err(fail.into());
+            }
+            Ok(FileRecord { path: path.to_owned(), sha256: hash.finalize().into(), bytes: before.len() })
+        };
+        let source = |a: &Asset| -> Result<MediaSource, String> {
+            let (sha256, bytes) = a.identity.ok_or("Import this source before saving it.")?;
+            Ok(MediaSource {
+                id: SourceId(a.source_id.unwrap_or(sha256)),
+                display_name: a.display_name.clone().or_else(|| {
+                    let name = a.name();
+                    (!name.is_empty()).then_some(name)
+                }),
+                original: FileRecord {
+                    path: a.path.clone(),
+                    sha256,
+                    bytes,
+                },
+                streams: a.streams.iter().map(|stream| -> Result<StreamDescriptor, String> {
+                    Ok(StreamDescriptor {
+                        index: stream.index, codec: stream.codec.clone(), device: None,
+                        time_base: Rate {
+                            numerator: NonZeroU32::new(stream.time_base_den).ok_or("Invalid probed stream time base.")?,
+                            denominator: NonZeroU32::new(stream.time_base_num).ok_or("Invalid probed stream time base.")?,
+                        },
+                        geometry: (stream.width > 0 && stream.height > 0).then_some(Rect {
+                            origin: Point { x: 0.0, y: 0.0 }, width: stream.width as f32, height: stream.height as f32,
+                        }),
+                    })
+                }).collect::<Result<Vec<_>, _>>()?,
+                metadata: Some(MediaMetadata {
+                    format: a.format.clone(),
+                    duration_ms: a.duration_ms,
+                    width: a.width,
+                    height: a.height,
+                }),
+                sampled_sha256: a.sampled_sha256,
+            })
+        };
+        // CC-32.02 / CC-36. Keep working databases and large extracted media
+        // under the application profile, never an OS RAM-backed temp directory.
+        let workspace = || -> Result<Arc<Workspace>, String> {
+            let settings = creator_resources::Settings::path()?;
+            let root = settings.parent().ok_or("No local application directory is configured.")?
+                .join("project-workspaces");
+            let mut folders = std::fs::DirBuilder::new();
+            folders.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                folders.mode(0o700);
+            }
+            folders.create(&root).map_err(|_| "Cannot create the local project workspace directory.")?;
+            let metadata = root.symlink_metadata().map_err(|_| "Cannot inspect the project workspace directory.")?;
+            if !metadata.is_dir() {
+                return Err("The project workspace directory is not a regular directory.".into());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if metadata.mode() & 0o022 != 0 {
+                    return Err("The project workspace directory must not be writable by other users.".into());
+                }
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if metadata.file_attributes() & 0x400 != 0 {
+                    return Err("The project workspace directory must not redirect to another location.".into());
+                }
+            }
+            let root = root.canonicalize().map_err(|_| "Cannot access the project workspace directory.")?;
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("ccpro-workspace-");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                builder.permissions(std::fs::Permissions::from_mode(0o700));
+            }
+            let directory = builder.tempdir_in(root)
+                .map_err(|_| "Cannot create the local project workspace. Check free space.")?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let owned = directory.path().symlink_metadata()
+                    .map_err(|_| "Cannot inspect the new private workspace.")?;
+                if metadata.uid() != owned.uid() {
+                    return Err("The project workspace directory must be owned by this user.".into());
+                }
+            }
+            let lease = std::fs::OpenOptions::new().read(true).write(true).create_new(true)
+                .open(directory.path().join("workspace.lock"))
+                .map_err(|_| "Cannot reserve the project workspace.")?;
+            lease.try_lock().map_err(|_| "Cannot lock the project workspace.")?;
+            Ok(Arc::new(Workspace {
+                directory: directory.keep(), _lease: lease,
+                cleanup: std::sync::atomic::AtomicBool::new(true),
+            }))
+        };
+        let bind_workspace = |workspace: &Workspace, recovery: &Recovery| -> Result<(), String> {
+            use std::io::Write;
+            let manifest = workspace.path().join("recovery.json");
+            match manifest.symlink_metadata() {
+                Ok(metadata) if !metadata.is_file() => return Err("The recovery record is not a regular file.".into()),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err("Cannot inspect the recovery record.".into()),
+                _ => (),
+            }
+            let mut staged = tempfile::NamedTempFile::new_in(workspace.path())
+                .map_err(|_| "Cannot stage the recovery record.")?;
+            serde_json::to_writer(&mut staged, recovery).map_err(|_| "Cannot encode the recovery record.")?;
+            staged.flush().map_err(|_| "Cannot finish the recovery record.")?;
+            staged.as_file().sync_all().map_err(|_| "Cannot sync the recovery record.")?;
+            staged.persist(&manifest).map_err(|_| "Cannot publish the recovery record.")?;
+            #[cfg(unix)]
+            {
+                std::fs::File::open(workspace.path()).and_then(|file| file.sync_all())
+                    .map_err(|_| "Cannot sync the project workspace.")?;
+                std::fs::File::open(workspace.path().parent().ok_or("Invalid workspace location.")?)
+                    .and_then(|file| file.sync_all()).map_err(|_| "Cannot sync the workspace directory.")?;
+            }
+            Ok(())
+        };
+        if matches!(job, Job::History(_)) {
+            return history::refresh(ctx, active).map(Change::History);
+        }
+        if let Job::Snapshot(_, operation) = &job {
+            if active.project.is_none() {
+                // An unnamed project can have independent historical versions
+                // with Auto-save disabled. Initialize only its private store;
+                // never publish or overwrite a public working packet here.
+                let verified = active.items.iter()
+                    .map(|asset| verified_source(&asset.path, Some(asset)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let media = verified.iter().map(source).collect::<Result<Vec<_>, _>>()?;
+                let directory = workspace()?;
+                let store = directory.path().join("project.ccp");
+                let seed = RandomState::new();
+                let id = (u128::from(seed.hash_one((&store, 0_u8))) << 64)
+                    | u128::from(seed.hash_one((&store, 1_u8)));
+                let project = ProjectSnapshot {
+                    project_id: id.to_string(), revision: Revision(0),
+                    settings: ProjectSettings {
+                        intent: Default::default(),
+                        timeline_rate: Rate { numerator: NonZeroU32::new(60).unwrap(), denominator: NonZeroU32::MIN },
+                        audio_rate: NonZeroU32::new(48_000).unwrap(), layouts: Vec::new(),
+                    },
+                    media, clips: Vec::new(), attachments: Vec::new(), maps: Vec::new(),
+                    graphics: Vec::new(), audio: Vec::new(), dependencies: Vec::new(), dependency_versions: Vec::new(),
+                };
+                let update = save_transactional_snapshot(ctx, ProjectCommand::Create(&project), &store)
+                    .map_err(|_| "Cannot initialize the unnamed project for version history.")?;
+                if update.maintenance_pending {
+                    return Err("The initial project backup is incomplete. Check free space and retry.".into());
+                }
+                active.approved = Arc::new(project.media.iter().map(|media| (
+                    media.original.path.clone(), (media.original.sha256, media.original.bytes),
+                )).collect());
+                active.items = Arc::new(verified);
+                active.file = Some(store);
+                active.project = Some((id, 0));
+                active.workspace = Some(directory);
+            }
+            return history::snapshot(ctx, active, operation).map(Change::History);
+        }
+        // CC-32.01–05 / CC-36.01–06 / CC-50.03–06. Save a self-contained
+        // current-revision packet. The working store retains its full undo
+        // history; reopening a portable packet starts from its saved revision.
+        if matches!(job, Job::Save(_) | Job::SaveAs(_) | Job::AutoSave(_) | Job::New) {
+            if path.extension().is_none() { path.set_extension("ccpro"); }
+            if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ccpro")) {
+                return Err("Use a .ccpro filename for the project packet.".into());
+            }
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")).canonicalize()
+                .map_err(|_| "Cannot access the project destination.")?;
+            path = parent.join(path.file_name().ok_or("Choose a project filename.")?);
+            let parent_before = parent.symlink_metadata()
+                .map_err(|_| "Cannot inspect the project directory.")?;
+            if !parent_before.is_dir() {
+                return Err("Choose an existing project directory.".into());
+            }
+            let expected = if active.document.as_ref() == Some(&path) {
+                Some(active.packet_identity.ok_or("Reopen this packet before replacing it.")?)
+            } else { None };
+
+            // Cooperate with other app processes, reject redirected locks,
+            // and never replace an unrelated file picked for Save As.
+            let mut lock_name = path.as_os_str().to_owned();
+            lock_name.push(".writer");
+            let lock_path = Path::new(&lock_name);
+            let exists = match lock_path.symlink_metadata() {
+                Ok(metadata) if metadata.is_file() && metadata.len() == 0 => true,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                _ => return Err("The destination writer lock is invalid. Choose another name.".into()),
+            };
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true).write(true).create_new(!exists);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW);
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+            }
+            let writer = options.open(lock_path)
+                .map_err(|_| "Cannot reserve this destination. Choose another name or retry.")?;
+            writer.try_lock().map_err(|_| "Another process is saving this project. Retry later.")?;
+            let locked = writer.metadata().map_err(|_| "Cannot verify the destination lock.")?;
+            let named = lock_path.symlink_metadata().map_err(|_| "Cannot verify the destination lock.")?;
+            if !locked.is_file() || !named.is_file() || locked.len() != 0 || named.len() != 0 {
+                return Err("The destination writer lock changed. Nothing was overwritten.".into());
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if locked.nlink() != 1 || named.nlink() != 1
+                    || locked.dev() != named.dev() || locked.ino() != named.ino()
+                {
+                    return Err("The destination writer lock changed. Nothing was overwritten.".into());
+                }
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if (locked.file_attributes() | named.file_attributes()) & 0x400 != 0 {
+                    return Err("Choose a destination without redirected writer files.".into());
+                }
+            }
+            let verify_target = |verify_content: bool| -> Result<Option<std::fs::Metadata>, String> {
+                let now = parent.symlink_metadata().map_err(|_| "The project directory disappeared.")?;
+                if !now.is_dir() || parent.canonicalize().ok().as_ref() != Some(&parent) {
+                    return Err("The project directory changed. Nothing was overwritten.".into());
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if now.dev() != parent_before.dev() || now.ino() != parent_before.ino() {
+                        return Err("The project directory changed. Nothing was overwritten.".into());
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if now.file_attributes() & 0x400 != 0
+                        || now.creation_time() != parent_before.creation_time()
+                    {
+                        return Err("The project directory changed. Nothing was overwritten.".into());
+                    }
+                }
+                for suffix in ["-wal", "-shm", "-journal"] {
+                    let mut name = path.as_os_str().to_owned();
+                    name.push(suffix);
+                    match std::fs::symlink_metadata(Path::new(&name)) {
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                        _ => return Err("The destination is in use as a live database. Choose a new name.".into()),
+                    }
+                }
+                match (path.symlink_metadata(), expected) {
+                    (Err(error), None) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    (Ok(metadata), Some(identity)) if metadata.is_file() => {
+                        if metadata.len() != identity.1 {
+                            return Err("This packet changed on disk. Reopen it or use Save As. Nothing was overwritten.".into());
+                        }
+                        // CC-36.03 / .05. The writer lease and original file
+                        // identity span staging. Verify the expected content
+                        // once at the final publication boundary, then compare
+                        // the initial metadata below; no public bytes are
+                        // replaced before both guards pass.
+                        if verify_content {
+                            let record = hash_file(&path)?;
+                            if (record.sha256, record.bytes) != identity {
+                                return Err("This packet changed on disk. Reopen it or use Save As. Nothing was overwritten.".into());
+                            }
+                        }
+                        Ok(Some(metadata))
+                    }
+                    _ => Err("The destination exists or the open packet was moved. Choose an unused .ccpro name.".into()),
+                }
+            };
+            let target_before = verify_target(false)?;
+            let mut maintenance_pending = false;
+            let project = if let (Some(store), Some((project_id, revision))) = (&active.file, active.project) {
+                let current = save_transactional_snapshot(ctx, ProjectCommand::Open, store)
+                    .map_err(|_| "The project changed or is unavailable. Reopen it before saving.")?;
+                if current.project.project_id != project_id.to_string()
+                    || current.project.revision.0 != revision
+                {
+                    return Err("The project changed before saving. The active project was kept.".into());
+                }
+                maintenance_pending |= current.maintenance_pending;
+                current.project
+            } else {
+                // Legacy lists grant no reads. Every source must already
+                // have been explicitly imported before conversion to a packet.
+                let verified = active.items.iter()
+                    .map(|asset| verified_source(&asset.path, Some(asset)))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let media = verified.iter().map(source).collect::<Result<Vec<_>, _>>()?;
+                active.approved = Arc::new(media.iter().map(|media| (
+                    media.original.path.clone(), (media.original.sha256, media.original.bytes)
+                )).collect());
+                active.items = Arc::new(verified);
+                let seed = RandomState::new();
+                let project_id = ((u128::from(seed.hash_one((&path, 0_u8))) << 64)
+                    | u128::from(seed.hash_one((&path, 1_u8)))).to_string();
+                ProjectSnapshot {
+                    project_id, revision: Revision(0),
+                    settings: ProjectSettings {
+                        intent: Default::default(),
+                        timeline_rate: Rate { numerator: NonZeroU32::new(60).unwrap(), denominator: NonZeroU32::MIN },
+                        audio_rate: NonZeroU32::new(48_000).unwrap(), layouts: Vec::new(),
+                    },
+                    media, clips: Vec::new(), attachments: Vec::new(), maps: Vec::new(),
+                    graphics: Vec::new(), audio: Vec::new(), dependencies: Vec::new(),
+                    dependency_versions: Vec::new(),
+                }
+            };
+            let project_id = project.project_id.parse::<u128>()
+                .map_err(|_| "Unsupported project identity.")?;
+            if project_id.to_string() != project.project_id {
+                return Err("Unsupported project identity.".into());
+            }
+            for file in project.media.iter().map(|media| &media.original)
+                .chain(project.dependencies.iter().map(|dependency| &dependency.file))
+            {
+                if active.approved.get(&file.path) != Some(&(file.sha256, file.bytes)) {
+                    return Err("A project source has not been authorized. Import or locate the original before saving a self-contained packet.".into());
+                }
+                if file.path == path {
+                    return Err("Choose a project filename separate from every source file.".into());
+                }
+            }
+
+            // Detach a legacy writable store when adopting the packet format.
+            // SQLite's backup preserves the full live history and job tables;
+            // subsequent edits must not mutate the original legacy document.
+            if active.workspace.is_none() {
+                let workspace = workspace()?;
+                let store = workspace.path().join("project.ccp");
+                let update = if active.project.is_some() {
+                    use rusqlite::{Connection, OpenFlags, backup::{Backup, StepResult}};
+                    let flags = OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
+                    let read = Connection::open_with_flags(active.file.as_ref().ok_or("The live project is unavailable.")?, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
+                        .map_err(|_| "Cannot read the source project.")?;
+                    read.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN DEFERRED;")
+                        .map_err(|_| "Cannot pin the source project revision.")?;
+                    let identity: (String, String) = read.query_row(
+                        "SELECT project_id,head FROM projects WHERE singleton=1", [],
+                        |row| Ok((row.get(0)?, row.get(1)?)))
+                        .map_err(|_| "Cannot read the source project identity.")?;
+                    if identity != (project.project_id.clone(), project.revision.0.to_string()) {
+                        return Err("The project changed during saving. The active project was kept.".into());
+                    }
+                    let mut output = Connection::open_with_flags(&store, flags | OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)
+                        .map_err(|_| "Cannot stage the live project database.")?;
+                    {
+                        let backup = Backup::new(&read, &mut output)
+                            .map_err(|_| "Cannot start the project backup.")?;
+                        loop {
+                            check()?;
+                            match backup.step(128).map_err(|_| "Could not copy the project. Check free space.")? {
+                                StepResult::Done => break,
+                                StepResult::More => (),
+                                _ => return Err("The project backup is busy. Retry saving.".into()),
+                            }
+                        }
+                    }
+                    read.close().map_err(|_| "Could not release the project snapshot.")?;
+                    output.close().map_err(|_| "Could not finish the project backup.")?;
+                    save_transactional_snapshot(ctx, ProjectCommand::Open, &store)
+                } else {
+                    save_transactional_snapshot(ctx, ProjectCommand::Create(&project), &store)
+                }.map_err(|_| "Could not prepare the local project store. The active project was kept.")?;
+                if update.maintenance_pending {
+                    return Err("The working project backup is incomplete. Check free space and retry.".into());
+                }
+                active.file = Some(store);
+                active.workspace = Some(workspace);
+            }
+
+            let mut staging = tempfile::Builder::new();
+            staging.prefix(".ccpro-save-");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                staging.permissions(std::fs::Permissions::from_mode(0o700));
+            }
+            let private = staging.tempdir_in(&parent)
+                .map_err(|_| "Cannot stage a project packet in this directory.")?;
+            let staged = private.path().join("project.ccpro");
+            let selected = project.media.iter().map(|media| media.id).collect::<Vec<_>>();
+            let packed = creator_storage::cc_036::consolidate_portable_project(
+                ctx, PortableCommand::Create { snapshot: &project, selected: &selected }, &staged,
+            ).map_err(|failure| match failure {
+                Failure::Cancelled(_) => "Project save cancelled. The previous packet was kept.",
+                Failure::Invalid(_) => "A source changed or a dependency is invalid. Nothing was overwritten.",
+                _ => "Could not create the project packet. Check sources, permissions and free space.",
+            })?;
+            let record = match packed {
+                PortableResult::NeedsDependencies(issues) => return Ok(Change::DependencyIssues(Arc::new(issues))),
+                PortableResult::Ready { file, maintenance_pending: pending, .. } => {
+                    maintenance_pending |= pending;
+                    file
+                }
+            };
+            let current = save_transactional_snapshot(ctx, ProjectCommand::Open,
+                active.file.as_ref().ok_or("The working project is unavailable.")?)
+                .map_err(|_| "The project changed while saving. The previous packet was kept.")?;
+            if current.project.project_id != project.project_id || current.project.revision != project.revision {
+                return Err("The project changed while saving. The previous packet was kept.".into());
+            }
+            maintenance_pending |= current.maintenance_pending;
+            let target_after = verify_target(true)?;
+            if let (Some(before), Some(after)) = (&target_before, &target_after) {
+                if before.modified().ok() != after.modified().ok() || before.len() != after.len() {
+                    return Err("The packet changed while saving. Nothing was overwritten.".into());
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if before.dev() != after.dev() || before.ino() != after.ino()
+                        || before.ctime() != after.ctime() || before.ctime_nsec() != after.ctime_nsec()
+                    {
+                        return Err("The packet changed while saving. Nothing was overwritten.".into());
+                    }
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    if before.creation_time() != after.creation_time() {
+                        return Err("The packet changed while saving. Nothing was overwritten.".into());
+                    }
+                }
+            }
+            check()?;
+            let staged = tempfile::TempPath::try_from_path(&record.path)
+                .map_err(|_| "Cannot publish the staged project packet.")?;
+            if expected.is_some() {
+                staged.persist(&path).map_err(|_| "Cannot replace the project packet. The previous file was kept.")?;
+            } else {
+                staged.persist_noclobber(&path).map_err(|_| "Cannot publish this project packet. Choose an unused filename.")?;
+            }
+            // Publication is the commit point. A late cancellation or a
+            // directory-sync failure cannot hide the successfully saved file.
+            #[cfg(unix)]
+            if std::fs::File::open(&parent).and_then(|folder| folder.sync_all()).is_err() {
+                maintenance_pending = true;
+            }
+            // The old record never authorizes recovery over a newer packet:
+            // its digest must match the explicitly opened public file. A
+            // crash between packet publication and this record falls back to
+            // that complete packet. Save retry repairs a failed record write.
+            let recovery = Recovery {
+                schema: 1, document: path.clone(), sha256: record.sha256,
+                bytes: record.bytes, project: project.project_id.clone(),
+                restored_revision: None, active_version: active.active_version,
+            };
+            maintenance_pending |= active.workspace.as_ref()
+                .is_none_or(|workspace| bind_workspace(workspace, &recovery).is_err());
+            active.document = Some(path);
+            active.packet_identity = Some((record.sha256, record.bytes));
+            active.history_access = None;
+            active.project = Some((project_id, project.revision.0));
+            active.maintenance_pending = maintenance_pending;
+            active.dirty = false;
+            if let Some(directory) = draft_directory {
+                let _ = directory.keep();
+            }
+            let source_ids = project.media.iter().map(|media| (
+                (media.original.path.as_path(), media.original.sha256, media.original.bytes), media.id.0,
+            )).collect::<std::collections::BTreeMap<_, _>>();
+            for asset in Arc::make_mut(&mut active.items) {
+                if asset.source_id.is_none() {
+                    if let Some((sha256, bytes)) = asset.identity {
+                        asset.source_id = source_ids.get(&(asset.path.as_path(), sha256, bytes)).copied();
+                    }
+                }
+            }
+            return Ok(if matches!(job, Job::New) { Change::Reopened(active) } else { Change::Saved(active) });
+        }
+
+        let packet_open = matches!(job, Job::Open)
+            && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ccpro"));
+        let packet_workspace = if packet_open {
+            Some(workspace()?)
+        } else { None };
+        let portable_destination = packet_workspace.as_ref()
+            .map(|workspace| workspace.path().join("project.ccp")).or(portable_destination);
+        let mut portable_update = None;
+        let mut recovered_changes = false;
+        let mut historical_access = None;
+        if let Some(mut destination) = portable_destination {
+            if destination.extension().is_none() {
+                destination.set_extension("ccp");
+            }
+            if !destination.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccp")) {
+                return Err("Choose an unused .ccp name for the restored project.".into());
+            }
+            if packet_open {
+                // Retain the caller's explicit document grant under a stable
+                // canonical parent, without resolving a symlink at the file.
+                let parent = path.parent().filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")).canonicalize()
+                    .map_err(|_| "Cannot access the project packet directory.")?;
+                path = parent.join(path.file_name().ok_or("Choose a project packet filename.")?);
+                historical_access = history::access(&path)?;
+            }
+            let bundle = if let Job::ResolvePortable(review) = &job {
+                FileRecord { path: review.bundle.0.clone(), sha256: review.bundle.1, bytes: review.bundle.2 }
+            } else {
+                hash_file(&path)?
+            };
+            if historical_access.as_ref().is_some_and(|(version, _)|
+                version.packet_identity != (bundle.sha256, bundle.bytes))
+            {
+                return Err("The historical packet changed or is corrupt. Your active project was kept.".into());
+            }
+            let mut originals = if let Job::ResolvePortable(review) = &job {
+                review.originals.iter().map(|(path, sha256, bytes)| FileRecord {
+                    path: path.clone(), sha256: *sha256, bytes: *bytes
+                }).collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            let mut chosen = Vec::with_capacity(supplied_originals.len());
+            for original in supplied_originals {
+                check()?;
+                chosen.push(hash_file(&original)?);
+            }
+            // CC-36.06. A new explicit selection resolves an earlier
+            // ambiguous identity. Preserve duplicates within this new batch
+            // so storage can still require the user to choose one location.
+            originals.retain(|old| !chosen.iter().any(|new| new.path == old.path
+                || (new.bytes == old.bytes && new.sha256 == old.sha256)));
+            originals.extend(chosen);
+            let result = creator_storage::cc_036::consolidate_portable_project(
+                ctx,
+                PortableCommand::Open { bundle: &bundle, originals: &originals },
+                &destination,
+            ).map_err(|failure| match failure {
+                Failure::Cancelled(_) => "Portable open cancelled.",
+                Failure::Invalid(_) => "This bundle is corrupt, unsafe, or the destination is already in use. The active project was kept.",
+                _ => "Could not reopen the portable project. Check the selected files, destination and free space.",
+            })?;
+            match result {
+                PortableResult::NeedsDependencies(issues) => {
+                    // A .ccpro save includes every source. An incomplete
+                    // packet cannot become the active self-contained project.
+                    if packet_open {
+                        return Ok(Change::DependencyIssues(Arc::new(issues)));
+                    }
+                    return Ok(Change::PortableNeeds(Arc::new(PortableReview {
+                        bundle: (bundle.path, bundle.sha256, bundle.bytes),
+                        destination,
+                        originals: originals.into_iter().map(|file| (file.path, file.sha256, file.bytes)).collect(),
+                        issues,
+                    })));
+                }
+                PortableResult::Ready { file, project: Some(mut update), maintenance_pending } => {
+                    path = file.path;
+                    // These files were just verified and materialized under
+                    // the explicit portable-open grant, not read from a path list.
+                    active.approved = Arc::new(update.project.media.iter().map(|source| &source.original)
+                        .chain(update.project.dependencies.iter().map(|dependency| &dependency.file))
+                        .map(|file| (file.path.clone(), (file.sha256, file.bytes))).collect());
+                    if packet_open {
+                        let fresh = packet_workspace.as_ref().ok_or("The project workspace is unavailable.")?;
+                        let root = fresh.path().parent().ok_or("Invalid project workspace location.")?;
+                        #[cfg(unix)]
+                        let owner = fresh.path().symlink_metadata()
+                            .map_err(|_| "Cannot inspect the private project workspace.")?;
+                        let entries = std::fs::read_dir(root)
+                            .map_err(|_| "Cannot inspect project recovery data. The active project was kept.")?;
+                        let mut recovered = None;
+                        for entry in entries.filter(|_| !restoring && historical_access.is_none()) {
+                            check()?;
+                            let entry = entry.map_err(|_| "Cannot inspect project recovery data.")?;
+                            if !entry.file_name().to_string_lossy().starts_with("ccpro-workspace-")
+                                || entry.path() == fresh.path()
+                            { continue; }
+                            let directory = entry.path();
+                            let Ok(metadata) = directory.symlink_metadata() else { continue };
+                            if !metadata.is_dir() { continue; }
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::MetadataExt;
+                                if metadata.uid() != owner.uid() || metadata.mode() & 0o077 != 0 {
+                                    continue;
+                                }
+                            }
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::fs::MetadataExt;
+                                if metadata.file_attributes() & 0x400 != 0 { continue; }
+                            }
+                            // A fixed-name lease in an owned directory is the
+                            // authority to recover; manifest paths grant nothing.
+                            let lease_path = directory.join("workspace.lock");
+                            let Ok(named) = lease_path.symlink_metadata() else { continue };
+                            if !named.is_file() || named.len() != 0 { continue; }
+                            let mut options = std::fs::OpenOptions::new();
+                            options.read(true).write(true);
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::OpenOptionsExt;
+                                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+                            }
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::fs::OpenOptionsExt;
+                                options.custom_flags(0x0020_0000);
+                            }
+                            let Ok(lease) = options.open(&lease_path) else { continue };
+                            if lease.try_lock().is_err() { continue; }
+                            let Ok(locked) = lease.metadata() else { continue };
+                            if !locked.is_file() || locked.len() != 0 { continue; }
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::MetadataExt;
+                                if named.uid() != owner.uid() || locked.uid() != owner.uid()
+                                    || named.nlink() != 1 || locked.nlink() != 1
+                                    || named.dev() != locked.dev() || named.ino() != locked.ino()
+                                { continue; }
+                            }
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::fs::MetadataExt;
+                                if (named.file_attributes() | locked.file_attributes()) & 0x400 != 0
+                                    || named.creation_time() != locked.creation_time()
+                                { continue; }
+                            }
+                            let manifest_path = directory.join("recovery.json");
+                            let Ok(manifest_metadata) = manifest_path.symlink_metadata() else { continue };
+                            if !manifest_metadata.is_file() || manifest_metadata.len() > 65_536 { continue; }
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::MetadataExt;
+                                if manifest_metadata.uid() != owner.uid() || manifest_metadata.nlink() != 1 { continue; }
+                            }
+                            options.write(false);
+                            let Ok(manifest) = options.open(&manifest_path) else { continue };
+                            let Ok(observed) = manifest.metadata() else { continue };
+                            if !observed.is_file() || observed.len() != manifest_metadata.len()
+                                || observed.modified().ok() != manifest_metadata.modified().ok()
+                            { continue; }
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::MetadataExt;
+                                if observed.uid() != owner.uid() || observed.nlink() != 1
+                                    || observed.ino() != manifest_metadata.ino()
+                                    || observed.dev() != manifest_metadata.dev()
+                                { continue; }
+                            }
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::fs::MetadataExt;
+                                if (observed.file_attributes() | manifest_metadata.file_attributes()) & 0x400 != 0
+                                    || observed.creation_time() != manifest_metadata.creation_time()
+                                { continue; }
+                            }
+                            let mut bytes = Vec::new();
+                            if manifest.take(65_537).read_to_end(&mut bytes).is_err() || bytes.len() > 65_536 { continue; }
+                            let Ok(binding) = serde_json::from_slice::<Recovery>(&bytes) else { continue };
+                            if binding.schema != 1 || binding.document != bundle.path
+                                || binding.sha256 != bundle.sha256 || binding.bytes != bundle.bytes
+                                || binding.project != update.project.project_id
+                            { continue; }
+                            let failure = format!("Recovery data for this project could not be verified. Your active project and recovery files were kept at {}.", directory.display());
+                            let store = directory.join("project.ccp");
+                            let store_metadata = store.symlink_metadata().map_err(|_| failure.clone())?;
+                            if !store_metadata.is_file() { return Err(failure); }
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::MetadataExt;
+                                if store_metadata.uid() != owner.uid() || store_metadata.nlink() != 1 {
+                                    return Err(failure);
+                                }
+                            }
+                            #[cfg(windows)]
+                            {
+                                use std::os::windows::fs::MetadataExt;
+                                if store_metadata.file_attributes() & 0x400 != 0 { return Err(failure); }
+                            }
+                            // Open retains the caller's cancellation token;
+                            // the verified binding and head below fence identity.
+                            let candidate = save_transactional_snapshot(ctx, ProjectCommand::Open, &store)
+                                .map_err(|_| failure.clone())?;
+                            if candidate.project.project_id != update.project.project_id
+                                || candidate.project.revision.0 < binding.restored_revision.unwrap_or(update.project.revision.0)
+                            { return Err(failure); }
+                            if candidate.project.revision == update.project.revision && binding.restored_revision.is_none() {
+                                // No committed edits are newer than this exact
+                                // saved packet. Prefer its embedded originals,
+                                // even if the old external originals moved.
+                                // CC-36 packets intentionally begin new history.
+                                drop(Workspace {
+                                    directory, _lease: lease,
+                                    cleanup: std::sync::atomic::AtomicBool::new(true),
+                                });
+                                continue;
+                            }
+                            if recovered.is_some() {
+                                return Err(format!("Multiple recovery copies match this project. Resolve the duplicate recovery folders in {} before reopening. Your active project and every recovery copy were kept.", root.display()));
+                            }
+                            // Retain the lease without cleanup ownership until
+                            // every candidate and recovered file has been checked.
+                            recovered = Some((directory, lease, candidate, binding));
+                        }
+                        if let Some((directory, lease, candidate, binding)) = recovered {
+                            let mut approved = std::collections::BTreeMap::new();
+                            for file in candidate.project.media.iter().map(|media| &media.original)
+                                .chain(candidate.project.dependencies.iter().map(|dependency| &dependency.file))
+                            {
+                                check()?;
+                                let Ok(relative) = file.path.strip_prefix(&directory) else { continue };
+                                let mut components = relative.components();
+                                let Some(std::path::Component::Normal(assets)) = components.next() else { continue };
+                                if !assets.to_string_lossy().starts_with("ccp-assets-") { continue; }
+                                let Some(std::path::Component::Normal(kind)) = components.next() else { continue };
+                                if kind != "media" && kind != "dependencies" { continue; }
+                                if !components.all(|part| matches!(part, std::path::Component::Normal(_))) { continue; }
+                                #[cfg(unix)]
+                                {
+                                    use std::os::unix::fs::MetadataExt;
+                                    let Ok(metadata) = file.path.symlink_metadata() else { continue };
+                                    if !metadata.is_file() || metadata.uid() != owner.uid() || metadata.nlink() != 1 { continue; }
+                                }
+                                let mut safe = true;
+                                let mut folder = file.path.parent();
+                                while let Some(parent) = folder {
+                                    if parent == directory { break; }
+                                    if !parent.starts_with(&directory) { safe = false; break; }
+                                    let Ok(metadata) = parent.symlink_metadata() else { safe = false; break };
+                                    if !metadata.is_dir() { safe = false; break; }
+                                    #[cfg(windows)]
+                                    {
+                                        use std::os::windows::fs::MetadataExt;
+                                        if metadata.file_attributes() & 0x400 != 0 { safe = false; break; }
+                                    }
+                                    folder = parent.parent();
+                                }
+                                if safe {
+                                    if let Ok(verified) = hash_file(&file.path) {
+                                        if verified.sha256 == file.sha256 && verified.bytes == file.bytes {
+                                            approved.insert(file.path.clone(), (file.sha256, file.bytes));
+                                        }
+                                    }
+                                    check()?;
+                                }
+                            }
+                            recovered_changes = binding.restored_revision.is_some()
+                                || candidate.project.revision != update.project.revision;
+                            path = directory.join("project.ccp");
+                            update = candidate;
+                            active.approved = Arc::new(approved);
+                            active.active_version = binding.active_version;
+                            active.workspace = Some(Arc::new(Workspace {
+                                directory, _lease: lease,
+                                cleanup: std::sync::atomic::AtomicBool::new(false),
+                            }));
+                            active.job_notice = Some(if recovered_changes {
+                                "Recovered committed edits after an interrupted session. Save the packet; reauthorize any external originals before use."
+                            } else {
+                                "Recovered the project workspace. Reauthorize any external originals before use."
+                            });
+                        } else {
+                            active.workspace = packet_workspace;
+                        }
+                        let binding = Recovery {
+                            schema: 1, document: bundle.path.clone(), sha256: bundle.sha256,
+                            bytes: bundle.bytes, project: update.project.project_id.clone(),
+                            restored_revision: recovered_changes.then_some(update.project.revision.0),
+                            active_version: active.active_version,
+                        };
+                        if active.workspace.as_ref().is_none_or(|workspace| bind_workspace(workspace, &binding).is_err()) {
+                            update.maintenance_pending = true;
+                            active.job_notice = Some("Project opened, but its recovery record needs a Save retry.");
+                        }
+                        active.document = Some(bundle.path);
+                        active.packet_identity = Some((bundle.sha256, bundle.bytes));
+                        if let Some((version, lease)) = &historical_access {
+                            // Internal history packets are immutable inputs.
+                            // Explicit Open makes a detached working copy;
+                            // background Save assigns its own project path.
+                            active.document = None;
+                            active.packet_identity = None;
+                            active.active_version = Some(version.sequence);
+                            active.history_access = Some(lease.clone());
+                        }
+                    }
+                    update.maintenance_pending |= maintenance_pending;
+                    portable_update = Some(update);
+                }
+                PortableResult::Ready { project: None, .. } => return Err("Portable project was not reopened.".into()),
+            }
+        }
+        // CC-35.02, .04–06. Preview and commit are distinct commands. Both
+        // bind to the same durable revision and perform every read off the UI.
+        let mut relinked = Vec::new();
+        if matches!(job, Job::Locate(..) | Job::RelinkFolder(_) | Job::ApplyRelink(..) | Job::Consolidate(..)) {
+            let store = active.file.as_ref().ok_or("Save a named project before relinking or consolidating.")?;
+            let project_key = active.project.ok_or("Use a .ccp project for relinking and portable snapshots.")?;
+            let current = save_transactional_snapshot(ctx, ProjectCommand::Open, store)
+                .map_err(|_| "The project changed or is unavailable. Reopen it before continuing.")?;
+            let project = current.project;
+            if matches!(job, Job::Consolidate(..)) {
+                if path.extension().is_none() {
+                    path.set_extension("ccpbundle");
+                }
+                if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccpbundle")) {
+                    return Err("Use a .ccpbundle filename for a portable project.".into());
+                }
+                let Job::Consolidate(_, ids) = &job else {
+                    return Err("No portable selection was supplied.".into());
+                };
+                let selected = ids.iter().copied().map(SourceId).collect::<Vec<_>>();
+                return match creator_storage::cc_036::consolidate_portable_project(
+                    ctx, PortableCommand::Create { snapshot: &project, selected: &selected }, &path,
+                ) {
+                    Ok(PortableResult::Ready { file, maintenance_pending, .. }) => Ok(Change::PortableCreated(file.path, maintenance_pending)),
+                    Ok(PortableResult::NeedsDependencies(issues)) => Ok(Change::DependencyIssues(Arc::new(issues))),
+                    Err(Failure::Cancelled(_)) => Ok(Change::Cancelled),
+                    Err(Failure::Invalid(_)) => Err("A source changed, a dependency is invalid, or the destination exists. Nothing was overwritten.".into()),
+                    Err(_) => Err("Could not create the portable project. Check originals, permissions and free space.".into()),
+                };
+            }
+            if let Job::ApplyRelink(_, preview) = &job {
+                if project_key != preview.project {
+                    return Err("The project changed since this preview. Search again before applying.".into());
+                }
+                for item in &preview.sources {
+                    let Some(index) = item.selected else { continue };
+                    check()?;
+                    let candidate = item.candidates.get(index).ok_or("Invalid relink selection.")?;
+                    let original = project.media.iter().find(|media| media.id.0 == item.id)
+                        .ok_or("The source is no longer in the project.")?;
+                    if original.original.path != item.original {
+                        return Err("The original reference changed. Search again before applying.".into());
+                    }
+                    let candidate = RelinkCandidate {
+                        original_id: original.id,
+                        file: FileRecord { path: candidate.path.clone(), sha256: candidate.sha256, bytes: candidate.bytes },
+                        metadata: candidate.metadata.as_ref().map(|(format, duration_ms, width, height)| MediaMetadata {
+                            format: format.clone(), duration_ms: *duration_ms, width: *width, height: *height,
+                        }),
+                        sampled_sha256: candidate.sampled_sha256,
+                        verified: candidate.verified,
+                    };
+                    let report = creator_storage::cc_035::relink_by_digest(ctx, original, RelinkAction::Verify(&candidate))
+                        .map_err(|error| match error {
+                            Failure::Cancelled(_) => "Relink cancelled.",
+                            _ => "A selected original changed or became inaccessible. Search again; no edit was committed.",
+                        })?;
+                    let replacement = report.replacement.ok_or_else(|| {
+                        if report.notices.is_empty() {
+                            "A selected original could not be verified. No edit was committed.".to_owned()
+                        } else {
+                            report.notices.join("\n")
+                        }
+                    })?;
+                    Arc::make_mut(&mut active.approved).insert(
+                        replacement.original.path.clone(),
+                        (replacement.original.sha256, replacement.original.bytes),
+                    );
+                    relinked.push(replacement);
+                }
+                if relinked.is_empty() {
+                    return Err("Choose at least one verified candidate before applying.".into());
+                }
+                path = store.clone();
+            } else {
+                let selected = if let Job::Locate(_, index) = &job {
+                    Some(active.items.get(*index).and_then(|asset| asset.source_id)
+                        .ok_or("Select a project source to locate.")?)
+                } else {
+                    None
+                };
+                let mut sources = Vec::new();
+                for original in &project.media {
+                    if selected.is_some_and(|id| original.id.0 != id) {
+                        continue;
+                    }
+                    check()?;
+                    let action = if matches!(job, Job::Locate(..)) { RelinkAction::Locate(&path) } else { RelinkAction::Folder(&path) };
+                    let report = creator_storage::cc_035::relink_by_digest(ctx, original, action)
+                        .map_err(|error| match error {
+                            Failure::Cancelled(_) => "Relink search cancelled.",
+                            _ => "Could not search this location. Check the drive and permissions.",
+                        })?;
+                    let state = match report.state {
+                        RelinkState::Ready => "Original available",
+                        RelinkState::Missing => "Original missing",
+                        RelinkState::Changed => "Content changed",
+                        RelinkState::Inaccessible => "File inaccessible",
+                        RelinkState::Ambiguous => "Multiple matches — choose one",
+                        RelinkState::Matched => "Verified match",
+                    };
+                    let candidates = report.candidates.into_iter().map(|candidate| RelinkFile {
+                        path: candidate.file.path,
+                        sha256: candidate.file.sha256,
+                        bytes: candidate.file.bytes,
+                        sampled_sha256: candidate.sampled_sha256,
+                        metadata: candidate.metadata.map(|m| (m.format, m.duration_ms, m.width, m.height)),
+                        verified: candidate.verified,
+                    }).collect::<Vec<_>>();
+                    let selection = if candidates.len() == 1 && candidates[0].verified
+                        && matches!(report.state, RelinkState::Matched)
+                    { Some(0) } else { None };
+                    sources.push(RelinkSource {
+                        id: original.id.0, original: original.original.path.clone(), state,
+                        candidates, selected: selection, notices: report.notices,
+                    });
+                }
+                if sources.is_empty() {
+                    return Err("There are no project sources to relink.".into());
+                }
+                return Ok(Change::RelinkPreview(Arc::new(RelinkPreview { project: project_key, sources })));
+            }
+        }
+
+        let mut imported = None;
+        if matches!(job, Job::Import(..)) {
+            if active.file.is_some() && active.project.is_none() {
+                // CC-50.03 / CC-52.04 / CC-84.06. Only an explicit reimport
+                // grants a legacy entry playback access. Stored paths do not.
+                return verified_source(&path, None).map(Change::Imported);
+            }
+            let asset = verified_source(&path, None)?;
+            let identity = asset
+                .identity
+                .ok_or("Could not verify the selected source.")?;
+            if active
+                .items
+                .iter()
+                .any(|a| a.identity == Some(identity) && a.path != path)
+            {
+                return Err(
+                    "Already imported from a different path. The original was kept.".into(),
+                );
+            }
+            let Some(store) = active.file.clone() else {
+                return Ok(Change::Imported(asset));
+            };
+            Arc::make_mut(&mut active.approved).insert(path, identity);
+            imported = Some(asset);
+            path = store;
+        }
+
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ccplist"))
+        {
+            return match job {
+                Job::Open => read_list(path),
+                _ => Err("Save this media list as a .ccpro project.".into()),
+            };
+        }
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccp")) {
+            return Err("Choose a .ccpro or legacy .ccp project file.".into());
+        }
+        let result = if let Some(update) = portable_update {
+            Ok(update)
+        } else if matches!(job, Job::Open) {
+            // Open the durable head without reconstructing it from UI fields.
+            save_transactional_snapshot(&ctx, ProjectCommand::Open, &path)
+        } else {
+            let expected = Revision(ctx.revision.ok_or("Open the project before editing.")?);
+            let plan;
+            let action = match &job {
+                Job::Undo(_) => EditAction::Undo,
+                Job::Redo(_) => EditAction::Redo,
+                Job::ApplyRelink(..) => EditAction::Relink(&relinked),
+                Job::Import(..) => {
+                    plan = EditPlan {
+                        expected,
+                        media: vec![source(imported.as_ref().ok_or("No media selected.")?)?],
+                        removed: Vec::new(),
+                        upsert: Vec::new(),
+                        links: Vec::new(),
+                        overlays: Vec::new(),
+                        audio: Vec::new(),
+                        warnings: Vec::new(),
+                    };
+                    EditAction::Apply(&plan)
+                }
+                _ => return Err("No project edit selected.".into()),
+            };
+            let request = EditRequest {
+                expected,
+                action,
+                scope: &Selection::WholeVideo,
+                locked: &[],
+                audio_locked: false,
+                retention: HistoryRetention::KeepAll,
+            };
+            save_transactional_snapshot(&ctx, ProjectCommand::Edit(&request), &path)
+        };
+        let update = result.map_err(|error| match error {
+            Failure::Unavailable("CC-33") if matches!(job, Job::Undo(_) | Job::Redo(_)) => {
+                "There are no more edits in this direction."
+            }
+            Failure::Invalid(_) => {
+                "The project changed or is invalid. Reopen a valid project to continue."
+            }
+            Failure::Cancelled(_) => "Project action cancelled.",
+            _ => "Project unavailable. Check file permissions and free space, then retry.",
+        })?;
+        let project = update.project;
+        let id = project
+            .project_id
+            .parse::<u128>()
+            .map_err(|_| "Unsupported project identity.")?;
+        if id.to_string() != project.project_id {
+            return Err("Unsupported project identity.".into());
+        }
+        active.project = Some((id, project.revision.0));
+        // A new/opened/edited head must earn its own exact canonical key.
+        active.history_fingerprint = None;
+        // CC-34.03–04. Only inspect job metadata here. Reclaiming an
+        // expired attempt requires the source grant from a fresh import.
+        // Failure to read the queue must not hide a valid document.
+        if matches!(job, Job::Open | Job::ResolvePortable(_)) {
+            let owner = TaskContext {
+                project: Some(id),
+                revision: Some(project.revision.0),
+                ..TaskContext::default()
+            };
+            active.job_notice = active.job_notice.or(match creator_storage::cc_034::recover_expired_jobs(
+                &owner,
+                &path,
+                std::time::SystemTime::now(),
+                JobAction::Inspect,
+            ) {
+                Ok(jobs)
+                    if jobs.iter().any(|j| {
+                        j.handle.revision == project.revision
+                            && j.scope == "analysis:whole-source"
+                            && matches!(
+                                j.state,
+                                JobState::Queued | JobState::Running | JobState::Failed
+                            )
+                    }) =>
+                {
+                    Some("Unfinished analysis. Import the original again to retry.")
+                }
+                Ok(_) => None,
+                Err(_) => Some("Project opened. Reopen to retry reading background jobs."),
+            });
+        }
+        active.file = Some(path);
+        active.dirty = recovered_changes || historical_access.is_some()
+            || !matches!(job, Job::Open | Job::ResolvePortable(_));
+        if !matches!(job, Job::Open | Job::ResolvePortable(_)) {
+            active.active_version = None;
+            active.history_access = None;
+        }
+        active.maintenance_pending = update.maintenance_pending;
+        // CC-50.06. Rebuild the view from the committed head only. An
+        // imported path must match both the authorized path and digest.
+        let selected = imported
+            .as_ref()
+            .or_else(|| active.selected.and_then(|i| active.items.get(i)));
+        let mut items = Vec::with_capacity(project.media.len());
+        let mut selection = None;
+        // CC-35.06. A cancellation arriving after the transaction committed
+        // cannot hide its new head from the editor. Inspect only local status
+        // while constructing the already committed response.
+        let status_context = TaskContext {
+            project: Some(id),
+            revision: Some(project.revision.0),
+            ..TaskContext::default()
+        };
+        for media in project.media {
+            // CC-35.01. Missing status never removes the saved reference and
+            // does not grant the UI permission to inspect the file's contents.
+            let unavailable = match creator_storage::cc_035::relink_by_digest(&status_context, &media, RelinkAction::Inspect) {
+                Ok(report) => match report.state {
+                    RelinkState::Ready | RelinkState::Matched => None,
+                    RelinkState::Missing => Some("Missing original"),
+                    RelinkState::Changed => Some("Original changed"),
+                    RelinkState::Inaccessible => Some("Original inaccessible"),
+                    RelinkState::Ambiguous => Some("Original needs review"),
+                },
+                Err(_) => Some("Original unavailable"),
+            };
+            let original = media.original;
+            let identity = (original.sha256, original.bytes);
+            let inspected = active.approved.get(&original.path) == Some(&identity);
+            if selected.is_some_and(|a| a.source_id == Some(media.id.0)
+                || (a.path == original.path && a.identity == Some(identity))) {
+                selection = Some(items.len());
+            }
+            let metadata = media.metadata;
+            let streams = media.streams.iter().map(|stream| creator_probe::StreamInfo {
+                index: stream.index,
+                kind: if stream.geometry.is_some() { "video" } else { "audio" }.into(),
+                codec: stream.codec.clone(),
+                time_base_num: stream.time_base.denominator.get(),
+                time_base_den: stream.time_base.numerator.get(),
+                width: stream.geometry.as_ref().map_or(0, |rect| rect.width as u32),
+                height: stream.geometry.as_ref().map_or(0, |rect| rect.height as u32),
+                frame_rate_num: 0, frame_rate_den: 0, sample_rate: 0, channels: 0,
+                rotation: 0, alpha: false,
+            }).collect();
+            items.push(Asset {
+                path: original.path,
+                display_name: media.display_name,
+                inspected,
+                identity: Some(identity),
+                source_id: Some(media.id.0),
+                sampled_sha256: media.sampled_sha256,
+                unavailable,
+                width: metadata.as_ref().map_or(0, |m| m.width),
+                height: metadata.as_ref().map_or(0, |m| m.height),
+                streams,
+                duration_ms: metadata.as_ref().map_or(0, |m| m.duration_ms),
+                format: metadata.map_or_else(String::new, |m| m.format),
+            });
+        }
+        // CC-50.06. Opening a document never selects an arbitrary source.
+        // A successful history change may keep the previous selection.
+        active.selected = if matches!(job, Job::Open | Job::New | Job::ResolvePortable(_)) {
+            None
+        } else {
+            selection.or_else(|| items.len().checked_sub(1))
+        };
+        active.items = Arc::new(items);
+        match job {
+            Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
+            Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),
+            Job::Redo(_) => Ok(Change::Edited(active, "Edit restored")),
+            Job::ApplyRelink(..) => Ok(Change::Edited(active, "Originals relinked. Undo restores the previous references.")),
+            _ => Ok(Change::Edited(active, "Project saved")),
+        }
+    })
+    .await
+    .map_err(|_| "Project operation interrupted. Reopen to verify the last commit.".to_owned())?
+}

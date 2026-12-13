@@ -1,0 +1,66 @@
+{
+  "event_processing": {
+    "samples": 549,
+    "p50_ms": 0.012,
+    "p95_ms": 0.299,
+    "max_ms": 0.574,
+    "over_16_7ms": 0,
+    "over_50ms": 0
+  },
+  "draw": {
+    "samples": 579,
+    "p50_ms": 0.032,
+    "p95_ms": 0.104,
+    "max_ms": 0.246,
+    "over_16_7ms": 0,
+    "over_50ms": 0
+  },
+  "render_submit": {
+    "samples": 579,
+    "p50_ms": 4.606,
+    "p95_ms": 12.768,
+    "max_ms": 39.473,
+    "over_16_7ms": 13,
+    "over_50ms": 0
+  },
+  "input_to_render_return": {
+    "samples": 539,
+    "p50_ms": 0.495,
+    "p95_ms": 9.408,
+    "max_ms": 49.798,
+    "over_16_7ms": 2,
+    "over_50ms": 0
+  },
+  "redraw": {
+    "samples": 579,
+    "p50_ms": 4.872,
+    "p95_ms": 13.609,
+    "max_ms": 49.681,
+    "over_16_7ms": 13,
+    "over_50ms": 0
+  },
+  "update": {
+    "samples": 274,
+    "p50_ms": 0.004,
+    "p95_ms": 0.015,
+    "max_ms": 0.042,
+    "over_16_7ms": 0,
+    "over_50ms": 0
+  },
+  "view": {
+    "samples": 274,
+    "p50_ms": 0.0,
+    "p95_ms": 0.0,
+    "max_ms": 0.006,
+    "over_16_7ms": 0,
+    "over_50ms": 0
+  },
+  "layout": {
+    "samples": 274,
+    "p50_ms": 0.0,
+    "p95_ms": 0.0,
+    "max_ms": 0.003,
+    "over_16_7ms": 0,
+    "over_50ms": 0
+  }
+}

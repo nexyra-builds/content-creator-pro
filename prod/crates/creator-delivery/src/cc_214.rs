@@ -1,0 +1,450 @@
+//! CC-214 · Implement CPU-first H.264 and AAC MP4 profiles
+//! Assignment: planning/tickets/CC-214.md
+//! Prerequisites: CC-42, CC-131
+
+use creator_contracts::{TaskContext, domain::*};
+
+/// CC-214 · Implement CPU-first H.264 and AAC MP4 profiles
+///
+/// Provide the baseline video path for the nine-second exercise and sustained product demo delivery.
+///
+/// Every installed platform can render a full-quality 1080p60 and 4K60 MP4 without accelerated codecs.
+///
+/// # Implementation checklist
+/// - [ ] `CC-214.01` Use the shared render plan and original sources for H.264/AAC output.
+/// - [ ] `CC-214.02` Offer source, 720p, 1080p, 1440p, 3840×2160 and compatible custom dimensions.
+/// - [ ] `CC-214.03` Support 24, 30, 60 and custom rational rates and map variable-rate PTS explicitly.
+/// - [ ] `CC-214.04` Expose frame repetition or interpolation and predicted upscaling.
+/// - [ ] `CC-214.05` Preserve selected audio and caption treatment and separate offline throughput from real-time capture claims.
+///
+/// # Required behavior and failure handling
+/// Run both installed timing cases and a sustained real-motion project. Inspect decoded frame count, timestamps, audio sync and target-player playback. An unavailable profile must yield a specific error without reducing quality.
+///
+/// # Evidence to close
+/// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
+pub fn encode_cpu_mp4(
+    ctx: &TaskContext,
+    plan: &RenderPlan,
+    profile: &DeliveryProfile,
+    staging: &Path,
+    pins: &ScenePins,
+    grants: &std::collections::BTreeMap<[u8; 32], std::sync::Arc<std::sync::Mutex<std::fs::File>>>,
+    options: &EncodingOptions,
+    budget: ResourceBudget,
+    progress: &(dyn Fn(u64, u64, Duration) + Sync),
+) -> Result<FileRecord, String> {
+    use creator_core::cc_026::rescale_media_ticks;
+    use creator_ipc::{Envelope, Request, PROTOCOL_VERSION, queue, render::*};
+    use creator_media::cc_038::{request_render_buffers, DeliveryReuse, RenderGrants};
+    use sha2::{Digest as _, Sha256};
+    use std::{fs::{File, OpenOptions}, io::{Read, Write}, num::NonZeroUsize, process::{Command, Stdio},
+        sync::{Arc, RwLock, atomic::Ordering}, time::Instant};
+
+    options.validate(profile)?;
+    let video = profile.video.as_ref().ok_or("Select a video profile.")?;
+    let output_bytes=u64::from(video.width)*u64::from(video.height)*4;
+    if budget.threads==0 || budget.ram_bytes<output_bytes.saturating_mul(8) {
+        return Err("The Performance memory budget is too small for this output resolution.".into());
+    }
+    let render_budget=ResourceBudget{ram_bytes:budget.ram_bytes-output_bytes*4,..budget};
+    let project_id = ctx.project.ok_or("The export has no project owner.")?;
+    let job_id = ctx.job.ok_or("The export has no job owner.")?;
+    if pins.0 != project_id.to_string() || pins.1 != plan.revision || ctx.revision != Some(plan.revision.0) {
+        return Err("The export no longer belongs to this project revision.".into());
+    }
+    let check = || if ctx.cancelled.load(Ordering::Acquire) { Err("Export cancelled.".to_owned()) } else { Ok(()) };
+    check()?;
+    let delivery=DeliveryReuse::new(ctx,options.project_digest).map_err(|_|"Cannot establish the frozen delivery lease.")?;
+    if plan.clips.is_empty() { return Err("Add a video or image source before exporting.".into()); }
+    if plan.layout.style.radius != 0. || plan.layout.style.blur != 0. || plan.layout.style.shadow != 0.
+        || !matches!(plan.layout.style.background, Background::None | Background::Solid(_))
+        || !pins.3.is_empty()
+    {
+        return Err("This project uses effects or a background whose delivery renderer is not yet available. No output was replaced.".into());
+    }
+    let output = OpenOptions::new().write(true).create_new(true).open(staging)
+        .map_err(|_| "Choose an unused staging file on the output volume.")?;
+    drop(output);
+    let root = staging.parent().ok_or("The output folder is unavailable.")?;
+    let scratch = tempfile::Builder::new().prefix(".ccpro-encode-").tempdir_in(root)
+        .map_err(|_| "Cannot reserve export scratch space.")?;
+    // Keep the destination's native timestamp precision through the
+    // video-only pass. A millisecond Matroska intermediate quantizes 60 FPS
+    // before MP4 remuxing (540 frames became 540000/8999 FPS in actual export).
+    let picture_path = scratch.path().join(format!("picture.{}", profile.container));
+    let sound_path = scratch.path().join("sound.f32le");
+    let encoder = options.video_encoder(profile)?;
+    if let Review::Blocked(reasons)=crate::cc_216::review_mov_webm_profiles(ctx,std::slice::from_ref(profile),&[])
+        .map_err(|_|"The container capability review was cancelled or invalid.")? {
+        return Err(reasons.join(" "));
+    }
+
+    // CC-26 / CC-214.03. One exact integral clock resolves output frames,
+    // authored cuts and project samples. Only final frame count rounds up.
+    let mut clock = plan.mix.sample_rate.get();
+    let mut clocks = vec![video.fps.numerator.get()];
+    for clip in &plan.clips { clocks.extend([clip.sequence.start.rate.numerator.get(), clip.sequence.end_exclusive.rate.numerator.get()]); }
+    for lane in &plan.mix.tracks { clocks.extend([lane.scope.start.rate.numerator.get(), lane.scope.end_exclusive.rate.numerator.get()]); }
+    for map in &plan.maps {for segment in &map.segments{clocks.extend([segment.sequence.start.rate.numerator.get(),segment.sequence.end_exclusive.rate.numerator.get()]);}}
+    for n in clocks {
+        let (mut a, mut b) = (clock, n);
+        while b != 0 { (a, b) = (b, a % b); }
+        clock = (clock / a).checked_mul(n).ok_or("The requested rational clock exceeds this renderer's supported range.")?;
+    }
+    let rate = Rate { numerator: NonZeroU32::new(clock).ok_or("Invalid clock.")?, denominator: NonZeroU32::MIN };
+    let tick = |at, rounding| rescale_media_ticks(ctx, at, rate, rounding)
+        .map(|at| at.ticks).map_err(|_| "Cannot map the project timing exactly.".to_owned());
+    let mut end = 0i64;
+    let mut boundaries = std::collections::BTreeSet::from([0i64]);
+    for clip in &plan.clips {
+        let a = tick(clip.sequence.start, Rounding::ExactOnly)?;
+        let b = tick(clip.sequence.end_exclusive, Rounding::ExactOnly)?;
+        if a < 0 || b <= a { return Err("The sequence has an invalid clip interval.".into()); }
+        boundaries.extend([a, b]); end = end.max(b);
+    }
+    for lane in &plan.mix.tracks {
+        boundaries.insert(tick(lane.scope.start, Rounding::ExactOnly)?);
+        boundaries.insert(tick(lane.scope.end_exclusive, Rounding::ExactOnly)?);
+        end = end.max(tick(lane.scope.end_exclusive, Rounding::ExactOnly)?);
+    }
+    for map in &plan.maps {
+        for segment in &map.segments {
+            boundaries.insert(tick(segment.sequence.start,Rounding::ExactOnly)?);
+            boundaries.insert(tick(segment.sequence.end_exclusive,Rounding::ExactOnly)?);
+        }
+    }
+    if end <= 0 { return Err("The project has no exportable duration.".into()); }
+    let frame_step = u64::from(clock / video.fps.numerator.get()) * u64::from(video.fps.denominator.get());
+    let frames = u64::try_from(end).map_err(|_| "Invalid project duration.")?.div_ceil(frame_step);
+    let duration = end as f64 / f64::from(clock);
+    let video_bitrate = options.video_bitrate(profile, duration)?;
+    let mut cmd = Command::new(tool("ffmpeg")?);
+    cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-nostats", "-xerror", "-threads"])
+        .arg(budget.threads.max(1).to_string())
+        .args(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"])
+        .arg(format!("{}x{}", video.width, video.height))
+        .arg("-framerate").arg(format!("{}/{}", video.fps.numerator, video.fps.denominator))
+        .args(["-i", "pipe:0", "-map", "0:v:0", "-an", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads"])
+        .arg(budget.threads.max(1).to_string());
+    match encoder {
+        "libx264" | "libx265" => {
+            cmd.args(["-preset", options.compression.as_str()]);
+            if options.rate_control == "Quality" { cmd.arg("-crf").arg(options.quality.to_string()); }
+        }
+        "libvpx-vp9" => {
+            cmd.args(["-deadline", "good", "-row-mt", "1", "-cpu-used"])
+                .arg(match options.compression.as_str() { "veryfast" => "5", "slow" => "0", _ => "2" });
+            if options.rate_control == "Quality" { cmd.arg("-crf").arg(options.quality.to_string()); }
+        }
+        _ => return Err("The selected encoder is not part of the qualified CPU route.".into()),
+    }
+    if options.rate_control == "Quality" {
+        if encoder == "libvpx-vp9" { cmd.args(["-b:v", "0"]); }
+    } else { cmd.arg("-b:v").arg(video_bitrate.to_string()); }
+    cmd.args(["-fps_mode", "cfr", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-f"]).arg(&profile.container).arg("-y")
+        .arg(&picture_path).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).env_remove("FFREPORT");
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
+    let mut child = cmd.spawn().map_err(|_| "Cannot start the selected encoder.")?;
+    let mut stdin = child.stdin.take().ok_or("The encoder did not open an input pipe.")?;
+    let stderr = child.stderr.take().ok_or("The encoder did not open a diagnostic pipe.")?;
+    let started = Instant::now();
+    let rendered = std::thread::scope(|scope| -> Result<(), String> {
+        let diagnostics = scope.spawn(move || { let mut pipe = stderr; let mut retained = Vec::new(); let mut buffer=[0u8;4096]; loop { let Ok(n)=pipe.read(&mut buffer) else {break}; if n==0 {break}; let keep=n.min(16_384usize.saturating_sub(retained.len())); retained.extend_from_slice(&buffer[..keep]); } retained });
+        let producer = scope.spawn(|| -> Result<(), String> {
+            let env = Envelope { protocol: PROTOCOL_VERSION, worker: creator_ipc::WorkerKind::Render,
+                project_id, revision: plan.revision.0, job_id, lease_id: job_id, worker_generation: 1 };
+            let (sender, receiver) = queue::bounded(env.worker, NonZeroUsize::new(1).unwrap());
+            let mut slots = [Arc::default(), Arc::default()];
+            let picture_plan = RenderPlan { revision: plan.revision, layout: plan.layout.clone(),
+                clips: plan.clips.clone(), graphics: plan.graphics.clone(), maps: plan.maps.clone(),
+                mix: MixPlan { sample_rate: plan.mix.sample_rate, tracks: vec![], delay_samples: 0 } };
+            let mut last_notice = Instant::now();
+            let mut still_cache:Option<([u8;32],Vec<u8>)>=None;
+            for index in 0..frames {
+                check()?;
+                let position = i64::try_from(index.checked_mul(frame_step).ok_or("Export duration overflow.")?)
+                    .map_err(|_| "Export duration overflow.")?.min(end - 1);
+                let clip = plan.clips.iter().find(|clip|
+                    tick(clip.sequence.start, Rounding::Floor).is_ok_and(|a| a <= position)
+                    && tick(clip.sequence.end_exclusive, Rounding::Ceiling).is_ok_and(|b| position < b));
+                let Some(clip) = clip else {
+                    let black = vec![0u8; video.width as usize * video.height as usize * 4];
+                    stdin.write_all(&black).map_err(|_| "The encoder stopped accepting video.")?;
+                    continue;
+                };
+                let media = pins.2.iter().find(|media| media.id == clip.source).ok_or("A sequence source is missing.")?;
+                let file = grants.get(&media.id.0).ok_or("A sequence source is not authorized.")?;
+                if let Some(info)=media.metadata.as_ref().filter(|info|creator_probe::is_still(&info.format)) {
+                    // CC-214.01. A still has no video presentation-index packets.
+                    // Decode its authorized original once and repeat its exact
+                    // held image; never substitute a synthetic video stream.
+                    if !plan.graphics.is_empty() || !plan.layout.layers.is_empty()
+                        || plan.layout.style.padding!=0. || plan.layout.crop.origin.x!=0.
+                        || plan.layout.crop.origin.y!=0. || plan.layout.crop.width!=1.
+                        || plan.layout.crop.height!=1.
+                    {return Err("Still-image export with authored crop, graphics or framing needs the shared still compositor. Simplify that image layout before exporting.".into());}
+                    if still_cache.as_ref().is_none_or(|(id,_)|*id!=media.id.0) {
+                        if u64::from(info.width)*u64::from(info.height)*12+output_bytes*4>budget.ram_bytes {
+                            return Err("The Performance memory budget cannot hold this source image and output frame.".into());
+                        }
+                        let mut original=file.lock().map_err(|_|"The still-image grant is unavailable.")?;
+                        let decoded=creator_probe::decode_still(&mut original,&creator_probe::MediaInfo{duration_ms:0,width:info.width,height:info.height,format:info.format.clone(),streams:vec![]},&ctx.cancelled)?;
+                        let source=image::RgbaImage::from_raw(info.width,info.height,decoded).ok_or("Invalid still-image pixel layout.")?;
+                        let scale=(video.width as f64/info.width as f64).min(video.height as f64/info.height as f64);
+                        let width=(info.width as f64*scale).round().max(1.)as u32;
+                        let height=(info.height as f64*scale).round().max(1.)as u32;
+                        let image=image::imageops::resize(&source,width,height,image::imageops::FilterType::Lanczos3);
+                        let color=match plan.layout.style.background{Background::Solid(color)=>color,_=>[0,0,0,255]};
+                        let mut output=image::RgbaImage::from_pixel(video.width,video.height,image::Rgba([color[0],color[1],color[2],255]));
+                        image::imageops::overlay(&mut output,&image,i64::from((video.width-width)/2),i64::from((video.height-height)/2));
+                        still_cache=Some((media.id.0,output.into_raw()));
+                    }
+                    stdin.write_all(&still_cache.as_ref().unwrap().1).map_err(|_|"The encoder stopped accepting still frames.")?;
+                    if last_notice.elapsed()>=Duration::from_millis(100)||index+1==frames{progress(index+1,frames,started.elapsed());last_notice=Instant::now();}
+                    continue;
+                }
+                still_cache=None;
+                let message = RenderRequest { project_digest: options.project_digest, sequence_id: 1,
+                    ticks_per_second: rate.numerator, start_tick: position, end_tick: position + 1,
+                    layout_id: 1, source_policy: SourcePolicy::Original, quality: Quality::Delivery,
+                    output_profile: 1, seek_generation: 1 };
+                let live = RwLock::new(Request { envelope: env, payload: message.clone() });
+                let pending = sender.submit(Request { envelope: env, payload: message }, Instant::now() + Duration::from_secs(120))
+                    .map_err(|_| "The render queue is unavailable.")?;
+                let job = WorkerRequest { class: WorkClass::Background, demand: render_budget, generation: 1, version: PROTOCOL_VERSION,
+                    worker: WorkerKind::Render, job: JobHandle { project_id: project_id.to_string(), revision: plan.revision, job_id: job_id.to_string() },
+                    deadline: SystemTime::now() + Duration::from_secs(120), stage: Stage::Compose };
+                request_render_buffers(ctx, &job, &picture_plan, receiver.try_recv().map_err(|_| "The render queue disconnected.")?,
+                    &live, RenderGrants{source:media,original:Some(file),audio:&[],delivery:Some(&delivery)}, None, Some((pins, &pins.3, &[])), &mut slots)
+                    .map_err(|fault| format!("The shared compositor could not render this frame: {fault:?}."))?;
+                let pair = pending.poll(env).ok_or("The compositor did not return this frame.")?.result
+                    .map_err(|fault| format!("The shared compositor rejected this frame: {fault:?}."))?;
+                let frame = pair.0.as_ref().ok_or("The compositor returned no video frame.")?;
+                if !matches!(frame.pixel_format, PixelFormat::Rgba8) { return Err("This output needs an unsupported high-bit-depth route.".into()); }
+                // CC-213 / CC-214. Preserve the shared composition's centered
+                // destination canvas; resample one bounded frame to final pixels.
+                let target_aspect = video.width as f64 / video.height as f64;
+                let w = frame.width.get(); let h = frame.height.get();
+                let crop_w = w.min((h as f64 * target_aspect).round() as u32).max(1);
+                let crop_h = h.min((w as f64 / target_aspect).round() as u32).max(1);
+                if w==video.width&&h==video.height&&frame.stride_bytes==w as usize*4 {
+                    stdin.write_all(&frame.pixels).map_err(|_|"The encoder stopped accepting video.")?;
+                }else{
+                    let image=image::ImageBuffer::<image::Rgba<u8>,&[u8]>::from_raw(w,h,&frame.pixels).ok_or("Invalid compositor pixel layout.")?;
+                    let cropped=image::imageops::crop_imm(&image,(w-crop_w)/2,(h-crop_h)/2,crop_w,crop_h);
+                    let output=image::imageops::resize(&*cropped,video.width,video.height,image::imageops::FilterType::Lanczos3);
+                    stdin.write_all(output.as_raw()).map_err(|_|"The encoder stopped accepting video.")?;
+                }
+                if last_notice.elapsed() >= Duration::from_millis(100) || index + 1 == frames {
+                    progress(index + 1, frames, started.elapsed()); last_notice = Instant::now();
+                }
+            }
+            drop(stdin);
+            Ok(())
+        });
+        let status = loop {
+            if ctx.cancelled.load(Ordering::Acquire) { let _ = child.kill(); let _ = child.wait(); break Err("Export cancelled.".to_owned()); }
+            match child.try_wait() {
+                Ok(Some(status)) => break if status.success() { Ok(()) } else { Err("The video encoder failed. Check the selected profile and free disk space.".into()) },
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => { let _ = child.kill(); let _ = child.wait(); break Err("The encoder process could not be monitored.".into()); }
+            }
+        };
+        let result = producer.join().map_err(|_| "The render worker failed.".to_owned())?;
+        let _ = diagnostics.join();
+        result.and(status)
+    });
+    rendered?;
+
+    // CC-41 / CC-214.05. Audio uses the same gain, ducking and limiter as
+    // preview. Separate fd grants permit narration/music from different files.
+    if profile.audio_codec.is_some() {
+        let mut pcm = File::create(&sound_path).map_err(|_| "Cannot stage the shared audio mix.")?;
+        let env = Envelope { protocol: PROTOCOL_VERSION, worker: creator_ipc::WorkerKind::Render,
+            project_id, revision: plan.revision.0, job_id, lease_id: job_id, worker_generation: 1 };
+        let (sender, receiver) = queue::bounded(env.worker, NonZeroUsize::new(1).unwrap());
+        let mut slots = [Arc::default(), Arc::default()];
+        let mut position = 0i64;
+        while position < end {
+            check()?;
+            let next_edge = boundaries.range((position+1)..).next().copied().unwrap_or(end);
+            // Offline delivery amortizes process startup over up to one
+            // second, bounded by available sample buffers and authored edges.
+            let block_samples=(budget.ram_bytes/32).min(u64::from(plan.mix.sample_rate.get())).max(1);
+            let block_ticks=(u128::from(block_samples)*u128::from(clock)/u128::from(plan.mix.sample_rate.get())).max(1).min(i64::MAX as u128)as i64;
+            let next=position.saturating_add(block_ticks).min(next_edge).min(end);
+            let active = plan.mix.tracks.iter().filter(|lane| !lane.muted
+                && tick(lane.scope.start, Rounding::Floor).is_ok_and(|a| a <= position)
+                && tick(lane.scope.end_exclusive, Rounding::Ceiling).is_ok_and(|b| b >= next)).collect::<Vec<_>>();
+            let primary = if active.iter().any(|lane|matches!(lane.role,AudioRole::Music))
+                &&active.iter().filter(|lane|matches!(lane.role,AudioRole::Voice)).count()==1 {
+                active.iter().find(|lane|matches!(lane.role,AudioRole::Voice))
+            }else{active.first()};
+            if let Some(lane) = primary {
+                let media = pins.2.iter().find(|media| media.id == lane.source).ok_or("An audio source is missing.")?;
+                let file = grants.get(&media.id.0).ok_or("An audio source is not authorized.")?;
+                let audio_grants = pins.2.iter().filter(|m| m.id != media.id)
+                    .filter_map(|m| grants.get(&m.id.0).map(|file| (m, file))).collect::<Vec<_>>();
+                let message = RenderRequest { project_digest: options.project_digest, sequence_id: 1,
+                    ticks_per_second: rate.numerator, start_tick: position, end_tick: next,
+                    layout_id: 1, source_policy: SourcePolicy::Original, quality: Quality::Delivery,
+                    output_profile: 1, seek_generation: 1 };
+                let live = RwLock::new(Request { envelope: env, payload: message.clone() });
+                let pending = sender.submit(Request { envelope: env, payload: message }, Instant::now()+Duration::from_secs(120))
+                    .map_err(|_| "The audio queue is unavailable.")?;
+                let job = WorkerRequest { class: WorkClass::Background, demand: budget, generation: 1, version: PROTOCOL_VERSION,
+                    worker: WorkerKind::Render, job: JobHandle { project_id: project_id.to_string(), revision: plan.revision, job_id: job_id.to_string() },
+                    deadline: SystemTime::now()+Duration::from_secs(120), stage: Stage::Mix };
+                request_render_buffers(ctx, &job, plan, receiver.try_recv().map_err(|_| "The audio queue disconnected.")?, &live,
+                    RenderGrants { source: media, original: Some(file), audio: &audio_grants, delivery:Some(&delivery) }, None, None, &mut slots)
+                    .map_err(|fault| format!("The shared mixer could not render this interval: {fault:?}."))?;
+                let pair = pending.poll(env).ok_or("The mixer returned no interval.")?.result
+                    .map_err(|fault| format!("The shared mixer rejected this interval: {fault:?}."))?;
+                let audio = pair.1.as_ref().ok_or("The mixer returned no audio.")?;
+                #[cfg(target_endian="little")]
+                pcm.write_all(bytemuck::cast_slice(&audio.samples)).map_err(|_|"Cannot write the shared audio mix.")?;
+                #[cfg(target_endian="big")]
+                {let bytes=audio.samples.iter().flat_map(|sample|sample.to_le_bytes()).collect::<Vec<_>>();pcm.write_all(&bytes).map_err(|_|"Cannot write the shared audio mix.")?;}
+            } else {
+                let count = |t| ((t as i128 * i128::from(plan.mix.sample_rate.get()) + i128::from(clock)-1)/i128::from(clock)) as i64;
+                let zeros = vec![0u8; usize::try_from(count(next)-count(position)).map_err(|_| "Invalid audio interval.")?*8];
+                pcm.write_all(&zeros).map_err(|_| "Cannot write the silent audio interval.")?;
+            }
+            position = next;
+        }
+        pcm.sync_all().map_err(|_| "Cannot flush the shared audio mix.")?;
+    }
+    check()?;
+    delivery.finish(ctx).map_err(|fault|format!("An original failed final delivery verification: {fault:?}."))?;
+    let mut mux = Command::new(tool("ffmpeg")?);
+    mux.args(["-nostdin", "-hide_banner", "-v", "error", "-xerror", "-i"]).arg(&picture_path);
+    if let Some(audio) = &profile.audio_codec {
+        mux.args(["-f", "f32le", "-ar"]).arg(plan.mix.sample_rate.to_string()).args(["-ac", "2", "-i"]).arg(&sound_path)
+            .args(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", audio_encoder(audio)?])
+            .arg("-ar").arg(profile.audio_rate.ok_or("Select an audio sample rate.")?.to_string())
+            .arg("-ac").arg(options.channels.to_string());
+        if !audio.starts_with("pcm_") && audio != "alac" { mux.arg("-b:a").arg(options.audio_bitrate.to_string()); }
+        if audio == "opus" { mux.arg("-compression_level").arg(options.audio_quality.to_string()); }
+    } else { mux.args(["-map", "0:v:0", "-c:v", "copy", "-an"]); }
+    if matches!(profile.container.as_str(), "mp4" | "mov") { mux.args(["-movflags", "+faststart"]); }
+    mux.args(["-map_metadata", "-1", "-t"]).arg(format!("{duration:.9}"))
+        .arg("-f").arg(&profile.container).arg("-y").arg(staging);
+    capture(ctx, mux, 4096, Duration::from_secs(3600))?;
+    let mut file = File::open(staging).map_err(|_| "The encoder produced no output.")?;
+    file.sync_all().map_err(|_| "Cannot synchronize the encoded output.")?;
+    let mut digest = Sha256::new(); let mut buffer = [0u8;65_536]; let mut bytes=0u64;
+    loop { check()?; let n=file.read(&mut buffer).map_err(|_| "Cannot verify the encoded output.")?; if n==0 { break; } digest.update(&buffer[..n]); bytes+=n as u64; }
+    if bytes==0 { return Err("The encoder produced an empty output.".into()); }
+    Ok(FileRecord { path: staging.to_owned(), sha256: digest.finalize().into(), bytes })
+}
+
+/// CC-214 / CC-216. Runtime-only controls do not alter the persisted profile schema.
+#[derive(Clone, Debug)]
+pub struct EncodingOptions {
+    pub rate_control: String,
+    pub quality: u8,
+    pub compression: String,
+    pub audio_bitrate: u64,
+    pub channels: u16,
+    pub audio_quality: u8,
+    pub target_bytes: Option<u64>,
+    pub project_digest: [u8;32],
+}
+pub type ScenePins = (String, Revision, Vec<MediaSource>, Vec<DependencyVersion>, std::collections::BTreeMap<u128, (Vec<Overlay>, Vec<(Region, [u8;3])>)>);
+/// CC-214.01. Export shares the authored scene compiler with preview.
+pub fn compile_scene(ctx: &TaskContext, snapshot: &ProjectSnapshot, layout: &LayoutVariant) -> Result<(ScenePlan, ScenePins), String> {
+    let intent=&snapshot.settings.intent;
+    if intent.effects.iter().any(|effect|effect.enabled)||intent.ducking.is_some()
+        ||(intent.burn_in&&!intent.captions.is_empty()) {
+        return Err("This project contains enabled effects, custom ducking or caption burn-in that the shared delivery evaluator cannot yet reproduce. No output was replaced.".into());
+    }
+    creator_media::cc_039::compile_shared_scene(ctx, snapshot, layout, &[], &[])
+        .map_err(|fault| format!("The project cannot be compiled for delivery: {fault:?}."))
+}
+impl EncodingOptions {
+    pub fn validate(&self, profile: &DeliveryProfile) -> Result<(), String> {
+        let video=profile.video.as_ref().ok_or("Select a video profile.")?;
+        if video.width<16 || video.height<16 || video.width>8192 || video.height>8192 || video.width%2!=0 || video.height%2!=0 {
+            return Err("Use even output dimensions between 16 and 8192 pixels.".into());
+        }
+        let fps=video.fps.numerator.get() as f64/video.fps.denominator.get() as f64;
+        if !(1.0..=240.0).contains(&fps) || video.alpha_mode!="opaque" || video.pixel_aspect.numerator!=video.pixel_aspect.denominator {
+            return Err("Choose 1–240 FPS, square pixels and opaque video for this export route.".into());
+        }
+        self.video_encoder(profile)?;
+        if !["Quality","Bitrate","Target size"].contains(&self.rate_control.as_str()) || self.quality>51
+            || !["veryfast","medium","slow"].contains(&self.compression.as_str()) || ![1,2].contains(&self.channels) || self.audio_quality>10 {
+            return Err("The export quality, compression or channel selection is invalid.".into());
+        }
+        if let Some(audio)=&profile.audio_codec {
+            let compatible=match profile.container.as_str() { "mp4"=>audio=="aac", "mov"=>["aac","pcm_s16le","pcm_s24le","alac"].contains(&audio.as_str()), "webm"=>["opus","vorbis"].contains(&audio.as_str()), _=>false };
+            if !compatible { return Err("The selected audio codec is incompatible with this container.".into()); }
+            let rate=profile.audio_rate.ok_or("Select an audio sample rate.")?.get();
+            if ![8000,16000,22050,24000,32000,44100,48000,88200,96000].contains(&rate) || (audio=="opus" && rate!=48000) {
+                return Err("The selected sample rate is not supported by this audio codec.".into());
+            }
+            if !(16_000..=1_536_000).contains(&self.audio_bitrate) { return Err("Choose an audio bitrate between 16 and 1536 kbps.".into()); }
+        }
+        if self.rate_control=="Bitrate" && !profile.bitrate.is_some_and(|b| (100_000..=1_000_000_000).contains(&b)) {
+            return Err("Choose a video bitrate between 100 kbps and 1 Gbps.".into());
+        }
+        if self.rate_control=="Target size" && self.target_bytes.is_none_or(|bytes| bytes<128*1024) { return Err("Enter a target size of at least 0.125 MiB.".into()); }
+        if self.rate_control=="Target size"&&profile.audio_codec.as_deref()==Some("alac"){return Err("Choose AAC, Opus, Vorbis or fixed-rate PCM audio for target-size estimation; ALAC size depends on content.".into());}
+        Ok(())
+    }
+    pub fn video_encoder(&self, profile:&DeliveryProfile)->Result<&'static str,String> {
+        let codec=profile.video.as_ref().ok_or("Select video settings.")?.codec.as_str();
+        match (profile.container.as_str(),codec) { ("mp4"|"mov","h264")=>Ok("libx264"), ("mp4"|"mov","hevc")=>Ok("libx265"), ("webm","vp9")=>Ok("libvpx-vp9"), _=>Err("Choose H.264/HEVC for MP4 or MOV, or VP9 for WebM.".into()) }
+    }
+    pub fn video_bitrate(&self,profile:&DeliveryProfile,seconds:f64)->Result<u64,String> {
+        if self.rate_control!="Target size" { return Ok(profile.bitrate.unwrap_or(8_000_000)); }
+        if !seconds.is_finite() || seconds<=0. {return Err("A known duration is required for target-size export.".into());}
+        let total=self.target_bytes.ok_or("Enter a target size.")? as f64*8./seconds*0.97;
+        let audio=self.audio_bitrate(profile) as f64;
+        if total-audio<100_000. {return Err("The target size is too small for the duration and selected audio quality.".into());}
+        Ok((total-audio).min(1_000_000_000.) as u64)
+    }
+    pub fn audio_bitrate(&self,profile:&DeliveryProfile)->u64 {
+        match profile.audio_codec.as_deref(){
+            None=>0,
+            Some("pcm_s16le")=>u64::from(profile.audio_rate.map_or(48_000,NonZeroU32::get))*u64::from(self.channels)*16,
+            Some("pcm_s24le")=>u64::from(profile.audio_rate.map_or(48_000,NonZeroU32::get))*u64::from(self.channels)*24,
+            _=>self.audio_bitrate,
+        }
+    }
+}
+pub fn audio_encoder(codec:&str)->Result<&'static str,String> {
+    match codec {"aac"=>Ok("aac"),"opus"=>Ok("libopus"),"vorbis"=>Ok("libvorbis"),"pcm_s16le"=>Ok("pcm_s16le"),"pcm_s24le"=>Ok("pcm_s24le"),"alac"=>Ok("alac"),_=>Err("The audio codec is unavailable in this export route.".into())}
+}
+/// CC-214 / CC-216. Resolve the exact local media executable; never search PATH.
+pub fn tool(name:&str)->Result<std::path::PathBuf,String> {
+    let sibling=std::env::current_exe().map_err(|_|"Cannot locate the media tool directory.")?.with_file_name(format!("{name}{}",std::env::consts::EXE_SUFFIX));
+    #[cfg(target_os="linux")]
+    let sibling=if sibling.exists(){sibling}else{std::path::PathBuf::from(format!("/usr/bin/{name}"))};
+    let metadata=sibling.symlink_metadata().map_err(|_|format!("Install a compatible {name} executable beside this app."))?;
+    if !metadata.is_file(){return Err(format!("The {name} executable must be a regular local file."));}
+    Ok(sibling)
+}
+/// CC-214 / CC-216 / CC-221. Bounded diagnostics with cancellation while a child runs.
+pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,timeout:Duration)->Result<Vec<u8>,String> {
+    use std::{io::Read,process::Stdio,sync::atomic::{AtomicBool,Ordering},time::Instant};
+    command.stdout(Stdio::piped()).stderr(Stdio::null()).env_remove("FFREPORT");
+    #[cfg(windows)] {use std::os::windows::process::CommandExt;command.creation_flags(0x0800_0000);}
+    let mut child=command.spawn().map_err(|_|"Cannot start the installed media tool.")?;
+    let output=child.stdout.take().ok_or("The media tool opened no output pipe.")?;
+    let large=AtomicBool::new(false);let start=Instant::now();
+    std::thread::scope(|scope| {
+        let reader=scope.spawn(|| {let mut bytes=Vec::new();let result=output.take(limit as u64+1).read_to_end(&mut bytes);if bytes.len()>limit{large.store(true,Ordering::Release);}result.map(|_|bytes)});
+        let result=loop {
+            if ctx.cancelled.load(Ordering::Acquire)||start.elapsed()>timeout||large.load(Ordering::Acquire){let _=child.kill();let _=child.wait();break Err(if ctx.cancelled.load(Ordering::Acquire){"Export cancelled."}else{"The media tool exceeded its output or time limit."}.to_owned());}
+            match child.try_wait(){Ok(Some(status))=>break if status.success(){Ok(())}else{Err("The installed media tool could not process the requested output.".into())},Ok(None)=>std::thread::sleep(Duration::from_millis(20)),Err(_)=>{let _=child.kill();let _=child.wait();break Err("The media tool could not be monitored.".into());}}
+        };
+        let bytes=reader.join().map_err(|_|"The media response reader failed.")?.map_err(|_|"Cannot read the media response.")?;
+        result?;Ok(bytes)
+    })
+}
+pub fn available_encoders(ctx:&TaskContext)->Result<std::collections::BTreeSet<String>,String>{
+    let mut command=std::process::Command::new(tool("ffmpeg")?);command.args(["-hide_banner","-encoders"]).stdin(std::process::Stdio::null());
+    let bytes=capture(ctx,command,1024*1024,Duration::from_secs(15))?;
+    Ok(String::from_utf8_lossy(&bytes).lines().filter_map(|line|{let mut fields=line.split_ascii_whitespace();let flags=fields.next()?;let name=fields.next()?;(flags.len()==6&&(flags.starts_with('V')||flags.starts_with('A'))).then(||name.to_owned())}).collect())
+}
