@@ -1,0 +1,17 @@
+Content Creator Pro by Nexyra   /   Mapping verification   /   10 December 2026
+
+PASS · Node logic, mocked DOM, all tickets, filters, scope, navigation and empty result
+PASS   279 contiguous references, 1,673 distinct-in-ticket checks, 1,177 acyclic prerequisites
+PASS   All tickets reach CC-279 and agree across CSV, Markdown checklists and ticket JSON
+PASS   56 automation records, 56 gap records and 44 production records with source fields and original relationships
+PASS   27 kit files and 82 nested source files, names and SHA-256 digests
+PASS   2,751 nonblank lines across 11 files, 114 guide identifiers and 78 distinct external guide URLs
+PASS   19 Manim tool tickets and 4620 terminal JSON paths, including empty containers
+PASS   21 FCP comparisons, 9 artifact assignments, 6 checkpoints, 8 initial changes and 7,837 trace rows
+These checks validate references and retained data. Product implementation, Jira import, platform performance and release acceptance require separate evidence.
+PASS  reordered export
+PASS  missing reference
+PASS  duplicate reference
+PASS  blank key
+PASS  duplicate key
+PASS  unexpected CC number

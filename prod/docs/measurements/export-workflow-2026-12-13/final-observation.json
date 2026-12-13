@@ -1,0 +1,14 @@
+{
+  "samples": 1,
+  "aggregation": "one diagnostic observation; not a comparable benchmark",
+  "destination_confirm_utc_epoch": 1797154069.9020545,
+  "encoder_exec_utc_epoch": 1797154070.702446,
+  "atomic_publication_utc_epoch": 1797154092.973296,
+  "destination_confirm_to_publish_seconds": 23.07124137878418,
+  "encoder_exec_to_publish_seconds": 22.27084994316101,
+  "video_decoder_processes": 34,
+  "audio_decoder_processes": 9,
+  "frames": 540,
+  "source_duration_seconds": 9,
+  "warning": "strace instrumentation and concurrent workspace checks; no isolated throughput or speedup claim"
+}

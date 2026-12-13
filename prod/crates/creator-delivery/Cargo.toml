@@ -1,0 +1,23 @@
+# CC-213, CC-214, CC-216, CC-217, CC-218, CC-220, CC-221, CC-224, CC-226
+[package]
+name = "creator-delivery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }
+creator-core = { path = "../creator-core" }
+creator-media = { path = "../creator-media" }
+creator-ipc = { path = "../creator-ipc" }
+creator-probe = { path = "../creator-probe" }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+bytemuck = "1"
+image = { version = "=0.24.9", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

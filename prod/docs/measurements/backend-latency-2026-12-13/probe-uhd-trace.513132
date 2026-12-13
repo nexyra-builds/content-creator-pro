@@ -1,0 +1,3 @@
+1797151877.695604 execve("/usr/bin/ffmpeg", ["/usr/bin/ffmpeg", "-hide_banner", "-v", "error", "-threads", "1", "-protocol_whitelist", "fd", "-format_whitelist", "mov,matroska,webm,avi,mpeg,mpegt"..., "-probesize", "8388608", "-analyzeduration", "5000000", "-nostdin", "-xerror", "-filter_threads", "1", "-max_pixels", "33554432", "-i", "fd:", "-map", "0:V:0?", "-map", "0:a:0?", "-t", "0.05", "-threads", "1", "-f", "null", ...], 0x648c013c1e20 /* 87 vars */) = 0 <0.000258>
+1797151877.777681 exit_group(0)         = ?
+1797151877.777927 +++ exited with 0 +++

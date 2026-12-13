@@ -1,0 +1,23 @@
+[
+  {
+    "render_submits": 7,
+    "max_render_ms": 82.955,
+    "screenshot_ms": [
+      5.392
+    ]
+  },
+  {
+    "render_submits": 7,
+    "max_render_ms": 84.253,
+    "screenshot_ms": [
+      4.864
+    ]
+  },
+  {
+    "render_submits": 7,
+    "max_render_ms": 83.025,
+    "screenshot_ms": [
+      5.243
+    ]
+  }
+]

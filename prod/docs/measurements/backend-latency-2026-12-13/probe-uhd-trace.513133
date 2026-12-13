@@ -1,0 +1,2 @@
+1797151877.777965 --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=513132, si_uid=1000, si_status=0, si_utime=3 /* 0.03 s */, si_stime=3 /* 0.03 s */} ---
+1797151877.779358 +++ exited with 0 +++

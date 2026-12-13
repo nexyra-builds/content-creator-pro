@@ -1,0 +1,355 @@
+# Content Creator Pro by Nexyra — Engineering Plan
+
+I've developed a **14,500-word engineering guide** based on the existing application source, production gap assessment, feature spreadsheet, design specifications, automation requirements and Manim integration specifications.
+
+It is written as an implementation tutorial that an engineering team can follow from the current development build through production release.
+
+The plan incorporates **78 online technical references**, including official Apple, Microsoft, NVIDIA, Rust, FFmpeg, MLX and Linux desktop documentation, with references embedded alongside the relevant implementation instructions.
+
+## Download the engineering plan
+
+| Deliverable | Contents |
+|---|---|
+| **content-creator-pro-engineering-guide.html[content-creator-pro-engineering-guide.html](sandbox:/workspace/scratch/e5cc51711247/engineering/kit/content-creator-pro-engineering-guide.html)** | Recommended starting point. An interactive, navigable engineering guide with a searchable production checklist, progress tracking and acceptance evidence fields. |
+| **content-creator-pro-engineering-plan.md[content-creator-pro-engineering-plan.md](sandbox:/workspace/scratch/e5cc51711247/engineering/kit/content-creator-pro-engineering-plan.md)** | The complete written engineering plan, suitable for a GitHub repository or as instructions for an AI coding agent. |
+| **content-creator-pro-engineering-kit.zip[content-creator-pro-engineering-kit.zip](sandbox:/workspace/scratch/e5cc51711247/engineering/content-creator-pro-engineering-kit.zip)** | Complete engineering package containing the guide, original application source, specifications, spreadsheets, executable validation tools, reference videos and test results. |
+
+The engineering kit contains **27 files**. Start with `START-HERE.md` after extracting it.
+
+---
+
+# 1. Mandatory production platform support
+
+I've established cross-platform installers as a **hard release requirement from the beginning of development**.
+
+The engineering plan requires the team to produce working native packages during the first development milestone and continuously rebuild them as functionality is added.
+
+### Required release artifacts
+
+| Operating system | Architecture | Deliverables | CPU | Optional acceleration |
+|---|---|---|---|---|
+| Ubuntu / Debian | x86-64 | `.deb` | Required | NVIDIA GPU |
+| Fedora / RPM-based Linux | x86-64 | `.rpm` | Required | NVIDIA GPU |
+| Portable Linux | x86-64 | `.AppImage` | Required | NVIDIA GPU |
+| Windows | x86-64 | `.exe`, `.msi` | Required | NVIDIA GPU |
+| macOS Apple silicon | ARM64, including M1 | `.dmg`, `.pkg` | Required | MLX, Metal, VideoToolbox |
+| macOS Intel | x86-64 | `.dmg`, `.pkg` | Required | VideoToolbox where available |
+
+**Nine release files in total.**
+
+I added macOS PKG installers as an engineering recommendation for enterprise deployment alongside the original DMG requirement.
+
+The guide covers:
+
+- Native Rust compilation on each operating system.
+- Packaging application binaries and media dependencies.
+- Windows code signing.
+- Apple Developer ID signing, notarization and stapling.
+- Linux packaging, portable distribution and dependency verification.
+- Automated build pipelines.
+- Clean-machine installation testing.
+- Application upgrades and rollback.
+- Uninstallation without destroying user projects.
+- Release checksums and dependency manifests.
+- Automated rejection of incomplete release packages.
+
+### A problem I found in the existing build configuration
+
+The current application has two macOS build jobs configured against `macos-14`. GitHub retired that runner image on November 2, 2026. The plan replaces those jobs with supported Apple silicon and Intel runners and requires physical device acceptance testing. [GitHub Changelog](https://blog.github.com/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/?utm_source=chatgpt.com)
+
+The current installer collection script can also succeed when only one supported installer exists. I've included a new executable validation tool that checks the entire proposed nine-file release inventory.
+
+---
+
+# 2. Hardware acceleration architecture
+
+The user should be able to install Content Creator Pro and start recording without knowing anything about CUDA, MLX, graphics drivers or video codecs.
+
+The interface should expose three straightforward choices.
+
+| Setting | Behavior |
+|---|---|
+| **Automatic — recommended** | Detect available hardware, test individual capabilities and select the appropriate processing backend. |
+| **CPU only** | Perform supported processing without requiring optional GPU acceleration. |
+| **Advanced** | Allow the user to select preferred processing backends and inspect their actual availability. |
+
+The application should independently select acceleration for each processing operation.
+
+| Processing operation | CPU baseline | NVIDIA on Linux and Windows | Apple silicon |
+|---|---|---|---|
+| Interface rendering | Software renderer | wgpu | wgpu / Metal |
+| Video decoding | FFmpeg software | NVDEC | VideoToolbox |
+| Video encoding | Software H.264 | NVENC | VideoToolbox |
+| Video compositing | CPU renderer | Qualified GPU processing | Metal |
+| Automatic zoom | Rust algorithms | Optional GPU processing | Optional Metal processing |
+| Speech recognition | whisper.cpp | CUDA | Metal / MLX |
+| Scene-change detection | Rust | Optional GPU compute | MLX |
+| Audio processing | CPU | CPU | CPU |
+| Motion graphics | Software-capable renderer | Qualified GPU renderer | Qualified Apple renderer |
+| Advanced machine learning | CPU-compatible models | CUDA | MLX where supported |
+
+NVIDIA documents separate hardware decoding and encoding capabilities. Apple provides VideoToolbox for video processing, while MLX provides array operations and machine-learning capabilities. These require separate integrations and capability checks. [docs.nvidia.com](https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/ffmpeg-with-nvidia-gpu/index.html?utm_source=chatgpt.com)
+
+## Specific MLX video-processing implementation
+
+I've included a practical tutorial for implementing **automatic scene-change detection using MLX**.
+
+The proposed implementation will:
+
+1. Decode video into small analysis frames.
+2. Preserve original presentation timestamps.
+3. Process batches of frames using MLX arrays.
+4. Calculate visual differences between consecutive frames.
+5. Detect significant scene transitions.
+6. Filter out false positives caused by scrolling, flashes and small UI changes.
+7. Generate editable scene markers on the timeline.
+8. Use those markers to help automate cuts, transitions, captions and attention effects.
+
+The guide explains how Rust can communicate with MLX through its C bindings and how to compare the results against a CPU implementation. MLX exposes the necessary array operations, including subtraction, absolute values and mean calculations. [MLX C 0.4.1 documentation](https://ml-explore.github.io/mlx-c/build/html/overview.html?utm_source=chatgpt.com)
+
+It also covers optional MLX Whisper transcription using locally installed models. [GitHub](https://github.com/ml-explore/mlx-examples/blob/main/whisper/README.md?utm_source=chatgpt.com)
+
+This approach gives MLX an actual role in video analysis in addition to speech recognition.
+
+---
+
+# 3. The complete engineering tutorial
+
+The guide is organized into **13 implementation lessons**, each with implementation instructions, dependencies, technical decisions, testing procedures and acceptance conditions.
+
+| Lesson | Engineering work |
+|---|---|
+| **00 — Start with one repeatable edit** | Establish the development environment, inspect the existing source, create repeatable media tests and define the first engineering milestones. |
+| **01 — Build installable packages first** | Implement native Linux, Windows and macOS packaging, signing, distribution and verification. |
+| **02 — Make every edit survive a restart** | Implement the canonical Rust project model, timeline mathematics, disk-backed history, recovery, durable jobs and portable projects. |
+| **03 — Use one picture and sound pipeline** | Build a shared preview/export renderer, audio mixer, proxy service, bounded caches and virtualized timelines. |
+| **04 — Rebuild the reference workspace in Rust** | Implement the native interface, reference design, liquid animations, keyboard controls, accessibility and localization. |
+| **05 — Record a recoverable, editable take** | Implement native screen capture, microphone, system audio, independent webcam, pointer telemetry, scheduling and recovery. |
+| **06 — Build selection, focus and direct manipulation** | Implement timeline selection, automatic zoom, pointer pulse, Ken Burns movement, draggable graphics, animations and backgrounds. |
+| **07 — Turn narration into editable words and sound** | Implement Whisper, captions, SRT, transcript export, speech cleanup, filler detection, music and sound effects. |
+| **08 — Make one click safe to repeat** | Build the automation system, editable generated effects, suggestion management and one-step undo. |
+| **09 — Qualify CPU, NVIDIA and Apple acceleration** | Implement hardware discovery, real processing probes, MLX frame analysis, CUDA inference and CPU fallback. |
+| **10 — Add custom animation** | Integrate ManimGL, Manim Community, OpenAI, Ollama, Qwen, vLLM and all 19 proposed animation tools. |
+| **11 — Turn professional workflows into small actions** | Implement professional editing, multicam, tracking, masks, stabilization, color grading, HDR, advanced formats and interchange. |
+| **12 — Qualify delivery and block incomplete releases** | Validate exports, batch processing, clean-machine installation, enterprise deployment and production acceptance. |
+
+---
+
+# 4. Native Rust application architecture
+
+The existing development application uses a Rust backend with a Tauri webview interface. The retained specification explicitly requires a fully Rust-rendered desktop interface.
+
+The plan therefore includes a migration to a native Rust interface, retaining the existing Rust editing functionality and regression tests where useful.
+
+I recommend initially qualifying **Iced with wgpu and tiny-skia**. Iced provides both rendering paths, allowing the engineering team to investigate accelerated rendering and software fallback. Accessibility, text rendering and real video performance still require qualification before making the final toolkit commitment. [GitHub](https://github.com/iced-rs/iced?utm_source=chatgpt.com)
+
+```mermaid
+flowchart TD
+    UI["Native Rust desktop interface"]
+    CORE["Rust editing and automation engine"]
+    STORE["Project storage and recovery"]
+    QUEUE["Background job scheduler"]
+
+    UI <--> CORE
+    CORE <--> STORE
+    CORE <--> QUEUE
+
+    QUEUE --> CAP["Capture workers"]
+    QUEUE --> MEDIA["Shared media renderer"]
+    QUEUE --> AI["Local analysis workers"]
+    QUEUE --> MANIM["Manim runtime workers"]
+
+    CAP --> OS["Windows · macOS · Linux"]
+
+    MEDIA --> CPU["CPU"]
+    MEDIA --> NVIDIA["NVIDIA"]
+    MEDIA --> APPLE["Apple Metal / VideoToolbox"]
+
+    AI --> CPU
+    AI --> NVIDIA
+    AI --> MLX["Apple MLX"]
+
+    MEDIA --> PREVIEW["Live preview"]
+    MEDIA --> EXPORT["Final export"]
+```
+
+The architecture separates interface responsiveness from expensive media processing.
+
+Running an export, transcription, animation render or proxy-generation operation must leave the editor responsive.
+
+## Measurable performance requirements
+
+The engineering guide retains the original performance targets.
+
+| Measurement | Engineering acceptance target |
+|---|---:|
+| Cold startup | ≤2 seconds |
+| Warm startup | ≤1 second |
+| Input feedback, p95 | ≤50 ms |
+| Interface state update, p95 | ≤2 ms |
+| 60 Hz animation frame time, p95 | ≤16.7 ms |
+| 60 Hz animation frame time, p99 | ≤33.3 ms |
+| Optional 120 Hz rendering | ≤8.3 ms |
+| Cached timeline scrubbing | ≤100 ms |
+| Uncached timeline scrubbing | ≤300 ms |
+| Interface stalls during background processing | No stalls exceeding 100 ms during qualification |
+
+These are proposed acceptance targets. They still need to be measured against the implemented application on representative hardware.
+
+The plan also explains how to implement the gel-like motion you requested while keeping the timeline playhead, trimming handles, sliders and positioning controls directly responsive to the mouse.
+
+---
+
+# 5. One-click automation remains central to the product
+
+A significant part of the plan addresses how to make professional video-editing functionality accessible to someone who has never used a professional editor.
+
+The engineering principle is that **every automation creates normal, editable timeline objects**.
+
+For example, a user could select seven seconds of their recording and choose an action.
+
+| User selects | What Content Creator Pro should automatically create |
+|---|---|
+| **Focus here** | Smooth zoom into the selected sidebar, hold, and return to the original framing. |
+| **Follow my pointer** | Automatically generated camera movement based on recorded pointer activity. |
+| **Pulse pointer** | Enlargement of the actual mouse arrow, controlled return and optional click ripple. |
+| **Add impact** | Coordinated zoom, animated callout and optional finger-snap sound. |
+| **Add music** | Music fitted to the selection with fades and automatic narration ducking. |
+| **Clean up** | Detection and review of pauses, filler sounds and unnecessary waiting. |
+| **Polish my recording** | Coordinated narration cleanup, captions, focus suggestions and corrections. |
+| **Hide this** | Editable privacy mask with tracking and coverage verification. |
+| **Add graphic** | Positioned headline, lower third, annotation or animated graphic. |
+| **Create animation** | Optional AI-assisted Manim scene generation and timeline insertion. |
+| **Make a short** | Proposed highlights, portrait layout, repositioned webcam and readable captions. |
+| **Finish for LinkedIn** | LinkedIn-oriented framing, captions, audio and export configuration. |
+| **Finish for YouTube** | Landscape delivery settings, chapters and appropriate output configuration. |
+
+Every action must support:
+
+- Previewing its result.
+- Editing the generated elements.
+- Dragging and repositioning supported objects.
+- Reapplying automation without creating duplicates.
+- Preserving previous manual adjustments.
+- Undoing the complete action in one step.
+- Saving and reopening the resulting project.
+
+The guide covers the technical implementation of these behaviors, including how generated effects retain their relationship with the original video after cuts, insertions and speed changes.
+
+---
+
+# 6. Native screen recording on all three platforms
+
+The online research identified important differences between the operating systems that the implementation needs to handle.
+
+| Platform | Screen capture | Audio capture | Pointer handling |
+|---|---|---|---|
+| Windows | Windows.Graphics.Capture | WASAPI microphone and loopback | Native pointer events and independent cursor rendering where available |
+| macOS | ScreenCaptureKit | ScreenCaptureKit and AVFoundation | Permitted native event capture and cursor configuration |
+| Linux Wayland | XDG Desktop Portal and PipeWire | PipeWire microphone and output-monitor streams | Portal cursor metadata where supported |
+| Linux X11 | XComposite and shared-memory capture | PipeWire or compatible audio backend | XFixes and supported input events |
+
+The relevant native capture APIs are documented by Microsoft, Apple and the Linux desktop projects. [learn.microsoft.com](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture?utm_source=chatgpt.com)
+
+### Important Wayland limitation
+
+Wayland can provide cursor position and cursor imagery through metadata, depending on the desktop environment. That capability alone does not establish access to global mouse-click events.
+
+The application therefore needs automatic capability detection and fallback behavior.
+
+Where click telemetry is unavailable, it should offer:
+
+- Pointer dwell detection.
+- Explicit focus markers.
+- Manual focus placement.
+- Keyboard-triggered emphasis.
+- Visual analysis where supported.
+
+The engineering guide also requires that the optional webcam be composed into the recording live while retaining independent synchronized camera footage, allowing the user to reposition or remove the webcam afterward.
+
+---
+
+# 7. Production acceptance tracker
+
+The interactive HTML guide includes a searchable register covering the entire existing production gap list.
+
+| Scope | Coverage |
+|---|---:|
+| Original product requirements | 56 |
+| Production workflow groups | 44 |
+| Mandatory headline capabilities | 7 |
+| Proposed Manim tool contracts | 19 |
+| Proposed installer artifacts | 9 |
+| Engineering lessons | 13 |
+| Unique online technical references | 78 |
+
+Each production workflow includes:
+
+- Original requirement IDs.
+- Existing implementation status.
+- Recommended engineering assignment.
+- Responsible engineering discipline.
+- Corresponding tutorial lesson.
+- Production acceptance criteria.
+- Editable progress status.
+- Test evidence and outstanding issue fields.
+
+The original spreadsheet remains unchanged. The interactive register lets you save and reload progress as a JSON file.
+
+---
+
+# 8. Working engineering tests included
+
+I also created executable engineering exercises so development can begin with measurable results.
+
+## Video timing validation
+
+The engineering kit contains generated 1080p60 and 4K60 test videos with synchronized visual flashes and audio tones.
+
+The tutorial walks the engineer through:
+
+1. Importing a 12-second recording.
+2. Removing a two-second interval.
+3. Speeding up another two-second interval to 2×.
+4. Saving and reopening the project.
+5. Exporting a nine-second video.
+6. Automatically checking the resulting video and audio timing.
+
+### Reference tests performed
+
+| Test | Result |
+|---|---|
+| 1080p60 FFmpeg reference generation | Passed |
+| 4K60 FFmpeg reference generation | Passed |
+| Expected 540 output frames | Passed at both resolutions |
+| Correct flash positions at frames 30, 225 and 450 | Passed |
+| Audio timing within the provisional 20 ms tolerance | Passed |
+| Rejection of an unedited source as a completed edit | Passed |
+| Nine release inventory unit tests | Passed |
+
+The reference tests exposed approximately 18 milliseconds of audio timing difference around the speed change. I've documented that measurement so the engineers can investigate processing latency and improve synchronization.
+
+## Installer inventory validation
+
+The included release validation script checks for:
+
+- Missing installer packages.
+- Duplicate artifacts.
+- Incorrect architecture declarations.
+- Empty files.
+- Modified file contents.
+- Stale source revisions.
+- Missing acceptance evidence references.
+- Unexpected files in the release directory.
+
+It is designed to form part of the continuous integration release process. Independent signature verification and physical installation tests remain mandatory.
+
+---
+
+## What has and has not been verified
+
+The engineering plan, requirements mapping, research references, test programs and test media are complete. I verified the archive contents, internal document links, requirement coverage and checklist logic. The interactive register's logic passed simulated browser tests, although a complete visual browser review was unavailable in this environment.
+
+**I have not built or certified new production installers as part of this planning task.** The existing development source remains unchanged. The successful video tests establish an independent FFmpeg reference that the future native application must reproduce. Real Windows, Linux and Mac capture, NVIDIA acceleration, MLX processing and clean-machine installation still require implementation and hardware testing.
+
+My recommendation is to begin with **Lesson 00 and Lesson 01**. Get a small native Rust application installed on every required platform, then make the nine-second editing exercise pass on each installed build. That establishes the foundation for implementing the advanced automation without accumulating additional features that only work in development.

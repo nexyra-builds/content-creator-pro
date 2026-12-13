@@ -1,8 +1,0 @@
-# CC-04 / CC-08 / CC-84 — host side of the metadata protocol.
-[package]
-name = "creator-probe"
-version = "0.2.0"
-edition = "2024"
-license = "GPL-3.0-or-later"
-authors = ["Nexyra contributors"]
-description = "Content Creator Pro by Nexyra — bounded local metadata client"

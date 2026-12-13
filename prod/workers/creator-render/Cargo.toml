@@ -1,0 +1,12 @@
+# CC-08 / CC-38 / CC-84 — separate, local worker process.
+[package]
+name = "creator-render"
+version = "0.3.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["Nexyra contributors"]
+description = "Content Creator Pro by Nexyra — media metadata worker"
+
+[dependencies]
+creator-probe = { path = "../../crates/creator-probe" }
+serde_json = "1"

@@ -1,0 +1,1705 @@
+{
+  "historical_snapshot": {
+    "review_date": "2026-12-13",
+    "git_head": "9103e24b4659934e14be4efa250c55772cad1f30",
+    "workspace": "v2",
+    "description": "Read-only audit before the current implementation and consolidation into prod. Original row findings, paths, line references and recorded counts remain historical evidence, not current implementation claims."
+  },
+  "current_workspace": "prod",
+  "current_report": "docs/PROD_RECONCILIATION.md",
+  "review_date": "2026-12-13",
+  "git_head": "9103e24b4659934e14be4efa250c55772cad1f30",
+  "target_workspace": "v2",
+  "scope": "All 68 recorded CodeComplete and Partial tickets; static source review, no code/status changes or runtime qualification.",
+  "recorded_counts": {
+    "CodeComplete": 32,
+    "Partial": 36,
+    "Remaining": 211,
+    "UAT": 0,
+    "Total": 279
+  },
+  "tree_comparison": {
+    "v1_files": 748,
+    "v2_files": 747,
+    "common_paths": 747,
+    "identical_files": 743,
+    "differing_paths": [
+      "Cargo.lock",
+      "apps/creator-desktop/Cargo.toml",
+      "apps/creator-desktop/src/main.rs",
+      "apps/creator-desktop/src/ui.rs"
+    ],
+    "v1_only": [
+      "HELP-ISSUES-AND-NATIVE-MENUS.md"
+    ],
+    "v2_only": []
+  },
+  "mapped_files_identical": 68,
+  "pending_mapped_functions": [
+    "CC-13",
+    "CC-47",
+    "CC-48",
+    "CC-49",
+    "CC-54",
+    "CC-58",
+    "CC-61",
+    "CC-84",
+    "CC-119",
+    "CC-131",
+    "CC-132",
+    "CC-135",
+    "CC-139",
+    "CC-143",
+    "CC-144"
+  ],
+  "rows": [
+    {
+      "ticket": "CC-01",
+      "recorded": "CodeComplete",
+      "function": "review_baseline_snapshot",
+      "path": "v2/crates/creator-quality/src/cc_001.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Pins the immutable original archive and manifest, stages only the 82 verified members, checks archive/lockfile/toolchain identities, runs explicitly locked metadata and core checks when invoked, and keeps native acceptance separate. Recorded CC-01 evidence includes the local imported branch/revision and positive/negative historical runs.",
+      "gaps": "Historical recorded qualification was read, not rerun. The validator cannot itself certify a human review or release target; its pending findings preserve that distinction.",
+      "references": [
+        "JIRA/tickets/CC-01.md",
+        "v2/crates/creator-quality/src/cc_001.rs:28",
+        "v2/crates/creator-quality/src/cc_001.rs:135",
+        "v2/crates/creator-quality/src/cc_001.rs:241",
+        "v2/docs/measurements/CC-01.json"
+      ],
+      "connection": "Developer review entrypoint; no application caller is expected for the source-baseline audit.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 28,
+      "mapped_pending": false,
+      "title": "Freeze and reproduce the 0.1.0 development baseline"
+    },
+    {
+      "ticket": "CC-02",
+      "recorded": "CodeComplete",
+      "function": "reconcile_requirement_owners",
+      "path": "v2/crates/creator-quality/src/cc_002.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Checks 279 stable ticket references, checkpoint/change ordering, 140 ownership mappings, exceptions and source digests. Parses supplied Jira CSV keys before dependency resolution and keeps native proof distinct from historical development findings.",
+      "gaps": "The record explicitly lacks a final Jira export and native execution proof. These remain unresolved qualification inputs; arbitrary Proof records do not promote findings. No remote Jira update was observed or performed.",
+      "references": [
+        "JIRA/tickets/CC-02.md",
+        "v2/crates/creator-quality/src/cc_002.rs:31",
+        "v2/crates/creator-quality/src/cc_002.rs:448",
+        "v2/planning/progress.tsv:2"
+      ],
+      "connection": "Developer reconciliation utility; no desktop caller found or required by this review contract.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 31,
+      "mapped_pending": false,
+      "title": "Bind release decisions to the requirements register"
+    },
+    {
+      "ticket": "CC-03",
+      "recorded": "CodeComplete",
+      "function": "review_guide_usability",
+      "path": "v2/crates/creator-quality/src/cc_003.rs",
+      "assessment": "Qualification coverage gap; no browser implementation defect established",
+      "implemented": "Validates the 13 lessons, 44 workflows and indexed citations; reads version-1 review notes without writes; requires evidence notes for verified rows; checks supplied original guide/spreadsheet identity.",
+      "gaps": "CC-03.02, .04 and .05 explicitly require combined browser filters, save/reload, cancellation, storage failure, invalid-JSON preservation, print and narrow layouts. The mapped function always returns these as pending and the progress entry says they remain unverified. A static notes validator does not establish completion of this QA ticket. This is missing required review evidence, not an inference that the archived guide lacks those behaviors or a downgrade solely for absent human UAT.",
+      "references": [
+        "JIRA/tickets/CC-03.md",
+        "v2/crates/creator-quality/src/cc_003.rs:32",
+        "v2/crates/creator-quality/src/cc_003.rs:19",
+        "v2/crates/creator-quality/src/cc_003.rs:233",
+        "v2/planning/progress.tsv:3"
+      ],
+      "connection": "Developer guide-review utility; no live browser exercise or browser automation is connected to this mapped function.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 32,
+      "mapped_pending": false,
+      "title": "Keep the engineering acceptance guide usable and auditable"
+    },
+    {
+      "ticket": "CC-04",
+      "recorded": "CodeComplete",
+      "function": "supervise_worker",
+      "path": "v2/crates/creator-platform/src/cc_004.rs",
+      "assessment": "No specific implementation gap found in the inspected supervision contract",
+      "implemented": "Checks typed protocol/job/project/revision/generation/lease/deadline fields, scopes diagnostics to installed sibling workers, bounds replies, detects crashes and permits one supervised CPU retry. The operational analysis supervisor additionally validates active source grants and fresh persisted leases before launch/retry.",
+      "gaps": "Capture and animation currently expose diagnostics, and render diagnostics do not establish a working export pipeline. Those worker features have separate tickets. Native busy-worker kill/restart and responsive-input acceptance were not executed, so the completed contract is not application-wide worker qualification.",
+      "references": [
+        "JIRA/tickets/CC-04.md",
+        "v2/crates/creator-platform/src/cc_004.rs:37",
+        "v2/crates/creator-platform/src/cc_004.rs:80",
+        "v2/workers/creator-analysis/src/supervisor.rs:253",
+        "v2/workers/creator-analysis/src/supervisor.rs:579",
+        "v2/workers/creator-analysis/src/supervisor.rs:612",
+        "v2/apps/creator-desktop/src/performance.rs:576"
+      ],
+      "connection": "Desktop performance diagnostics call this function; operational persisted analysis uses creator-analysis supervisor and CC-34 queue authorization.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 37,
+      "mapped_pending": false,
+      "title": "Define typed Rust commands and supervision across workers"
+    },
+    {
+      "ticket": "CC-05",
+      "recorded": "CodeComplete",
+      "function": "review_timing_fixtures",
+      "path": "v2/crates/creator-quality/src/cc_005.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Validates immutable kit/scripts/tool records and rebuilt HD/UHD fixture identity, frame/sample timing, flash/tone onsets and all nine inventory results. Rejects changed fixtures and keeps unknown regeneration evidence pending.",
+      "gaps": "Only historical CC-05 measurement evidence was read. No fixture regeneration, editor acceptance or release qualification was performed in this audit.",
+      "references": [
+        "JIRA/tickets/CC-05.md",
+        "v2/crates/creator-quality/src/cc_005.rs:69",
+        "v2/docs/measurements/CC-05.json",
+        "v2/planning/progress.tsv:5"
+      ],
+      "connection": "Developer timing-lab verifier; not a runtime editor command.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 69,
+      "mapped_pending": false,
+      "title": "Reproduce the HD and UHD timing fixtures"
+    },
+    {
+      "ticket": "CC-06",
+      "recorded": "Partial",
+      "function": "evaluate_local_access",
+      "path": "v2/crates/creator-platform/src/cc_006.rs",
+      "assessment": "Recorded Partial is supported: policy helper is not integrated across local workflows",
+      "implemented": "Allows operations without hardware requirements and evaluates supplied processing alternatives using capability/health/capacity. It contains no subscription, entitlement or action-count gate.",
+      "gaps": "CC-06 requires unrestricted operation across recording, editing and delivery, permissions and safe recoverable handling under disk pressure. The helper receives preselected alternatives, has no production caller, and does not implement workflow-wide permission handling or durable queue retention/recovery. The progress entry acknowledges these gaps.",
+      "references": [
+        "JIRA/tickets/CC-06.md",
+        "v2/crates/creator-platform/src/cc_006.rs:30",
+        "v2/crates/creator-platform/src/cc_006.rs:30",
+        "v2/planning/progress.tsv:6"
+      ],
+      "connection": "Repository Rust caller search found only the definition; application/worker policies do not call this mapped helper.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 30,
+      "mapped_pending": false,
+      "title": "Enforce free local operation without artificial quotas"
+    },
+    {
+      "ticket": "CC-07",
+      "recorded": "Partial",
+      "function": "isolate_delivery_layers",
+      "path": "v2/crates/creator-platform/src/cc_007.rs",
+      "assessment": "Recorded Partial is supported: delivery-layer isolation is not connected to export",
+      "implemented": "Copies approved scene content into RenderPlan, preserving authored graphics, audio, timing and layout while excluding editor guides and rejecting a revision conflict.",
+      "gaps": "CC-07.04, .05, .08 and .10 remain open at the actual output boundary: export callers are absent, separate credits handling depends on CC-218, and all delivery modes are not implemented/qualified. The helper cannot recognize publisher marks already incorrectly classified as approved authored content.",
+      "references": [
+        "JIRA/tickets/CC-07.md",
+        "v2/crates/creator-platform/src/cc_007.rs:30",
+        "v2/crates/creator-platform/src/cc_007.rs:30",
+        "v2/crates/creator-delivery/src/cc_218.rs",
+        "v2/planning/progress.tsv:7"
+      ],
+      "connection": "Repository Rust caller search found only the definition; no render/export path calls it.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 30,
+      "mapped_pending": false,
+      "title": "Keep publisher branding out of every export"
+    },
+    {
+      "ticket": "CC-08",
+      "recorded": "CodeComplete",
+      "function": "launch_native_session",
+      "path": "v2/crates/creator-platform/src/cc_008.rs",
+      "assessment": "Concrete v2 dependency artifact discrepancy against CC-08.05",
+      "implemented": "Explicit native app/worker Cargo packages exist; creator-core stays independent of UI/platform SDKs. Self-check verifies eligible sibling diagnostics without a startup library scan; the desktop has native chooser/project-opening paths and current product metadata.",
+      "gaps": "v2/apps/creator-desktop/Cargo.toml:34 declares creator-studio, but the creator-desktop package dependency array in v2/Cargo.lock:853 omits creator-studio. CC-08.05 requires reviewed dependencies and a committed consistent lockfile. This static mismatch is concrete; no locked build was attempted. Clean native target/open-cancel acceptance remains unrun and separate from this discrepancy. Parent audit separately identified the v2 keyboard subscription closure/signature issue.",
+      "references": [
+        "JIRA/tickets/CC-08.md",
+        "v2/crates/creator-platform/src/cc_008.rs:26",
+        "v2/apps/creator-desktop/Cargo.toml:34",
+        "v2/Cargo.lock:853",
+        "v2/apps/creator-desktop/src/main.rs:1892",
+        "v2/apps/creator-desktop/src/session.rs:751",
+        "v2/planning/progress.tsv:8"
+      ],
+      "connection": "main.rs self-check calls launch_native_session; normal Iced UI opens projects via session handlers and CC-32.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Create native desktop and worker entry points"
+    },
+    {
+      "ticket": "CC-09",
+      "recorded": "Partial",
+      "function": "build_native_target",
+      "path": "v2/crates/creator-release/src/cc_009.rs",
+      "assessment": "Recorded Partial is supported: native build utility exists; protected CI jobs do not",
+      "implemented": "Validates native platform/architecture, clean immutable Git revision, workspace version, lockfile digest and Rust pin; builds explicit packages in fresh staging with a restricted environment and records binary identities.",
+      "gaps": "Protected native CI job definitions, pinned CI actions, qualified runner allocation/labels and separation of signing credentials are not established by the helper. No mapped caller or protected native workflow was found. Physical target builds/support qualification remain unrun, distinct from missing CI integration.",
+      "references": [
+        "JIRA/tickets/CC-09.md",
+        "v2/crates/creator-release/src/cc_009.rs:26",
+        "v2/crates/creator-release/src/cc_009.rs:26",
+        "v2/planning/progress.tsv:9"
+      ],
+      "connection": "No Rust caller for this mapped release helper was found; no release job was run.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Build each supported Rust target on a native runner"
+    },
+    {
+      "ticket": "CC-10",
+      "recorded": "Partial",
+      "function": "audit_distribution_rights",
+      "path": "v2/crates/creator-release/src/cc_010.rs",
+      "assessment": "Recorded Partial is supported: inventory checks do not complete distribution provenance",
+      "implemented": "Matches staged payload bytes/digests to credits, inventories required resource categories and blocks unresolved permissions, host components and explicit nonfree FFmpeg flags.",
+      "gaps": "Exact component/version/build-option/recipe and permission linkage, corresponding source/build instructions, notices publication and matching SBOM remain absent. The function explicitly returns pending findings for those requirements; it does not certify licenses from a hash or credit string.",
+      "references": [
+        "JIRA/tickets/CC-10.md",
+        "v2/crates/creator-release/src/cc_010.rs:25",
+        "v2/crates/creator-release/src/cc_010.rs:315",
+        "v2/planning/progress.tsv:10"
+      ],
+      "connection": "No Rust caller for the mapped audit helper was found; current development packaging does not establish the complete signed candidate audit.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 25,
+      "mapped_pending": false,
+      "title": "Audit distributable media runtimes and publish corresponding source"
+    },
+    {
+      "ticket": "CC-11",
+      "recorded": "Partial",
+      "function": "stage_offline_payload",
+      "path": "v2/crates/creator-release/src/cc_011.rs",
+      "assessment": "Recorded Partial is supported: candidate integration and fail-closed installed runtime remain open",
+      "implemented": "Stages supplied binaries/resources into a fresh tree and checks digests, architecture, executable locations and native dependency output; enforces platform-specific worker inventory.",
+      "gaps": "The audited candidate inventory, including complete locale/plugin resources, is not connected to installed launch verification. Concrete runtime exception: Linux CC-38 falls back to /usr/bin/ffmpeg and /usr/bin/ffprobe when sibling tools are absent, conflicting with the ticket failure expectation that missing/bad bundled components fail rather than silently use host codecs.",
+      "references": [
+        "JIRA/tickets/CC-11.md",
+        "v2/crates/creator-release/src/cc_011.rs:26",
+        "v2/crates/creator-media/src/cc_038.rs:1401",
+        "v2/crates/creator-media/src/cc_038.rs:1520",
+        "v2/planning/progress.tsv:11"
+      ],
+      "connection": "Mapped stager has no Rust caller; actual Linux decoder fallback is in creator-media CC-38.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Stage a self-contained native payload for each target"
+    },
+    {
+      "ticket": "CC-12",
+      "recorded": "Partial",
+      "function": "stage_linux_runtime",
+      "path": "v2/crates/creator-release/src/cc_012.rs",
+      "assessment": "Recorded Partial is supported: relocatable staging exists; complete ABI/host-service qualification is open",
+      "implemented": "Creates a private relative Linux runtime layout with launcher/workers, desktop entry, scalable icon and MIME metadata; verifies modes/digests/x86-64 ELF, glibc requirements, host-component exclusions and private library paths.",
+      "gaps": "The baseline ceiling covers glibc rather than all system dependency versions. Full installed desktop/portal/PipeWire and missing-host-service behavior is not established. Distinguish the missing broader dependency-version validation from unrun physical desktop acceptance.",
+      "references": [
+        "JIRA/tickets/CC-12.md",
+        "v2/crates/creator-release/src/cc_012.rs:26",
+        "v2/crates/creator-release/src/cc_012.rs:280",
+        "v2/planning/progress.tsv:12"
+      ],
+      "connection": "Mapped release helper has no Rust caller; the development packager is a separate tool.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 25,
+      "mapped_pending": false,
+      "title": "Prepare a relocatable Linux runtime and launcher"
+    },
+    {
+      "ticket": "CC-13",
+      "recorded": "Partial",
+      "function": "build_debian_package",
+      "path": "v2/crates/creator-release/src/cc_013.rs",
+      "assessment": "Recorded Partial is supported: mapped function is pending; separate unsigned development packager exists",
+      "implemented": "tools/creator-pack builds an amd64 development DEB with desktop/workers/assets and runtime dependency metadata, optionally including development-inventory-verified FFmpeg/FFprobe.",
+      "gaps": "Mapped build_debian_package returns ctx.pending. Development packaging explicitly describes itself as unsigned and recording/export incomplete. Signed qualified release payload/checksums/repository metadata and supported clean install/upgrade/removal qualification are outstanding. Installer work remains deferred; no implementation or package execution was performed.",
+      "references": [
+        "JIRA/tickets/CC-13.md",
+        "v2/crates/creator-release/src/cc_013.rs:27",
+        "v2/crates/creator-release/src/cc_013.rs:27",
+        "v2/tools/creator-pack/src/main.rs:285",
+        "v2/tools/creator-pack/src/main.rs:298",
+        "v2/planning/progress.tsv:13"
+      ],
+      "connection": "The implemented development path is creator-pack CLI, not this mapped skeleton.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Produce the Ubuntu and Debian amd64 DEB"
+    },
+    {
+      "ticket": "CC-26",
+      "recorded": "CodeComplete",
+      "function": "rescale_media_ticks",
+      "path": "v2/crates/creator-core/src/cc_026.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Uses checked reduced rational clocks, signed integer ticks and i128 multiplication, exact conversions for edit positions, explicit nearest-even/floor/ceiling rules only at output boundaries. PresentationIndex preserves irregular and duplicate PTS and half-open ranges.",
+      "gaps": "Existing regression examples and historical claims were inspected but not run. This review does not establish every worker/device clock acceptance or real-time performance.",
+      "references": [
+        "JIRA/tickets/CC-26.md",
+        "v2/crates/creator-core/src/cc_026.rs:72",
+        "v2/crates/creator-core/src/time.rs:48",
+        "v2/crates/creator-core/src/time.rs:172",
+        "v2/crates/creator-core/src/time.rs:282",
+        "v2/crates/creator-studio/src/cc_185.rs:91"
+      ],
+      "connection": "Shared time functions are used by core/storage validation, studio alignment and media render/query code.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 72,
+      "mapped_pending": false,
+      "title": "Represent source, sequence and sample clocks exactly"
+    },
+    {
+      "ticket": "CC-27",
+      "recorded": "CodeComplete",
+      "function": "register_media_occurrence",
+      "path": "v2/crates/creator-core/src/cc_027.rs",
+      "assessment": "No specific required behavior gap found; conservative stream ambiguity limitation recorded",
+      "implemented": "Creates persistent per-occurrence UUIDv8 IDs independent of source digest; preserves source/native stream handles and exact half-open placement. CC-33/CC-39 provide lane indexing/validation, split/reorder and right-boundary ownership; the existing CC-38 regression describes repeated-source cases.",
+      "gaps": "When two source stream descriptors share the same timebase, this function returns Unavailable because its signature has no explicit stream selector. That is conservative rejection, not incorrect selection. The CC-27 checklist does not expressly require a manual track-selection feature, so this audit does not convert that limitation into a failed requirement. Registration itself has no production caller; mapped and CC-38 usage is presently in regression examples while later editor tickets own interactive occurrence creation.",
+      "references": [
+        "JIRA/tickets/CC-27.md",
+        "v2/crates/creator-core/src/cc_027.rs:64",
+        "v2/crates/creator-core/src/cc_027.rs:98",
+        "v2/crates/creator-core/src/cc_033.rs:338",
+        "v2/crates/creator-media/src/cc_038.rs:294",
+        "v2/crates/creator-media/src/cc_039.rs"
+      ],
+      "connection": "Core edit validation consumes occurrence records. register_media_occurrence caller search found documentation/regression examples, not a desktop clip-insertion command.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 64,
+      "mapped_pending": false,
+      "title": "Identify media separately from timeline occurrences"
+    },
+    {
+      "ticket": "CC-28",
+      "recorded": "CodeComplete",
+      "function": "compile_time_map",
+      "path": "v2/crates/creator-core/src/cc_028.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Compiles exact affine and integrated speed-ramp segments and bidirectional queries, resolves VFR/tied picture presentation, keeps continuous speech/event timing separate from picture entry, marks reverse speech for review and holds silent, and distinguishes source/output duration.",
+      "gaps": "Interactive timeline retiming and all target-native acceptance are not certified here. The complete mapped implementation was reviewed; no runtime benchmark or existing regression was run.",
+      "references": [
+        "JIRA/tickets/CC-28.md",
+        "v2/crates/creator-core/src/cc_028.rs:111",
+        "v2/crates/creator-core/src/cc_028.rs:111",
+        "v2/crates/creator-studio/src/cc_185.rs:621",
+        "v2/planning/progress.tsv:16"
+      ],
+      "connection": "Consumed by core graph/snapshot/media paths and studio alignment; not limited to a standalone pending helper.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 111,
+      "mapped_pending": false,
+      "title": "Map source events through constant and variable retiming"
+    },
+    {
+      "ticket": "CC-29",
+      "recorded": "CodeComplete",
+      "function": "resolve_attachment_graph",
+      "path": "v2/crates/creator-core/src/cc_029.rs",
+      "assessment": "Backend implemented; explicit manual-child reassignment UI integration is missing",
+      "implemented": "Validates cycles before draft mutation, nested anchor relationships/pins/gaps, propagates moves/trims/ripple/retime to children and automation, deletes generated children, protects locks and retains graph policy through stored snapshots and reversible edits.",
+      "gaps": "CC-29.04 and its acceptance case explicitly require offering manual-child reassignment and a reassignment prompt. The backend returns Failure::Reassign(child IDs) at line 716, and CC-33 preserves that variant, but no desktop/worker handler consumes it or presents that choice. This is an actual user-flow integration gap, distinct from simply not running human UAT. The Rust graph behavior itself is present.",
+      "references": [
+        "JIRA/tickets/CC-29.md",
+        "v2/crates/creator-core/src/cc_029.rs:47",
+        "v2/crates/creator-core/src/cc_029.rs:716",
+        "v2/crates/creator-core/src/cc_033.rs:48",
+        "v2/crates/creator-storage/src/cc_032.rs:255",
+        "v2/planning/progress.tsv:17"
+      ],
+      "connection": "CC-33 calls graph resolution and CC-32 persists results. Repository-wide Rust search found Reassign only in the error definition, graph return and core forwarding, with no desktop handler.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 47,
+      "mapped_pending": false,
+      "title": "Connect timeline elements and nested scenes to their anchors"
+    },
+    {
+      "ticket": "CC-30",
+      "recorded": "CodeComplete",
+      "function": "snapshot_project_v2",
+      "path": "v2/crates/creator-core/src/cc_030.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Validates and snapshots media IDs/streams/timing maps/graphs/layout/audio plus captions, words, effects, color/output settings, ducking/burn-in, preferred backend, model/version decisions, locks and dependencies. CC-32 encodes/decodes schema-v2 documents while separating personal/device capabilities.",
+      "gaps": "The bounded review found no specific omitted checklist field. Native cross-platform reopen/export equivalence was not run. Related CC-31 progress text claiming the snapshot lacks a caption track is stale: ProjectIntent.captions exists and this validator processes it.",
+      "references": [
+        "JIRA/tickets/CC-30.md",
+        "v2/crates/creator-core/src/cc_030.rs:26",
+        "v2/crates/creator-contracts/src/domain.rs:318",
+        "v2/crates/creator-core/src/cc_030.rs:383",
+        "v2/crates/creator-storage/src/cc_032.rs:127",
+        "v2/crates/creator-storage/src/cc_032.rs:974"
+      ],
+      "connection": "CC-32 uses this validator on create/open/edit; CC-36 uses it for portable snapshots.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Define a project-owned v2 document"
+    },
+    {
+      "ticket": "CC-31",
+      "recorded": "Partial",
+      "function": "migrate_legacy_copy",
+      "path": "v2/crates/creator-storage/src/cc_031.rs",
+      "assessment": "Recorded Partial is supported; one remaining-reason sentence is stale",
+      "implemented": "Verifies original v1 JSON size/hash/model/timing, preserves the original unchanged, writes a separate verified schema-0 SQLite review copy with nanosecond intervals, original JSON and untimed cue/preferences review records, then returns Pending.",
+      "gaps": "No confirmation/partial-cut input exists, and the function does not adopt a fully validated final v2 project after settings and untimed-cue decisions. It has no application caller. The progress reason that the snapshot has no caption track is outdated because CC-30/ProjectIntent now persist captions; that stale reason does not remove the genuine migration gaps.",
+      "references": [
+        "JIRA/tickets/CC-31.md",
+        "v2/crates/creator-storage/src/cc_031.rs:27",
+        "v2/crates/creator-storage/src/cc_031.rs:403",
+        "v2/crates/creator-contracts/src/domain.rs:324",
+        "v2/crates/creator-core/src/cc_030.rs:383",
+        "v2/planning/progress.tsv:19"
+      ],
+      "connection": "No Rust caller for migrate_legacy_copy was found; existing legacy opening does not constitute this final migration/adoption flow.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 27,
+      "mapped_pending": false,
+      "title": "Migrate v1 projects without altering the originals"
+    },
+    {
+      "ticket": "CC-32",
+      "recorded": "CodeComplete",
+      "function": "save_transactional_snapshot",
+      "path": "v2/crates/creator-storage/src/cc_032.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Implements local-volume SQLite WAL storage with OS writer ownership, immediate transactions, full-sync durable journal/model/history publication, schema/digest/head validation, checked recovery and versioned verified backup API snapshots. Deferred postcommit maintenance is reported without pretending the committed revision was rejected; fresh projects reject overwrite.",
+      "gaps": "No power-cut/process-kill/full-disk or native filesystem qualification was run. The full mapped implementation and live callers were inspected; this does not prove all durability conditions on every supported OS.",
+      "references": [
+        "JIRA/tickets/CC-32.md",
+        "v2/crates/creator-storage/src/cc_032.rs:77",
+        "v2/crates/creator-storage/src/cc_032.rs:1518",
+        "v2/crates/creator-storage/src/cc_032.rs:1647",
+        "v2/apps/creator-desktop/src/session.rs:751",
+        "v2/apps/creator-desktop/src/session.rs:755",
+        "v2/apps/creator-desktop/src/session.rs:786"
+      ],
+      "connection": "Used by named desktop create/open/import edits, studio preview/edit and portable snapshot/reopen.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 77,
+      "mapped_pending": false,
+      "title": "Create a transactional local project and snapshot store"
+    },
+    {
+      "ticket": "CC-33",
+      "recorded": "CodeComplete",
+      "function": "commit_reversible_edit",
+      "path": "v2/crates/creator-core/src/cc_033.rs",
+      "assessment": "Concrete CC-33.06 invalidation granularity gap",
+      "implemented": "Validates revision/locks/scope/graph, preserves media and split-boundary identity, keeps preview transient and cancellation/no-ops unchanged, and publishes candidate/inverse/history/ranges atomically through CC-32. Durable undo/redo and explicit retention have no fixed action quota.",
+      "gaps": "CC-33.06 says invalidate only dependent regions. Any difference in saved.captions or saved.words sets subtitles=true (770-775), then 795-801 adds every cue scope from both snapshots. A one-cue text/timing edit therefore invalidates unrelated caption intervals, using the same path as a global caption-style change. Whole-caption invalidation is justified for global style changes but not for every cue difference. Settings correctly require WholeVideo scope (153-158), so no false claim is made that this causes a scoped-edit rejection. This is a static logic finding, not a measured performance regression.",
+      "references": [
+        "JIRA/tickets/CC-33.md",
+        "v2/crates/creator-core/src/cc_033.rs:26",
+        "v2/crates/creator-core/src/cc_033.rs:153",
+        "v2/crates/creator-core/src/cc_033.rs:766",
+        "v2/crates/creator-core/src/cc_033.rs:795",
+        "v2/crates/creator-storage/src/cc_032.rs:1647",
+        "v2/apps/creator-desktop/src/session.rs:786"
+      ],
+      "connection": "CC-32 executes the command path; desktop named-project imports and studio edits use it. Interactive timeline gestures beyond current integrations belong to later tickets.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Commit edits through one reversible Rust command path"
+    },
+    {
+      "ticket": "CC-34",
+      "recorded": "CodeComplete",
+      "function": "recover_expired_jobs",
+      "path": "v2/crates/creator-storage/src/cc_034.rs",
+      "assessment": "No specific implementation gap found in the inspected persistent queue contract",
+      "implemented": "Persists request/lease/generation/attempt/progress/staging/chunks/output state; validates ownership on claims/heartbeats/cancel/retry/completion, rechecks live revision and authorized original after hashing, reuses only independent verified chunks, creates fresh staging for indivisible work, and retains superseded outputs for review.",
+      "gaps": "End-to-end interrupted proxy/export acceptance is not established because those worker integrations are separately unfinished. No new queue mutation, kill/restart or native recovery run was performed. That qualification limit alone is not treated as a missing generic storage implementation.",
+      "references": [
+        "JIRA/tickets/CC-34.md",
+        "v2/crates/creator-storage/src/cc_034.rs:26",
+        "v2/apps/creator-desktop/src/session.rs:817",
+        "v2/apps/creator-desktop/src/performance.rs:340",
+        "v2/workers/creator-analysis/src/supervisor.rs:579",
+        "v2/planning/progress.tsv:22"
+      ],
+      "connection": "Desktop inspects persisted jobs on project open and operational whole-source analysis uses queue leases and renewed authorization.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Persist worker jobs and recover expired leases"
+    },
+    {
+      "ticket": "CC-35",
+      "recorded": "CodeComplete",
+      "function": "relink_by_digest",
+      "path": "v2/crates/creator-storage/src/cc_035.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Previews missing/changed/inaccessible/ambiguous candidates using size, optional metadata/sample fingerprints then full hash; bounds folder traversal and rejects unsafe paths; rechecks file identity and digest on explicit Apply; commits location-only revision-checked edits preserving source IDs/history.",
+      "gaps": "Inspect is deliberately metadata-only and does not certify unchanged bytes from size alone; actual reassignment requires full verification. No removable-drive/native relink acceptance or UI latency measurement was performed.",
+      "references": [
+        "JIRA/tickets/CC-35.md",
+        "v2/crates/creator-storage/src/cc_035.rs:26",
+        "v2/apps/creator-desktop/src/session.rs:316",
+        "v2/apps/creator-desktop/src/session.rs:566",
+        "v2/apps/creator-desktop/src/session.rs:602",
+        "v2/apps/creator-desktop/src/session.rs:786",
+        "v2/apps/creator-desktop/src/session.rs:872"
+      ],
+      "connection": "Locate/Relink-folder and explicit Apply are wired in session handlers; file work is inside spawn_blocking and committed via CC-32/CC-33.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Relink missing originals by verified identity"
+    },
+    {
+      "ticket": "CC-36",
+      "recorded": "CodeComplete",
+      "function": "consolidate_portable_project",
+      "path": "v2/crates/creator-storage/src/cc_036.rs",
+      "assessment": "No specific implementation gap found in bounded static review",
+      "implemented": "Creates consistent revision snapshots plus selected-original bundles with portable relative keys, embedded dependency sources/credits/version pins and hash manifests. Reopen verifies declared schema and every embedded/supplied original in private storage, rejects traversal/aliases/symlinks/corruption/collisions, reports missing/unlicensed inputs before switching, and publishes a new project without replacing an active one.",
+      "gaps": "No Linux-to-Windows-to-macOS transfer/export acceptance was run. Dependency records are explicit permission inputs rather than independent license adjudication. The source review found no concrete omitted bundle checklist behavior in the implemented path.",
+      "references": [
+        "JIRA/tickets/CC-36.md",
+        "v2/crates/creator-storage/src/cc_036.rs:27",
+        "v2/crates/creator-storage/src/cc_036.rs:268",
+        "v2/crates/creator-storage/src/cc_036.rs:625",
+        "v2/crates/creator-storage/src/cc_036.rs:796",
+        "v2/apps/creator-desktop/src/session.rs:485",
+        "v2/apps/creator-desktop/src/session.rs:534"
+      ],
+      "connection": "Desktop snapshot/consolidation and portable reopen call this function from blocking session work, expose dependency issues and adopt only a successfully verified new project.",
+      "verification": "Read-only bounded static review of the full ticket, mapped checklist/body, relevant callers and recorded evidence. No builds, tests, live network, native acceptance or human UAT were performed.",
+      "mapped_line": 27,
+      "mapped_pending": false,
+      "title": "Create and reopen portable project bundles"
+    },
+    {
+      "ticket": "CC-37",
+      "recorded": "Partial",
+      "function": "review_cpu_compositor",
+      "path": "v2/crates/creator-media/src/cc_037.rs",
+      "assessment": "Partial: qualification and adapter decision remain open; substantive qualification logic exists.",
+      "implemented": [
+        "Compiles a two-clip MLT graph and invokes isolated native renders; checks source trims, text, alpha/PiP, float audio/ducking, concurrency and seek output. Reviewed platform measurements, pins and redistribution evidence gate acceptance."
+      ],
+      "gaps": [
+        "Stored evidence covers the Linux prototype; Windows and both macOS targets and redistribution review remain open. Direct one-frame seek audio is recorded as silent on the tested runtime; four-frame seek results are not a resolution of that limitation. No new runtime qualification was performed."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-37.md:1",
+        "v2/crates/creator-media/src/cc_037.rs:48",
+        "v2/crates/creator-media/src/cc_037.rs:570",
+        "v2/docs/measurements/CC-37.json:1"
+      ],
+      "mapped_line": 48,
+      "mapped_pending": false,
+      "title": "Qualify one CPU-capable composition engine"
+    },
+    {
+      "ticket": "CC-38",
+      "recorded": "CodeComplete",
+      "function": "request_render_buffers",
+      "path": "v2/crates/creator-media/src/cc_038.rs",
+      "assessment": "Substantive typed boundary implementation; no specific new library defect found in bounded static review. Desktop/isolated-worker acceptance is not established.",
+      "implemented": [
+        "Validates request and media ownership, revision/generations and immutable inventory pins; returns typed owned video/audio with fences. Bounded preview read-ahead, deadline/cancellation handling and worker-failure generation invalidation protect stale results. Final delivery requires originals."
+      ],
+      "gaps": [
+        "The production creator-render executable exposes metadata/probe/self-check, not this request service. Repository call search found this entrypoint only in media doctest examples. CC-40/52 and delivery integration are separately mapped work, so this is an integration/acceptance limit rather than evidence the library body is absent. A killed live compositor/UI recovery run was not performed."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-38.md:1",
+        "v2/crates/creator-media/src/cc_038.rs:536",
+        "v2/crates/creator-media/src/cc_038.rs:640",
+        "v2/crates/creator-media/src/cc_038.rs:1914",
+        "v2/crates/creator-media/src/cc_038.rs:3273",
+        "v2/crates/creator-ipc/src/render.rs:25",
+        "v2/crates/creator-ipc/src/queue.rs:78",
+        "v2/workers/creator-render/src/main.rs:1"
+      ],
+      "mapped_line": 536,
+      "mapped_pending": false,
+      "title": "Define the typed Rust render-worker boundary"
+    },
+    {
+      "ticket": "CC-39",
+      "recorded": "CodeComplete",
+      "function": "compile_shared_scene",
+      "path": "v2/crates/creator-media/src/cc_039.rs",
+      "assessment": "Substantive scene compiler and shared worker evaluation; no specific new compiler gap found in bounded static review.",
+      "implemented": [
+        "Freezes source/time-map/layout and dependency identities, ordered graphics and audio plan. CC-38 evaluates source protection and attached graphics before screen transform, then independent camera and text, with shared font/SDR conventions. Compiler excludes editor guides; delivery rejects derivatives."
+      ],
+      "gaps": [
+        "No production application/worker caller of compile_shared_scene was found. Actual edited-project preview/export agreement and relink UI acceptance remain unverified; native editor and delivery controls are separately assigned. Do not treat the immutable plan or doctest examples as proof of the complete product workflow."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-39.md:1",
+        "v2/crates/creator-media/src/cc_039.rs:89",
+        "v2/crates/creator-media/src/cc_039.rs:166",
+        "v2/crates/creator-media/src/cc_039.rs:299",
+        "v2/crates/creator-media/src/cc_038.rs:1060",
+        "v2/crates/creator-media/src/cc_038.rs:2540",
+        "v2/crates/creator-ipc/src/render.rs:40"
+      ],
+      "mapped_line": 89,
+      "mapped_pending": false,
+      "title": "Compile an immutable scene plan for preview and export"
+    },
+    {
+      "ticket": "CC-40",
+      "recorded": "CodeComplete",
+      "function": "advance_transport",
+      "path": "v2/crates/creator-media/src/cc_040.rs",
+      "assessment": "Native source-viewer integration exists; no specific new transport logic gap found in bounded static review.",
+      "implemented": [
+        "Transport checks generations, exact clock rescaling, exclusive bounds and monotonic progress, and flushes obsolete frames/audio. Native viewer uses CPAL presentation timestamps for audible media and an explicit monotonic clock for silent media, with bounded picture/audio queues and navigation state."
+      ],
+      "gaps": [
+        "This is selected-source playback, not evidence of shared edited-scene playback or every qualified input format. Native device-clock, rapid-scrub, short-selection and silent-switch acceptance were not executed. Edited-project integration and format qualification remain distinct work."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-40.md:1",
+        "v2/crates/creator-media/src/cc_040.rs:191",
+        "v2/crates/creator-ui/src/cc_052.rs:92",
+        "v2/crates/creator-ui/src/cc_052.rs:496",
+        "v2/crates/creator-ui/src/cc_052.rs:585",
+        "v2/crates/creator-ui/src/cc_052.rs:665"
+      ],
+      "mapped_line": 191,
+      "mapped_pending": false,
+      "title": "Synchronize transport, bounded playback and scrubbing"
+    },
+    {
+      "ticket": "CC-41",
+      "recorded": "Partial",
+      "function": "compile_audio_mix",
+      "path": "v2/crates/creator-media/src/cc_041.rs",
+      "assessment": "Partial: several required mixer capabilities are absent, beyond native qualification.",
+      "implemented": [
+        "Compiles role and gain/fade timing at project sample positions. Shared worker mixes stereo tracks from one authorized source, with mute, gain above unity, fades, narration-driven music ducking and linked peak protection."
+      ],
+      "gaps": [
+        "Selectable narration, cleanup, solo, pan, arbitrary channel layouts and compensated filter delay are not implemented by the current plan. Multiple independently authorized audio sources, editor/device/delivery wiring, pre-master stem export and routing/recombination metadata remain incomplete. The plan currently reports zero filter delay."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-41.md:1",
+        "v2/crates/creator-media/src/cc_041.rs:169",
+        "v2/crates/creator-media/src/cc_038.rs:2118"
+      ],
+      "mapped_line": 169,
+      "mapped_pending": false,
+      "title": "Build one role-aware mixer and stem contract"
+    },
+    {
+      "ticket": "CC-42",
+      "recorded": "Partial",
+      "function": "review_preview_export_parity",
+      "path": "v2/crates/creator-media/src/cc_042.rs",
+      "assessment": "Partial: substantive comparison checker; real capture producers and reviewed parity evidence remain incomplete.",
+      "implemented": [
+        "Independently probes/decodes supplied captures, hashes frames and PCM, handles codec padding and checks timing, cues, geometry/masks, level/peaks/fades and provenance. Missing proof or failed tolerances returns pending rather than declaring parity."
+      ],
+      "gaps": [
+        "No production editor/delivery capture-producer connection or caller was found. Actual shared-worker taps and reviewed typography, masks, color and backend provenance remain required. Existing synthetic doctest samples are not evidence of full preview/export capture parity."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-42.md:1",
+        "v2/crates/creator-media/src/cc_042.rs:93",
+        "v2/crates/creator-media/src/cc_042.rs:209",
+        "v2/crates/creator-media/src/cc_042.rs:542",
+        "v2/crates/creator-media/src/cc_042.rs:691",
+        "v2/crates/creator-media/src/cc_042.rs:903"
+      ],
+      "mapped_line": 93,
+      "mapped_pending": false,
+      "title": "Compare preview and export before and after encoding"
+    },
+    {
+      "ticket": "CC-43",
+      "recorded": "CodeComplete",
+      "function": "build_indexed_proxy",
+      "path": "v2/crates/creator-media/src/cc_043.rs",
+      "assessment": "Concrete CodeComplete mismatch: checklist item 2 requires publishing verified ranges, but publication occurs only after the complete encode.",
+      "implemented": [
+        "Builds identity-keyed cancellable MJPEG/ProRes MOV derivatives, verifies source/proxy indexes and duplicate PTS occurrences, selects measured/manual profiles and atomically persists completed movie/index receipts. CC-38 uses the original source clock and rejects proxy delivery."
+      ],
+      "gaps": [
+        "The FFmpeg process writes fragmented output to a temporary file, but the function waits for child completion, then verifies all expected frames and persists the completed file/receipt. It returns one final ProxyIndex and provides no progressive verified-range publication. Container fragmentation and cancellation polling do not satisfy the explicit publish-verified-ranges requirement."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-43.md:1",
+        "v2/planning/tickets/CC-43.md:18",
+        "v2/crates/creator-media/src/cc_043.rs:92",
+        "v2/crates/creator-media/src/cc_043.rs:424",
+        "v2/crates/creator-media/src/cc_043.rs:573",
+        "v2/crates/creator-media/src/cc_043.rs:668",
+        "v2/crates/creator-media/src/cc_043.rs:804",
+        "v2/crates/creator-media/src/cc_043.rs:840",
+        "v2/crates/creator-media/src/cc_043.rs:857",
+        "v2/crates/creator-media/src/cc_043.rs:883"
+      ],
+      "mapped_line": 92,
+      "mapped_pending": false,
+      "title": "Generate time-indexed proxies and optimized media"
+    },
+    {
+      "ticket": "CC-44",
+      "recorded": "CodeComplete",
+      "function": "query_visible_timeline_tiles",
+      "path": "v2/crates/creator-media/src/cc_044.rs",
+      "assessment": "Worker implementation is substantive; whole-ticket desktop scope versus recorded worker-only completion needs explicit reconciliation.",
+      "implemented": [
+        "Indexes immutable lane intervals with prefix maxima, queries viewport/overscan, orders visible work, coalesces duplicate pages, reduces actual buffers to sparse thumbnails/multiresolution min-max waveforms, reuses unchanged content and rejects stale grants. Cache retains reduced tiles and weak source references."
+      ],
+      "gaps": [
+        "No production caller of query_visible_timeline_tiles was found. Desktop currently displays sampled summaries. The original ticket explicitly says replace all-node rebuilding and demonstrate live timeline scroll/zoom during background analysis, whereas progress transfers live integration to CC-47/49. That scope conflict prevents claiming the entire stated user outcome from the worker alone; no specific new tile-worker defect was identified."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-44.md:1",
+        "v2/crates/creator-media/src/cc_044.rs:139",
+        "v2/crates/creator-media/src/cc_044.rs:238",
+        "v2/crates/creator-media/src/cc_044.rs:343",
+        "v2/crates/creator-media/src/cc_044.rs:452",
+        "v2/crates/creator-media/src/cc_044.rs:617",
+        "v2/crates/creator-media/src/cc_044.rs:725",
+        "v2/crates/creator-media/src/cc_044.rs:845",
+        "v2/apps/creator-desktop/src/ui.rs:1216",
+        "v2/planning/tickets/CC-47.md:1",
+        "v2/planning/tickets/CC-49.md:1"
+      ],
+      "mapped_line": 139,
+      "mapped_pending": false,
+      "title": "Virtualize visible lanes, thumbnails and waveform tiles"
+    },
+    {
+      "ticket": "CC-45",
+      "recorded": "CodeComplete",
+      "function": "allocate_worker_resources",
+      "path": "v2/crates/creator-media/src/cc_045.rs",
+      "assessment": "Substantive resource-admission contract; no specific new allocator defect found in bounded static review.",
+      "implemented": [
+        "Charges live and unreaped leases, aligned host/device surfaces, scratch and worker slots. Evicts eligible idle LRU surfaces without touching fences, admits realtime before visible/background work and returns indexed deferral reasons/shortages while preserving required delivery requests. Only explicitly superseded scrubs coalesce."
+      ],
+      "gaps": [
+        "Allocator correctness is not proof of whole-application capture/export responsiveness. Actual live capture/VRAM ledger, durable global admission and native telemetry are explicitly incomplete under CC-134. No pressure/recovery experiment or callback qualification was run in this audit."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-45.md:1",
+        "v2/crates/creator-media/src/cc_045.rs:120",
+        "v2/crates/creator-media/src/cc_038.rs:640",
+        "v2/crates/creator-compute/src/cc_134.rs:25",
+        "v2/workers/creator-analysis/src/main.rs:245",
+        "v2/crates/creator-ui/src/cc_052.rs:585"
+      ],
+      "mapped_line": 120,
+      "mapped_pending": false,
+      "title": "Budget workers, frame pools and cache bytes without quotas"
+    },
+    {
+      "ticket": "CC-47",
+      "recorded": "Partial",
+      "function": "review_native_window_support",
+      "path": "v2/crates/creator-ui/src/cc_047.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "Native Iced editor, worker-owned state, live source viewer, software/GPU renderer configuration and renderer patches exist in the desktop.",
+      "gaps": "CC-47.02–04: virtual timeline, native input/IME/accessibility qualification and any required bridge remain open. The mapped review_native_window_support still returns pending; desktop implementation does not fill that review contract.",
+      "references": [
+        "JIRA/tickets/CC-47.md",
+        "v2/crates/creator-ui/src/cc_047.rs",
+        "v2/apps/creator-desktop/src/main.rs:649",
+        "v2/docs/BUILD_RECORD.md"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Qualify the native Rust UI on every platform"
+    },
+    {
+      "ticket": "CC-48",
+      "recorded": "Partial",
+      "function": "resolve_nexyra_theme",
+      "path": "v2/crates/creator-ui/src/cc_048.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "Desktop theme, supplied branding, Montserrat font selection and scale-aware drawing are implemented outside the mapped function.",
+      "gaps": "CC-48.04–06: complete focus/control states, tabular time numerals, hit areas and fallback/scale qualification remain open. resolve_nexyra_theme still returns pending.",
+      "references": [
+        "JIRA/tickets/CC-48.md",
+        "v2/crates/creator-ui/src/cc_048.rs",
+        "v2/apps/creator-desktop/src/ui.rs:248",
+        "v2/apps/creator-desktop/src/accessibility.rs"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Implement the Nexyra visual tokens and type system"
+    },
+    {
+      "ticket": "CC-49",
+      "recorded": "Partial",
+      "function": "arrange_workspace",
+      "path": "v2/crates/creator-ui/src/cc_049.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "Responsive editor sections, compact drawers and saved accessibility settings exist in the desktop.",
+      "gaps": "CC-49.04/.06: movable divider, full virtual scrolling, custom workspace persistence and disconnected-monitor recovery are not completed. arrange_workspace still returns pending; native adaptive-layout acceptance remains unverified.",
+      "references": [
+        "JIRA/tickets/CC-49.md",
+        "v2/crates/creator-ui/src/cc_049.rs",
+        "v2/apps/creator-desktop/src/ui.rs:1925"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Build the reference workspace and adaptive layouts"
+    },
+    {
+      "ticket": "CC-50",
+      "recorded": "CodeComplete",
+      "function": "stage_new_video",
+      "path": "v2/crates/creator-ui/src/cc_050.rs",
+      "assessment": "Recorded complete — source supports the state-transition implementation",
+      "implemented": "stage_new_video handles Cancel, required Save, revision validation and success-only reset. Desktop File commands separately stage New/Open/Import, preserve dirty work on cancellation/failure, and show the empty-viewer branding outside media composition.",
+      "gaps": "No specific missing state-transition logic was identified in this review. The mapped stage_new_video helper has no desktop caller; production implements the transition through Editor/session paths. Native failure scenarios and real exported-media acceptance were not rerun. Recording setup is present; capture completion belongs to its own tickets.",
+      "references": [
+        "JIRA/tickets/CC-50.md",
+        "v2/crates/creator-ui/src/cc_050.rs",
+        "v2/apps/creator-desktop/src/main.rs:339",
+        "v2/apps/creator-desktop/src/main.rs:407",
+        "v2/apps/creator-desktop/src/main.rs:422",
+        "v2/apps/creator-desktop/src/session.rs:316",
+        "v2/apps/creator-desktop/src/ui.rs"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": false,
+      "title": "Restore the brand-only viewer and safe New Video flow"
+    },
+    {
+      "ticket": "CC-51",
+      "recorded": "Partial",
+      "function": "search_asset_browser",
+      "path": "v2/crates/creator-ui/src/cc_051.rs",
+      "assessment": "Partial — functional logic and some UI wiring present",
+      "implemented": "search_asset_browser implements revision-bound, case-insensitive Project inventory search without filesystem I/O. The desktop provides separate Project/Library views and calls the CC-182 catalog path.",
+      "gaps": "CC-51.01–06: full header/rail/context actions, accessible asset metadata/states and actual Record/Export workflows remain incomplete. The mapped search helper is not the desktop search path and its Local branch is unavailable. The progress instruction to wire the separate local library is partly stale; that desktop wiring now exists.",
+      "references": [
+        "JIRA/tickets/CC-51.md",
+        "v2/crates/creator-ui/src/cc_051.rs",
+        "v2/apps/creator-desktop/src/main.rs:1248",
+        "v2/apps/creator-desktop/src/ui.rs:419"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": false,
+      "title": "Wire header, rail and searchable two-column assets"
+    },
+    {
+      "ticket": "CC-52",
+      "recorded": "Partial",
+      "function": "apply_viewer_navigation",
+      "path": "v2/crates/creator-ui/src/cc_052.rs",
+      "assessment": "Partial — functional logic and source-viewer wiring present",
+      "implemented": "Inspection-only pan/zoom and bounded transport are implemented. Verified source playback uses independent bounded picture/audio readers, audio-clock coordination, stale-result rejection, cancellation and reusable paused frames; the desktop calls the mapped navigation path.",
+      "gaps": "CC-52.04 and intended edited-picture outcome: target-picking and inspection of the edited sequence remain open. Current preview reads selected source media, not the complete edited scene. Live display/audio behavior on supported hosts was not qualified in this audit.",
+      "references": [
+        "JIRA/tickets/CC-52.md",
+        "v2/crates/creator-ui/src/cc_052.rs",
+        "v2/apps/creator-desktop/src/main.rs:1400",
+        "v2/apps/creator-desktop/src/main.rs:1435"
+      ],
+      "mapped_line": 92,
+      "mapped_pending": false,
+      "title": "Connect playback transport and inspection-only navigation"
+    },
+    {
+      "ticket": "CC-53",
+      "recorded": "Partial",
+      "function": "navigate_timeline_inspector",
+      "path": "v2/crates/creator-ui/src/cc_053.rs",
+      "assessment": "Partial — functional logic and limited UI wiring present",
+      "implemented": "The mapped function validates exact selection scope, rejects selectionless effects and implements local stack Push/Back/Close. Editor::show now calls it to validate panel admission.",
+      "gaps": "CC-53.03/.05/.07: visible affected time/duration, full contextual edit controls and mixed multi-selection values remain incomplete. The desktop passes an empty stack and uses only validation success; it retains its own navigation state. The progress statement saying the mapped handler has no native connection is stale, but the full contract is still partial.",
+      "references": [
+        "JIRA/tickets/CC-53.md",
+        "v2/crates/creator-ui/src/cc_053.rs",
+        "v2/apps/creator-desktop/src/main.rs:592",
+        "v2/apps/creator-desktop/src/main.rs:628",
+        "v2/apps/creator-desktop/src/ui.rs"
+      ],
+      "mapped_line": 28,
+      "mapped_pending": false,
+      "title": "Implement the timeline chooser and nested inspector"
+    },
+    {
+      "ticket": "CC-54",
+      "recorded": "Partial",
+      "function": "summarize_background_jobs",
+      "path": "v2/crates/creator-ui/src/cc_054.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "Desktop configuration/media work is asynchronous with progress, Stop/Retry and generation checks; file jobs retain project ownership and failure feedback.",
+      "gaps": "CC-54.03–06: a durable multipurpose capture/proxy/transcription/export tray, complete revision ownership/recovery and pending/locked/muted track states remain open. summarize_background_jobs still returns pending.",
+      "references": [
+        "JIRA/tickets/CC-54.md",
+        "v2/crates/creator-ui/src/cc_054.rs",
+        "v2/apps/creator-desktop/src/performance.rs",
+        "v2/apps/creator-desktop/src/main.rs:389",
+        "v2/apps/creator-desktop/src/main.rs:422"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Surface asynchronous jobs and recoverable UI errors"
+    },
+    {
+      "ticket": "CC-55",
+      "recorded": "Partial",
+      "function": "rebind_editor_command",
+      "path": "v2/crates/creator-ui/src/cc_055.rs",
+      "assessment": "Partial — functional logic and persisted shortcuts present; v2 API mismatch",
+      "implemented": "rebind_editor_command validates stable IDs and scope, normalizes aliases, detects collisions/reserved chords and preserves the input on failure. Desktop Apply/defaults and atomic user-preference persistence now exist.",
+      "gaps": "CC-55.01/.02/.04/.05: full shared command routes, edit/transport bindings, numeric/nudge operations and granted global recording shortcuts remain open. Persistence/defaults are already implemented, contrary to the progress text. v2 subscription passes a capturing closure to Iced on_key_press, whose pinned API requires a function pointer; v1 contains the noncapturing event-to-message remedy. This is a source/API incompatibility, not a compiler result from this review.",
+      "references": [
+        "JIRA/tickets/CC-55.md",
+        "v2/crates/creator-ui/src/cc_055.rs",
+        "v2/apps/creator-desktop/src/main.rs:1039",
+        "v2/apps/creator-desktop/src/main.rs:1067",
+        "v2/apps/creator-desktop/src/main.rs:1138",
+        "v2/apps/creator-desktop/src/main.rs:1716",
+        "v1/apps/creator-desktop/src/main.rs:703",
+        "v1/apps/creator-desktop/src/main.rs:1944"
+      ],
+      "mapped_line": 26,
+      "mapped_pending": false,
+      "title": "Centralize commands and editable keyboard shortcuts"
+    },
+    {
+      "ticket": "CC-58",
+      "recorded": "Partial",
+      "function": "sample_liquid_motion",
+      "path": "v2/crates/creator-ui/src/cc_058.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "Desktop fullscreen titlebar motion uses elapsed time, reduced-motion handling, frame scheduling only while moving and one-shot dismissal. Performance page curves/guide rendering also exist.",
+      "gaps": "CC-58.01–04/.06: a complete interruptible position/velocity spring system, long-frame subdivision and required panel/timeline/control coverage remain open. sample_liquid_motion still returns pending; native timing budgets were not measured.",
+      "references": [
+        "JIRA/tickets/CC-58.md",
+        "v2/crates/creator-ui/src/cc_058.rs",
+        "v2/apps/creator-desktop/src/main.rs:657",
+        "v2/apps/creator-desktop/src/main.rs:1695"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Implement interruptible liquid transitions in Rust"
+    },
+    {
+      "ticket": "CC-59",
+      "recorded": "Partial",
+      "function": "summarize_ui_latency",
+      "path": "v2/crates/creator-ui/src/cc_059.rs",
+      "assessment": "Partial — statistics helper without production trace collection",
+      "implemented": "summarize_ui_latency filters actual-present observations, requires at least 1,000 for percentile reporting, computes nearest-rank p50/p95/p99 and counts deadline misses.",
+      "gaps": "CC-59.01–07: no production caller or producer for the full input-to-present/first-correct-frame observations was found. Platform trace validation, multi-session host workloads, startup/pacing/scrub/stall/drop/underrun evidence remain open. A statistics reducer alone does not establish any latency budget.",
+      "references": [
+        "JIRA/tickets/CC-59.md",
+        "v2/crates/creator-ui/src/cc_059.rs",
+        "v2/crates/creator-contracts/src/domain.rs"
+      ],
+      "mapped_line": 55,
+      "mapped_pending": false,
+      "title": "Measure native frame pacing and editing latency"
+    },
+    {
+      "ticket": "CC-61",
+      "recorded": "Partial",
+      "function": "suggest_next_edit",
+      "path": "v2/crates/creator-ui/src/cc_061.rs",
+      "assessment": "Partial — mapped entrypoint pending",
+      "implemented": "First-launch Performance setup supports Apply/Skip dismissal in user preferences and reopening settings; cold-start/New branding exists.",
+      "gaps": "CC-61.01–06/.08–12: guided reversible editing, explicit sample/replay flow and the specified novice workflow evidence remain open. suggest_next_edit still returns pending; dismissing hardware setup is not the complete editing tutorial.",
+      "references": [
+        "JIRA/tickets/CC-61.md",
+        "v2/crates/creator-ui/src/cc_061.rs",
+        "v2/apps/creator-desktop/src/performance.rs",
+        "v2/crates/creator-resources/src/preferences.rs"
+      ],
+      "mapped_line": 33,
+      "mapped_pending": true,
+      "title": "Teach first-time users one reversible edit"
+    },
+    {
+      "ticket": "CC-63",
+      "recorded": "CodeComplete",
+      "function": "transition_recorder",
+      "path": "v2/crates/creator-capture/src/cc_063.rs",
+      "assessment": "Substantive recorder service. No missing state-machine checklist behavior identified in this bounded static review. This is not evidence of an operable recording feature or native/UAT certification.",
+      "implemented": [
+        "01: CaptureAdapter has typed enumerate, request, preflight, start, pause, resume and stop methods; transition_recorder actually calls the supplied adapter.",
+        "02–03: Recorder::advance defines Idle/Selecting/Checking/Countdown/Recording/Paused/Finalizing/Ready and denied/interrupted/recoverable states; successful finalization requires the sealed take matching the active token.",
+        "04–05: Stale callbacks are rejected before touching a newer adapter; selection/finalization tokens reserve ownership, duplicate transitions fail, cancellation and failures clear adapter/grant/sealed state.",
+        "06: Existing inline regression documentation covers stale callbacks/cancellation/duplicate Stop; no tests were removed or run in this audit."
+      ],
+      "gaps": [
+        "Integration boundary: no concrete CaptureAdapter implementation or desktop/worker call site was found. The capture executable only runs diagnostic_main; device lifetime therefore relies on a future concrete adapter's Drop contract. This does not by itself identify a missing branch in the service-focused CC-63 checklist.",
+        "Qualification: command regression checks and native ownership/cancellation acceptance were not executed; no human acceptance is inferred."
+      ],
+      "references": [
+        "JIRA/tickets/CC-63.md:1",
+        "v2/crates/creator-capture/src/cc_063.rs:14",
+        "v2/crates/creator-capture/src/cc_063.rs:59",
+        "v2/crates/creator-capture/src/cc_063.rs:92",
+        "v2/crates/creator-capture/src/cc_063.rs:125",
+        "v2/crates/creator-capture/src/cc_063.rs:194",
+        "v2/crates/creator-capture/src/cc_063.rs:215",
+        "v2/crates/creator-ipc/src/capture.rs:63",
+        "v2/crates/creator-ipc/src/capture.rs:101",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:46"
+      ],
+      "mapped_line": 59,
+      "mapped_pending": false,
+      "title": "Create the native recorder state machine"
+    },
+    {
+      "ticket": "CC-64",
+      "recorded": "Partial",
+      "function": "preflight_capture",
+      "path": "v2/crates/creator-capture/src/cc_064.rs",
+      "assessment": "Partial is supported. Real preflight computation and I/O exist, while the presenter-facing setup, native source probes and auditions are not wired into the desktop.",
+      "implemented": [
+        "01–02: Three starting configurations, independent source switches and camera-off default exist. Selection resolves before permissions and only enabled devices are requested.",
+        "03–04: Caller-supplied authorize/probe/audition callbacks are invoked; video payloads and PCM are validated, RMS/peak/counts computed, zero-valued samples distinguished from no samples, and mic/output audition results tracked separately.",
+        "05: Writes and syncs a temporary destination probe, checks free space, expected rate and separate finalization reserve.",
+        "06–07: Sustainable source modes, 30/60 fps preferences, dimensions, readiness blockers, notes and reminders are represented in the preflight result."
+      ],
+      "gaps": [
+        "Implementation: no desktop caller connects native authorization, live frames/meters, separate auditions, readiness blockers, supported source modes or destination/reserve status. The Record pane explicitly describes itself as a setup preview that accesses no devices.",
+        "Qualification: silence/missing samples, permission failures and full-volume/native UI acceptance were not run. Callbacks are execution hooks, not proof that production device acquisition is connected."
+      ],
+      "references": [
+        "JIRA/tickets/CC-64.md:1",
+        "v2/crates/creator-capture/src/cc_064.rs:17",
+        "v2/crates/creator-capture/src/cc_064.rs:111",
+        "v2/crates/creator-capture/src/cc_064.rs:131",
+        "v2/crates/creator-capture/src/cc_064.rs:188",
+        "v2/crates/creator-capture/src/cc_064.rs:240",
+        "v2/crates/creator-capture/src/cc_064.rs:389",
+        "v2/crates/creator-capture/src/cc_064.rs:469",
+        "v2/apps/creator-desktop/src/ui.rs:1125",
+        "v2/apps/creator-desktop/src/ui.rs:1167",
+        "v2/planning/progress.tsv:47"
+      ],
+      "mapped_line": 131,
+      "mapped_pending": false,
+      "title": "Preflight the selected sources and recording destination"
+    },
+    {
+      "ticket": "CC-65",
+      "recorded": "CodeComplete",
+      "function": "persist_take_packet",
+      "path": "v2/crates/creator-capture/src/cc_065.rs",
+      "assessment": "Real packet persistence and integrity logic; not a proof-record validator. No specific missing packet/manifest checklist behavior identified in this static audit. Actual recorder and editor connections remain outside the demonstrated execution path.",
+      "implemented": [
+        "01: Packet records retain take/stream/clock identity, rational timestamp units, raw PTS, duration, sequence and discontinuities.",
+        "02: Ownership moves into the writer; successful return gives the buffer back only after persistence. Storage uses independent bounded LZ4 blocks and a dedicated bounded Rayon pool.",
+        "03–04: Native dimensions/origin/scale/crop/rotation and timed geometry changes are retained with independent track descriptors and optional composed identity.",
+        "05: Missing sequence/ticks, clock resets and source changes produce explicit ledger entries; undeclared or inconsistent changes fail validation.",
+        "06: Pixel, PCM and pointer payloads are checked before writing, with checksums and fragment indexing. Failed writes break the writer rather than publishing success. Two-second fragment rotation delegates to CC-77."
+      ],
+      "gaps": [
+        "Integration boundary: native adapters do not currently feed this function through the capture executable, and no editor opens its packet archive. This limits product readiness but is not automatically a missing storage-service algorithm.",
+        "Qualification: mixed-DPI/reconnect/missing-sequence/reuse acceptance was not run; performance and correctness claims are limited to source structure."
+      ],
+      "references": [
+        "JIRA/tickets/CC-65.md:1",
+        "v2/crates/creator-capture/src/cc_065.rs:10",
+        "v2/crates/creator-capture/src/cc_065.rs:96",
+        "v2/crates/creator-capture/src/cc_065.rs:134",
+        "v2/crates/creator-capture/src/cc_065.rs:149",
+        "v2/crates/creator-capture/src/cc_065.rs:259",
+        "v2/crates/creator-capture/src/cc_065.rs:378",
+        "v2/crates/creator-capture/src/cc_065.rs:408",
+        "v2/crates/creator-capture/src/cc_065.rs:455",
+        "v2/crates/creator-capture/src/cc_065.rs:543",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:48"
+      ],
+      "mapped_line": 149,
+      "mapped_pending": false,
+      "title": "Persist independent stream packets and geometry events"
+    },
+    {
+      "ticket": "CC-66",
+      "recorded": "CodeComplete",
+      "function": "align_capture_clocks",
+      "path": "v2/crates/creator-capture/src/cc_066.rs",
+      "assessment": "Real clock fitting, pause accounting and PCM resampling. No specific missing algorithmic checklist item identified in this static review; long-device-run accuracy is unqualified.",
+      "implemented": [
+        "01–02: Validated paired source/host samples feed a bounded 64-pair centered least-squares fit; offset, rate, residual and rational raw timestamps are retained.",
+        "03: Continuous fractional linear PCM resampling applies a bounded rate/phase correction, carries boundary state and handles stream-end flush.",
+        "04: Completed half-open pause intervals are merged into a union, prefix sums support subtraction, and retroactive intervals that would move already published media are rejected.",
+        "05–06: Counter resets, clock/unit changes, reconnects and audio discontinuities create new epochs and explicit gaps while preserving earlier published positions; updates commit only after inputs/outputs validate."
+      ],
+      "gaps": [
+        "Integration boundary: no recording worker call site routes actual native samples through the aligner and writer.",
+        "Qualification: device-clock drift, long-run synchronization, overlapping pauses and reset acceptance were not executed. Hardware absence alone does not establish an implementation gap."
+      ],
+      "references": [
+        "JIRA/tickets/CC-66.md:1",
+        "v2/crates/creator-capture/src/cc_066.rs:104",
+        "v2/crates/creator-capture/src/cc_066.rs:122",
+        "v2/crates/creator-capture/src/cc_066.rs:159",
+        "v2/crates/creator-capture/src/cc_066.rs:201",
+        "v2/crates/creator-capture/src/cc_066.rs:257",
+        "v2/crates/creator-capture/src/cc_066.rs:307",
+        "v2/crates/creator-capture/src/cc_066.rs:410",
+        "v2/crates/creator-capture/src/cc_066.rs:470",
+        "v2/crates/creator-capture/src/cc_066.rs:585",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:49"
+      ],
+      "mapped_line": 122,
+      "mapped_pending": false,
+      "title": "Synchronize device clocks through pauses and reconnects"
+    },
+    {
+      "ticket": "CC-67",
+      "recorded": "CodeComplete",
+      "function": "open_wayland_portal_stream",
+      "path": "v2/crates/creator-capture/src/cc_067.rs",
+      "assessment": "Real Wayland portal and PipeWire acquisition implementation, not simulated authorization or cached proof validation. CPU-buffer path is implemented; no native desktop integration or GNOME/KDE acceptance is established by this audit.",
+      "implemented": [
+        "01–03: Queries source/cursor capabilities, subscribes before CreateSession/SelectSources/Start, uses cancellation-aware private request/session paths, obtains OpenPipeWireRemote and connects the selected node on that granted remote.",
+        "04: Watches session closure/portal owner loss, handles format changes and validates layout, stride, spans, timestamps and native buffer metadata before returning copied samples.",
+        "05: Negotiates MemFd/MemPtr CPU buffers; DMA-BUF is deliberately not advertised or treated as CPU-readable.",
+        "06–07: Crop is bounded to available native geometry; acquisition is restricted to Wayland with explicit failures rather than an XWayland fallback.",
+        "Native PipeWire buffers are released before accept consumes the owned output; cancellation and error cleanup close requests/session/connection."
+      ],
+      "gaps": [
+        "Integration boundary: no application recorder opens this adapter or connects its callback to CC-65/66. This is separate from whether the adapter's own checklist is implemented.",
+        "Qualification: physical GNOME/KDE picker, permission revocation, resize and compositor behavior remain unperformed here. A source-level review cannot establish these outcomes; do not downgrade solely because physical hardware was unavailable."
+      ],
+      "references": [
+        "JIRA/tickets/CC-67.md:1",
+        "v2/crates/creator-capture/src/cc_067.rs:31",
+        "v2/crates/creator-capture/src/cc_067.rs:50",
+        "v2/crates/creator-capture/src/cc_067.rs:216",
+        "v2/crates/creator-capture/src/cc_067.rs:321",
+        "v2/crates/creator-capture/src/cc_067.rs:380",
+        "v2/crates/creator-capture/src/cc_067.rs:588",
+        "v2/crates/creator-capture/src/cc_067.rs:711",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:50"
+      ],
+      "mapped_line": 50,
+      "mapped_pending": false,
+      "title": "Implement native Wayland portal and PipeWire video"
+    },
+    {
+      "ticket": "CC-68",
+      "recorded": "CodeComplete",
+      "function": "open_x11_drawable",
+      "path": "v2/crates/creator-capture/src/cc_068.rs",
+      "assessment": "Real X11 connection, MIT-SHM readback and XComposite window acquisition. No specific missing supported-path checklist item identified in this static review. Physical X11 acceptance and recorder integration remain separate.",
+      "implemented": [
+        "01: Probes local X11, MIT-SHM 1.2, Composite and RandR; explicitly rejects XWayland and unavailable capabilities.",
+        "02: Selected windows use redirected named pixmaps with bounded owned resources; geometry/events are checked before and after readback and resize races are discarded/rebound.",
+        "03: Tracks selected monitor identity, physical output set, origins and supported uniform scales; rejects unsupported transforms rather than inventing geometry.",
+        "04–06: Crops native input/readback bounds, limits pointer data to the chosen source, reports source loss and keeps region selection distinct from acquisition.",
+        "Reads actual shared-memory pixels with safe positional FD reads, bounded worker parallelism and owned returned BGRA storage."
+      ],
+      "gaps": [
+        "Integration boundary: no capture-worker/desktop caller consumes the returned acquisition closure.",
+        "Qualification: progress prose mentions virtual-X evidence, but no such checks were rerun and no physical Xorg/mixed-DPI/occlusion/permission result is inferred. Explicit unsupported visual/transform cases remain explicit limitations."
+      ],
+      "references": [
+        "JIRA/tickets/CC-68.md:1",
+        "v2/crates/creator-capture/src/cc_068.rs:22",
+        "v2/crates/creator-capture/src/cc_068.rs:50",
+        "v2/crates/creator-capture/src/cc_068.rs:119",
+        "v2/crates/creator-capture/src/cc_068.rs:142",
+        "v2/crates/creator-capture/src/cc_068.rs:182",
+        "v2/crates/creator-capture/src/cc_068.rs:265",
+        "v2/crates/creator-capture/src/cc_068.rs:434",
+        "v2/crates/creator-capture/src/cc_068.rs:650",
+        "v2/crates/creator-capture/src/cc_068.rs:687",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:51"
+      ],
+      "mapped_line": 50,
+      "mapped_pending": false,
+      "title": "Implement X11 screen and window recording"
+    },
+    {
+      "ticket": "CC-69",
+      "recorded": "CodeComplete",
+      "function": "open_linux_av_sources",
+      "path": "v2/crates/creator-capture/src/cc_069.rs",
+      "assessment": "Real PipeWire/PulseAudio acquisition, independently owned mic/system/camera routes and actual sample callbacks. No specific missing adapter-level checklist behavior identified; no usable recording workflow is connected.",
+      "implemented": [
+        "01–02: Resolves authorized, selected routes against registry/source data; mic and sink-monitor routes are distinct, with stable role IDs, selected-node link checks and no silent fallback/default move.",
+        "03: PulseAudio compatibility is explicitly gated to X11 and resolves the selected sink's actual monitor source, rather than guessing its name.",
+        "04: Camera opens only for an explicitly selected camera route; an empty route list opens nothing.",
+        "05: Native sample units/PTS, monotonic fallback when necessary, sequence and discontinuity metadata are returned; interruption is per-route so surviving sources can continue.",
+        "06: Per-route worker ownership, cancellation/expiry checks, bounded native buffers and release-before-callback cleanup are present; real PCM/video data are emitted."
+      ],
+      "gaps": [
+        "Integration boundary: no desktop recording setup or capture dispatcher invokes the route acquisition callback, clock aligner or take writer.",
+        "Qualification: independent mutes, physical unplug/reconnect and camera-off zero-open acceptance were not executed. Virtual-device claims in progress are historical statements, not new audit evidence."
+      ],
+      "references": [
+        "JIRA/tickets/CC-69.md:1",
+        "v2/crates/creator-capture/src/cc_069.rs:19",
+        "v2/crates/creator-capture/src/cc_069.rs:39",
+        "v2/crates/creator-capture/src/cc_069.rs:182",
+        "v2/crates/creator-capture/src/cc_069.rs:649",
+        "v2/crates/creator-capture/src/cc_069.rs:793",
+        "v2/crates/creator-capture/src/cc_069.rs:902",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:52"
+      ],
+      "mapped_line": 39,
+      "mapped_pending": false,
+      "title": "Capture Linux microphone, monitor audio and optional camera independently"
+    },
+    {
+      "ticket": "CC-70",
+      "recorded": "Partial",
+      "function": "open_windows_graphics_capture",
+      "path": "v2/crates/creator-capture/src/cc_070.rs",
+      "assessment": "Partial is supported. Real Windows Graphics Capture backend exists, but required host HWND picker dispatch and authoritative source/display/D3D integration remain absent.",
+      "implemented": [
+        "01: Calls GraphicsCaptureSession::IsSupported and a real GraphicsCapturePicker through the supplied WindowsPickerJob host callback.",
+        "02: Uses a bounded free-threaded frame pool, owns source frame leases through asynchronous software-bitmap copying and returns owned sample storage.",
+        "03: Recreates the pool for size, display epoch or D3D-device changes; source-closed handling and cleanup exist.",
+        "04–05: Converts SystemRelativeTime 100-ns ticks to common nanoseconds and validates granted content bounds, source identity and geometry.",
+        "06: Keeps system cursor visible unless replacement telemetry is active, with fallback when cursor APIs are unavailable."
+      ],
+      "gaps": [
+        "Implementation: no concrete application-thread HWND initialization/dispatcher, authorized WindowsDisplay identity/geometry/D3D provider, or production callback-to-recorder connection exists. These are required inputs, not completed by the backend taking callbacks.",
+        "Qualification: native Windows picker cancellation, revocation, mixed-DPI/multiple-monitor moves, D3D resets and surface lifetime behavior have not been executed in this audit."
+      ],
+      "references": [
+        "JIRA/tickets/CC-70.md:1",
+        "v2/crates/creator-capture/src/cc_070.rs:17",
+        "v2/crates/creator-capture/src/cc_070.rs:30",
+        "v2/crates/creator-capture/src/cc_070.rs:61",
+        "v2/crates/creator-capture/src/cc_070.rs:79",
+        "v2/crates/creator-capture/src/cc_070.rs:164",
+        "v2/crates/creator-capture/src/cc_070.rs:331",
+        "v2/crates/creator-capture/src/cc_070.rs:343",
+        "v2/crates/creator-capture/src/cc_070.rs:367",
+        "v2/crates/creator-capture/src/cc_070.rs:518",
+        "v2/planning/progress.tsv:53"
+      ],
+      "mapped_line": 79,
+      "mapped_pending": false,
+      "title": "Capture desktop windows through Windows.Graphics.Capture"
+    },
+    {
+      "ticket": "CC-72",
+      "recorded": "Partial",
+      "function": "open_screen_capture_kit",
+      "path": "v2/crates/creator-capture/src/cc_072.rs",
+      "assessment": "Partial is supported. Native ScreenCaptureKit acquisition is implemented, but production consent selection and retained-native-surface handoff into the recorder are not connected.",
+      "implemented": [
+        "01: Resolves actual shareable display/window content and owner identity, constructs scoped filters and validates the supplied selection/grant.",
+        "02–03: Provides independent screen and system-audio sample paths; excludes recorder/control applications for display capture and rejects capturing the recorder window.",
+        "04: Validates source, scale, content layout and CMTime/host timing; handles configuration changes, errors, expiry and stream stop.",
+        "05–06: Cursor remains visible unless replacement telemetry is active; bounded native surface/sample queues and unwind-safe stop cleanup retain/release native sample ownership.",
+        "Audio accepts validated planar/interleaved PCM through bounded conversion; screen output retains the native surface rather than fabricating a CPU frame."
+      ],
+      "gaps": [
+        "Implementation: MacSelection is supplied by a host yet to be connected to native permission/picker identity; the retained CVPixelBuffer/native-surface-to-packet/writer bridge is not present in the capture executable.",
+        "Qualification: native macOS permission denial/revocation, mixed-scale display changes, screen/audio timing and framework behavior were not executed. This is distinct from the missing production handoff."
+      ],
+      "references": [
+        "JIRA/tickets/CC-72.md:1",
+        "v2/crates/creator-capture/src/cc_072.rs:10",
+        "v2/crates/creator-capture/src/cc_072.rs:46",
+        "v2/crates/creator-capture/src/cc_072.rs:64",
+        "v2/crates/creator-capture/src/cc_072.rs:140",
+        "v2/crates/creator-capture/src/cc_072.rs:484",
+        "v2/crates/creator-capture/src/cc_072.rs:504",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:54"
+      ],
+      "mapped_line": 64,
+      "mapped_pending": false,
+      "title": "Implement ScreenCaptureKit content filters and system sound"
+    },
+    {
+      "ticket": "CC-77",
+      "recorded": "CodeComplete",
+      "function": "recover_take_fragments",
+      "path": "v2/crates/creator-capture/src/cc_077.rs",
+      "assessment": "Substantial, real durable fragment/journal/recovery service implements the storage checklist. A concrete gap remains against the ticket's stated editor-reopening outcome: no editor/worker recovery entry point consumes these archives, and low-space state has no user-visible route.",
+      "implemented": [
+        "01–02: NXTAKE01/.nxp fragments contain independent raw/LZ4 intra pictures, PCM and metadata; every picture is independently decodable. CC-65 rotates at the initial two-second target and records per-stream ranges/discontinuities.",
+        "03: Stages, flushes/fsyncs, validates footer/index/checksums, atomically publishes non-clobbering fragments, syncs directory and only then publishes chained journal entries.",
+        "04: Physically allocates a finalization reserve; CC-65 checks actual available space and exposes low_space.",
+        "05–06: Recovery verifies the contiguous intact fragment prefix, including orphaned renamed fragments, validates complete receipts, reports missing tails and computes synchronized range intersections. Index/Read validate and decompress real persisted media.",
+        "07: No fixed take-duration quota; bounded staging/verification and reusable packet buffers are used."
+      ],
+      "gaps": [
+        "Implementation/integration: the original intended outcome says the editor can reopen the verified portion after crash/full volume. No desktop/capture-worker caller invokes Recover/Index/Read or opens .nxp into a project. The capture worker is diagnostic-only. A service-level recovery result is not yet that editor behavior.",
+        "Implementation/integration: reserve and low_space state are real, but no running recorder routes the warning to a user or drives finalization/recovery.",
+        "Qualification: kill-before/after-rename, corrupt-tail and disposable-full-volume acceptance were not run. Source structure does not establish those results; no status was changed."
+      ],
+      "references": [
+        "JIRA/tickets/CC-77.md:9",
+        "v2/crates/creator-capture/src/cc_077.rs:14",
+        "v2/crates/creator-capture/src/cc_077.rs:157",
+        "v2/crates/creator-capture/src/cc_077.rs:170",
+        "v2/crates/creator-capture/src/cc_077.rs:214",
+        "v2/crates/creator-capture/src/cc_077.rs:737",
+        "v2/crates/creator-capture/src/cc_077.rs:770",
+        "v2/crates/creator-capture/src/cc_077.rs:830",
+        "v2/crates/creator-capture/src/cc_077.rs:888",
+        "v2/crates/creator-capture/src/cc_077.rs:935",
+        "v2/crates/creator-capture/src/cc_077.rs:1048",
+        "v2/crates/creator-capture/src/cc_065.rs:408",
+        "v2/crates/creator-capture/src/cc_065.rs:439",
+        "v2/workers/creator-capture/src/main.rs:9",
+        "v2/planning/progress.tsv:55"
+      ],
+      "mapped_line": 157,
+      "mapped_pending": false,
+      "title": "Journal independently recoverable recording fragments"
+    },
+    {
+      "ticket": "CC-84",
+      "recorded": "Partial",
+      "function": "probe_imported_media",
+      "path": "v2/crates/creator-timeline/src/cc_084.rs",
+      "assessment": "Partial is strongly supported. The mapped function is still ctx.pending(\"CC-84\"); meaningful movie/audio support exists elsewhere, but broad media ingest and the full checklist do not.",
+      "implemented": [
+        "Supporting production path performs bounded real ISO movie/WAV header reads, rejects unsupported/fragmented cases, and provides movie/audio analysis via the render worker/decoder.",
+        "Desktop imports selected/dropped sources with identity verification and reuses verified identities for project media/relinking. Existing saved-project import DOES use a transactional EditPlan/CC-32 commit; do not claim that all transactional insertion is still missing.",
+        "Native import chooser currently accepts MP4/MOV/M4A/WAV; a dropped file routes through the same single-file job."
+      ],
+      "gaps": [
+        "Implementation 01–03: mapped probe remains pending; no complete still/animated illustration/logo/SVG ingest, SVG sanitation/external-resource denial, or complete per-stream ID/orientation/rate/time-base/alpha/blend metadata preservation.",
+        "Implementation 04: no complete flattened-camera/cursor capability classification in the mapped ingest path; no fabricated independent camera track should be inferred from a movie.",
+        "Implementation 05: dialog uses pick_file and each FileDropped event starts a single import; there is no staged multi-file batch with independent errors and atomic successful-asset publication.",
+        "Qualification: valid transparent media plus malformed/external SVG native-UI acceptance was not performed.",
+        "Stale progress wording: the remaining column still lists relinking and transactional insertion broadly. Current session import already builds and commits a media EditPlan for saved projects, and verified identity/relink infrastructure exists. Broad ingest remains partial, but those phrases should not be repeated as if no current implementation exists."
+      ],
+      "references": [
+        "JIRA/tickets/CC-84.md:1",
+        "v2/crates/creator-timeline/src/cc_084.rs:13",
+        "v2/crates/creator-timeline/src/cc_084.rs:27",
+        "v2/crates/creator-timeline/src/cc_084.rs:32",
+        "v2/workers/creator-render/src/headers.rs:1",
+        "v2/workers/creator-render/src/headers.rs:15",
+        "v2/workers/creator-render/src/headers.rs:99",
+        "v2/apps/creator-desktop/src/session.rs:244",
+        "v2/apps/creator-desktop/src/session.rs:639",
+        "v2/apps/creator-desktop/src/session.rs:763",
+        "v2/apps/creator-desktop/src/main.rs:848",
+        "v2/crates/creator-streams/src/decoder.rs:235",
+        "v2/planning/progress.tsv:56"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Import video, audio, images and safe graphics"
+    },
+    {
+      "ticket": "CC-119",
+      "recorded": "Partial",
+      "function": "place_waveform_clip",
+      "path": "v2/crates/creator-audio/src/cc_119.rs",
+      "assessment": "Partial: mapped editor operation remains pending; sampled waveform display is supporting work only.",
+      "implemented": [
+        "Analysis reduces decoded sound into mono peak/RMS summaries and the UI draws a shared-time-axis envelope. CC-41/38 provide gain, fades and mute evaluation in the library mixer."
+      ],
+      "gaps": [
+        "place_waveform_clip returns pending. Per-role waveform clips with source offsets, drag/insert/trim/move/delete/split/numeric positioning, gain/mute/solo/pan controls, exact fade handles, linked cuts/retimes and live shared-preview/delivery integration remain incomplete."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-119.md:1",
+        "v2/crates/creator-audio/src/cc_119.rs:27",
+        "v2/workers/creator-analysis/src/streams.rs:39",
+        "v2/apps/creator-desktop/src/ui.rs:1216",
+        "v2/crates/creator-media/src/cc_041.rs:169"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Arrange music and effects using editable waveform lanes"
+    },
+    {
+      "ticket": "CC-131",
+      "recorded": "Partial",
+      "function": "plan_cpu_only_route",
+      "path": "v2/crates/creator-compute/src/cc_131.rs",
+      "assessment": "Partial: CPU-only analysis/preferences are implemented, but the full released-workflow route is not.",
+      "implemented": [
+        "CPU mode bypasses optional accelerator probing for sampled analysis; software decoding, luma differences and audio summaries work without a GPU. Preferences retain an explicit CPU policy."
+      ],
+      "gaps": [
+        "plan_cpu_only_route returns pending. A complete CPU route across capture, composition, mix, encode/delivery, speech and animation while preserving requested effects/rate/dimensions is not implemented. Existing CPU analysis is not evidence of all stages or 4K60 completion."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-131.md:1",
+        "v2/crates/creator-compute/src/cc_131.rs:26",
+        "v2/crates/creator-resources/src/preferences.rs:13",
+        "v2/workers/creator-analysis/src/route.rs:43",
+        "v2/workers/creator-analysis/src/streams.rs:86"
+      ],
+      "mapped_line": 26,
+      "mapped_pending": true,
+      "title": "Guarantee a complete forced CPU path"
+    },
+    {
+      "ticket": "CC-132",
+      "recorded": "Partial",
+      "function": "probe_stage_profile",
+      "path": "v2/crates/creator-compute/src/cc_132.rs",
+      "assessment": "Partial: current synthetic analysis calibration is not the required exact-profile probe system.",
+      "implemented": [
+        "Analysis calibrates CPU/memory budgets with ordered 32-frame batches and compares local CPU/device scoring, including pair transfers/synchronization. Records a measured route and recommendation for this workload."
+      ],
+      "gaps": [
+        "probe_stage_profile returns pending. Real decode/transfer/filter/encode/mux/device-playability probes and driver/binary/profile invalidation keys are absent. Engine discovery/initialization happens before the scoring timer, so current pair medians exclude the required initialization cost. Native adapter qualification is separately still absent."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-132.md:1",
+        "v2/crates/creator-compute/src/cc_132.rs:26",
+        "v2/workers/creator-analysis/src/main.rs:70",
+        "v2/workers/creator-analysis/src/route.rs:43",
+        "v2/workers/creator-analysis/src/route.rs:80"
+      ],
+      "mapped_line": 26,
+      "mapped_pending": true,
+      "title": "Replace one-frame checks with per-profile probes"
+    },
+    {
+      "ticket": "CC-133",
+      "recorded": "Partial",
+      "function": "choose_stage_routes",
+      "path": "v2/crates/creator-compute/src/cc_133.rs",
+      "assessment": "Partial: stage-choice policy exists; stage-specific qualification and controls remain incomplete.",
+      "implemented": [
+        "Validates exact profile matches and successful measurements with CPU baseline/headroom; chooses only allowed OS/architecture stage backends, excludes MLX codec routing, and records fallback reasons. Auto requires a measured faster route; CPU-only and per-stage preferred policy are represented."
+      ],
+      "gaps": [
+        "Production routing currently exercises scene analysis; UI exposes overall Auto/CPU/Prefer-device choices rather than independent advanced stage controls. Capture, inference, drawing and codec profile qualification remains incomplete, dependent in part on CC-132. No additional defect in the inspected policy loop was found."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-133.md:1",
+        "v2/crates/creator-compute/src/cc_133.rs:25",
+        "v2/crates/creator-compute/src/cc_133.rs:108",
+        "v2/workers/creator-analysis/src/route.rs:80",
+        "v2/apps/creator-desktop/src/performance.rs:1"
+      ],
+      "mapped_line": 25,
+      "mapped_pending": false,
+      "title": "Route each processing stage independently"
+    },
+    {
+      "ticket": "CC-134",
+      "recorded": "Partial",
+      "function": "reserve_realtime_capacity",
+      "path": "v2/crates/creator-compute/src/cc_134.rs",
+      "assessment": "Partial: local admission wrapper is implemented, but capture/global resource ownership and telemetry remain incomplete.",
+      "implemented": [
+        "Calls CC-45 using incoming and live reservations. Analysis estimates decode/conversion/audio memory, restricts CPU teams and gates concurrent audio/video work against available budgets."
+      ],
+      "gaps": [
+        "Live capture throughput preflight, actual capture/playback buffer and VRAM reservations, durable deferred-job management, and peak allocations/queue delays/dropped-frame telemetry are not implemented by the local wrapper. A per-analysis-worker ledger does not establish global protection for simultaneous recording/export workloads."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-134.md:1",
+        "v2/crates/creator-compute/src/cc_134.rs:25",
+        "v2/crates/creator-media/src/cc_045.rs:120",
+        "v2/workers/creator-analysis/src/main.rs:245"
+      ],
+      "mapped_line": 25,
+      "mapped_pending": false,
+      "title": "Protect live capture and playback from accelerator contention"
+    },
+    {
+      "ticket": "CC-135",
+      "recorded": "Partial",
+      "function": "resume_failed_stage",
+      "path": "v2/crates/creator-compute/src/cc_135.rs",
+      "assessment": "Partial: bounded analysis fallback exists; general typed stage/checkpoint recovery remains pending.",
+      "implemented": [
+        "A failed device score releases its engine and recomputes the same planes on CPU. Analysis supervisor permits one CPU restart after eligible crash/timeout, rechecks source identity and uses fresh lease/staging, while cancellation is not retried."
+      ],
+      "gaps": [
+        "resume_failed_stage returns pending. General immutable-input checkpoint recovery, fresh whole-encode staging/destination preservation and recording finalization/gap reporting remain absent. Native crash qualification is an additional evidence gap, not the sole missing work."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-135.md:1",
+        "v2/crates/creator-compute/src/cc_135.rs:27",
+        "v2/workers/creator-analysis/src/route.rs:28",
+        "v2/workers/creator-analysis/src/supervisor.rs:587"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Recover a failed accelerator without damaging output"
+    },
+    {
+      "ticket": "CC-139",
+      "recorded": "Partial",
+      "function": "probe_cuda_analysis",
+      "path": "v2/crates/creator-compute/src/cc_139.rs",
+      "assessment": "Partial: optional CUDA image scoring exists; the required CUDA speech path is absent.",
+      "implemented": [
+        "Dynamically loads driver/cuBLAS inside the analysis helper, owns device buffers, checks free-memory headroom, uploads normalized luma pairs and performs subtract/absolute reduction with synchronization and CPU fallback."
+      ],
+      "gaps": [
+        "probe_cuda_analysis returns pending. Verified local CUDA speech model loading, same-audio CPU comparison, word timing/quality acceptance and speech memory reservations are not implemented. NVIDIA hardware/driver qualification also remains unperformed."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-139.md:1",
+        "v2/crates/creator-compute/src/cc_139.rs:26",
+        "v2/crates/creator-accelerate/src/cuda.rs:98",
+        "v2/crates/creator-accelerate/src/cuda.rs:166",
+        "v2/crates/creator-accelerate/src/cuda.rs:188",
+        "v2/workers/creator-analysis/src/route.rs:43"
+      ],
+      "mapped_line": 26,
+      "mapped_pending": true,
+      "title": "Probe CUDA speech and analysis on Linux and Windows"
+    },
+    {
+      "ticket": "CC-142",
+      "recorded": "Partial",
+      "function": "score_cpu_shot_changes",
+      "path": "v2/crates/creator-compute/src/cc_142.rs",
+      "assessment": "Partial: scoring kernel is implemented; source timing and several detection/UI requirements remain missing.",
+      "implemented": [
+        "Normalizes 160x90 luma, computes float mean absolute differences in 32-frame groups with predecessor carryover and rolling peak suggestions. Mapped function reports the supplied newer-frame PTS."
+      ],
+      "gaps": [
+        "Production analysis samples on a nominal 4 Hz grid rather than preserving original source PTS/discontinuities. Histogram fallback for equal-luma cuts, explicit discontinuity handling, configurable production sensitivity and approval controls remain absent; production uses fixed sensitivity 0.6. Flash/cursor/scroll accuracy requires evidence beyond the present heuristic."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-142.md:1",
+        "v2/crates/creator-compute/src/cc_142.rs:25",
+        "v2/crates/creator-compute/src/cc_142.rs:74",
+        "v2/crates/creator-compute/src/cc_142.rs:110",
+        "v2/workers/creator-analysis/src/streams.rs:86",
+        "v2/workers/creator-analysis/src/streams.rs:125"
+      ],
+      "mapped_line": 25,
+      "mapped_pending": false,
+      "title": "Create the Rust reference detector for shot suggestions"
+    },
+    {
+      "ticket": "CC-143",
+      "recorded": "Partial",
+      "function": "activate_mlx_worker",
+      "path": "v2/crates/creator-compute/src/cc_143.rs",
+      "assessment": "Partial: optional MLX adapter ownership/path checks exist; mapped helper activation and native payload qualification remain incomplete.",
+      "implemented": [
+        "ARM64-gated runtime adapter loads from a canonical signed app framework path, uses owned MLX handles and a thread-bound engine, avoiding strong editor linkage. Non-supported targets fall back."
+      ],
+      "gaps": [
+        "activate_mlx_worker returns pending; creator-mlx is a diagnostic executable while actual pair scoring is hosted by creator-analysis. Complete pinned helper/runtime/resource activation and verified arm64/Intel missing/damaged-runtime behavior are not established. Packaging evidence remains deferred product work; this audit does not request installer development."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-143.md:1",
+        "v2/crates/creator-compute/src/cc_143.rs:26",
+        "v2/crates/creator-accelerate/src/lib.rs:18",
+        "v2/crates/creator-accelerate/src/lib.rs:47",
+        "v2/crates/creator-accelerate/src/mlx.rs:25",
+        "v2/crates/creator-accelerate/src/mlx.rs:124",
+        "v2/workers/creator-mlx/src/main.rs:10"
+      ],
+      "mapped_line": 26,
+      "mapped_pending": true,
+      "title": "Isolate an optional signed arm64 MLX worker"
+    },
+    {
+      "ticket": "CC-144",
+      "recorded": "Partial",
+      "function": "score_mlx_shot_changes",
+      "path": "v2/crates/creator-compute/src/cc_144.rs",
+      "assessment": "Partial: MLX pair operations exist; borderline CPU verification and full ordered batch contract remain absent.",
+      "implemented": [
+        "Adapter performs float subtract/abs/mean with explicit evaluation/synchronization. Synthetic startup qualification compares CPU/device within 1e-5 and includes transfer/synchronization cost when Auto selects a route."
+      ],
+      "gaps": [
+        "score_mlx_shot_changes returns pending. Production Scorer returns a successful device score without the required near-threshold CPU recheck. Native vectorized batches with exact source PTS/overlap and accepted-marker comparison remain incomplete. Apple-silicon throughput/peak-memory/battery qualification was not run."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-144.md:1",
+        "v2/crates/creator-compute/src/cc_144.rs:27",
+        "v2/crates/creator-accelerate/src/mlx.rs:165",
+        "v2/workers/creator-analysis/src/route.rs:28",
+        "v2/workers/creator-analysis/src/route.rs:43",
+        "v2/workers/creator-analysis/src/streams.rs:86"
+      ],
+      "mapped_line": 27,
+      "mapped_pending": true,
+      "title": "Compute MLX scene scores and compare them to Rust"
+    },
+    {
+      "ticket": "CC-182",
+      "recorded": "CodeComplete",
+      "function": "group_alternate_takes",
+      "path": "v2/crates/creator-studio/src/cc_182.rs",
+      "assessment": "Real persistent library, organization, query and alternate-take transaction service. Full user-facing ticket behavior is not connected: desktop only indexes a source and browses item cards, while alternate-take audition, group/version/smart-query organization and undo controls have no callers.",
+      "implemented": [
+        "01: SQLite catalog persists events, keywords, ratings, favorites, groups and smart queries; expected-generation checks and transaction history guard changes.",
+        "02–03: Browse computes all project usage occurrences and resolves ready/missing source state; collections distinguish project/library/smart results.",
+        "04–05: Audition validates group/source compatibility against the committed project, previews without commit, and can apply an undoable source swap through project storage; protects range/locks/unrelated audio and handles linked audio specifically.",
+        "06: Schema v1-to-v2 migration preserves catalog data and adds organization generation/history.",
+        "07: Suggestions derive chapter/take/reusable-asset groups without mutation, while explicit organize/rename/regroup/save-query and undo operations preserve user control.",
+        "Desktop has actual background SQLite Index and Browse(Collection::Library) calls, then renders item titles/source states/favorite flags."
+      ],
+      "gaps": [
+        "Implementation/integration: no desktop caller invokes Audition, LibraryAction::Undo, Collection::Smart, group changes or saved-query changes. Returned groups, queries, suggestions and occurrence records are discarded when building LibraryCard. Thus named versions/A-B audition, preview/cancel/confirm/undo and user organization are not available through the editor.",
+        "Implementation/integration: favorites are displayed from the service but there are no connected edit controls for ratings/events/keywords/favorite/group organization; library assets outside the active project are not auditionable from the displayed cards.",
+        "Qualification: native-UI longer-take audition/cancel/approve/undo and reopen/relink preservation acceptance were not executed. The gap above is missing product wiring, not merely absent UAT."
+      ],
+      "references": [
+        "JIRA/tickets/CC-182.md:1",
+        "v2/crates/creator-studio/src/cc_182.rs:11",
+        "v2/crates/creator-studio/src/cc_182.rs:64",
+        "v2/crates/creator-studio/src/cc_182.rs:108",
+        "v2/crates/creator-studio/src/cc_182.rs:128",
+        "v2/crates/creator-studio/src/cc_182.rs:246",
+        "v2/crates/creator-studio/src/cc_182.rs:290",
+        "v2/crates/creator-studio/src/cc_182.rs:373",
+        "v2/crates/creator-studio/src/cc_182.rs:420",
+        "v2/crates/creator-studio/src/cc_182.rs:561",
+        "v2/crates/creator-studio/src/cc_182.rs:689",
+        "v2/crates/creator-studio/src/cc_182.rs:786",
+        "v2/apps/creator-desktop/src/main.rs:1280",
+        "v2/apps/creator-desktop/src/main.rs:1306",
+        "v2/apps/creator-desktop/src/main.rs:1316",
+        "v2/apps/creator-desktop/src/main.rs:1321",
+        "v2/apps/creator-desktop/src/main.rs:1327",
+        "v2/planning/progress.tsv:67",
+        "v2/apps/creator-desktop/src/ui.rs:424",
+        "v2/apps/creator-desktop/src/ui.rs:538",
+        "v2/apps/creator-desktop/src/ui.rs:593"
+      ],
+      "mapped_line": 128,
+      "mapped_pending": false,
+      "title": "Organize libraries and audition alternate takes"
+    },
+    {
+      "ticket": "CC-185",
+      "recorded": "CodeComplete",
+      "function": "synchronize_angles",
+      "path": "v2/crates/creator-studio/src/cc_185.rs",
+      "assessment": "Substantive synchronization service; no specific new implementation gap found in bounded static review.",
+      "implemented": [
+        "Prefers compatible reliable timecode, otherwise correlates waveform windows across the take; estimates offset/drift/confidence, rejects ambiguous maps, models dropped spans and accepts manual correction pairs. Compiles corrected maps and retains synchronization metadata through serialization and retime handling."
+      ],
+      "gaps": [
+        "No production application caller was found; angle grouping/switching controls are separately assigned to CC-186/187. Native four-angle mixed-rate/drift/dropout/ambiguous-sound acceptance and human UAT were not performed. These are integration/qualification limits, not evidence that the implemented synchronization algorithm is a skeleton."
+      ],
+      "references": [
+        "v2/planning/tickets/CC-185.md:1",
+        "v2/crates/creator-studio/src/cc_185.rs:59",
+        "v2/crates/creator-studio/src/cc_185.rs:240",
+        "v2/crates/creator-studio/src/cc_185.rs:318",
+        "v2/crates/creator-studio/src/cc_185.rs:440",
+        "v2/crates/creator-studio/src/cc_185.rs:538",
+        "v2/crates/creator-studio/src/cc_185.rs:592",
+        "v2/crates/creator-contracts/src/domain.rs:1456",
+        "v2/crates/creator-core/src/cc_030.rs:444",
+        "v2/crates/creator-core/src/cc_033.rs:342",
+        "v2/crates/creator-storage/src/cc_032.rs:372"
+      ],
+      "mapped_line": 59,
+      "mapped_pending": false,
+      "title": "Synchronize camera angles using timecode and waveform alignment"
+    }
+  ]
+}

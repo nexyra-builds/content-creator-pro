@@ -1,0 +1,208 @@
+# Universal media import implementation
+
+2026-12-13 · CC-84 and the connected CC-52 source viewer. Both tickets remain
+**Partial**. This records the implemented import expansion and its verification;
+it does not certify every format/profile or native platform.
+
+## Implemented routes
+
+Import now inspects actual content through the isolated `creator-render` worker.
+File extensions guide the chooser but do not authorize a decoder or determine
+the media category. The typed Video, Sound and Image commands validate the
+probed category before adding an asset. Generic import also permits a valid
+file with a misleading extension.
+
+| Input family | Connected handling |
+| --- | --- |
+| PNG, JPEG, WebP, TIFF, BMP and AVIF | Decode a real frame to bounded straight RGBA; preserve the original file and native dimensions. Static images have zero duration. |
+| SVG | Parse and validate locally, reject active/external content, then rasterize with pinned `usvg`/`resvg` 0.42. |
+| GIF and APNG | Keep animated inputs on the timed media path; a single-frame GIF uses the still path. |
+| MP3, WAV, AAC, FLAC, OGG/Vorbis, M4A, AIFF and Opus | Probe audio streams and require a successful initial decode; use the existing authorized audio/transport path. |
+| MP4, MOV, MKV, AVI, WebM, MPEG and M4V; MPEG-TS variants | Probe container and streams, validate initial decoding, and use content-based demuxing in analysis, source playback and proxy input. |
+
+These are connected input families, not claims that every codec, animation,
+profile or file variant has been qualified. An unavailable decoder, invalid
+stream, unsupported variant, oversized still or timed-out inspection produces
+an error rather than a successful placeholder asset. Originals are never
+overwritten or transcoded in place. Initial decoding does not validate every
+later frame of a damaged file.
+
+The probe supplies actual stream indices, codec names, native dimensions,
+rational time bases and frame rates, audio rate/channels, rotation and alpha
+indicators. The mapped `probe_imported_media` function streams the original
+digest, checks any expected identity, rejects changed input, and returns real
+stream descriptors. It does not invent editable camera or cursor sources from
+flattened pixels. The portable domain model currently persists stream index,
+codec, time base and geometry; additional probe fields are not all preserved
+through that model yet.
+
+The still viewer uses the same decoder on its existing background owner and
+rejects cancelled or obsolete results. The normal viewer, analysis decoder and
+proxy builder no longer force every non-WAV input through the MOV demuxer.
+Existing playback clocks, source grants and source identity checks remain in
+use.
+
+## Runtime and resource boundaries
+
+The software baseline is the same for Apple Silicon M1 and later, Windows and
+Linux/Ubuntu/Debian. Import does not require NVIDIA, AMD, Metal or MLX. Existing
+hardware-aware analysis and Performance overrides remain separate; this change
+does not add a GPU codec or inference adapter.
+
+The runtime requires compatible FFmpeg and FFprobe executables with seekable
+`fd` input, the supported container readers and software decoders. Windows and
+macOS resolve real executable files beside the worker/application. Linux can
+also use `/usr/bin/ffmpeg` and `/usr/bin/ffprobe`. The explicit
+`creator-render --self-check` diagnostic checks the required software decoder
+and demuxer inventory, including a software AV1 decoder for AVIF. A passing
+inventory does not replace decoding and playback qualification of real files.
+
+FFmpeg receives an already opened, seekable descriptor, an explicit demuxer
+allowlist and an `fd`-only protocol allowlist. It cannot follow playlists,
+network URLs or external image sequences through this route. Inspection uses
+one decoder thread, bounded responses and a ten-second child-process deadline;
+the outer worker request has a thirty-second deadline. Cancellation and timeouts
+terminate and reap child processes. Still raster output is limited to 128 MiB
+and 16,384 pixels on either edge; these are decoded-buffer limits, not a claim
+that total process memory is limited to 128 MiB.
+
+SVG input is limited to 8 MiB and 20,000 XML nodes. Script, foreign objects,
+animation elements, event handlers, external/data resource references and CSS
+external-resource requests are rejected. Resource resolvers are explicitly
+disabled. Native canvas limits also apply. SVG rendering itself runs on a
+blocking worker; it does not yet have an interruptible inner rasterization
+deadline. System font availability can affect SVG text rendering.
+
+The implementation follows the documented [FFprobe stream/format output](https://ffmpeg.org/ffprobe.html)
+and [FFmpeg descriptor protocol](https://ffmpeg.org/ffmpeg-protocols.html#fd).
+The SVG resource behavior was checked against the locked
+[`usvg` image resolver API](https://docs.rs/usvg/0.42.0/usvg/struct.ImageHrefResolver.html).
+
+## Source map
+
+| Responsibility | Source |
+| --- | --- |
+| Mapped ingest function and original identity | [cc_084.rs](../crates/creator-timeline/src/cc_084.rs) |
+| Probe protocol, stream metadata, bounded decode and safe SVG | [creator-probe](../crates/creator-probe/src/lib.rs), [local implementation](../crates/creator-probe/src/local.rs) |
+| Isolated probe and explicit runtime diagnostic | [render worker](../workers/creator-render/src/main.rs), [headers](../workers/creator-render/src/headers.rs) |
+| Choosers, category validation and project integration | [session.rs](../apps/creator-desktop/src/session.rs) |
+| Background still preview | [performance.rs](../apps/creator-desktop/src/performance.rs) |
+| Timed source playback and analysis | [cc_052.rs](../crates/creator-ui/src/cc_052.rs), [decoder.rs](../crates/creator-streams/src/decoder.rs) |
+| Proxy input and still metadata persistence | [cc_043.rs](../crates/creator-media/src/cc_043.rs), [cc_032.rs](../crates/creator-storage/src/cc_032.rs) |
+
+## Verification performed
+
+The following existing checks ran on Linux against the active, uncommitted
+`prod/` workspace. Repository HEAD was `9103e24`; that historical commit does
+not contain this implementation. FFmpeg was 8.0.1. GPU acceleration was not
+required or exercised. Commands below ran from `prod/`:
+
+```bash
+cargo check --offline -p creator-probe -p creator-render -p creator-timeline -p creator-ui -p creator-streams
+cargo build --locked --offline -p creator-render
+cargo test --locked --offline -p creator-storage --test cc_035
+./target/debug/creator-render --probe assets/brand/cc-pro-v7.png
+./target/debug/creator-render --probe assets/brand/cc-pro-v7.svg
+./target/debug/creator-render --self-check
+```
+
+- The targeted compile check and final render-worker build passed without
+  warnings.
+- All three existing CC-35 checks passed: original preservation during relink
+  preview/reverification; ambiguous copies and unsafe links; and real-media
+  metadata filtering before reassignment. The existing HD MP4 fixture and
+  misleading-extension case exercised actual worker probing.
+- Existing PNG and SVG branding assets probed successfully as zero-duration
+  stills at 1,024 × 1,024 and 1,280 × 1,280 respectively.
+- The final explicit worker self-check reported
+  `CCP-PROBE/2 ready metadata=media-streams,images,safe-svg render=unavailable`.
+  The last build/self-check followed the nearest-millisecond duration display
+  correction; the three storage checks preceded that one-line correction.
+
+No tests or test cases were written. No generated fixtures, new harnesses,
+installers or performance benchmarks were created. These checks do not prove
+native interaction, all-format playback or export, complete corruption
+handling, Windows/macOS operation, or human UAT.
+
+## Remaining implementation and qualification
+
+CC-84 still needs persistent orientation, frame-rate, alpha/blend and richer
+audio metadata throughout the project model; explicit flattened-source
+capability reporting; and staged multi-file import with per-file errors.
+Timed GIF/APNG routes need native qualification. Animated WebP and other
+unsupported animation variants are not claimed as implemented. SVG rejection,
+transparent media, wide codec/profile coverage, missing-runtime behavior and
+cross-platform save/reopen/playback/export require native qualification.
+
+CC-52 still needs target picking and edited-sequence inspection integration,
+plus live display/audio behavior qualification on the supported hosts. This
+source-viewer expansion does not complete the edited-sequence viewer.
+
+## Progress and performance
+
+Both affected tickets retain their existing Partial classification. This
+documentation update changes no status counts:
+
+| Status | Previous | Current | Change |
+| --- | ---: | ---: | ---: |
+| **Code completed to JIRA spec/req.** | **32** | **32** | **0** |
+| Partially implemented | 36 | 36 | 0 |
+| Remaining | 225 | 225 | 0 |
+| Human UAT completed | 0 | 0 | 0 |
+| **Total** | **293** | **293** | **0** |
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| Media inspection and source decode | Not benchmarked | Not benchmarked | Not measured |
+
+No comparable before/after performance measurement was run. Bounded work and
+background execution do not establish real-time playback or whole-app latency.
+
+# Native picker ownership follow-up — 2026-12-13
+
+CC-51 / CC-55 / CC-84: the shared desktop file route previously created every
+`rfd::AsyncFileDialog` without a parent. During the reported Import stall, the
+running GNOME portal recorded `Failed to associate portal window with parent
+window`; both portal and GTK/GNOME backend services were active. This establishes
+the missing-parent defect and its corresponding portal warning. It does not by
+itself establish that every reported Import failure had the same cause.
+
+The pinned `iced_runtime` now exposes a callback borrowing the actual native
+window and display handles. The existing `iced_winit` adapter supplies both from
+the live window; the desktop uses them to configure rfd before continuing the
+asynchronous picker. Import, typed uploads, Open, Save/Save As, relink, portable
+secondary dialogs and export destination pickers retain that parent. Wayland
+receives its actual display connection; no handles are reconstructed or guessed.
+The native file chooser and existing verified import transaction remain in use.
+
+Verification after this change: `cargo check --offline -p creator-desktop`
+passed in 3.00 s; `cargo build --locked --offline --profile preview -p
+creator-desktop` passed in 13.48 s, without warnings. These are compilation times,
+not application performance measurements. No tests or test cases were added.
+
+The integrated Linux application subsequently completed Import through the
+native GTK portal chooser on Xvfb display `:98` with a private D-Bus session and
+fresh configuration. Selecting the existing `docs/media/hd.mp4` fixture produced
+a Ready asset; native Save As then created `target/export-profile/Export-Profile.ccpro`
+(94,208 bytes). The [retained workspace screenshot](measurements/export-workflow-2026-12-13/import-ready-export-controls.png)
+shows the ready imported clip and real export settings. The corresponding trace
+is `docs/measurements/export-workflow-2026-12-13/updated.trace`; the app log is
+`target/export-profile/updated.log`. This verifies that scoped native import/save
+route, not physical input-to-present timing or human UAT. Windows/macOS/Wayland
+qualification remains outstanding. Running an app on an isolated X display
+while sharing another desktop's session bus can display the portal chooser on
+that other desktop.
+
+API references: [rfd parent support](https://docs.rs/rfd/0.15.4/rfd/struct.AsyncFileDialog.html#method.set_parent)
+and [XDG FileChooser parent/modal contract](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.FileChooser.html).
+The exact upstream revision and limited patch are recorded in
+[`vendor/iced_runtime/PATCHES.md`](../vendor/iced_runtime/PATCHES.md).
+
+CC-30 / CC-32 / CC-36 / CC-84 also preserves the original display basename on
+new imports. A bounded optional `MediaSource.display_name` survives snapshots
+and content-addressed packet relocation; the desktop asset label and mapped
+project search prefer it over the extracted storage filename. The field is
+omitted when absent to preserve canonical old-document hashes. It never changes
+source identity, read authorization or extraction paths. Previously created
+packets that discarded the label cannot reconstruct it from their hashes.
+

@@ -1,0 +1,22 @@
+# CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-61, CC-62
+[package]
+name = "creator-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-probe = { path = "../creator-probe" }
+creator-contracts = { path = "../creator-contracts" }
+# CC-52. Reuse the same measured transport as the media owner.
+creator-media = {path = "../creator-media"}
+creator-ipc = {path = "../creator-ipc"}
+creator-storage = { path = "../creator-storage" }
+# CC-40.01–04 / CC-52.01–05. Only the native viewer owns an output device.
+cpal = "=0.18.2"
+rtrb = "=0.3.2"
+sha2 = "0.10"
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

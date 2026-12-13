@@ -1,9 +1,0 @@
-# CC-04 CC-08 CC-38 CC-63 · Shared native worker contracts
-[package]
-name = "creator-ipc"
-version = "0.2.0"
-edition = "2024"
-rust-version = "1.100.1"
-license = "GPL-3.0-or-later"
-authors = ["Nexyra contributors"]
-publish = false
