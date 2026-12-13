@@ -1,0 +1,11 @@
+# CC-154, CC-157, CC-158, CC-159, CC-160, CC-161, CC-162, CC-163, CC-164, CC-165, CC-166, CC-167, CC-168, CC-169, CC-170, CC-171, CC-172, CC-173, CC-174, CC-175, CC-176, CC-177, CC-178, CC-179, CC-180
+[package]
+name = "creator-broker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }

@@ -1,0 +1,3362 @@
+[
+  {
+    "id": "CCP-001",
+    "lead": "CC-26",
+    "title": "Canonical Rust project and time model",
+    "automationRow": 2,
+    "gapRow": 2,
+    "automation": {
+      "ID": "CCP-001",
+      "Capability": "Canonical Rust project and time model",
+      "Beginner_action": "Save my project",
+      "Automation_created": "Owns one versioned Rust model for media, rational frame/sample times, edit mappings, cursor data, captions and effect state",
+      "User_input_or_review": "Choose project location; recover last valid version",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "All UI, analysis and render commands use the same model; variable frame rates and mixed audio clocks remain explicit",
+      "Acceptance_test": "Cut, reorder, retime, save and reopen mixed-rate media; every worker and UI view resolves the same synchronized edit",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-001",
+      "Capability": "Canonical Rust project and time model",
+      "Status": "Partial",
+      "Implemented_subset": "Schema-v1 JSON, validation, split/delete mapping and source paths exist.",
+      "Missing_or_unmet_requirement": "Canonical integer/rational time and source PTS; identities and explicit source-to-sequence maps; camera/cursor/effects/masks/nested scenes; project output settings, provenance, migrations and all editing authority in Rust.",
+      "Original_beginner_action": "Save my project",
+      "Original_acceptance_test": "Cut, reorder, retime, save and reopen mixed-rate media; every worker and UI view resolves the same synchronized edit",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project; frontend/app.js::retimeClip; frontend/app.js::savePreferences",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-01",
+      "CC-04",
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-35",
+      "CC-50",
+      "CC-215"
+    ],
+    "gates": [
+      "CC-241"
+    ],
+    "tickets": [
+      "CC-01",
+      "CC-04",
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-35",
+      "CC-50",
+      "CC-215",
+      "CC-241"
+    ]
+  },
+  {
+    "id": "CCP-002",
+    "lead": "CC-39",
+    "title": "Shared render plan and isolated native workers",
+    "automationRow": 3,
+    "gapRow": 3,
+    "automation": {
+      "ID": "CCP-002",
+      "Capability": "Shared render plan and isolated native workers",
+      "Beginner_action": "Preview my edit",
+      "Automation_created": "Compiles the canonical project into one render plan; isolated native workers supply proxy previews and final frames",
+      "User_input_or_review": "Compare preview with exported result",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Rust render boundary; composition engine still requires validation; no fixed Qt or Electron application shell",
+      "Acceptance_test": "CPU and supported GPU output preserve effect and audio timing; crashed or stalled worker leaves the Rust UI and project responsive",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-002",
+      "Capability": "Shared render plan and isolated native workers",
+      "Status": "Partial",
+      "Implemented_subset": "FFmpeg export subprocesses have progress, cancellation and safe destination commit.",
+      "Missing_or_unmet_requirement": "One composition for preview/export, native preview worker, full CPU/GPU effect parity, stale-result control and a documented media-engine qualification. Browser preview and FFmpeg export currently differ.",
+      "Original_beginner_action": "Preview my edit",
+      "Original_acceptance_test": "CPU and supported GPU output preserve effect and audio timing; crashed or stalled worker leaves the Rust UI and project responsive",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command; src-tauri/src/jobs.rs::Jobs; frontend/app.js::syncMedia; frontend/app.js::renderOverlays",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-04",
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-42",
+      "CC-43",
+      "CC-52",
+      "CC-119",
+      "CC-121",
+      "CC-138",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-221"
+    ],
+    "gates": [
+      "CC-236"
+    ],
+    "tickets": [
+      "CC-04",
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-42",
+      "CC-43",
+      "CC-52",
+      "CC-119",
+      "CC-121",
+      "CC-138",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-221",
+      "CC-236"
+    ]
+  },
+  {
+    "id": "CCP-003",
+    "lead": "CC-29",
+    "title": "Undoable connected timeline",
+    "automationRow": 4,
+    "gapRow": 4,
+    "automation": {
+      "ID": "CCP-003",
+      "Capability": "Undoable connected timeline",
+      "Beginner_action": "Remove this part; move this scene",
+      "Automation_created": "Rust command core applies atomic edits, closes gaps and moves attached titles, zooms, cues and camera layers together",
+      "User_input_or_review": "Choose selected range or whole video; Undo or Redo",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Explicit attachment and ripple rules; reversible command journal",
+      "Acceptance_test": "Delete and move a scene; all connected items follow correctly; one Undo restores the complete change",
+      "Source_URL": "https://support.apple.com/guide/final-cut-pro/intro-to-the-magnetic-timeline-verb8fcfc133/12.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-003",
+      "Capability": "Undoable connected timeline",
+      "Status": "Partial",
+      "Implemented_subset": "Split, ripple-delete and session undo/redo work for the simple model.",
+      "Missing_or_unmet_requirement": "Drag/reorder/trim clips, connected attachments, pinned events, multi-object atomic edits, nested scenes, persistent undo and independent media/video layer editing. Precision ripple/roll/slip/slide, split audio/video J/L trims and three-point edits also remain missing.",
+      "Original_beginner_action": "Remove this part; move this scene",
+      "Original_acceptance_test": "Delete and move a scene; all connected items follow correctly; one Undo restores the complete change",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::split_clip; crates/creator-core/src/model.rs::delete_range; frontend/app.js::remember; frontend/app.js::doAction",
+      "Original_reference": "https://support.apple.com/guide/final-cut-pro/intro-to-the-magnetic-timeline-verb8fcfc133/12.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-27",
+      "CC-29",
+      "CC-30",
+      "CC-33",
+      "CC-36",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-85",
+      "CC-86",
+      "CC-87",
+      "CC-110",
+      "CC-117",
+      "CC-124",
+      "CC-125"
+    ],
+    "gates": [
+      "CC-238",
+      "CC-241",
+      "CC-255",
+      "CC-257"
+    ],
+    "tickets": [
+      "CC-27",
+      "CC-29",
+      "CC-30",
+      "CC-33",
+      "CC-36",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-85",
+      "CC-86",
+      "CC-87",
+      "CC-110",
+      "CC-117",
+      "CC-124",
+      "CC-125",
+      "CC-238",
+      "CC-241",
+      "CC-255",
+      "CC-257"
+    ]
+  },
+  {
+    "id": "CCP-004",
+    "lead": "CC-06",
+    "title": "Open source and unrestricted features",
+    "automationRow": 5,
+    "gapRow": 5,
+    "automation": {
+      "ID": "CCP-004",
+      "Capability": "Open source and unrestricted features",
+      "Beginner_action": "Use every included feature",
+      "Automation_created": "Publishes source, build scripts, schema and dependency notices; omits trial and entitlement gates",
+      "User_input_or_review": "Review licenses when adding third-party assets or modules",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Audit chosen Rust crates and all native media/model/font/asset dependencies; engine and licensing decisions remain explicit",
+      "Acceptance_test": "Release source matches binaries; no account, payment or trial check blocks an included feature or export",
+      "Source_URL": "https://www.mltframework.org/docs/copyrightpolicy/"
+    },
+    "gap": {
+      "ID": "CCP-004",
+      "Capability": "Open source and unrestricted features",
+      "Status": "Implemented policy",
+      "Implemented_subset": "GPL-3.0-or-later application source and licenses; no account, payment, credit or trial gates found.",
+      "Missing_or_unmet_requirement": "Preserve this policy as missing features are built; the policy does not make those absent features available. All-platform release qualification remains separate.",
+      "Original_beginner_action": "Use every included feature",
+      "Original_acceptance_test": "Release source matches binaries; no account, payment or trial check blocks an included feature or export",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "LICENSE; NOTICE.md; src-tauri/src/commands.rs; crates/creator-core/src/export.rs",
+      "Original_reference": "https://www.mltframework.org/docs/copyrightpolicy/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-02",
+      "CC-06",
+      "CC-07",
+      "CC-10",
+      "CC-16",
+      "CC-234"
+    ],
+    "gates": [],
+    "tickets": [
+      "CC-02",
+      "CC-06",
+      "CC-07",
+      "CC-10",
+      "CC-16",
+      "CC-234"
+    ]
+  },
+  {
+    "id": "CCP-B01",
+    "lead": "CC-94",
+    "title": "Auto Zoom That Follows Your Pointer",
+    "automationRow": 6,
+    "gapRow": 6,
+    "automation": {
+      "ID": "CCP-B01",
+      "Capability": "Auto Zoom That Follows Your Pointer",
+      "Beginner_action": "Follow my pointer",
+      "Automation_created": "Creates editable focus regions from clicks, dwell and markers; smooths movement and returns to context",
+      "User_input_or_review": "Adjust target and intensity; review uncertain suggestions",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Reliable telemetry varies by OS; imported footage may need manual targets",
+      "Acceptance_test": "Click-cluster demo produces stable focus without zooming on every click; edits preserve manual regions; no paywall",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B01",
+      "Capability": "Auto Zoom That Follows Your Pointer",
+      "Status": "Missing",
+      "Implemented_subset": "The focus panel reports the capability unavailable.",
+      "Missing_or_unmet_requirement": "Pointer/click/dwell/marker capture; suggestions and target clustering; readable fixed/follow focus; smooth easing/pan; manual overrides; duplicate-free re-analysis and exported camera paths.",
+      "Original_beginner_action": "Follow my pointer",
+      "Original_acceptance_test": "Click-cluster demo produces stable focus without zooming on every click; edits preserve manual regions; no paywall",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::panelMarkup; src-tauri/src/commands.rs::get_system_info; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-74",
+      "CC-93",
+      "CC-94",
+      "CC-126",
+      "CC-222"
+    ],
+    "gates": [
+      "CC-249",
+      "CC-264"
+    ],
+    "tickets": [
+      "CC-74",
+      "CC-93",
+      "CC-94",
+      "CC-126",
+      "CC-222",
+      "CC-249",
+      "CC-264"
+    ]
+  },
+  {
+    "id": "CCP-B02",
+    "lead": "CC-112",
+    "title": "Captions & .srt Subtitles",
+    "automationRow": 7,
+    "gapRow": 7,
+    "automation": {
+      "ID": "CCP-B02",
+      "Capability": "Captions & .srt Subtitles",
+      "Beginner_action": "Add captions; save subtitles",
+      "Automation_created": "Transcribes locally; creates editable word timings and eight starter style families with editable styling; exports final-timeline UTF-8 SRT",
+      "User_input_or_review": "Choose or detect language; correct words and timings",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Local model download or offline import; SRT carries timed text, not animated styling",
+      "Acceptance_test": "After cuts and speed changes, captions and SRT match the final video; all included styles work offline without payment",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B02",
+      "Capability": "Captions & .srt Subtitles",
+      "Status": "Partial",
+      "Implemented_subset": "Manually added timed captions can be burned into video or exported as SRT.",
+      "Missing_or_unmet_requirement": "Offline recognition, model management, language detection, word alignment/correction, caption update/delete/timing UI, eight starter styles/karaoke, safe-area placement, import/VTT and full edit-aware rebuilding. Broader parity also requires qualified iTT and CEA-608 import/export/embedding workflows where the selected container supports them.",
+      "Original_beginner_action": "Add captions; save subtitles",
+      "Original_acceptance_test": "After cuts and speed changes, captions and SRT match the final video; all included styles work offline without payment",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::panelMarkup; frontend/app.js::doAction; crates/creator-core/src/model.rs::Caption; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-57",
+      "CC-105",
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-126",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-218",
+      "CC-219",
+      "CC-222",
+      "CC-228"
+    ],
+    "gates": [
+      "CC-250",
+      "CC-251"
+    ],
+    "tickets": [
+      "CC-57",
+      "CC-105",
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-126",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-218",
+      "CC-219",
+      "CC-222",
+      "CC-228",
+      "CC-250",
+      "CC-251"
+    ]
+  },
+  {
+    "id": "CCP-B03",
+    "lead": "CC-214",
+    "title": "1080p & 4K Exports at 60 fps",
+    "automationRow": 8,
+    "gapRow": 8,
+    "automation": {
+      "ID": "CCP-B03",
+      "Capability": "1080p & 4K Exports at 60 fps",
+      "Beginner_action": "Export in 4K",
+      "Automation_created": "Includes 1080p60 and 4K60 starter presets plus backend-supported custom dimensions and rational frame rates; uses available encoding acceleration or CPU",
+      "User_input_or_review": "Review source limits, upscaling and frame-rate conversion",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Sustainable capture depends on hardware; CPU export can be slower than real time",
+      "Acceptance_test": "Supported-source exports decode at chosen dimensions and frame rate on each OS; no quality paywall",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B03",
+      "Capability": "1080p & 4K Exports at 60 fps",
+      "Status": "Partial",
+      "Implemented_subset": "Output width, height and positive frame rate can be configured; no paid quality gate.",
+      "Missing_or_unmet_requirement": "Named source/1080p60/4K60 presets, rational-rate handling and clear conversion notices; actual CPU/native-platform 1080p60/4K60 qualification. Configurable settings are not a throughput benchmark.",
+      "Original_beginner_action": "Export in 4K",
+      "Original_acceptance_test": "Supported-source exports decode at chosen dimensions and frame rate on each OS; no quality paywall",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::ExportSettings; frontend/app.js::panelMarkup; validation/ffmpeg-integration-tests.log",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-05",
+      "CC-37",
+      "CC-130",
+      "CC-131",
+      "CC-137",
+      "CC-140",
+      "CC-213",
+      "CC-214",
+      "CC-215",
+      "CC-225",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ],
+    "gates": [
+      "CC-276"
+    ],
+    "tickets": [
+      "CC-05",
+      "CC-37",
+      "CC-130",
+      "CC-131",
+      "CC-137",
+      "CC-140",
+      "CC-213",
+      "CC-214",
+      "CC-215",
+      "CC-225",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-276"
+    ]
+  },
+  {
+    "id": "CCP-B04",
+    "lead": "CC-101",
+    "title": "Every Background",
+    "automationRow": 9,
+    "gapRow": 9,
+    "automation": {
+      "ID": "CCP-B04",
+      "Capability": "Every Background",
+      "Beginner_action": "Choose a background",
+      "Automation_created": "Applies every included wallpaper, gradient, color, animation and custom image with adjustable framing",
+      "User_input_or_review": "Choose look; adjust blur, padding, corners and shadow",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Only original or redistributable bundled assets; CPU-compatible rendering",
+      "Acceptance_test": "Every bundled background and custom image exports at every supported quality without premium restrictions",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B04",
+      "Capability": "Every Background",
+      "Status": "Partial",
+      "Implemented_subset": "A solid export background and output dimensions exist.",
+      "Missing_or_unmet_requirement": "All licensed wallpapers, gradients, animated/custom-image backgrounds; background blur, frame presets, padding, corners and shadows. No background catalog is currently implemented.",
+      "Original_beginner_action": "Choose a background",
+      "Original_acceptance_test": "Every bundled background and custom image exports at every supported quality without premium restrictions",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::state.export; crates/creator-core/src/export.rs::ExportSettings",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-101",
+      "CC-102",
+      "CC-207"
+    ],
+    "gates": [
+      "CC-261"
+    ],
+    "tickets": [
+      "CC-101",
+      "CC-102",
+      "CC-207",
+      "CC-261"
+    ]
+  },
+  {
+    "id": "CCP-B05",
+    "lead": "CC-90",
+    "title": "Pointer & Annotation",
+    "automationRow": 10,
+    "gapRow": 10,
+    "automation": {
+      "ID": "CCP-B05",
+      "Capability": "Pointer & Annotation",
+      "Beginner_action": "Style my pointer; point this out",
+      "Automation_created": "Adds cursor styles, smoothing, hotspot-anchored pulse, halos, ripples, text, arrows, shapes, highlights and privacy masks",
+      "User_input_or_review": "Choose style or target; review masks throughout the selected span",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Pointer replacement requires clean capture and metadata; no duplicate cursor on baked-in footage",
+      "Acceptance_test": "Pointer remains on the clicked control during zoom/crop; all included styles export freely; masks cover the full interval",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B05",
+      "Capability": "Pointer & Annotation",
+      "Status": "Partial",
+      "Implemented_subset": "Timed text overlays exist.",
+      "Missing_or_unmet_requirement": "Editable recorded pointer, styles/smoothing/idle fade/ripples/halos; image/logo/arrow/ring/shape/highlighter/underline/step-number tools; static and tracked privacy masks; correct screen-versus-frame attachment.",
+      "Original_beginner_action": "Style my pointer; point this out",
+      "Original_acceptance_test": "Pointer remains on the clicked control during zoom/crop; all included styles export freely; masks cover the full interval",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::TextOverlay; src-tauri/src/capture.rs::capture_args; frontend/app.js::panelMarkup",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-65",
+      "CC-67",
+      "CC-70",
+      "CC-72",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-95",
+      "CC-96",
+      "CC-99",
+      "CC-190",
+      "CC-191",
+      "CC-194",
+      "CC-208",
+      "CC-210",
+      "CC-230"
+    ],
+    "gates": [
+      "CC-247",
+      "CC-259",
+      "CC-272"
+    ],
+    "tickets": [
+      "CC-65",
+      "CC-67",
+      "CC-70",
+      "CC-72",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-95",
+      "CC-96",
+      "CC-99",
+      "CC-190",
+      "CC-191",
+      "CC-194",
+      "CC-208",
+      "CC-210",
+      "CC-230",
+      "CC-247",
+      "CC-259",
+      "CC-272"
+    ]
+  },
+  {
+    "id": "CCP-B06",
+    "lead": "CC-117",
+    "title": "Remove Pauses & Filler Words",
+    "automationRow": 11,
+    "gapRow": 11,
+    "automation": {
+      "ID": "CCP-B06",
+      "Capability": "Remove Pauses & Filler Words",
+      "Beginner_action": "Clean up my narration",
+      "Automation_created": "Finds pause and filler candidates; creates padded synchronized cuts with audio crossfades",
+      "User_input_or_review": "Review uncertain uh, oh, hmm, mmm and humm instances; choose Natural or Tighter",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Acoustic disfluency detection plus transcript context; protect reading and processing pauses",
+      "Acceptance_test": "Removes clear disfluencies without deleting meaningful oh or demonstrated waits; restore any cut; no paywall",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B06",
+      "Capability": "Remove Pauses & Filler Words",
+      "Status": "Missing",
+      "Implemented_subset": "Manual range deletion is available.",
+      "Missing_or_unmet_requirement": "Audio-based VAD and disfluency detection for uh/um/er/hmm/hmmm/mm/mmm/humm; contextual oh handling; useful-wait protection; padded cuts/crossfades; Natural/Tighter strength; review, individual restore and single-action undo.",
+      "Original_beginner_action": "Clean up my narration",
+      "Original_acceptance_test": "Removes clear disfluencies without deleting meaningful oh or demonstrated waits; restore any cut; no paywall",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::panelMarkup; src-tauri/src/commands.rs::get_system_info",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-126",
+      "CC-222"
+    ],
+    "gates": [
+      "CC-253",
+      "CC-264"
+    ],
+    "tickets": [
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-126",
+      "CC-222",
+      "CC-253",
+      "CC-264"
+    ]
+  },
+  {
+    "id": "CCP-B07",
+    "lead": "CC-07",
+    "title": "Watermark-Free",
+    "automationRow": 12,
+    "gapRow": 12,
+    "automation": {
+      "ID": "CCP-B07",
+      "Capability": "Watermark-Free",
+      "Beginner_action": "Export my video",
+      "Automation_created": "Exports without app marks, forced intros, trial badges or resolution labels",
+      "User_input_or_review": "Copy separate asset credits when required",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Credit requirements belong in publishing metadata or companion files",
+      "Acceptance_test": "Inspect video frames and audio at all quality settings; no forced Content Creator Pro branding or trial restriction",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-B07",
+      "Capability": "Watermark-Free",
+      "Status": "Implemented policy",
+      "Implemented_subset": "No forced application watermark, intro/outro, audio sting or trial lock is added by the exporter.",
+      "Missing_or_unmet_requirement": "Retain the policy and qualify every future output path; source content or required third-party attribution is a separate matter.",
+      "Original_beginner_action": "Export my video",
+      "Original_acceptance_test": "Inspect video frames and audio at all quality settings; no forced Content Creator Pro branding or trial restriction",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command; LICENSE; NOTICE.md",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-07",
+      "CC-39",
+      "CC-50",
+      "CC-100",
+      "CC-123",
+      "CC-228"
+    ],
+    "gates": [],
+    "tickets": [
+      "CC-07",
+      "CC-39",
+      "CC-50",
+      "CC-100",
+      "CC-123",
+      "CC-228"
+    ]
+  },
+  {
+    "id": "CCP-012",
+    "lead": "CC-63",
+    "title": "Screen and window recording",
+    "automationRow": 13,
+    "gapRow": 13,
+    "automation": {
+      "ID": "CCP-012",
+      "Capability": "Screen and window recording",
+      "Beginner_action": "Record my screen",
+      "Automation_created": "Captures chosen display or window at 30 or 60 fps; records source size and timestamps",
+      "User_input_or_review": "Choose source and approve normal OS sharing prompts",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Native capture adapters; Linux X11 and Wayland portal differences",
+      "Acceptance_test": "Record display and window on supported Windows, Linux X11/Wayland and macOS systems; report dropped frames",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-012",
+      "Capability": "Screen and window recording",
+      "Status": "Partial",
+      "Implemented_subset": "FFmpeg adapters exist for X11, Windows GDI and macOS AVFoundation; native recording is unverified.",
+      "Missing_or_unmet_requirement": "Beginner display/window picker, Linux/macOS selected-window support, Windows selection exposure, native Wayland portal/PipeWire, Windows Graphics Capture and ScreenCaptureKit paths, dropped-frame/overload reporting and display/device recovery.",
+      "Original_beginner_action": "Record my screen",
+      "Original_acceptance_test": "Record display and window on supported Windows, Linux X11/Wayland and macOS systems; report dropped frames",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/capture.rs::capture_args; src-tauri/src/capture.rs::CaptureSession; frontend/app.js::recordingPanel",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-12",
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231"
+    ],
+    "gates": [
+      "CC-242"
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-242"
+    ]
+  },
+  {
+    "id": "CCP-013",
+    "lead": "CC-66",
+    "title": "Separate microphone, system audio and webcam",
+    "automationRow": 14,
+    "gapRow": 14,
+    "automation": {
+      "ID": "CCP-013",
+      "Capability": "Separate microphone, system audio and webcam",
+      "Beginner_action": "Record my voice and camera",
+      "Automation_created": "Creates independent synchronized screen, camera, microphone and system-audio sources",
+      "User_input_or_review": "Select devices; verify live samples and camera preview",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Common monotonic clock; device-clock drift and audio-route changes",
+      "Acceptance_test": "Long recording with pauses stays within the agreed sync tolerance; mute or adjust each audio source independently",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-013",
+      "Capability": "Separate microphone, system audio and webcam",
+      "Status": "Partial",
+      "Implemented_subset": "Mic/system streams can be captured separately and extracted as independent FLAC files; camera checkbox is optional.",
+      "Missing_or_unmet_requirement": "Independent camera/clean screen sources, explicit shared clock/start offsets/drift correction, real sample/frame preflight, source meters, automatic loopback discovery and long-take/pause synchronization qualification.",
+      "Original_beginner_action": "Record my voice and camera",
+      "Original_acceptance_test": "Long recording with pauses stays within the agreed sync tolerance; mute or adjust each audio source independently",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/capture.rs::CaptureSession; src-tauri/src/capture.rs::RecordingConfig; src-tauri/src/commands.rs::get_system_info",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-19",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-69",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-78",
+      "CC-79",
+      "CC-80",
+      "CC-103",
+      "CC-228",
+      "CC-229",
+      "CC-231"
+    ],
+    "gates": [
+      "CC-243",
+      "CC-246"
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-69",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-78",
+      "CC-79",
+      "CC-80",
+      "CC-103",
+      "CC-228",
+      "CC-229",
+      "CC-231",
+      "CC-243",
+      "CC-246"
+    ]
+  },
+  {
+    "id": "CCP-014",
+    "lead": "CC-75",
+    "title": "Countdown, pause and recording controls",
+    "automationRow": 15,
+    "gapRow": 15,
+    "automation": {
+      "ID": "CCP-014",
+      "Capability": "Countdown, pause and recording controls",
+      "Beginner_action": "Start; pause; resume; mark this moment",
+      "Automation_created": "Runs countdown; journals pause boundaries; adds focus markers; exposes compact recording controls",
+      "User_input_or_review": "Set countdown and remappable shortcuts; resolve OS conflicts",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Do not capture controls where exclusion is available; clear microphone/camera state",
+      "Acceptance_test": "Pause and resume repeatedly; source timing and markers remain aligned; shortcut changes persist",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-014",
+      "Capability": "Countdown, pause and recording controls",
+      "Status": "Partial",
+      "Implemented_subset": "Start/stop recording and an in-window elapsed timer exist.",
+      "Missing_or_unmet_requirement": "Visible configurable countdown, recording pause/resume, restart/discard active take, global recording/focus-marker shortcuts, rebinding/conflict handling, minimized/tray controls and capture exclusion.",
+      "Original_beginner_action": "Start; pause; resume; mark this moment",
+      "Original_acceptance_test": "Pause and resume repeatedly; source timing and markers remain aligned; shortcut changes persist",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/main.rs; src-tauri/src/commands.rs::start_recording; src-tauri/src/commands.rs::stop_recording; frontend/app.js::updateRecordingStatus",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-55",
+      "CC-63",
+      "CC-66",
+      "CC-75",
+      "CC-79",
+      "CC-80"
+    ],
+    "gates": [
+      "CC-244"
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-63",
+      "CC-66",
+      "CC-75",
+      "CC-79",
+      "CC-80",
+      "CC-244"
+    ]
+  },
+  {
+    "id": "CCP-015",
+    "lead": "CC-76",
+    "title": "Scheduled and overnight recording",
+    "automationRow": 16,
+    "gapRow": 16,
+    "automation": {
+      "ID": "CCP-015",
+      "Capability": "Scheduled and overnight recording",
+      "Beginner_action": "Record at this time",
+      "Automation_created": "Schedules a local job with timezone, device/disk preflight and visible readiness",
+      "User_input_or_review": "Choose time, duration or stop rule; approve required OS permissions in advance",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Sleeping, locked or unavailable devices and Wayland prompts can prevent unattended start",
+      "Acceptance_test": "Ready system starts at scheduled time; blocked start gives a clear failure state and never claims recording occurred",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-015",
+      "Capability": "Scheduled and overnight recording",
+      "Status": "Missing",
+      "Implemented_subset": "No recording scheduler is present.",
+      "Missing_or_unmet_requirement": "Local-time schedule UI/model, permission/device/disk preflight, missed/sleeping/blocked-run states and recoverable long/overnight recording. No bypass of OS permission prompts.",
+      "Original_beginner_action": "Record at this time",
+      "Original_acceptance_test": "Ready system starts at scheduled time; blocked start gives a clear failure state and never claims recording occurred",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/main.rs; src-tauri/src/capture.rs",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-64",
+      "CC-76",
+      "CC-77",
+      "CC-80"
+    ],
+    "gates": [
+      "CC-245"
+    ],
+    "tickets": [
+      "CC-64",
+      "CC-76",
+      "CC-77",
+      "CC-80",
+      "CC-245"
+    ]
+  },
+  {
+    "id": "CCP-016",
+    "lead": "CC-133",
+    "title": "CPU baseline and optional acceleration",
+    "automationRow": 17,
+    "gapRow": 17,
+    "automation": {
+      "ID": "CCP-016",
+      "Capability": "CPU baseline and optional acceleration",
+      "Beginner_action": "Use the best settings for this computer",
+      "Automation_created": "Probes working CPU/GPU paths; chooses preview proxies, workers and supported encoders; falls back safely",
+      "User_input_or_review": "Optional quality versus speed override; see actual chosen path",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "NVIDIA, Metal and VideoToolbox optional; MLX is inference only; bounded RAM/VRAM budgets",
+      "Acceptance_test": "Core workflow completes on CPU-only hardware; NVIDIA and Apple Silicon M1-family paths pass capability and fallback checks",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-016",
+      "Capability": "CPU baseline and optional acceleration",
+      "Status": "Partial",
+      "Implemented_subset": "CPU export works; NVENC/VideoToolbox export adapters and small hardware probes exist.",
+      "Missing_or_unmet_requirement": "Auto per-stage policy; accelerated capture/decode/composition; MLX/Whisper CPU/CUDA/Metal workers; memory/resource scheduling; representative qualification and automatic result-preserving CPU fallback. Capture currently always uses libx264.",
+      "Original_beginner_action": "Use the best settings for this computer",
+      "Original_acceptance_test": "Core workflow completes on CPU-only hardware; NVIDIA and Apple Silicon M1-family paths pass capability and fallback checks",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/commands.rs::get_system_info; src-tauri/src/capture.rs::capture_args; crates/creator-core/src/export.rs::Encoder",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-10",
+      "CC-19",
+      "CC-22",
+      "CC-37",
+      "CC-45",
+      "CC-107",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-153",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ],
+    "gates": [
+      "CC-250",
+      "CC-268"
+    ],
+    "tickets": [
+      "CC-10",
+      "CC-19",
+      "CC-22",
+      "CC-37",
+      "CC-45",
+      "CC-107",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-153",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-250",
+      "CC-268"
+    ]
+  },
+  {
+    "id": "CCP-017",
+    "lead": "CC-106",
+    "title": "Offline work and local models",
+    "automationRow": 18,
+    "gapRow": 18,
+    "automation": {
+      "ID": "CCP-017",
+      "Capability": "Offline work and local models",
+      "Beginner_action": "Work offline",
+      "Automation_created": "Keeps recording, editing, transcription and export local; caches or imports models",
+      "User_input_or_review": "Approve model download once or choose an offline model package",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "No cloud account or required API; model licenses and storage must be known",
+      "Acceptance_test": "With networking disabled after setup, record, caption, clean, edit and export successfully without sign-in",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-017",
+      "Capability": "Offline work and local models",
+      "Status": "Partial",
+      "Implemented_subset": "Existing edit/export operations are local and make no model requests.",
+      "Missing_or_unmet_requirement": "Offline ASR, cleanup and other analysis; consented model downloads with size/license/hash, cache/delete/offline import; optional runtime setup and enforced local-only routing after providers are introduced.",
+      "Original_beginner_action": "Work offline",
+      "Original_acceptance_test": "With networking disabled after setup, record, caption, clean, edit and export successfully without sign-in",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/commands.rs::get_system_info; frontend/app.js::panelMarkup; Cargo.toml",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-06",
+      "CC-11",
+      "CC-106",
+      "CC-107",
+      "CC-115",
+      "CC-131",
+      "CC-139",
+      "CC-141",
+      "CC-143",
+      "CC-145",
+      "CC-148",
+      "CC-157",
+      "CC-159",
+      "CC-183",
+      "CC-207",
+      "CC-226",
+      "CC-228",
+      "CC-232"
+    ],
+    "gates": [
+      "CC-250",
+      "CC-266",
+      "CC-268"
+    ],
+    "tickets": [
+      "CC-06",
+      "CC-11",
+      "CC-106",
+      "CC-107",
+      "CC-115",
+      "CC-131",
+      "CC-139",
+      "CC-141",
+      "CC-143",
+      "CC-145",
+      "CC-148",
+      "CC-157",
+      "CC-159",
+      "CC-183",
+      "CC-207",
+      "CC-226",
+      "CC-228",
+      "CC-232",
+      "CC-250",
+      "CC-266",
+      "CC-268"
+    ]
+  },
+  {
+    "id": "CCP-018",
+    "lead": "CC-234",
+    "title": "Installers for Linux, macOS and Windows",
+    "automationRow": 19,
+    "gapRow": 19,
+    "automation": {
+      "ID": "CCP-018",
+      "Capability": "Installers for Linux, macOS and Windows",
+      "Beginner_action": "Install Content Creator Pro",
+      "Automation_created": "Builds native packages and bundles required runtime dependencies; provides update recovery",
+      "User_input_or_review": "Choose platform package; complete OS permission steps",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Windows EXE/MSI; macOS DMG for Intel and Apple Silicon; Linux DEB/RPM/AppImage; signing and notarization",
+      "Acceptance_test": "Install and launch on clean supported systems without Node, Python, FFmpeg or development tools installed",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-018",
+      "Capability": "Installers for Linux, macOS and Windows",
+      "Status": "Partial",
+      "Implemented_subset": "Real Linux DEB/RPM artifacts and all-platform packaging recipes exist.",
+      "Missing_or_unmet_requirement": "Actual Windows EXE/MSI, Apple-silicon/Intel DMGs and Linux AppImage; clean-machine install/launch/upgrade/uninstall, runtime provisioning without manual FFmpeg/Python setup, requested signing/notarization and signed updates.",
+      "Original_beginner_action": "Install Content Creator Pro",
+      "Original_acceptance_test": "Install and launch on clean supported systems without Node, Python, FFmpeg or development tools installed",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": ".github/workflows/installers.yml; src-tauri/tauri.conf.json; BUILDING.md; validation/linux-packaging.json",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-05",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-143",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ],
+    "gates": [
+      "CC-240"
+    ],
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-05",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-143",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-240"
+    ]
+  },
+  {
+    "id": "CCP-019",
+    "lead": "CC-81",
+    "title": "Range-first beginner editor",
+    "automationRow": 20,
+    "gapRow": 20,
+    "automation": {
+      "ID": "CCP-019",
+      "Capability": "Range-first beginner editor",
+      "Beginner_action": "Select a moment; choose an effect",
+      "Automation_created": "Scopes actions to a drag, keyboard, numeric or transcript range; offers preview and a simple action tray",
+      "User_input_or_review": "Choose selected range or whole video; supply target only when ambiguous",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Progressive disclosure; no mandatory keyframe or codec controls",
+      "Acceptance_test": "Novice focuses a sidebar, adds music and a snap, inserts a clip and exports using the visible actions",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-019",
+      "Capability": "Range-first beginner editor",
+      "Status": "Partial",
+      "Implemented_subset": "Ruler range selection, numeric times, timeline chooser and closable nested inspector exist.",
+      "Missing_or_unmet_requirement": "Working Focus/Add impact/Add music/Captions/Clean up/Pan/Hide/Make a short outcomes; keyboard/transcript selection, frame snapping/nudging, bounded range audition, explicit scope and novice usability acceptance.",
+      "Original_beginner_action": "Select a moment; choose an effect",
+      "Original_acceptance_test": "Novice focuses a sidebar, adds music and a snap, inserts a clip and exports using the visible actions",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::openMenu; frontend/app.js::openPanel; frontend/app.js::selectionAt; frontend/app.js::panelMarkup",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-40",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-61",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-92",
+      "CC-124",
+      "CC-125",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-191",
+      "CC-192",
+      "CC-209",
+      "CC-211",
+      "CC-222",
+      "CC-223",
+      "CC-228"
+    ],
+    "gates": [
+      "CC-255",
+      "CC-264"
+    ],
+    "tickets": [
+      "CC-40",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-61",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-92",
+      "CC-124",
+      "CC-125",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-191",
+      "CC-192",
+      "CC-209",
+      "CC-211",
+      "CC-222",
+      "CC-223",
+      "CC-228",
+      "CC-255",
+      "CC-264"
+    ]
+  },
+  {
+    "id": "CCP-020",
+    "lead": "CC-121",
+    "title": "Music, SFX, fades and ducking",
+    "automationRow": 21,
+    "gapRow": 21,
+    "automation": {
+      "ID": "CCP-020",
+      "Capability": "Music, SFX, fades and ducking",
+      "Beginner_action": "Add music; add a snap; keep voice clear",
+      "Automation_created": "Places audio on visible lanes; fits music; creates fades, loops, ducking and bounded SFX peaks",
+      "User_input_or_review": "Choose asset, mood, range and intensity; audition around the cue",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Independent voice/music/SFX roles; original or redistributable starter assets; retain credits",
+      "Acceptance_test": "Music fades and ducks after timeline edits; cue remains attached; export has no clipping or abrupt loop boundary",
+      "Source_URL": "https://www.mltframework.org/plugins/TransitionMix/"
+    },
+    "gap": {
+      "ID": "CCP-020",
+      "Capability": "Music, SFX, fades and ducking",
+      "Status": "Partial",
+      "Implemented_subset": "Imported audio, numeric placement/gain/fades and export-side sidechain ducking work.",
+      "Missing_or_unmet_requirement": "Waveforms; drag/trim/delete audio; music fitting/loop crossfades; editable narration-only ducking heard in preview; cue attachments/audition, loudness normalization, snap/SFX/mood catalog and asset credits.",
+      "Original_beginner_action": "Add music; add a snap; keep voice clear",
+      "Original_acceptance_test": "Music fades and ducks after timeline edits; cue remains attached; export has no clipping or abrupt loop boundary",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::syncMedia; frontend/app.js::panelMarkup; crates/creator-core/src/model.rs::AudioClip; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://www.mltframework.org/plugins/TransitionMix/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-10",
+      "CC-41",
+      "CC-98",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-127",
+      "CC-128",
+      "CC-192",
+      "CC-211",
+      "CC-223"
+    ],
+    "gates": [
+      "CC-262",
+      "CC-263"
+    ],
+    "tickets": [
+      "CC-10",
+      "CC-41",
+      "CC-98",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-127",
+      "CC-128",
+      "CC-192",
+      "CC-211",
+      "CC-223",
+      "CC-262",
+      "CC-263"
+    ]
+  },
+  {
+    "id": "CCP-021",
+    "lead": "CC-118",
+    "title": "Voice cleanup and level matching",
+    "automationRow": 22,
+    "gapRow": 22,
+    "automation": {
+      "ID": "CCP-021",
+      "Capability": "Voice cleanup and level matching",
+      "Beginner_action": "Clean my voice",
+      "Automation_created": "Applies conservative noise/hum reduction, leveling, EQ and output limiting",
+      "User_input_or_review": "Listen before and after; adjust strength or restore original",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Local CPU path; processing can distort speech if too aggressive",
+      "Acceptance_test": "Noisy and uneven narration improves intelligibility without clipped phonemes or unintended silence; bypass restores source",
+      "Source_URL": "https://support.apple.com/en-tm/guide/final-cut-pro/verc1fab873/mac"
+    },
+    "gap": {
+      "ID": "CCP-021",
+      "Capability": "Voice cleanup and level matching",
+      "Status": "Missing",
+      "Implemented_subset": "The final export mix has peak limiting; that is not voice cleanup.",
+      "Missing_or_unmet_requirement": "Denoise, hum reduction, voice isolation/clarity, EQ and consistent level matching, per-source bypass and intelligibility/boundary checks.",
+      "Original_beginner_action": "Clean my voice",
+      "Original_acceptance_test": "Noisy and uneven narration improves intelligibility without clipped phonemes or unintended silence; bypass restores source",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command; frontend/app.js::panelMarkup",
+      "Original_reference": "https://support.apple.com/en-tm/guide/final-cut-pro/verc1fab873/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-118",
+      "CC-126"
+    ],
+    "gates": [
+      "CC-254"
+    ],
+    "tickets": [
+      "CC-118",
+      "CC-126",
+      "CC-254"
+    ]
+  },
+  {
+    "id": "CCP-022",
+    "lead": "CC-84",
+    "title": "Import, splice and layer media",
+    "automationRow": 23,
+    "gapRow": 23,
+    "automation": {
+      "ID": "CCP-022",
+      "Capability": "Import, splice and layer media",
+      "Beginner_action": "Insert a clip; show over my narration",
+      "Automation_created": "Imports videos, images and audio; supports insert, replace, overlay, join and linked source sound",
+      "User_input_or_review": "Choose insert-and-continue or keep-current-narration behavior",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "General overlapping tracks; mixed sizes, frame rates and codecs; retain originals",
+      "Acceptance_test": "Insert adds expected duration; overlay preserves narration; mixed-media sequence survives save/reopen and export",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-022",
+      "Capability": "Import, splice and layer media",
+      "Status": "Partial",
+      "Implemented_subset": "Video imports append to one primary sequence; audio imports become independent layers.",
+      "Missing_or_unmet_requirement": "Insert at selection, replace picture while keeping narration, true video overlays/multiple video tracks, image/SVG/animated-graphic import, source sound policy and media drag/drop assembly. Independent-layer opacity and blend operations are not implemented.",
+      "Original_beginner_action": "Insert a clip; show over my narration",
+      "Original_acceptance_test": "Insert adds expected duration; overlay preserves narration; mixed-media sequence survives save/reopen and export",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::add_media; crates/creator-core/src/model.rs::validate; crates/creator-core/src/media.rs::parse_probe; frontend/app.js::importMedia",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-84",
+      "CC-85",
+      "CC-104",
+      "CC-156"
+    ],
+    "gates": [
+      "CC-256"
+    ],
+    "tickets": [
+      "CC-84",
+      "CC-85",
+      "CC-104",
+      "CC-156",
+      "CC-256"
+    ]
+  },
+  {
+    "id": "CCP-023",
+    "lead": "CC-110",
+    "title": "Transcript-based editing",
+    "automationRow": 24,
+    "gapRow": 24,
+    "automation": {
+      "ID": "CCP-023",
+      "Capability": "Transcript-based editing",
+      "Beginner_action": "Delete this sentence",
+      "Automation_created": "Maps selected words to media ranges; performs reversible synchronized cuts across linked sources",
+      "User_input_or_review": "Correct transcription first; review boundary playback",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Word alignment must survive trims, inserts, speed changes and reordered clips",
+      "Acceptance_test": "Delete and restore a sentence; picture, camera, voice, cursor and captions remain synchronized",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-023",
+      "Capability": "Transcript-based editing",
+      "Status": "Missing",
+      "Implemented_subset": "Range deletion can remap Word data if supplied, but no transcript workflow supplies it.",
+      "Missing_or_unmet_requirement": "Recognized transcript view/search, word/sentence range selection, nondestructive delete/restore, source/original transcript preservation and synchronized camera/cursor/caption/effect edits.",
+      "Original_beginner_action": "Delete this sentence",
+      "Original_acceptance_test": "Delete and restore a sentence; picture, camera, voice, cursor and captions remain synchronized",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Word; crates/creator-core/src/model.rs::delete_range; frontend/app.js::panelMarkup",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-31",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-218",
+      "CC-219"
+    ],
+    "gates": [
+      "CC-252"
+    ],
+    "tickets": [
+      "CC-31",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-218",
+      "CC-219",
+      "CC-252"
+    ]
+  },
+  {
+    "id": "CCP-024",
+    "lead": "CC-87",
+    "title": "Basic speed changes and holds",
+    "automationRow": 25,
+    "gapRow": 25,
+    "automation": {
+      "ID": "CCP-024",
+      "Capability": "Basic speed changes and holds",
+      "Beginner_action": "Speed through this; freeze here",
+      "Automation_created": "Provides 0.25x to 4x starter presets and backend-supported custom speeds with pitch-preserving voice; supports hold and reverse; presets are not speed ceilings",
+      "User_input_or_review": "Choose speed or hold duration; review result",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Explicit time maps; captions and telemetry remapping; simple interpolation is not optical flow",
+      "Acceptance_test": "Output duration matches the selected speed; voice pitch stays stable; linked events land at expected times",
+      "Source_URL": "https://www.mltframework.org/plugins/LinkTimeremap/"
+    },
+    "gap": {
+      "ID": "CCP-024",
+      "Capability": "Basic speed changes and holds",
+      "Status": "Partial",
+      "Implemented_subset": "Constant positive speed and pitch-preserving FFmpeg audio retiming exist.",
+      "Missing_or_unmet_requirement": "One-click speed-up-waiting, holds/freeze frames, reverse/replay, variable speed/ramp curves and full linked-source time maps. Current UI/model does not implement these additional time operations. Transition controls and reviewed jump-cut smoothing are also missing.",
+      "Original_beginner_action": "Speed through this; freeze here",
+      "Original_acceptance_test": "Output duration matches the selected speed; voice pitch stays stable; linked events land at expected times",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::retimeClip; crates/creator-core/src/model.rs::Clip; crates/creator-core/src/export.rs::tempo_chain",
+      "Original_reference": "https://www.mltframework.org/plugins/LinkTimeremap/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-28",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-196",
+      "CC-215",
+      "CC-219"
+    ],
+    "gates": [
+      "CC-258"
+    ],
+    "tickets": [
+      "CC-28",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-196",
+      "CC-215",
+      "CC-219",
+      "CC-258"
+    ]
+  },
+  {
+    "id": "CCP-025",
+    "lead": "CC-92",
+    "title": "Manual focus and live pan",
+    "automationRow": 26,
+    "gapRow": 26,
+    "automation": {
+      "ID": "CCP-025",
+      "Capability": "Manual focus and live pan",
+      "Beginner_action": "Focus here; move across",
+      "Automation_created": "Builds ease-in, hold and return; pans between chosen rectangles while live video continues",
+      "User_input_or_review": "Choose one region or start/end regions; adjust duration or intensity",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Correct source-to-preview coordinates; preserve readable controls and text",
+      "Acceptance_test": "Sidebar zoom and pan reach chosen regions after crop and aspect changes; preview and export agree",
+      "Source_URL": "https://helpx.adobe.com/premiere/desktop/add-video-effects/control-effects-and-transitions-using-keyframes/add-keyframes.html"
+    },
+    "gap": {
+      "ID": "CCP-025",
+      "Capability": "Manual focus and live pan",
+      "Status": "Missing",
+      "Implemented_subset": "Viewer magnification is inspection-only; hand state does not translate the viewer.",
+      "Missing_or_unmet_requirement": "Exportable Focus here ease/hold/return, live-video Ken Burns, A-to-B pan rectangles, a single resolved camera path, correct crop/aspect interactions and editable focus clips.",
+      "Original_beginner_action": "Focus here; move across",
+      "Original_acceptance_test": "Sidebar zoom and pan reach chosen regions after crop and aspect changes; preview and export agree",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::panelMarkup; frontend/app.js click handler; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://helpx.adobe.com/premiere/desktop/add-video-effects/control-effects-and-transitions-using-keyframes/add-keyframes.html",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-105",
+      "CC-228"
+    ],
+    "gates": [
+      "CC-248"
+    ],
+    "tickets": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-105",
+      "CC-228",
+      "CC-248"
+    ]
+  },
+  {
+    "id": "CCP-026",
+    "lead": "CC-102",
+    "title": "Layouts, crop and webcam bubble",
+    "automationRow": 27,
+    "gapRow": 27,
+    "automation": {
+      "ID": "CCP-026",
+      "Capability": "Layouts, crop and webcam bubble",
+      "Beginner_action": "Make vertical; move my camera",
+      "Automation_created": "Creates aspect variants, crop/framing and camera layouts; shrinks or moves camera during focus",
+      "User_input_or_review": "Choose layout; confirm important controls remain visible",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "16:9, 9:16, 1:1, 4:5, 4:3 and custom; retain separate camera video",
+      "Acceptance_test": "Reframe the same project into three layouts; captions and camera do not cover the selected target",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-026",
+      "Capability": "Layouts, crop and webcam bubble",
+      "Status": "Partial",
+      "Implemented_subset": "Aspect dimensions and whole-source fit/padding exist.",
+      "Missing_or_unmet_requirement": "Crop/Fit-Fill modes, recording padding/corners/shadow; bubble shape/drag/resize/mirror; camera/caption/control avoidance and independent per-layout composition.",
+      "Original_beginner_action": "Make vertical; move my camera",
+      "Original_acceptance_test": "Reframe the same project into three layouts; captions and camera do not cover the selected target",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::fitComposition; crates/creator-core/src/export.rs::build_export_command; src-tauri/src/capture.rs::capture_args",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-78",
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-129",
+      "CC-193",
+      "CC-213"
+    ],
+    "gates": [
+      "CC-246",
+      "CC-261"
+    ],
+    "tickets": [
+      "CC-78",
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-129",
+      "CC-193",
+      "CC-213",
+      "CC-246",
+      "CC-261"
+    ]
+  },
+  {
+    "id": "CCP-027",
+    "lead": "CC-99",
+    "title": "Animated graphics, cards and chapters",
+    "automationRow": 28,
+    "gapRow": 28,
+    "automation": {
+      "ID": "CCP-027",
+      "Capability": "Animated graphics, cards and chapters",
+      "Beginner_action": "Add a title; reveal this result",
+      "Automation_created": "Creates editable grouped headline banners, topic ribbons, lower thirds, corner teaser cards, logos, split comparisons, step labels and chapter markers; direct placement with Enter/During/Exit presets",
+      "User_input_or_review": "Enter text or choose media; drag the group; choose slide/fade/pulse; optionally fit around captions and camera",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Deterministic CPU/GPU templates; bundled fonts and assets need redistribution rights",
+      "Acceptance_test": "Edit long headline text without silent truncation; move and retime the group; resize the project; children, animation and final export remain editable and correct",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-027",
+      "Capability": "Animated graphics, cards and chapters",
+      "Status": "Partial",
+      "Implemented_subset": "Simple timed text with fade or slide is implemented.",
+      "Missing_or_unmet_requirement": "Editable grouped lower thirds/headlines/topic ribbons/corner teasers/logos/arrows/split comparisons; cards/chapters; child selection, reusable templates, safe reflow and long-text handling; pop/draw/typewriter and combined motions.",
+      "Original_beginner_action": "Add a title; reveal this result",
+      "Original_acceptance_test": "Edit long headline text without silent truncation; move and retime the group; resize the project; children, animation and final export remain editable and correct",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::TextOverlay; frontend/app.js::panelMarkup; crates/creator-core/src/export.rs::text_filter",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-99",
+      "CC-100",
+      "CC-123",
+      "CC-127",
+      "CC-192",
+      "CC-205",
+      "CC-207",
+      "CC-208",
+      "CC-218",
+      "CC-223"
+    ],
+    "gates": [
+      "CC-259",
+      "CC-263",
+      "CC-275"
+    ],
+    "tickets": [
+      "CC-99",
+      "CC-100",
+      "CC-123",
+      "CC-127",
+      "CC-192",
+      "CC-205",
+      "CC-207",
+      "CC-208",
+      "CC-218",
+      "CC-223",
+      "CC-259",
+      "CC-263",
+      "CC-275"
+    ]
+  },
+  {
+    "id": "CCP-028",
+    "lead": "CC-213",
+    "title": "Platform presets and export formats",
+    "automationRow": 29,
+    "gapRow": 29,
+    "automation": {
+      "ID": "CCP-028",
+      "Capability": "Platform presets and export formats",
+      "Beginner_action": "Export for LinkedIn; export for YouTube",
+      "Automation_created": "Prepares MP4, WebM, MOV, GIF, MP3/WAV and subtitle outputs; shows size/time estimates",
+      "User_input_or_review": "Choose destination, layout and quality; review any format conversion",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Validate actual codecs per build; practical GIF size warnings and backend-supported custom dimensions/rates; presets are not ceilings; no platform upload required",
+      "Acceptance_test": "Each offered preset produces a playable file with expected dimensions, audio and subtitles; failed jobs preserve project",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-028",
+      "Capability": "Platform presets and export formats",
+      "Status": "Partial",
+      "Implemented_subset": "MP4/MOV/WebM/GIF/MP3/WAV output paths, progress and cancellation exist.",
+      "Missing_or_unmet_requirement": "LinkedIn/YouTube/Shorts/Reels/chat/source-quality presets; rational rates; GIF loop/size controls; estimates, explicit conversion notices, retry/queue/resume, completed-file playback/open-folder and full platform codec validation.",
+      "Original_beginner_action": "Export for LinkedIn; export for YouTube",
+      "Original_acceptance_test": "Each offered preset produces a playable file with expected dimensions, audio and subtitles; failed jobs preserve project",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command; src-tauri/src/jobs.rs::Jobs; frontend/app.js::panelMarkup",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-05",
+      "CC-07",
+      "CC-39",
+      "CC-40",
+      "CC-42",
+      "CC-100",
+      "CC-102",
+      "CC-113",
+      "CC-114",
+      "CC-129",
+      "CC-130",
+      "CC-213",
+      "CC-214",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-229"
+    ],
+    "gates": [
+      "CC-236",
+      "CC-276",
+      "CC-278"
+    ],
+    "tickets": [
+      "CC-05",
+      "CC-07",
+      "CC-39",
+      "CC-40",
+      "CC-42",
+      "CC-100",
+      "CC-102",
+      "CC-113",
+      "CC-114",
+      "CC-129",
+      "CC-130",
+      "CC-213",
+      "CC-214",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-229",
+      "CC-236",
+      "CC-276",
+      "CC-278"
+    ]
+  },
+  {
+    "id": "CCP-029",
+    "lead": "CC-36",
+    "title": "Recovery, proxies and portable projects",
+    "automationRow": 30,
+    "gapRow": 30,
+    "automation": {
+      "ID": "CCP-029",
+      "Capability": "Recovery, proxies and portable projects",
+      "Beginner_action": "Make editing smoother; reopen my project",
+      "Automation_created": "Writes recoverable segments and autosaves; generates proxies; relinks media; queues cancelable jobs",
+      "User_input_or_review": "Choose cache/project location; confirm moved media matches",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Atomic saves; bounded caches; media identity checks; isolated native jobs; original-media export",
+      "Acceptance_test": "Interrupt capture and export; recover valid media and edits; move project and relink without substituting wrong files",
+      "Source_URL": "https://support.apple.com/en-eg/guide/final-cut-pro/verb8e5f6fd/mac"
+    },
+    "gap": {
+      "ID": "CCP-029",
+      "Capability": "Recovery, proxies and portable projects",
+      "Status": "Partial",
+      "Implemented_subset": "Atomic JSON saves and one native recovery checkpoint exist; exports preserve existing destinations on failure.",
+      "Missing_or_unmet_requirement": "Recording segments/journal/repair; disk-backed history/snapshots, proxy/cache/media identity service, missing-file relinking, portable project consolidation and persistent render recovery.",
+      "Original_beginner_action": "Make editing smoother; reopen my project",
+      "Original_acceptance_test": "Interrupt capture and export; recover valid media and edits; move project and relink without substituting wrong files",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::atomic_write; src-tauri/src/commands.rs::checkpoint_project; src-tauri/src/capture.rs; src-tauri/src/jobs.rs",
+      "Original_reference": "https://support.apple.com/en-eg/guide/final-cut-pro/verb8e5f6fd/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-32",
+      "CC-34",
+      "CC-35",
+      "CC-36",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-51",
+      "CC-54",
+      "CC-76",
+      "CC-77",
+      "CC-80",
+      "CC-84",
+      "CC-135",
+      "CC-225",
+      "CC-227"
+    ],
+    "gates": [
+      "CC-237",
+      "CC-238",
+      "CC-245"
+    ],
+    "tickets": [
+      "CC-32",
+      "CC-34",
+      "CC-35",
+      "CC-36",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-51",
+      "CC-54",
+      "CC-76",
+      "CC-77",
+      "CC-80",
+      "CC-84",
+      "CC-135",
+      "CC-225",
+      "CC-227",
+      "CC-237",
+      "CC-238",
+      "CC-245"
+    ]
+  },
+  {
+    "id": "CCP-030",
+    "lead": "CC-56",
+    "title": "Accessibility, shortcuts and localization",
+    "automationRow": 31,
+    "gapRow": 31,
+    "automation": {
+      "ID": "CCP-030",
+      "Capability": "Accessibility, shortcuts and localization",
+      "Beginner_action": "Choose my language; change shortcuts",
+      "Automation_created": "Provides keyboard selection, labeled controls, high contrast, reduced motion and translated UI catalogs",
+      "User_input_or_review": "Choose locale and bindings; review translation quality",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Requested locales include Swedish, Icelandic, Estonian, Lithuanian and Slovak; Swiss locale variants are not one language",
+      "Acceptance_test": "Complete core editing without precise dragging; non-color labels work; supported locales have no missing primary controls",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-030",
+      "Capability": "Accessibility, shortcuts and localization",
+      "Status": "Partial",
+      "Implemented_subset": "Some labels, focus/announcements, numeric inputs, Save/Undo/Escape and reduced-motion CSS exist.",
+      "Missing_or_unmet_requirement": "Full keyboard editing/remappable shortcuts, screen-reader/high-contrast/scaling qualification, translation catalogs for 14 requested languages and supported Swiss locale variants. Custom workspaces, secondary displays and their command/focus behavior remain unimplemented.",
+      "Original_beginner_action": "Choose my language; change shortcuts",
+      "Original_acceptance_test": "Complete core editing without precise dragging; non-color labels work; supported locales have no missing primary controls",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/index.html; frontend/app.js keyboard handler; frontend/styles.css",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-48",
+      "CC-49",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-58",
+      "CC-61",
+      "CC-62",
+      "CC-75",
+      "CC-184",
+      "CC-209"
+    ],
+    "gates": [
+      "CC-239"
+    ],
+    "tickets": [
+      "CC-48",
+      "CC-49",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-58",
+      "CC-61",
+      "CC-62",
+      "CC-75",
+      "CC-184",
+      "CC-209",
+      "CC-239"
+    ]
+  },
+  {
+    "id": "CCP-031",
+    "lead": "CC-86",
+    "title": "Nested scenes and fixed timing",
+    "automationRow": 32,
+    "gapRow": 32,
+    "automation": {
+      "ID": "CCP-031",
+      "Capability": "Nested scenes and fixed timing",
+      "Beginner_action": "Group as a scene; keep this at this time",
+      "Automation_created": "Creates nested compositions and deliberate absolute-time placement beside connected clips",
+      "User_input_or_review": "Choose linked or fixed placement; review delete/move behavior",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Own hierarchy and attachment semantics; surface shared-instance changes",
+      "Acceptance_test": "Move nested scene with effects; fixed cue stays at its chosen time; save/reopen preserves both behaviors",
+      "Source_URL": "https://support.apple.com/guide/final-cut-pro/intro-to-the-magnetic-timeline-verb8fcfc133/12.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-031",
+      "Capability": "Nested scenes and fixed timing",
+      "Status": "Missing",
+      "Implemented_subset": "No nested scene or attachment model exists.",
+      "Missing_or_unmet_requirement": "Compound scenes, secondary storylines, source-event attachment versus fixed sequence time, deleted-anchor behavior and nested edit/undo/save semantics.",
+      "Original_beginner_action": "Group as a scene; keep this at this time",
+      "Original_acceptance_test": "Move nested scene with effects; fixed cue stays at its chosen time; save/reopen preserves both behaviors",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project",
+      "Original_reference": "https://support.apple.com/guide/final-cut-pro/intro-to-the-magnetic-timeline-verb8fcfc133/12.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-29",
+      "CC-86"
+    ],
+    "gates": [
+      "CC-257"
+    ],
+    "tickets": [
+      "CC-29",
+      "CC-86",
+      "CC-257"
+    ]
+  },
+  {
+    "id": "CCP-032",
+    "lead": "CC-182",
+    "title": "Alternate takes and media organization",
+    "automationRow": 33,
+    "gapRow": 33,
+    "automation": {
+      "ID": "CCP-032",
+      "Capability": "Alternate takes and media organization",
+      "Beginner_action": "Try another take; show favorites",
+      "Automation_created": "Creates A/B variants; indexes keywords, ratings, unused clips and media metadata",
+      "User_input_or_review": "Choose preferred take and simple labels",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Stable source identity; preserve originals and variant history",
+      "Acceptance_test": "Swap takes without losing the prior edit; find favorites and unused footage accurately",
+      "Source_URL": "https://support.apple.com/en-am/guide/final-cut-pro/ver65764b45/12.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-032",
+      "Capability": "Alternate takes and media organization",
+      "Status": "Partial",
+      "Implemented_subset": "Imported media can be shown and filename text can be filtered.",
+      "Missing_or_unmet_requirement": "Alternate takes/auditions/A-B comparison, libraries/events/keywords/ratings/smart collections, metadata/unused-media search and project/source snapshots.",
+      "Original_beginner_action": "Try another take; show favorites",
+      "Original_acceptance_test": "Swap takes without losing the prior edit; find favorites and unused footage accurately",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "frontend/app.js::renderProject; frontend/app.js asset search handler; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "https://support.apple.com/en-am/guide/final-cut-pro/ver65764b45/12.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-51",
+      "CC-182",
+      "CC-183",
+      "CC-207"
+    ],
+    "gates": [
+      "CC-269"
+    ],
+    "tickets": [
+      "CC-51",
+      "CC-182",
+      "CC-183",
+      "CC-207",
+      "CC-269"
+    ]
+  },
+  {
+    "id": "CCP-033",
+    "lead": "CC-120",
+    "title": "Shot and beat detection",
+    "automationRow": 34,
+    "gapRow": 34,
+    "automation": {
+      "ID": "CCP-033",
+      "Capability": "Shot and beat detection",
+      "Beginner_action": "Split into shots; cut to the beat",
+      "Automation_created": "Suggests scene boundaries and rhythmic cut positions while preserving narration",
+      "User_input_or_review": "Approve cuts and meaningful pauses; adjust sensitivity",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Analysis is advisory; screen changes and dialogue require context",
+      "Acceptance_test": "Detect known shot changes; beat edits avoid cutting spoken words and remain individually editable",
+      "Source_URL": "https://support.apple.com/en-us/102825"
+    },
+    "gap": {
+      "ID": "CCP-033",
+      "Capability": "Shot and beat detection",
+      "Status": "Missing",
+      "Implemented_subset": "No audio beat or shot-boundary analyzer exists.",
+      "Missing_or_unmet_requirement": "Shot/edit detection, beat/bar grids and snap, narration-safe rhythmic suggestions and individually editable cut decisions.",
+      "Original_beginner_action": "Split into shots; cut to the beat",
+      "Original_acceptance_test": "Detect known shot changes; beat edits avoid cutting spoken words and remain individually editable",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "src-tauri/src/main.rs; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "https://support.apple.com/en-us/102825",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-120",
+      "CC-142",
+      "CC-144",
+      "CC-211"
+    ],
+    "gates": [
+      "CC-263"
+    ],
+    "tickets": [
+      "CC-120",
+      "CC-142",
+      "CC-144",
+      "CC-211",
+      "CC-263"
+    ]
+  },
+  {
+    "id": "CCP-034",
+    "lead": "CC-183",
+    "title": "Local transcript and visual search",
+    "automationRow": 35,
+    "gapRow": 35,
+    "automation": {
+      "ID": "CCP-034",
+      "Capability": "Local transcript and visual search",
+      "Beginner_action": "Find the dashboard shot",
+      "Automation_created": "Indexes spoken text, OCR and optional scene embeddings; returns matching clip ranges",
+      "User_input_or_review": "Choose result; verify visual and spoken match",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Separate local models and index budget; OCR search differs from semantic vision",
+      "Acceptance_test": "Search a known phrase and dashboard view; results seek to matching source ranges without network access",
+      "Source_URL": "https://support.apple.com/en-am/guide/final-cut-pro/ver65764b45/12.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-034",
+      "Capability": "Local transcript and visual search",
+      "Status": "Missing",
+      "Implemented_subset": "Current search is filename/display text filtering only.",
+      "Missing_or_unmet_requirement": "Local transcript index, phrase/time-range search, OCR screen-text search and optional visual/semantic scene indexing with source-aware seeking.",
+      "Original_beginner_action": "Find the dashboard shot",
+      "Original_acceptance_test": "Search a known phrase and dashboard view; results seek to matching source ranges without network access",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "frontend/app.js asset search handler; src-tauri/src/main.rs",
+      "Original_reference": "https://support.apple.com/en-am/guide/final-cut-pro/ver65764b45/12.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-182",
+      "CC-183",
+      "CC-184"
+    ],
+    "gates": [
+      "CC-269"
+    ],
+    "tickets": [
+      "CC-182",
+      "CC-183",
+      "CC-184",
+      "CC-269"
+    ]
+  },
+  {
+    "id": "CCP-035",
+    "lead": "CC-186",
+    "title": "Multicam synchronization and switching",
+    "automationRow": 36,
+    "gapRow": 36,
+    "automation": {
+      "ID": "CCP-035",
+      "Capability": "Multicam synchronization and switching",
+      "Beginner_action": "Sync these recordings; keep this microphone",
+      "Automation_created": "Aligns recordings using waveform/timecode; creates angles and a master-audio policy",
+      "User_input_or_review": "Review sync confidence; choose angle and audio behavior",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Clock drift, mixed frame rates and manual offsets; mobile live capture is separate",
+      "Acceptance_test": "Four-angle reference stays synchronized; angle changes preserve chosen narration and create no duplicate audio",
+      "Source_URL": "https://support.apple.com/en-tj/guide/final-cut-pro/ver10e087fd/mac"
+    },
+    "gap": {
+      "ID": "CCP-035",
+      "Capability": "Multicam synchronization and switching",
+      "Status": "Missing",
+      "Implemented_subset": "No angle or multicamera project model exists.",
+      "Missing_or_unmet_requirement": "Waveform/timecode synchronization, drift/manual offset handling, angle browser/switches, selected master microphone, reviewable automatic directing and camera/audio independence.",
+      "Original_beginner_action": "Sync these recordings; keep this microphone",
+      "Original_acceptance_test": "Four-angle reference stays synchronized; angle changes preserve chosen narration and create no duplicate audio",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-tj/guide/final-cut-pro/ver10e087fd/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-210"
+    ],
+    "gates": [
+      "CC-270"
+    ],
+    "tickets": [
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-210",
+      "CC-270"
+    ]
+  },
+  {
+    "id": "CCP-036",
+    "lead": "CC-188",
+    "title": "Color and lighting repair",
+    "automationRow": 37,
+    "gapRow": 37,
+    "automation": {
+      "ID": "CCP-036",
+      "Capability": "Color and lighting repair",
+      "Beginner_action": "Fix lighting; match these cameras",
+      "Automation_created": "Suggests balance, exposure and shot matching; offers looks, curves and LUT controls",
+      "User_input_or_review": "Compare before/after; adjust intensity; protect UI colors",
+      "Priority": "Creator expansion",
+      "Dependency_or_gap": "Defined working space; source metadata; avoid grading screen UI unnecessarily",
+      "Acceptance_test": "Mixed-camera scene matches acceptably; known screen UI colors remain unchanged when protection is enabled",
+      "Source_URL": "https://www.apple.com/final-cut-pro/"
+    },
+    "gap": {
+      "ID": "CCP-036",
+      "Capability": "Color and lighting repair",
+      "Status": "Missing",
+      "Implemented_subset": "No color/lighting editing pipeline exists.",
+      "Missing_or_unmet_requirement": "Webcam exposure/white balance, shot matching, intensity/bypass, wheels/curves/LUTs/scopes and protection of product-interface colors.",
+      "Original_beginner_action": "Fix lighting; match these cameras",
+      "Original_acceptance_test": "Mixed-camera scene matches acceptably; known screen UI colors remain unchanged when protection is enabled",
+      "Delivery_order_only": "Creator expansion",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command; frontend/app.js::panelMarkup",
+      "Original_reference": "https://www.apple.com/final-cut-pro/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-188",
+      "CC-189"
+    ],
+    "gates": [
+      "CC-271"
+    ],
+    "tickets": [
+      "CC-188",
+      "CC-189",
+      "CC-271"
+    ]
+  },
+  {
+    "id": "CCP-037",
+    "lead": "CC-194",
+    "title": "Advanced masks, segmentation and optical-flow tracking",
+    "automationRow": 38,
+    "gapRow": 38,
+    "automation": {
+      "ID": "CCP-037",
+      "Capability": "Advanced masks, segmentation and optical-flow tracking",
+      "Beginner_action": "Keep this blurred; remove background",
+      "Automation_created": "Uses local segmentation and tracking to isolate people or objects, remove backgrounds and maintain editable masks through motion",
+      "User_input_or_review": "Review every sensitive interval and tracking loss; refine edges",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Occlusion and edge correction; optional optical-flow tracking; CPU fallback; no guarantee of automatic complete redaction",
+      "Acceptance_test": "Tracked blur and segmentation survive zoom and occlusion; tracking loss is flagged; correction and final export preserve the full selected interval",
+      "Source_URL": "https://support.apple.com/en-mz/guide/final-cut-pro/ver574fc632c/mac"
+    },
+    "gap": {
+      "ID": "CCP-037",
+      "Capability": "Advanced masks, segmentation and optical-flow tracking",
+      "Status": "Missing",
+      "Implemented_subset": "No mask, segmentation or tracker data/renderer exists.",
+      "Missing_or_unmet_requirement": "Static/tracked blur, mosaic/opaque masks, person/object segmentation, background removal, keying and edge/occlusion/lost-track correction through the full edited interval. Explicit chroma/luma keying and advanced rotoscoping, surface and 3D-camera tracking are additional unimplemented compositing/parity requirements.",
+      "Original_beginner_action": "Keep this blurred; remove background",
+      "Original_acceptance_test": "Tracked blur and segmentation survive zoom and occlusion; tracking loss is flagged; correction and final export preserve the full selected interval",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-mz/guide/final-cut-pro/ver574fc632c/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-42",
+      "CC-89",
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-204"
+    ],
+    "gates": [
+      "CC-272"
+    ],
+    "tickets": [
+      "CC-42",
+      "CC-89",
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-204",
+      "CC-272"
+    ]
+  },
+  {
+    "id": "CCP-038",
+    "lead": "CC-189",
+    "title": "End-to-end HDR and color management",
+    "automationRow": 39,
+    "gapRow": 39,
+    "automation": {
+      "ID": "CCP-038",
+      "Capability": "End-to-end HDR and color management",
+      "Beginner_action": "Make colors look right",
+      "Automation_created": "Interprets color metadata; manages 10-bit/HDR processing, tone mapping and output tagging",
+      "User_input_or_review": "Choose delivery intent; review on suitable displays",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Every effect and compositor must preserve declared precision and transfer functions",
+      "Acceptance_test": "Known ramps and patches survive the declared pipeline; SDR/HDR output tags and tone maps match reference expectations",
+      "Source_URL": "https://support.apple.com/en-asia/guide/final-cut-pro/ver808063493/mac"
+    },
+    "gap": {
+      "ID": "CCP-038",
+      "Capability": "End-to-end HDR and color management",
+      "Status": "Missing",
+      "Implemented_subset": "Current video graph normalizes to yuv420p.",
+      "Missing_or_unmet_requirement": "Declared input/working/output spaces, 10-bit/HDR processing, tone mapping, LUT interpretation, appropriate monitoring and metadata/precision validation.",
+      "Original_beginner_action": "Make colors look right",
+      "Original_acceptance_test": "Known ramps and patches survive the declared pipeline; SDR/HDR output tags and tone maps match reference expectations",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-asia/guide/final-cut-pro/ver808063493/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-188",
+      "CC-189"
+    ],
+    "gates": [
+      "CC-271"
+    ],
+    "tickets": [
+      "CC-188",
+      "CC-189",
+      "CC-271"
+    ]
+  },
+  {
+    "id": "CCP-039",
+    "lead": "CC-196",
+    "title": "Optical-flow retiming and motion blur",
+    "automationRow": 40,
+    "gapRow": 40,
+    "automation": {
+      "ID": "CCP-039",
+      "Capability": "Optical-flow retiming and motion blur",
+      "Beginner_action": "Make slow motion smoother",
+      "Automation_created": "Generates intermediate frames or motion-aware blur with quality presets",
+      "User_input_or_review": "Inspect fast movement, edges and occlusions; choose fallback",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Separate from nearest/blend retiming; high compute and artifact risk; CPU path required",
+      "Acceptance_test": "Reference clips meet agreed artifact thresholds; unsupported hardware falls back transparently without timing changes",
+      "Source_URL": "https://support.apple.com/en-ph/guide/final-cut-pro/ver40b00150/12.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-039",
+      "Capability": "Optical-flow retiming and motion blur",
+      "Status": "Missing",
+      "Implemented_subset": "Only fixed-speed timestamp and audio tempo changes exist.",
+      "Missing_or_unmet_requirement": "Optical-flow interpolation, motion-aware blur including retimed footage, artifact review, cache and qualified CPU/accelerated implementations. Stabilization and rolling-shutter repair are explicit additional parity subrequirements, with crop/artifact review.",
+      "Original_beginner_action": "Make slow motion smoother",
+      "Original_acceptance_test": "Reference clips meet agreed artifact thresholds; unsupported hardware falls back transparently without timing changes",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-ph/guide/final-cut-pro/ver40b00150/12.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-88",
+      "CC-89",
+      "CC-93",
+      "CC-195",
+      "CC-196"
+    ],
+    "gates": [
+      "CC-258",
+      "CC-273"
+    ],
+    "tickets": [
+      "CC-88",
+      "CC-89",
+      "CC-93",
+      "CC-195",
+      "CC-196",
+      "CC-258",
+      "CC-273"
+    ]
+  },
+  {
+    "id": "CCP-040",
+    "lead": "CC-122",
+    "title": "Audio roles, channels and stem exports",
+    "automationRow": 41,
+    "gapRow": 41,
+    "automation": {
+      "ID": "CCP-040",
+      "Capability": "Audio roles, channels and stem exports",
+      "Beginner_action": "Export voice, music and effects separately",
+      "Automation_created": "Routes roles to independent buses, channels and stems with shared processing rules",
+      "User_input_or_review": "Choose channel map and whether ducking is baked into stems",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Sample-accurate routing; multichannel formats; consistent loudness and master processing",
+      "Acceptance_test": "Recombine exported stems under the documented policy and reproduce the intended mix without missing or doubled audio",
+      "Source_URL": "https://support.apple.com/en-tm/guide/final-cut-pro/verc1fab873/mac"
+    },
+    "gap": {
+      "ID": "CCP-040",
+      "Capability": "Audio roles, channels and stem exports",
+      "Status": "Partial",
+      "Implemented_subset": "Voice/music/effect roles influence the export mix.",
+      "Missing_or_unmet_requirement": "Separate computer-sound role, editable routing/buses/subroles/channel maps, mute/solo/pan, multichannel processing and individual stems whose recombination follows a defined mix policy.",
+      "Original_beginner_action": "Export voice, music and effects separately",
+      "Original_acceptance_test": "Recombine exported stems under the documented policy and reproduce the intended mix without missing or doubled audio",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::AudioRole; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-tm/guide/final-cut-pro/verc1fab873/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-41",
+      "CC-42",
+      "CC-119",
+      "CC-122",
+      "CC-217",
+      "CC-220",
+      "CC-224"
+    ],
+    "gates": [
+      "CC-262",
+      "CC-278"
+    ],
+    "tickets": [
+      "CC-41",
+      "CC-42",
+      "CC-119",
+      "CC-122",
+      "CC-217",
+      "CC-220",
+      "CC-224",
+      "CC-262",
+      "CC-278"
+    ]
+  },
+  {
+    "id": "CCP-041",
+    "lead": "CC-201",
+    "title": "Editorial interchange",
+    "automationRow": 42,
+    "gapRow": 42,
+    "automation": {
+      "ID": "CCP-041",
+      "Capability": "Editorial interchange",
+      "Beginner_action": "Continue in another editor",
+      "Automation_created": "Exports a supported FCPXML or OTIO subset and reports untranslatable effects or retiming",
+      "User_input_or_review": "Review feature-loss report; choose bake or editable fallback",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Versioned adapters; round-trip support must be proven per feature",
+      "Acceptance_test": "Round-trip reference cuts and media ranges; unsupported effects are explicitly reported, never silently discarded",
+      "Source_URL": "https://opentimelineio.readthedocs.io/en/latest/tutorials/feature-matrix.html"
+    },
+    "gap": {
+      "ID": "CCP-041",
+      "Capability": "Editorial interchange",
+      "Status": "Missing",
+      "Implemented_subset": "Project exchange currently means the application JSON only.",
+      "Missing_or_unmet_requirement": "Versioned FCPXML/OTIO adapters, supported-feature inventory, round-trip testing and clear loss/bake reports for unsupported effects or media metadata. Qualify the current FCPXML 1.15 exchange subset rather than claiming arbitrary lossless native-library interchange.",
+      "Original_beginner_action": "Continue in another editor",
+      "Original_acceptance_test": "Round-trip reference cuts and media ranges; unsupported effects are explicitly reported, never silently discarded",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project; src-tauri/src/commands.rs::open_project; src-tauri/src/commands.rs::save_project",
+      "Original_reference": "https://opentimelineio.readthedocs.io/en/latest/tutorials/feature-matrix.html",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-201",
+      "CC-202",
+      "CC-203"
+    ],
+    "gates": [
+      "CC-277"
+    ],
+    "tickets": [
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-277"
+    ]
+  },
+  {
+    "id": "CCP-042",
+    "lead": "CC-197",
+    "title": "Professional camera and RAW media",
+    "automationRow": 43,
+    "gapRow": 43,
+    "automation": {
+      "ID": "CCP-042",
+      "Capability": "Professional camera and RAW media",
+      "Beginner_action": "Import camera footage",
+      "Automation_created": "Reads supported camera media with metadata, decode settings and optimized proxies",
+      "User_input_or_review": "Choose interpretation; verify preview and licensing-compatible output",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Camera SDKs, RAW controls and codec redistribution require separate validation",
+      "Acceptance_test": "Declared camera formats decode and export with correct timecode, audio, orientation and color metadata",
+      "Source_URL": "https://www.apple.com/final-cut-pro/"
+    },
+    "gap": {
+      "ID": "CCP-042",
+      "Capability": "Professional camera and RAW media",
+      "Status": "Missing",
+      "Implemented_subset": "Generic FFprobe/FFmpeg import is not professional-camera/RAW workflow qualification.",
+      "Missing_or_unmet_requirement": "Explicit supported camera formats/profiles, RAW/depth/Cinematic controls where feasible, metadata/timecode/orientation/color interpretation, optimized media and qualified redistribution.",
+      "Original_beginner_action": "Import camera footage",
+      "Original_acceptance_test": "Declared camera formats decode and export with correct timecode, audio, orientation and color metadata",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/media.rs::probe_media; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "https://www.apple.com/final-cut-pro/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-197",
+      "CC-198"
+    ],
+    "gates": [
+      "CC-274"
+    ],
+    "tickets": [
+      "CC-197",
+      "CC-198",
+      "CC-274"
+    ]
+  },
+  {
+    "id": "CCP-043",
+    "lead": "CC-205",
+    "title": "Advanced motion authoring and effect extensions",
+    "automationRow": 44,
+    "gapRow": 44,
+    "automation": {
+      "ID": "CCP-043",
+      "Capability": "Advanced motion authoring and effect extensions",
+      "Beginner_action": "Build my animation; add an effect pack",
+      "Automation_created": "Supports reusable parameterized templates, deeper keyframes and isolated extension execution",
+      "User_input_or_review": "Review effect permissions, controls and render compatibility",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Distinct from bundled presets; full custom source and optional parameter bindings; isolated execution, engine version compatibility, licensing and qualified CPU paths",
+      "Acceptance_test": "Custom template remains editable and deterministic; failed extension cannot corrupt project or block recovery",
+      "Source_URL": "https://support.apple.com/en-ie/guide/motion/motn95a79a3e/6.4/mac/26.6"
+    },
+    "gap": {
+      "ID": "CCP-043",
+      "Capability": "Advanced motion authoring and effect extensions",
+      "Status": "Missing",
+      "Implemented_subset": "Simple text animation is not advanced motion authoring or an effect-extension system.",
+      "Missing_or_unmet_requirement": "Property keyframes/curves/easing, adjustment clips, reusable parameterized 2D/3D templates/behaviors, effect ordering and isolated/versioned extension execution.",
+      "Original_beginner_action": "Build my animation; add an effect pack",
+      "Original_acceptance_test": "Custom template remains editable and deterministic; failed extension cannot corrupt project or block recovery",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Animation; crates/creator-core/src/model.rs::TextOverlay; src-tauri/src/main.rs",
+      "Original_reference": "https://support.apple.com/en-ie/guide/motion/motn95a79a3e/6.4/mac/26.6",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-96",
+      "CC-97",
+      "CC-99",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211"
+    ],
+    "gates": [
+      "CC-260",
+      "CC-275"
+    ],
+    "tickets": [
+      "CC-96",
+      "CC-97",
+      "CC-99",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211",
+      "CC-260",
+      "CC-275"
+    ]
+  },
+  {
+    "id": "CCP-044",
+    "lead": "CC-200",
+    "title": "360-degree and spatial video",
+    "automationRow": 45,
+    "gapRow": 45,
+    "automation": {
+      "ID": "CCP-044",
+      "Capability": "360-degree and spatial video",
+      "Beginner_action": "Use 360 footage; create a spatial video",
+      "Automation_created": "Provides separate spherical projection and stereo/spatial workflows with suitable metadata",
+      "User_input_or_review": "Choose format; review projection or eye alignment",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "360 and stereo are different models; specialized preview, codecs and metadata validation",
+      "Acceptance_test": "Spherical output preserves orientation; stereo output preserves eye order and spatial metadata in a compatible viewer",
+      "Source_URL": "https://support.apple.com/en-ca/guide/final-cut-pro/vere7590a327/mac"
+    },
+    "gap": {
+      "ID": "CCP-044",
+      "Capability": "360-degree and spatial video",
+      "Status": "Missing",
+      "Implemented_subset": "No spherical or two-eye media/composition model exists.",
+      "Missing_or_unmet_requirement": "360 projection/orientation/patching and separate stereo/spatial import/edit/preview/export, eye order and correct format metadata.",
+      "Original_beginner_action": "Use 360 footage; create a spatial video",
+      "Original_acceptance_test": "Spherical output preserves orientation; stereo output preserves eye order and spatial metadata in a compatible viewer",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::Project; crates/creator-core/src/export.rs::build_export_command",
+      "Original_reference": "https://support.apple.com/en-ca/guide/final-cut-pro/vere7590a327/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-199",
+      "CC-200"
+    ],
+    "gates": [
+      "CC-274"
+    ],
+    "tickets": [
+      "CC-199",
+      "CC-200",
+      "CC-274"
+    ]
+  },
+  {
+    "id": "CCP-045",
+    "lead": "CC-224",
+    "title": "Batch and distributed delivery",
+    "automationRow": 46,
+    "gapRow": 46,
+    "automation": {
+      "ID": "CCP-045",
+      "Capability": "Batch and distributed delivery",
+      "Beginner_action": "Export all versions",
+      "Automation_created": "Queues variants and optionally assigns jobs to trusted workers using measured resource budgets",
+      "User_input_or_review": "Choose output set and participating machines",
+      "Priority": "Advanced parity",
+      "Dependency_or_gap": "Recoverable job graph; shared asset availability; do not assume more workers are faster",
+      "Acceptance_test": "Interrupted batch resumes without corrupt outputs; distributed result matches local render and measured scheduling limits",
+      "Source_URL": "https://support.apple.com/en-mz/guide/compressor/cpsr4748621f/mac"
+    },
+    "gap": {
+      "ID": "CCP-045",
+      "Capability": "Batch and distributed delivery",
+      "Status": "Missing",
+      "Implemented_subset": "Jobs are in-memory export workers and the UI displays one current job.",
+      "Missing_or_unmet_requirement": "Durable multi-output batch queue, interrupted-job resume, destination variants and optional trusted distributed workers with verified output equivalence.",
+      "Original_beginner_action": "Export all versions",
+      "Original_acceptance_test": "Interrupted batch resumes without corrupt outputs; distributed result matches local render and measured scheduling limits",
+      "Delivery_order_only": "Advanced parity",
+      "Code_or_spec_evidence": "src-tauri/src/jobs.rs::Jobs; frontend/app.js::pollJob",
+      "Original_reference": "https://support.apple.com/en-mz/guide/compressor/cpsr4748621f/mac",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-34",
+      "CC-54",
+      "CC-135",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-226",
+      "CC-234"
+    ],
+    "gates": [
+      "CC-238",
+      "CC-278"
+    ],
+    "tickets": [
+      "CC-34",
+      "CC-54",
+      "CC-135",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-226",
+      "CC-234",
+      "CC-238",
+      "CC-278"
+    ]
+  },
+  {
+    "id": "CCP-046",
+    "lead": "CC-47",
+    "title": "Native Rust application and frontend",
+    "automationRow": 47,
+    "gapRow": 47,
+    "automation": {
+      "ID": "CCP-046",
+      "Capability": "Native Rust application and frontend",
+      "Beginner_action": "Open Content Creator Pro",
+      "Automation_created": "Plans Rust desktop UI, state, commands, scheduling and platform service adapters; HTML design prototypes do not implement the native application",
+      "User_input_or_review": "Choose display and input preferences; use native desktop controls",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Iced is the leading UI candidate, pending graphics/software/accessibility qualification; MLT is the leading media candidate, pending measured validation; native dependencies explicit; no Qt/Electron UI",
+      "Acceptance_test": "Installers launch the Rust UI without a web shell; editing commands cross typed worker boundaries and cannot corrupt shared project state",
+      "Source_URL": "https://github.com/iced-rs/iced"
+    },
+    "gap": {
+      "ID": "CCP-046",
+      "Capability": "Native Rust application and frontend",
+      "Status": "Architecture deviation",
+      "Implemented_subset": "Rust/Tauri host and reusable Rust editing engine exist; UI and substantial edit logic use HTML/CSS/JavaScript.",
+      "Missing_or_unmet_requirement": "The prior acceptance criterion requires a Rust-rendered UI without a web shell. Native toolkit/software-GPU/accessibility qualification and the canonical Rust edit/motion services remain unmet. Iced was a candidate, not an already qualified implementation.",
+      "Original_beginner_action": "Open Content Creator Pro",
+      "Original_acceptance_test": "Installers launch the Rust UI without a web shell; editing commands cross typed worker boundaries and cannot corrupt shared project state",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "src-tauri/Cargo.toml; src-tauri/tauri.conf.json; frontend/index.html; frontend/app.js; specs/AUTOMATION_MATRIX.csv",
+      "Original_reference": "https://github.com/iced-rs/iced",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-01",
+      "CC-02",
+      "CC-04",
+      "CC-08",
+      "CC-09",
+      "CC-11",
+      "CC-25",
+      "CC-38",
+      "CC-47",
+      "CC-49",
+      "CC-58",
+      "CC-59",
+      "CC-138"
+    ],
+    "gates": [
+      "CC-235"
+    ],
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-04",
+      "CC-08",
+      "CC-09",
+      "CC-11",
+      "CC-25",
+      "CC-38",
+      "CC-47",
+      "CC-49",
+      "CC-58",
+      "CC-59",
+      "CC-138",
+      "CC-235"
+    ]
+  },
+  {
+    "id": "CCP-047",
+    "lead": "CC-58",
+    "title": "Fluid liquid-gel and water UI motion",
+    "automationRow": 48,
+    "gapRow": 48,
+    "automation": {
+      "ID": "CCP-047",
+      "Capability": "Fluid liquid-gel and water UI motion",
+      "Beginner_action": "Use smooth motion; reduce motion",
+      "Automation_created": "Applies consistent spring, ripple and surface-motion tokens; lowers decorative blur and animation cost under load",
+      "User_input_or_review": "Choose motion intensity or reduced motion; editor decoration never changes exported video",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Native Rust rendering; bounded effects and caches; keep input independent of media jobs; preserve contrast and hit targets",
+      "Acceptance_test": "Proposed reference target: p95 UI frame time at most 16.7 ms and input acknowledgment at most 50 ms during export; reduced motion removes nonessential movement",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-047",
+      "Capability": "Fluid liquid-gel and water UI motion",
+      "Status": "Partial",
+      "Implemented_subset": "Short CSS button/pill/viewer transitions and reduced-motion behavior exist.",
+      "Missing_or_unmet_requirement": "Reusable interruptible native spring/ripple/gel surface motion, adaptive decorative cost, stable timeline geometry and measured p95 input/frame/startup/scrubbing budgets during background work.",
+      "Original_beginner_action": "Use smooth motion; reduce motion",
+      "Original_acceptance_test": "Proposed reference target: p95 UI frame time at most 16.7 ms and input acknowledgment at most 50 ms during export; reduced motion removes nonessential movement",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "frontend/styles.css; specs/PRODUCT_SPEC.md sections 2 and 7",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-46",
+      "CC-48",
+      "CC-58",
+      "CC-59",
+      "CC-60"
+    ],
+    "gates": [
+      "CC-235"
+    ],
+    "tickets": [
+      "CC-46",
+      "CC-48",
+      "CC-58",
+      "CC-59",
+      "CC-60",
+      "CC-235"
+    ]
+  },
+  {
+    "id": "CCP-048",
+    "lead": "CC-78",
+    "title": "Live picture-in-picture recording and editing",
+    "automationRow": 49,
+    "gapRow": 49,
+    "automation": {
+      "ID": "CCP-048",
+      "Capability": "Live picture-in-picture recording and editing",
+      "Beginner_action": "Choose screen only, screen + voice, or screen + voice + optional webcam",
+      "Automation_created": "Records the chosen sources; only when webcam is enabled, automatically places and synchronizes live PiP and saves a composed take plus clean screen/camera sources; supports later resize, swap, side-by-side and imported overlays; camera is never required",
+      "User_input_or_review": "Choose screen, microphone, camera and inset shape/position; adjust layout, shrink-on-zoom and caption avoidance; choose master voice",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Shared clock; camera compositor draws inset once; exclude preview/controls from screen capture; retain separate ISO sources; imported-overlay audio starts muted",
+      "Acceptance_test": "Press Record, narrate, then Stop: playable take already has one PiP inset and synchronized voice; resize or swap views and export from separate sources without drift or duplicate camera capture",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-048",
+      "Capability": "Live picture-in-picture recording and editing",
+      "Status": "Partial",
+      "Implemented_subset": "Optional webcam is off by default; FFmpeg can bake a fixed lower-right inset into the saved video.",
+      "Missing_or_unmet_requirement": "Real preflight/live PiP preview, clean synchronized screen/camera sources plus composed take, editable bubbles/placement/layouts, multiple insets, no double capture and camera/caption/focus avoidance.",
+      "Original_beginner_action": "Choose screen only, screen + voice, or screen + voice + optional webcam",
+      "Original_acceptance_test": "Press Record, narrate, then Stop: playable take already has one PiP inset and synchronized voice; resize or swap views and export from separate sources without drift or duplicate camera capture",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "src-tauri/src/capture.rs::RecordingConfig; src-tauri/src/capture.rs::capture_args; frontend/app.js::recordingPanel; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-64",
+      "CC-69",
+      "CC-71",
+      "CC-73",
+      "CC-78",
+      "CC-80",
+      "CC-103",
+      "CC-105",
+      "CC-187",
+      "CC-210",
+      "CC-228",
+      "CC-229"
+    ],
+    "gates": [
+      "CC-246"
+    ],
+    "tickets": [
+      "CC-64",
+      "CC-69",
+      "CC-71",
+      "CC-73",
+      "CC-78",
+      "CC-80",
+      "CC-103",
+      "CC-105",
+      "CC-187",
+      "CC-210",
+      "CC-228",
+      "CC-229",
+      "CC-246"
+    ]
+  },
+  {
+    "id": "CCP-049",
+    "lead": "CC-111",
+    "title": "Export a readable transcript",
+    "automationRow": 50,
+    "gapRow": 50,
+    "automation": {
+      "ID": "CCP-049",
+      "Capability": "Export a readable transcript",
+      "Beginner_action": "Export transcript",
+      "Automation_created": "Exports readable UTF-8 TXT from the finished edited transcript by default; optional timestamps and original-recording scope; advanced optional Markdown or word-timed JSON; no video render required",
+      "User_input_or_review": "Choose edited or original scope, source tracks and timestamps; correct recognized words before export; SRT remains a separate subtitle choice",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Canonical source-to-edit time maps and word alignment; identify overlapping speakers or sources; never generate missing speech or connective text",
+      "Acceptance_test": "Cut, retime, reorder and join recordings: TXT includes only retained words in edited order with correct optional timestamps; original scope preserves original text; export succeeds without video rendering",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-049",
+      "Capability": "Export a readable transcript",
+      "Status": "Partial",
+      "Implemented_subset": "TXT export concatenates manual captions in edited order; no video render is required.",
+      "Missing_or_unmet_requirement": "Automatic transcript content, original versus finished scope, timestamp options, source/speaker provenance, Markdown/word-JSON and complete cut/reorder/insert/retime behavior with preserved source words.",
+      "Original_beginner_action": "Export transcript",
+      "Original_acceptance_test": "Cut, retime, reorder and join recordings: TXT includes only retained words in edited order with correct optional timestamps; original scope preserves original text; export succeeds without video rendering",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "crates/creator-core/src/model.rs::transcript_txt; src-tauri/src/commands.rs::export_transcript; frontend/app.js::panelMarkup",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-31",
+      "CC-109",
+      "CC-111",
+      "CC-130",
+      "CC-218",
+      "CC-219",
+      "CC-228"
+    ],
+    "gates": [
+      "CC-252"
+    ],
+    "tickets": [
+      "CC-31",
+      "CC-109",
+      "CC-111",
+      "CC-130",
+      "CC-218",
+      "CC-219",
+      "CC-228",
+      "CC-252"
+    ]
+  },
+  {
+    "id": "CCP-050",
+    "lead": "CC-60",
+    "title": "Reference-matched visuals and explicit action scope",
+    "automationRow": 51,
+    "gapRow": 51,
+    "automation": {
+      "ID": "CCP-050",
+      "Capability": "Reference-matched visuals and explicit action scope",
+      "Beginner_action": "Select a moment; choose what happens",
+      "Automation_created": "Uses one component specification for screenshot designs and the native UI; preserves panel geometry, pills, borders, asset density and colored timeline lanes; keeps editing actions in plain language",
+      "User_input_or_review": "Choose selected range or whole video; adjust the chosen effect or Undo; review the matching screenshot state",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "Timestamped references image(20261209-112751).webp and image(20261209-112827).webp define the visual direction; approved orthographic screenshots bind implementation; simplify controls without changing geometry",
+      "Acceptance_test": "Compare native screens with approved design screenshots at the same size: panel bounds, typography, density, borders and timeline geometry match; every automation displays its scope and never silently changes the whole project",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-050",
+      "Capability": "Reference-matched visuals and explicit action scope",
+      "Status": "Partial",
+      "Implemented_subset": "Reference-style navy layout, dropdown and closable/backable nested inspector are implemented in the webview. The focused revision replaces sample girl artwork with a Nexyra-logo empty state and File > New Video.",
+      "Missing_or_unmet_requirement": "Approved matched-size native visual comparisons, exact component/state implementation, accessible/scaled states and working scope-aware automation behind the controls. Latest dropdown request supersedes the old visible six-action strip placement; empty/new projects must show Nexyra branding and no pretend media.",
+      "Original_beginner_action": "Select a moment; choose what happens",
+      "Original_acceptance_test": "Compare native screens with approved design screenshots at the same size: panel bounds, typography, density, borders and timeline geometry match; every automation displays its scope and never silently changes the whole project",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "frontend/index.html; frontend/styles.css; frontend/app.js::openPanel; specs/DESIGN_SPEC.md; specs/README.md",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-02",
+      "CC-07",
+      "CC-08",
+      "CC-25",
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-53",
+      "CC-54",
+      "CC-56",
+      "CC-60",
+      "CC-61",
+      "CC-62",
+      "CC-81",
+      "CC-124",
+      "CC-125",
+      "CC-147",
+      "CC-192",
+      "CC-209"
+    ],
+    "gates": [
+      "CC-235",
+      "CC-239",
+      "CC-264"
+    ],
+    "tickets": [
+      "CC-02",
+      "CC-07",
+      "CC-08",
+      "CC-25",
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-53",
+      "CC-54",
+      "CC-56",
+      "CC-60",
+      "CC-61",
+      "CC-62",
+      "CC-81",
+      "CC-124",
+      "CC-125",
+      "CC-147",
+      "CC-192",
+      "CC-209",
+      "CC-235",
+      "CC-239",
+      "CC-264"
+    ]
+  },
+  {
+    "id": "CCP-051",
+    "lead": "CC-45",
+    "title": "Enterprise capacity without artificial quotas",
+    "automationRow": 52,
+    "gapRow": 52,
+    "automation": {
+      "ID": "CCP-051",
+      "Capability": "Enterprise capacity without artificial quotas",
+      "Beginner_action": "Keep recording; add media, tracks and layers",
+      "Automation_created": "Uses disk-backed history, job queues and proxies with virtualized timelines; imposes no app quotas on recording duration, projects, media counts, tracks, layers, PiP, analysis, exports, queued jobs or installations",
+      "User_input_or_review": "Choose backend-supported custom dimensions, rational frame rates, speeds and fades; review actual resource demands, progress and capacity failures",
+      "Priority": "Foundation",
+      "Dependency_or_gap": "No seat, credit, trial or paid gates; starter presets and style counts are not ceilings; real storage, RAM, VRAM, device and format limits remain explicit",
+      "Acceptance_test": "Exceed starter presets and exercise large disk-backed projects without count, duration or license gates; exhausted resources produce clear recoverable failures while preserving sources, edits and queued work",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-051",
+      "Capability": "Enterprise capacity without artificial quotas",
+      "Status": "Partial",
+      "Implemented_subset": "No application seat, duration, project-count, export or undo-step quota was found.",
+      "Missing_or_unmet_requirement": "Virtualized/paged timelines, disk-backed indexes/history, incremental waveforms/thumbnails, proxies, bounded caches, prioritized queues, recoverable storage exhaustion and published scale/performance qualification.",
+      "Original_beginner_action": "Keep recording; add media, tracks and layers",
+      "Original_acceptance_test": "Exceed starter presets and exercise large disk-backed projects without count, duration or license gates; exhausted resources produce clear recoverable failures while preserving sources, edits and queued work",
+      "Delivery_order_only": "Foundation",
+      "Code_or_spec_evidence": "frontend/app.js::renderProject; frontend/app.js::remember; src-tauri/src/jobs.rs::Jobs; src-tauri/src/capture.rs",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-06",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-36",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-59",
+      "CC-77",
+      "CC-104",
+      "CC-134",
+      "CC-192",
+      "CC-224",
+      "CC-225"
+    ],
+    "gates": [
+      "CC-237",
+      "CC-238"
+    ],
+    "tickets": [
+      "CC-06",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-36",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-59",
+      "CC-77",
+      "CC-104",
+      "CC-134",
+      "CC-192",
+      "CC-224",
+      "CC-225",
+      "CC-237",
+      "CC-238"
+    ]
+  },
+  {
+    "id": "CCP-052",
+    "lead": "CC-91",
+    "title": "Cursor pulse and click emphasis",
+    "automationRow": 53,
+    "gapRow": 53,
+    "automation": {
+      "ID": "CCP-052",
+      "Capability": "Cursor pulse and click emphasis",
+      "Beginner_action": "Pulse pointer here; suggest important clicks",
+      "Automation_created": "Enlarges cursor around its actual hotspot, follows movement and returns to normal; independently optional ripple, halo, focus and snap sound",
+      "User_input_or_review": "Select a moment or range; adjust size/easing/duration and trigger choices; review suggestions",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Clean pointer capture and accurate timestamp/coordinate/shape metadata; baked-pointer footage gets honest alternative emphasis",
+      "Acceptance_test": "Pointer tip stays on target through crop/zoom/retiming; source triggers remap after cuts; repeated suggestions do not duplicate",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-052",
+      "Capability": "Cursor pulse and click emphasis",
+      "Status": "Missing",
+      "Implemented_subset": "Hidden pointer markup and an unused CSS pulse are not an exported cursor effect.",
+      "Missing_or_unmet_requirement": "Hotspot-anchored enlarge/pulse/shrink following recorded movement, selectable click/range triggers, independent ripple/halo/snap, source-time remapping and honest baked-cursor fallback.",
+      "Original_beginner_action": "Pulse pointer here; suggest important clicks",
+      "Original_acceptance_test": "Pointer tip stays on target through crop/zoom/retiming; source triggers remap after cuts; repeated suggestions do not duplicate",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/index.html; frontend/styles.css; frontend/app.js::panelMarkup; crates/creator-core/src/model.rs::Project",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-28",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-127",
+      "CC-228"
+    ],
+    "gates": [
+      "CC-247"
+    ],
+    "tickets": [
+      "CC-28",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-127",
+      "CC-228",
+      "CC-247"
+    ]
+  },
+  {
+    "id": "CCP-053",
+    "lead": "CC-95",
+    "title": "Direct overlay placement and entrance/exit animation",
+    "automationRow": 54,
+    "gapRow": 54,
+    "automation": {
+      "ID": "CCP-053",
+      "Capability": "Direct overlay placement and entrance/exit animation",
+      "Beginner_action": "Drag it here; slide and fade in",
+      "Automation_created": "Links viewer/timeline selection; moves resting position; adds editable Enter/During/Exit motion and fit timing in one undo transaction",
+      "User_input_or_review": "Drag/resize element; select direction/duration; choose frame or recording attachment",
+      "Priority": "Demo release",
+      "Dependency_or_gap": "Stable composition coordinates; distinct pan versus element gestures; arbitrary baked-in image content is not a separate object",
+      "Acceptance_test": "Move a timed overlay after adding slide+fade; start/end positions update; resize output; save/reopen and Undo preserve intended placement",
+      "Source_URL": "Proposed requirement"
+    },
+    "gap": {
+      "ID": "CCP-053",
+      "Capability": "Direct overlay placement and entrance/exit animation",
+      "Status": "Partial",
+      "Implemented_subset": "Text can be dragged to a normalized position with a fade OR slide entrance/exit and shared transition duration.",
+      "Missing_or_unmet_requirement": "All-element drag/resize/rotate/group/z-order/snapping, independent Enter/During/Exit timing, combined slide+fade, ghost poses, duration fitting/locks, frame-versus-recording attachment and property keyframes.",
+      "Original_beginner_action": "Drag it here; slide and fade in",
+      "Original_acceptance_test": "Move a timed overlay after adding slide+fade; start/end positions update; resize output; save/reopen and Undo preserve intended placement",
+      "Delivery_order_only": "Demo release",
+      "Code_or_spec_evidence": "frontend/app.js::animationStyle; frontend/app.js overlay pointer handlers; crates/creator-core/src/model.rs::TextOverlay; crates/creator-core/src/export.rs::text_filter",
+      "Original_reference": "Proposed requirement",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-112",
+      "CC-223"
+    ],
+    "gates": [
+      "CC-260"
+    ],
+    "tickets": [
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-112",
+      "CC-223",
+      "CC-260"
+    ]
+  },
+  {
+    "id": "CCP-054",
+    "lead": "CC-152",
+    "title": "Full ManimGL and Manim Community authoring",
+    "automationRow": 55,
+    "gapRow": 55,
+    "automation": {
+      "ID": "CCP-054",
+      "Capability": "Full ManimGL and Manim Community authoring",
+      "Beginner_action": "Describe an animation; import a scene; edit the code",
+      "Automation_created": "Creates versioned multi-file animation source projects with assets/dependencies, optional exposed controls and linked generated timeline clips",
+      "User_input_or_review": "Choose engine/runtime; edit Python or chat; inspect preview; manage custom dependencies",
+      "Priority": "Animation module",
+      "Dependency_or_gap": "Separate pinned ManimGL and Community adapters; arbitrary source stays editable; renderer and dependency support qualified per platform",
+      "Acceptance_test": "Import custom multi-file scene; change source; render transparent output; reopen from timeline with source/environment retained; no preset-only restriction",
+      "Source_URL": "https://github.com/3b1b/manim"
+    },
+    "gap": {
+      "ID": "CCP-054",
+      "Capability": "Full ManimGL and Manim Community authoring",
+      "Status": "Missing",
+      "Implemented_subset": "An already rendered animation can be imported as an ordinary video.",
+      "Missing_or_unmet_requirement": "First-class pinned ManimGL and separate Manim Community adapters; arbitrary multi-file Python/assets/dependencies, editable code/manual rendering, transparent output and source-linked generated timeline assets with revision history.",
+      "Original_beginner_action": "Describe an animation; import a scene; edit the code",
+      "Original_acceptance_test": "Import custom multi-file scene; change source; render transparent output; reopen from timeline with source/environment retained; no preset-only restriction",
+      "Delivery_order_only": "Animation module",
+      "Code_or_spec_evidence": "frontend/app.js::panelMarkup; src-tauri/src/main.rs; specs/MANIM_INTEGRATION.md; specs/MANIM_TOOLS.json",
+      "Original_reference": "https://github.com/3b1b/manim",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-155",
+      "CC-156",
+      "CC-181",
+      "CC-212"
+    ],
+    "gates": [
+      "CC-265"
+    ],
+    "tickets": [
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-155",
+      "CC-156",
+      "CC-181",
+      "CC-212",
+      "CC-265"
+    ]
+  },
+  {
+    "id": "CCP-055",
+    "lead": "CC-157",
+    "title": "Optional OpenAI, Ollama and vLLM animation assistant",
+    "automationRow": 56,
+    "gapRow": 56,
+    "automation": {
+      "ID": "CCP-055",
+      "Capability": "Optional OpenAI, Ollama and vLLM animation assistant",
+      "Beginner_action": "Choose my model; describe or refine the animation",
+      "Automation_created": "Streams editable Manim source and revisions using selected provider; preserves history and context scope; optional visual inspection",
+      "User_input_or_review": "Choose endpoint/model/credential and actual execution location; opt into chosen context; review generated scene",
+      "Priority": "Animation module",
+      "Dependency_or_gap": "Model-specific tools/vision/chat-template compatibility; local versus cloud routing; OS credential storage; provider billing separate from free app",
+      "Acceptance_test": "Qualified providers complete the same scene task; text-only model never claims image inspection; local-only never routes cloud; no keys in projects/workers/logs",
+      "Source_URL": "https://developers.openai.com/api/docs/guides/function-calling ; https://docs.ollama.com/api/openai-compatibility ; https://docs.vllm.ai/en/stable/serving/online_serving/openai_compatible_server/"
+    },
+    "gap": {
+      "ID": "CCP-055",
+      "Capability": "Optional OpenAI, Ollama and vLLM animation assistant",
+      "Status": "Missing",
+      "Implemented_subset": "No model provider, credential store or inference requests exist.",
+      "Missing_or_unmet_requirement": "Optional OpenAI API, Ollama/Qwen and vLLM providers; model discovery/test/streaming/history, tools/vision qualification, OS credential storage, actual execution-location display, authorized context and enforced local-only routing.",
+      "Original_beginner_action": "Choose my model; describe or refine the animation",
+      "Original_acceptance_test": "Qualified providers complete the same scene task; text-only model never claims image inspection; local-only never routes cloud; no keys in projects/workers/logs",
+      "Delivery_order_only": "Animation module",
+      "Code_or_spec_evidence": "src-tauri/src/main.rs; src-tauri/src/commands.rs::get_system_info; specs/MANIM_INTEGRATION.md",
+      "Original_reference": "https://developers.openai.com/api/docs/guides/function-calling ; https://docs.ollama.com/api/openai-compatibility ; https://docs.vllm.ai/en/stable/serving/online_serving/openai_compatible_server/",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ],
+    "gates": [
+      "CC-266"
+    ],
+    "tickets": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212",
+      "CC-266"
+    ]
+  },
+  {
+    "id": "CCP-056",
+    "lead": "CC-154",
+    "title": "Model-callable Manim tools and render repair",
+    "automationRow": 57,
+    "gapRow": 57,
+    "automation": {
+      "ID": "CCP-056",
+      "Capability": "Model-callable Manim tools and render repair",
+      "Beginner_action": "Make it, preview it, fix it, add it here",
+      "Automation_created": "Broker resolves exact runtime/docs, handles revision-checked source edits, validates, renders asynchronously, inspects outputs and inserts verified result as one undoable edit",
+      "User_input_or_review": "Choose scope; stop/revise loop; set optional execution budgets; authorize dependency/context changes through app",
+      "Priority": "Animation foundation",
+      "Dependency_or_gap": "Provider-neutral JSON contracts; Rust dispatcher and real OS-isolated workers; tool schemas are not an execution sandbox; requested versus actual FPS explicit",
+      "Acceptance_test": "A failed render can be repaired from diagnostics; cancellation/stale jobs preserve last good result; final insertion checks dimensions/timing/alpha and current revision",
+      "Source_URL": "https://github.com/3b1b/manim/blob/master/manimlib/config.py"
+    },
+    "gap": {
+      "ID": "CCP-056",
+      "Capability": "Model-callable Manim tools and render repair",
+      "Status": "Missing",
+      "Implemented_subset": "Nineteen proposed tool contracts exist in the prior JSON; none is registered as a native Manim tool.",
+      "Missing_or_unmet_requirement": "Implemented Rust broker and isolated workers; exact-runtime docs, revision-checked source edits, discovery/validation/render/status/cancel/frame inspection, repair, dependency workflow and verified atomic timeline insertion/update.",
+      "Original_beginner_action": "Make it, preview it, fix it, add it here",
+      "Original_acceptance_test": "A failed render can be repaired from diagnostics; cancellation/stale jobs preserve last good result; final insertion checks dimensions/timing/alpha and current revision",
+      "Delivery_order_only": "Animation foundation",
+      "Code_or_spec_evidence": "src-tauri/src/main.rs; specs/MANIM_TOOLS.json; specs/MANIM_INTEGRATION.md",
+      "Original_reference": "https://github.com/3b1b/manim/blob/master/manimlib/config.py",
+      "Audit_date": "2026-12-09"
+    },
+    "work": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-181",
+      "CC-212"
+    ],
+    "gates": [
+      "CC-267"
+    ],
+    "tickets": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-181",
+      "CC-212",
+      "CC-267"
+    ]
+  }
+]

@@ -1,0 +1,33 @@
+//! CC-57 · Externalize and qualify multilingual UI catalogs
+//! Assignment: planning/tickets/CC-57.md
+//! Prerequisites: CC-48, CC-55
+
+use creator_contracts::{Failure, TaskContext, domain::*};
+
+/// CC-57 · Externalize and qualify multilingual UI catalogs
+///
+/// The user interface needs complete language coverage independent of speech or caption language.
+///
+/// Changing UI language updates every visible and accessible label without rewriting project words.
+///
+/// # Implementation checklist
+/// - [ ] `CC-57.01` Extract messages, plurals, tooltips, diagnostics and accessible strings with English fallback.
+/// - [ ] `CC-57.02` Supply en, de, es, fr, it, ja, nl, pt-BR, tr, sv, is, et, lt and sk.
+/// - [ ] `CC-57.03` Provide de-CH, fr-CH and it-CH locale variants.
+/// - [ ] `CC-57.04` Handle local numerals, date formats, keyboard layouts and Unicode input while preserving canonical timing.
+/// - [ ] `CC-57.05` Run pseudo-localization, missing-key checks and native review in narrow layouts.
+/// - [ ] `CC-57.06` Persist UI language independently of spoken and subtitle choices.
+///
+/// # Required behavior and failure handling
+/// Use Japanese IME and switch to German Swiss formatting with Portuguese captions. Simulate a missing translation and confirm fallback text and valid timing.
+///
+/// # Evidence to close
+/// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
+#[allow(unused_variables)]
+pub fn resolve_locale_catalog(
+    ctx: &TaskContext,
+    locale: &str,
+    fallback: &str,
+) -> Result<LocaleCatalog, Failure> {
+    ctx.pending("CC-57")
+}

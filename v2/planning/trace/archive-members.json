@@ -1,0 +1,1109 @@
+{
+  "kit": {
+    "LICENSE": {
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "bytes": 35149,
+      "tickets": [
+        "CC-06",
+        "CC-10"
+      ]
+    },
+    "SHA256SUMS.txt": {
+      "sha256": "49a8f927b1dff6d709ef77431c85875380f16ebe8e327abaa7b3fb9c15ee6c4a",
+      "bytes": 2424,
+      "tickets": [
+        "CC-01",
+        "CC-05",
+        "CC-234"
+      ]
+    },
+    "START-HERE.md": {
+      "sha256": "171f3ff4ae6ac426d223234f76edf1edcd4cffc23bef39316eb97ff1a6772896",
+      "bytes": 2341,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-05",
+        "CC-215"
+      ]
+    },
+    "content-creator-pro-0.1.0-source.zip": {
+      "sha256": "ec3f5d756108617c9181ee39cfe4e1d587c1220a5a1a19cb93940c2ff9a7b5ca",
+      "bytes": 763309,
+      "tickets": [
+        "CC-01",
+        "CC-08",
+        "CC-10"
+      ]
+    },
+    "content-creator-pro-engineering-guide.html": {
+      "sha256": "b221f308066bde89c3e4f66d7b8185933c909a6868727825f5bf29428cc49501",
+      "bytes": 162991,
+      "tickets": [
+        "CC-02",
+        "CC-03"
+      ]
+    },
+    "content-creator-pro-engineering-plan.md": {
+      "sha256": "94690458895b0644df2b81adf9303bccb77ad6240e3e723130872f1582c242ac",
+      "bytes": 105401,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-234"
+      ]
+    },
+    "fixtures/4k/reference.mp4": {
+      "sha256": "df55ffac3e4c19fe4922a9f52f5142c1b4f03d3a263b4f7780a7a7c79945e8f1",
+      "bytes": 101058,
+      "tickets": [
+        "CC-05",
+        "CC-137",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/4k/source.mp4": {
+      "sha256": "a3bbb769e4594db83a6e5fbd7fbf9c0af2ef42506d879d6721eb7c3204f4da75",
+      "bytes": 107361,
+      "tickets": [
+        "CC-05",
+        "CC-28",
+        "CC-87",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/4k/timing.json": {
+      "sha256": "fe1ba8713cff7f068a6b48658e1c7701dc0082969a03663f8fda2c2f8a3a46a9",
+      "bytes": 936,
+      "tickets": [
+        "CC-05",
+        "CC-42",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/hd/reference.mp4": {
+      "sha256": "a724614f48670f2e2fa2c486c79c50b1b29ec5539bdd8f0ffc4220ae82300ab0",
+      "bytes": 46406,
+      "tickets": [
+        "CC-05",
+        "CC-42",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/hd/source.mp4": {
+      "sha256": "e1c975c4a8aaeba3c08926dfe3168e93c8535ce87ab857d7b4deb24720a66623",
+      "bytes": 52709,
+      "tickets": [
+        "CC-05",
+        "CC-28",
+        "CC-87",
+        "CC-136",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/hd/timing.json": {
+      "sha256": "f01f01ed3d613ae7bea4ae63b052e0c5ef2797e3abba3ac59c09696d4a7d96cd",
+      "bytes": 936,
+      "tickets": [
+        "CC-05",
+        "CC-42",
+        "CC-214",
+        "CC-215"
+      ]
+    },
+    "fixtures/inventory-tests.txt": {
+      "sha256": "5885897d5addead136462dee96ce180b7b9668fb5e9b40768e39c74f9bab6d49",
+      "bytes": 655,
+      "tickets": [
+        "CC-05",
+        "CC-234"
+      ]
+    },
+    "inputs/AUTOMATION_MATRIX.csv": {
+      "sha256": "007d0ff94a3fc0f972f4b92401eef6bb8303795b9e43acf17610adc5d9ac90aa",
+      "bytes": 31441,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-124",
+        "CC-125",
+        "CC-203"
+      ]
+    },
+    "inputs/DESIGN_SPEC.md": {
+      "sha256": "8cd4277bfbb9690caa181e51c40e46db161c5fadaef211f94c192d7b197a06c9",
+      "bytes": 45001,
+      "tickets": [
+        "CC-47",
+        "CC-48",
+        "CC-49",
+        "CC-50",
+        "CC-53",
+        "CC-58",
+        "CC-60"
+      ]
+    },
+    "inputs/FEATURE_GAP_AUDIT.md": {
+      "sha256": "0304fe2a8618998dc1b87a38c7834cc11142cc64284593dd1f86290861e79fa3",
+      "bytes": 59209,
+      "tickets": [
+        "CC-02",
+        "CC-203",
+        "CC-209",
+        "CC-234"
+      ]
+    },
+    "inputs/FEATURE_GAP_MATRIX.csv": {
+      "sha256": "f94c2a4c15219cef176c3ceaefd5ce821a7c980501f03cfa6137324f2e8e50c5",
+      "bytes": 37639,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-203"
+      ]
+    },
+    "inputs/MANIM_INTEGRATION.md": {
+      "sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+      "bytes": 24346,
+      "tickets": [
+        "CC-146",
+        "CC-148",
+        "CC-152",
+        "CC-153",
+        "CC-154",
+        "CC-157",
+        "CC-181"
+      ]
+    },
+    "inputs/MANIM_TOOLS.json": {
+      "sha256": "33dc22e4eebba625d027e1dac0b002238a42541cd43d9466a26f3315c8051c44",
+      "bytes": 157410,
+      "tickets": [
+        "CC-154",
+        "CC-155",
+        "CC-161",
+        "CC-181"
+      ]
+    },
+    "inputs/PRODUCT_SPEC.md": {
+      "sha256": "6d0ea54b7632c60cbf5c45197027406c611372c0f217f4bf29f5dce294634e16",
+      "bytes": 87779,
+      "tickets": [
+        "CC-02",
+        "CC-06",
+        "CC-07",
+        "CC-203",
+        "CC-228"
+      ]
+    },
+    "inputs/README.md": {
+      "sha256": "223b66c49038699042dfa2c49d835ffc6c7c3d51e8ccf24c426a3d746b17727c",
+      "bytes": 3512,
+      "tickets": [
+        "CC-02",
+        "CC-47",
+        "CC-50",
+        "CC-53",
+        "CC-78",
+        "CC-152"
+      ]
+    },
+    "inputs/VALIDATION.md": {
+      "sha256": "3a59bd7392b52d5298739e2812a74372e2388e2f47a13aa8846b2c60c142b269",
+      "bytes": 71269,
+      "tickets": [
+        "CC-01",
+        "CC-25",
+        "CC-50",
+        "CC-60",
+        "CC-228"
+      ]
+    },
+    "inputs/content-creator-pro-production-checklist.csv": {
+      "sha256": "2826e375f63ec06520f58a7fa8bb22e31ec00a0fcf88da676ac000ca6a37989d",
+      "bytes": 39219,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-234"
+      ]
+    },
+    "inputs/content-creator-pro-production-gaps.md": {
+      "sha256": "3ae2d77c5064cad5b5f1237fd4d3d39176ae926ecbe664f36ac9930397ff0319",
+      "bytes": 39558,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-234"
+      ]
+    },
+    "tools/release_inventory.py": {
+      "sha256": "6943a8ab1b46639af5a125064100a5dbf8227da2ed29bdcfde9678f5d8f3c697",
+      "bytes": 3551,
+      "tickets": [
+        "CC-25",
+        "CC-234"
+      ]
+    },
+    "tools/test_inventory.py": {
+      "sha256": "ba3b048d29a31014535bbbc9bd5a8e8e05e364c14542e21ba9c5c5b8a0893bd8",
+      "bytes": 1971,
+      "tickets": [
+        "CC-05",
+        "CC-234"
+      ]
+    },
+    "tools/timing_lab.py": {
+      "sha256": "9dc258dadea99c8566ef96c7e7f1ccdeb52f9ceca52c0b784c008fa46aeda2a8",
+      "bytes": 4991,
+      "tickets": [
+        "CC-05",
+        "CC-137",
+        "CC-214",
+        "CC-215"
+      ]
+    }
+  },
+  "nested": {
+    ".github/workflows/installers.yml": {
+      "sha256": "ff146a57ceb7dafc09bdc5a6ac6ee51e7087fbf1d0d85dd2708b0dd9285e9e95",
+      "bytes": 2441,
+      "tickets": [
+        "CC-09",
+        "CC-11",
+        "CC-25",
+        "CC-234"
+      ]
+    },
+    ".gitignore": {
+      "sha256": "bade12d89dbcf1d05bce9944cc4397956d4ad8709cdc77af9fb9e1c7075fb392",
+      "bytes": 83,
+      "tickets": [
+        "CC-09",
+        "CC-11",
+        "CC-234"
+      ]
+    },
+    "BUILDING.md": {
+      "sha256": "015f0b230412836075958d992906d543b3ff70fb01aefb7d757eec0c33ed2bba",
+      "bytes": 11510,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-11",
+        "CC-25",
+        "CC-228"
+      ]
+    },
+    "Cargo.lock": {
+      "sha256": "edac56f220c26326bea7b8cdd6a0f3d37a504f066bd8a37f6a4a67d7b28e4222",
+      "bytes": 120806,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-10"
+      ]
+    },
+    "Cargo.toml": {
+      "sha256": "093c5f22e0360e9595c011a39bd47a71fee4d7736d41b0a896a7457c5f7afe2c",
+      "bytes": 299,
+      "tickets": [
+        "CC-04",
+        "CC-08",
+        "CC-09"
+      ]
+    },
+    "DESIGN.md": {
+      "sha256": "4ad68eef13f0103dfda66ca0ed1294ad79adc41c017ca6e3cc0f27b6fc7f9a94",
+      "bytes": 5088,
+      "tickets": [
+        "CC-48",
+        "CC-49",
+        "CC-50",
+        "CC-53",
+        "CC-60"
+      ]
+    },
+    "FEATURE_GAP_AUDIT.md": {
+      "sha256": "0304fe2a8618998dc1b87a38c7834cc11142cc64284593dd1f86290861e79fa3",
+      "bytes": 59209,
+      "tickets": [
+        "CC-02",
+        "CC-203",
+        "CC-209",
+        "CC-234"
+      ]
+    },
+    "FEATURE_GAP_MATRIX.csv": {
+      "sha256": "f94c2a4c15219cef176c3ceaefd5ce821a7c980501f03cfa6137324f2e8e50c5",
+      "bytes": 37639,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-203"
+      ]
+    },
+    "FEATURE_STATUS.md": {
+      "sha256": "d0198a945bc4c0ffb3ae468a968e9e4d9cf3673a7c968568a43b7c80af7eebda",
+      "bytes": 6503,
+      "tickets": [
+        "CC-02",
+        "CC-203",
+        "CC-234"
+      ]
+    },
+    "LICENSE": {
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "bytes": 35149,
+      "tickets": [
+        "CC-06",
+        "CC-10"
+      ]
+    },
+    "NOTICE.md": {
+      "sha256": "463b6250391fa04bae67fad3301b3bc7c86f9b105626dde5ba90d11d1cf68562",
+      "bytes": 2539,
+      "tickets": [
+        "CC-10"
+      ]
+    },
+    "README.md": {
+      "sha256": "e70e7e0241365c777e8d28f494a09280eef033b80b731c0e5f42245dfbe1d04f",
+      "bytes": 9875,
+      "tickets": [
+        "CC-01",
+        "CC-02",
+        "CC-08",
+        "CC-25"
+      ]
+    },
+    "THIRD_PARTY_LICENSES.md": {
+      "sha256": "bed14ff6991b1cfedb0e786eb286d004df98c33a5add64cd8ecd5f48e0d05626",
+      "bytes": 3767817,
+      "tickets": [
+        "CC-10"
+      ]
+    },
+    "VALIDATION.md": {
+      "sha256": "3a59bd7392b52d5298739e2812a74372e2388e2f47a13aa8846b2c60c142b269",
+      "bytes": 71269,
+      "tickets": [
+        "CC-01",
+        "CC-25",
+        "CC-50",
+        "CC-60",
+        "CC-228"
+      ]
+    },
+    "crates/creator-core/Cargo.toml": {
+      "sha256": "404483578fba00b286c7e307b44912ccf1435c58f9f3dd39b330c4f333190ff3",
+      "bytes": 327,
+      "tickets": [
+        "CC-04",
+        "CC-08",
+        "CC-09",
+        "CC-10"
+      ]
+    },
+    "crates/creator-core/README.md": {
+      "sha256": "6ff356e10b8b8e0b4aeb4d585fc7f064bb59b0d2f1ae182f282371fe34a7377b",
+      "bytes": 4716,
+      "tickets": [
+        "CC-30",
+        "CC-31",
+        "CC-33",
+        "CC-38",
+        "CC-39",
+        "CC-109"
+      ]
+    },
+    "crates/creator-core/src/export.rs": {
+      "sha256": "b4b3f3c21e97fcd8bd7c05593135faae7fe8637f1334a953a05d1c7c171aa9d0",
+      "bytes": 27847,
+      "tickets": [
+        "CC-37",
+        "CC-38",
+        "CC-39",
+        "CC-41",
+        "CC-42",
+        "CC-87",
+        "CC-214",
+        "CC-216",
+        "CC-217",
+        "CC-221"
+      ]
+    },
+    "crates/creator-core/src/lib.rs": {
+      "sha256": "401cada8bb33723d408f564debdca136187e6151108ab5158d4bcdf3a55d236a",
+      "bytes": 382,
+      "tickets": [
+        "CC-04",
+        "CC-30",
+        "CC-33",
+        "CC-38",
+        "CC-39"
+      ]
+    },
+    "crates/creator-core/src/media.rs": {
+      "sha256": "b5761ad1ddf0095ebae622cbba241dc829a72e01f85d7ae78b799741b98244eb",
+      "bytes": 6177,
+      "tickets": [
+        "CC-26",
+        "CC-27",
+        "CC-84",
+        "CC-132",
+        "CC-133"
+      ]
+    },
+    "crates/creator-core/src/model.rs": {
+      "sha256": "7bf4da42adf3717a5b4098997d3e8b02fd9a66f51543e897a76c8fcaffaba14c",
+      "bytes": 22404,
+      "tickets": [
+        "CC-26",
+        "CC-27",
+        "CC-28",
+        "CC-29",
+        "CC-30",
+        "CC-31",
+        "CC-32",
+        "CC-33",
+        "CC-109",
+        "CC-110",
+        "CC-111",
+        "CC-113"
+      ]
+    },
+    "frontend/app.js": {
+      "sha256": "132fbcf108df491eb0c7bde863194b5c8996a10c8ed1e9a4ab6cad55d1c07d01",
+      "bytes": 55372,
+      "tickets": [
+        "CC-30",
+        "CC-33",
+        "CC-40",
+        "CC-44",
+        "CC-50",
+        "CC-52",
+        "CC-53",
+        "CC-54",
+        "CC-81",
+        "CC-87",
+        "CC-95",
+        "CC-133"
+      ]
+    },
+    "frontend/assets/PROVENANCE.md": {
+      "sha256": "7a652bbea1d458d48a12e080a62e0f2e28500fb3478d2127ceafc15e5fbdd758",
+      "bytes": 1031,
+      "tickets": [
+        "CC-07",
+        "CC-10",
+        "CC-50"
+      ]
+    },
+    "frontend/assets/nexyra-logo-light.png": {
+      "sha256": "44704379e4a4e20aedc82a11c11cba6e20f387f1426f03a52148b959df2b11cf",
+      "bytes": 158491,
+      "tickets": [
+        "CC-07",
+        "CC-50",
+        "CC-60"
+      ]
+    },
+    "frontend/icons.js": {
+      "sha256": "523b10f241cb10a346497cef0c282c4b996594c8e60bd51515f18e3528dfccb1",
+      "bytes": 15129,
+      "tickets": [
+        "CC-10",
+        "CC-48",
+        "CC-51",
+        "CC-56"
+      ]
+    },
+    "frontend/index.html": {
+      "sha256": "5ad132f820aa219ff7a987bb53e0174c674aa084ed5369ee0f7e6c1ded4872c0",
+      "bytes": 16025,
+      "tickets": [
+        "CC-49",
+        "CC-50",
+        "CC-51",
+        "CC-52",
+        "CC-53",
+        "CC-56"
+      ]
+    },
+    "frontend/styles.css": {
+      "sha256": "9d8029a25a0b7b73cd7db703ee692b57ceb182347215241abad22b91549d3d14",
+      "bytes": 30045,
+      "tickets": [
+        "CC-48",
+        "CC-49",
+        "CC-56",
+        "CC-58",
+        "CC-60"
+      ]
+    },
+    "package-lock.json": {
+      "sha256": "62daa41ca42944021d31d9aab415808efc124720cb4e007b95a16f926f3b50d9",
+      "bytes": 7486,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-10"
+      ]
+    },
+    "package.json": {
+      "sha256": "19ffc718c977aab84e740385d3e54d706fa5fa1623937318feee210db82f4fcf",
+      "bytes": 405,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-11"
+      ]
+    },
+    "packaging/low-memory-build.toml": {
+      "sha256": "f7e273bb8a102bdd3f9ea3adad5573f8995b1c29021b0bf8c1f441fc9bef17a6",
+      "bytes": 349,
+      "tickets": [
+        "CC-09",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/Cargo.lock": {
+      "sha256": "550165167cf55d722d8aaac7aa56a9c3ea666ff987dc1f54c2b610d6801c32fe",
+      "bytes": 21693,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/Cargo.toml": {
+      "sha256": "73fce055a640cf55f1957b9a6a04100e00b50d3aed4abc946e1524e5fe224036",
+      "bytes": 679,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/DEPENDENCY-LICENSES.md": {
+      "sha256": "23e3460f867d3ae81562fb73285aa5dd1645e48439350422c68496ebc5b00301",
+      "bytes": 505216,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/LICENSE-APACHE-2.0": {
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "bytes": 10174,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/LICENSE-MIT": {
+      "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+      "bytes": 1090,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/LICENSE.spdx": {
+      "sha256": "239ca968103f698509c467e38bf81ae107900db7dfe287adf2d4764e1f7f6fa9",
+      "bytes": 939,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/notices/tauri-gstreamer-plugin/SOURCE.md": {
+      "sha256": "726de70334dfcbb1ef649a78002f8cf0e66ba5ce16443d89a1b61ca3dc2a6577",
+      "bytes": 2575,
+      "tickets": [
+        "CC-10",
+        "CC-11"
+      ]
+    },
+    "packaging/tauri.macos-adhoc.conf.json": {
+      "sha256": "b835ecdc7c10b20f576f3229b180074fa6520f442c850605d953657f06b046a1",
+      "bytes": 72,
+      "tickets": [
+        "CC-19",
+        "CC-24",
+        "CC-25"
+      ]
+    },
+    "packaging/tauri.windows-offline.conf.json": {
+      "sha256": "e3ff7aded22be6aeccb90d5a761047071b6213844fbba1b1b708908b1345137e",
+      "bytes": 142,
+      "tickets": [
+        "CC-11",
+        "CC-16",
+        "CC-17",
+        "CC-18",
+        "CC-231"
+      ]
+    },
+    "rust-toolchain.toml": {
+      "sha256": "f2517abc14a2f8eb63f06021f2d087d4bd7cd7b8ab2c3c55bd64f996365fadc2",
+      "bytes": 77,
+      "tickets": [
+        "CC-08",
+        "CC-09"
+      ]
+    },
+    "scripts/build-icons.py": {
+      "sha256": "9e8d820f4474d77a1d7ef0eef367dfcbe207c1e6d26a0a8507b268c077896236",
+      "bytes": 1612,
+      "tickets": [
+        "CC-11",
+        "CC-48",
+        "CC-60"
+      ]
+    },
+    "scripts/build-installers.ps1": {
+      "sha256": "b8c0d27ea3f91f245dd7e699f5548b668c15f32b0e9ee2ac5efd5ae15d670404",
+      "bytes": 1223,
+      "tickets": [
+        "CC-09",
+        "CC-11",
+        "CC-16",
+        "CC-17",
+        "CC-18"
+      ]
+    },
+    "scripts/build-installers.sh": {
+      "sha256": "9db0e48e860b64b81feffb2740830d9672627b761960c8ff5d83cf366c87c6a7",
+      "bytes": 872,
+      "tickets": [
+        "CC-09",
+        "CC-11",
+        "CC-12",
+        "CC-13",
+        "CC-14",
+        "CC-15",
+        "CC-19",
+        "CC-20",
+        "CC-21",
+        "CC-22",
+        "CC-23",
+        "CC-24"
+      ]
+    },
+    "scripts/collect-installers.py": {
+      "sha256": "43059ef413abd99b93eb059433222b6c8f569ab18cba44f1736dcc8c6a6936ea",
+      "bytes": 2066,
+      "tickets": [
+        "CC-25",
+        "CC-234"
+      ]
+    },
+    "scripts/third-party-notices.py": {
+      "sha256": "64e2c7ed1a390330a15103eea15606de4459ec76a0ee2068e3c36054bd635694",
+      "bytes": 1772,
+      "tickets": [
+        "CC-10"
+      ]
+    },
+    "specs/AUTOMATION_MATRIX.csv": {
+      "sha256": "007d0ff94a3fc0f972f4b92401eef6bb8303795b9e43acf17610adc5d9ac90aa",
+      "bytes": 31441,
+      "tickets": [
+        "CC-02",
+        "CC-03",
+        "CC-124",
+        "CC-125",
+        "CC-203"
+      ]
+    },
+    "specs/DESIGN_SPEC.md": {
+      "sha256": "8cd4277bfbb9690caa181e51c40e46db161c5fadaef211f94c192d7b197a06c9",
+      "bytes": 45001,
+      "tickets": [
+        "CC-47",
+        "CC-48",
+        "CC-49",
+        "CC-50",
+        "CC-53",
+        "CC-58",
+        "CC-60"
+      ]
+    },
+    "specs/MANIM_INTEGRATION.md": {
+      "sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+      "bytes": 24346,
+      "tickets": [
+        "CC-146",
+        "CC-148",
+        "CC-152",
+        "CC-153",
+        "CC-154",
+        "CC-157",
+        "CC-181"
+      ]
+    },
+    "specs/MANIM_TOOLS.json": {
+      "sha256": "33dc22e4eebba625d027e1dac0b002238a42541cd43d9466a26f3315c8051c44",
+      "bytes": 157410,
+      "tickets": [
+        "CC-154",
+        "CC-155",
+        "CC-161",
+        "CC-181"
+      ]
+    },
+    "specs/PRODUCT_SPEC.md": {
+      "sha256": "6d0ea54b7632c60cbf5c45197027406c611372c0f217f4bf29f5dce294634e16",
+      "bytes": 87779,
+      "tickets": [
+        "CC-02",
+        "CC-06",
+        "CC-07",
+        "CC-203",
+        "CC-228"
+      ]
+    },
+    "specs/README.md": {
+      "sha256": "92df2a28b2d9ccebc2bc5092b941e2346373c7ea04e902639e62e8d06c1ae7ba",
+      "bytes": 3518,
+      "tickets": [
+        "CC-02",
+        "CC-47",
+        "CC-50",
+        "CC-53",
+        "CC-78",
+        "CC-152"
+      ]
+    },
+    "src-tauri/Cargo.toml": {
+      "sha256": "c7ee7a8a7b885dceaa72dbd1c1a8fd75128d1339745a29d14cf0df3d78a89f27",
+      "bytes": 573,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-10"
+      ]
+    },
+    "src-tauri/Entitlements.plist": {
+      "sha256": "c3ae09b01e70c444e75f1575aa5b6f34a864462b2d042a233cc08969501b8241",
+      "bytes": 305,
+      "tickets": [
+        "CC-19",
+        "CC-72",
+        "CC-73"
+      ]
+    },
+    "src-tauri/Info.plist": {
+      "sha256": "f9eb7496f94cc5281f18feefda8b760f3394281ca770a81584a3f92eb8ad4630",
+      "bytes": 437,
+      "tickets": [
+        "CC-19",
+        "CC-64",
+        "CC-73"
+      ]
+    },
+    "src-tauri/build.rs": {
+      "sha256": "6aeeab41bc35efde4e3c2b644a6248f7fc06d24ae30b75c0d33491cbb0c1fa31",
+      "bytes": 40,
+      "tickets": [
+        "CC-08",
+        "CC-09",
+        "CC-11"
+      ]
+    },
+    "src-tauri/capabilities/main.json": {
+      "sha256": "a6eae8bf880b6018d253175d1a9a059f62c0825e5f5e1288145c006671179127",
+      "bytes": 246,
+      "tickets": [
+        "CC-04",
+        "CC-08",
+        "CC-84"
+      ]
+    },
+    "src-tauri/icons/128x128.png": {
+      "sha256": "e793c4f150cc5efd3c5aa1ca2000f0d24b59a51ddd54d9d9c98bccf13062c1b5",
+      "bytes": 6047,
+      "tickets": [
+        "CC-11",
+        "CC-12",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/128x128@2x.png": {
+      "sha256": "7a2f0a0565a16bb9848151b635000b9912b24d888e5cad078f8044004637fda1",
+      "bytes": 12590,
+      "tickets": [
+        "CC-11",
+        "CC-12",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/32x32.png": {
+      "sha256": "60dce9cc4edf7540b3203f14d64dc08336d7f70bb8f04460ce8ae31f31bae781",
+      "bytes": 1374,
+      "tickets": [
+        "CC-11",
+        "CC-12",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/icon.icns": {
+      "sha256": "106146de08f6fd0795960cbb6ff71cac3898ad1402d981cd21ad4ed3b251f1dc",
+      "bytes": 71469,
+      "tickets": [
+        "CC-11",
+        "CC-19",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/icon.ico": {
+      "sha256": "883443228000d09e063e5407cca52cccb49da7281c4f12ecb23d6781152af292",
+      "bytes": 27103,
+      "tickets": [
+        "CC-11",
+        "CC-17",
+        "CC-18",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/icon.png": {
+      "sha256": "de14b633cc8799e03f0a471cef750f38c798773ae4012b066f97a3bdf1d535e9",
+      "bytes": 22010,
+      "tickets": [
+        "CC-11",
+        "CC-12",
+        "CC-48"
+      ]
+    },
+    "src-tauri/icons/icon.svg": {
+      "sha256": "cca43865244f82f61090c7bb7e8ef136663ee45909fbedeb59da441df1392fe9",
+      "bytes": 608,
+      "tickets": [
+        "CC-11",
+        "CC-12",
+        "CC-48"
+      ]
+    },
+    "src-tauri/src/capture.rs": {
+      "sha256": "b752a2ea1845ce62651a7a636c9ee273be4d35a60b66fe58a941df487c8f127a",
+      "bytes": 15283,
+      "tickets": [
+        "CC-63",
+        "CC-64",
+        "CC-65",
+        "CC-66",
+        "CC-67",
+        "CC-68",
+        "CC-69",
+        "CC-70",
+        "CC-71",
+        "CC-72",
+        "CC-73",
+        "CC-74",
+        "CC-75",
+        "CC-77",
+        "CC-78",
+        "CC-80"
+      ]
+    },
+    "src-tauri/src/commands.rs": {
+      "sha256": "491f1e5bc751770c64bde9a39ebe9a84798060f62c9649435080f6e3d0c985e9",
+      "bytes": 18340,
+      "tickets": [
+        "CC-04",
+        "CC-11",
+        "CC-32",
+        "CC-33",
+        "CC-34",
+        "CC-63",
+        "CC-84",
+        "CC-111",
+        "CC-113",
+        "CC-132",
+        "CC-133"
+      ]
+    },
+    "src-tauri/src/jobs.rs": {
+      "sha256": "b0a47996080c34ee730da8220db716fe92c1ecbd2e70e02316476d0fea2ba1c5",
+      "bytes": 15519,
+      "tickets": [
+        "CC-04",
+        "CC-34",
+        "CC-54",
+        "CC-135",
+        "CC-221",
+        "CC-224"
+      ]
+    },
+    "src-tauri/src/main.rs": {
+      "sha256": "5b6b6aeda199c02c4fb54459bb6425c442b0b1eaf9e41c22c1c7a6577dfb124d",
+      "bytes": 2018,
+      "tickets": [
+        "CC-04",
+        "CC-08",
+        "CC-25"
+      ]
+    },
+    "src-tauri/tauri.conf.json": {
+      "sha256": "3825ce37bbbaddca1ab340eb77aa67dda1a99f9ce84f4c1b208629942007403d",
+      "bytes": 3225,
+      "tickets": [
+        "CC-08",
+        "CC-11",
+        "CC-12",
+        "CC-16",
+        "CC-19",
+        "CC-49"
+      ]
+    },
+    "tests/mocked-native-bridge/mock-native.js": {
+      "sha256": "61d1dce39318179ab4b4fbbbefee0a8fcf89516a8f3ad706d80e2a765f737012",
+      "bytes": 4065,
+      "tickets": [
+        "CC-04",
+        "CC-50",
+        "CC-53",
+        "CC-60"
+      ]
+    },
+    "tests/mocked-native-bridge/smoke.py": {
+      "sha256": "ea97762f69591bf03ceeb8fda4d57a745f20cf5b8bcd79014613b091867175fa",
+      "bytes": 12377,
+      "tickets": [
+        "CC-25",
+        "CC-49",
+        "CC-50",
+        "CC-53",
+        "CC-60"
+      ]
+    },
+    "validation/empty-state-ui.json": {
+      "sha256": "6b776039d2b685e4dda12d6442e8ad556dd63b87f6db7c4d54bbb169875385dd",
+      "bytes": 3131,
+      "tickets": [
+        "CC-01",
+        "CC-50",
+        "CC-60"
+      ]
+    },
+    "validation/ffmpeg-integration-tests.log": {
+      "sha256": "a22907ea11b7d8a1559831e5666c8a3b91a9d5c6f5bfbc9916ba808ac54f0020",
+      "bytes": 1189,
+      "tickets": [
+        "CC-01",
+        "CC-42",
+        "CC-214",
+        "CC-221"
+      ]
+    },
+    "validation/frontend-summary.json": {
+      "sha256": "3899931dfb2c6ce536bd67c28a2ff1f28c9aab6644a09ef24826153af535671b",
+      "bytes": 895,
+      "tickets": [
+        "CC-01",
+        "CC-49",
+        "CC-53",
+        "CC-60"
+      ]
+    },
+    "validation/linux-binary.json": {
+      "sha256": "0740ba8e454a6a46c6ad1b98b2913f9ea908dc10886f1a72786d5ab0498995a9",
+      "bytes": 278,
+      "tickets": [
+        "CC-01",
+        "CC-12",
+        "CC-25"
+      ]
+    },
+    "validation/linux-packaging.json": {
+      "sha256": "1bd68a7bc2382343cb604f8d10cdaea249722b6b68dddd267af202a91262db19",
+      "bytes": 13701,
+      "tickets": [
+        "CC-01",
+        "CC-11",
+        "CC-13",
+        "CC-14"
+      ]
+    },
+    "validation/linux-release-build-revised-ui.log": {
+      "sha256": "2ed6343dc7547eca99acd0c7c60a766d5099be35045acbce251830f30cb8af54",
+      "bytes": 1606,
+      "tickets": [
+        "CC-01",
+        "CC-09",
+        "CC-50"
+      ]
+    },
+    "validation/linux-release-build.log": {
+      "sha256": "d9f2b45fc641f2a9fa09dc0069c76ff3ed1d07687049d952d7fbd97cd23bc993",
+      "bytes": 1606,
+      "tickets": [
+        "CC-01",
+        "CC-09"
+      ]
+    },
+    "validation/linux-revised-ui-packaging.json": {
+      "sha256": "c77e768fddafb1eda357f6e80052af478eee9c406db103ba30e573f13f8401b9",
+      "bytes": 11505,
+      "tickets": [
+        "CC-01",
+        "CC-13",
+        "CC-14",
+        "CC-50"
+      ]
+    },
+    "validation/linux-revised-ui-rebundle.log": {
+      "sha256": "153ba9c51f13f0a616a48d585669eaa7b7057224a3134dda3fdb93226697ca1c",
+      "bytes": 919,
+      "tickets": [
+        "CC-01",
+        "CC-11",
+        "CC-13",
+        "CC-14"
+      ]
+    },
+    "validation/linux-revised-ui-self-check.json": {
+      "sha256": "1d4c0591eb5888d9c005c2452169b9d69a51e2f1f4c4076ab2a17e9521d41545",
+      "bytes": 1721,
+      "tickets": [
+        "CC-01",
+        "CC-25",
+        "CC-132"
+      ]
+    },
+    "validation/linux-self-check.json": {
+      "sha256": "1d4c0591eb5888d9c005c2452169b9d69a51e2f1f4c4076ab2a17e9521d41545",
+      "bytes": 1721,
+      "tickets": [
+        "CC-01",
+        "CC-25",
+        "CC-132"
+      ]
+    },
+    "validation/rust-unit-tests.log": {
+      "sha256": "c9eea969a46da911c9cb649f6bae832fd1f8026b6e7313a7d931df334bd0985f",
+      "bytes": 2672,
+      "tickets": [
+        "CC-01",
+        "CC-28",
+        "CC-33",
+        "CC-63",
+        "CC-221"
+      ]
+    },
+    "validation/spec-audit.json": {
+      "sha256": "470ca42fd86d18a388518a9e9c533fa44a405b16be7bc074f21e0a4db47ea4eb",
+      "bytes": 1167,
+      "tickets": [
+        "CC-01",
+        "CC-02",
+        "CC-03"
+      ]
+    }
+  }
+}

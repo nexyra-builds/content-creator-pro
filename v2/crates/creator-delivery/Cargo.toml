@@ -1,0 +1,11 @@
+# CC-213, CC-214, CC-216, CC-217, CC-218, CC-220, CC-221, CC-224, CC-226
+[package]
+name = "creator-delivery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }

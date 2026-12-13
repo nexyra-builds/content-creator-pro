@@ -1,0 +1,22 @@
+# CC-37, CC-38, CC-39, CC-40, CC-41, CC-42, CC-43, CC-44, CC-45
+[package]
+name = "creator-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }
+# CC-38.01–04 · Reuse the project clock, typed render messages and bounded queue.
+creator-core = { path = "../creator-core" }
+creator-ipc = { path = "../creator-ipc" }
+# CC-38.03 · Read native float PCM directly into the aligned pool slot.
+bytemuck = "1"
+# CC-39.02 / CC-38.02. Use the desktop's locked text shaper and CPU rasterizer.
+cosmic-text = { version = "=0.12.1", default-features = false, features = ["std", "swash"] }
+# CC-37.01–05 · Isolate fixture files and verify codec metadata and evidence digests.
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"

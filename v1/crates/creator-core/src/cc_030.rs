@@ -1,0 +1,535 @@
+//! CC-30 · Define a project-owned v2 document
+//! Assignment: planning/tickets/CC-30.md
+//! Prerequisites: CC-04, CC-29
+
+use creator_contracts::{Failure, TaskContext, domain::*};
+
+/// CC-30 · Define a project-owned v2 document
+///
+/// Move editing state from frontend preferences into the serialized Rust model so portable projects carry their intended output.
+///
+/// Two projects can use different layouts, output and audio settings without contaminating each other.
+///
+/// # Implementation checklist
+/// - [ ] `CC-30.01` Version the document and validate references and time maps.
+/// - [ ] `CC-30.02` Persist assets, effects, captions, audio roles, layouts, backgrounds, color and output profiles.
+/// - [ ] `CC-30.03` Store ducking, burn-in, target rate and preferred backend separately from detected devices.
+/// - [ ] `CC-30.04` Preserve automation provenance, locks, model IDs and pinned choices.
+/// - [ ] `CC-30.05` Exclude personal UI scale, shortcuts, credentials and recent-file data.
+///
+/// # Required behavior and failure handling
+/// Alternate two projects with conflicting settings on different hosts. Reopen with a missing GPU and verify the saved intent and local fallback remain distinct. Reject broken references.
+///
+/// # Evidence to close
+/// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
+#[allow(unused_variables)]
+pub fn snapshot_project_v2(
+    ctx: &TaskContext,
+    project: &ProjectSnapshot,
+    settings: &ProjectSettings,
+) -> Result<ProjectSnapshot, Failure> {
+    use std::{
+        collections::{BTreeMap, BTreeSet},
+        sync::atomic::Ordering,
+    };
+    const INVALID: Failure = Failure::Invalid("CC-30");
+    const CANCELLED: Failure = Failure::Cancelled("CC-30");
+    let check = || {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            Err(CANCELLED)
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    if project.project_id.trim().is_empty()
+        || ctx
+            .revision
+            .is_some_and(|revision| revision != project.revision.0)
+    {
+        return Err(INVALID);
+    }
+
+    // CC-30.01. A revision is an edit identity, not a format version.
+    // Validate the referenced source and stream IDs without opening media:
+    // an offline original is still a valid project asset.
+    let clock = |r: Rate| {
+        crate::time::Rate::new(r.numerator.get(), r.denominator.get()).map_err(|_| INVALID)
+    };
+    let span_clock = |span: TimeSpan| {
+        let rate = clock(span.start.rate)?;
+        if rate != clock(span.end_exclusive.rate)? || span.start.ticks >= span.end_exclusive.ticks {
+            return Err(INVALID);
+        }
+        Ok(rate)
+    };
+    let rect = |r: &Rect| Rect {
+        origin: Point {
+            x: r.origin.x,
+            y: r.origin.y,
+        },
+        width: r.width,
+        height: r.height,
+    };
+    let mut assets = BTreeSet::new();
+    let mut tracks = BTreeMap::new();
+    let mut media = Vec::with_capacity(project.media.len());
+    for source in &project.media {
+        check()?;
+        if !assets.insert(source.id.0) {
+            return Err(INVALID);
+        }
+        let mut streams = Vec::with_capacity(source.streams.len());
+        for stream in &source.streams {
+            check()?;
+            if tracks
+                .insert((source.id.0, stream.index), clock(stream.time_base)?)
+                .is_some()
+            {
+                return Err(INVALID);
+            }
+            // Preserve the historical capture role of the recorded stream.
+            // No device probing or local processing choice belongs here.
+            let device = stream.device.as_ref().map(|choice| match choice {
+                DeviceChoice::Display(id) => DeviceChoice::Display(id.clone()),
+                DeviceChoice::Window(id) => DeviceChoice::Window(id.clone()),
+                DeviceChoice::Microphone(id) => DeviceChoice::Microphone(id.clone()),
+                DeviceChoice::SystemAudio(id) => DeviceChoice::SystemAudio(id.clone()),
+                DeviceChoice::Camera(id) => DeviceChoice::Camera(id.clone()),
+            });
+            streams.push(StreamDescriptor {
+                index: stream.index,
+                device,
+                codec: stream.codec.clone(),
+                time_base: stream.time_base,
+                geometry: stream.geometry.as_ref().map(rect),
+            });
+        }
+        media.push(MediaSource {
+            id: source.id,
+            metadata: source.metadata.clone(),
+            sampled_sha256: source.sampled_sha256,
+            original: FileRecord {
+                path: source.original.path.clone(),
+                sha256: source.original.sha256,
+                bytes: source.original.bytes,
+            },
+            streams,
+        });
+    }
+
+    // CC-30.01–02. A snapshot must retain existing occurrence identities.
+    // Re-registering a clip here would detach its map and linked children.
+    let mut instances = BTreeMap::new();
+    let mut clips = Vec::with_capacity(project.clips.len());
+    for clip in &project.clips {
+        check()?;
+        if tracks.get(&(clip.source.0, clip.stream)) != Some(&span_clock(clip.original)?)
+            || instances.insert(clip.id.0, clip).is_some()
+        {
+            return Err(INVALID);
+        }
+        span_clock(clip.sequence)?;
+        clips.push(Occurrence {
+            id: clip.id,
+            source: clip.source,
+            stream: clip.stream,
+            original: clip.original,
+            sequence: clip.sequence,
+        });
+    }
+    let mapped_error = |failure: Failure| match failure {
+        Failure::Cancelled(_) => CANCELLED,
+        Failure::Unavailable(_) => Failure::Unavailable("CC-30"),
+        _ => INVALID,
+    };
+    let mut mapped = BTreeSet::new();
+    let mut maps = Vec::with_capacity(project.maps.len());
+    for map in &project.maps {
+        check()?;
+        if !mapped.insert(map.clip.0) {
+            return Err(INVALID);
+        }
+        let clip = instances.get(&map.clip.0).ok_or(INVALID)?;
+        maps.push(crate::cc_028::compile_time_map(ctx, clip, &map.segments).map_err(mapped_error)?);
+    }
+    let attachments =
+        crate::cc_029::resolve_attachment_graph(ctx, project, &[]).map_err(mapped_error)?;
+
+    // CC-30.02. Validate image references in both the shared composition
+    // and each aspect variant. Keep authored text, layer order and motion.
+    let copy_layers = |layers: &[Overlay]| -> Result<Vec<Overlay>, Failure> {
+        let mut copied = Vec::with_capacity(layers.len());
+        let mut ids = BTreeSet::new();
+        for layer in layers {
+            check()?;
+            if !ids.insert(layer.id.0) || layer.source.is_some_and(|id| !assets.contains(&id.0)) {
+                return Err(INVALID);
+            }
+            span_clock(layer.placement.range)?;
+            let mut motion = Vec::with_capacity(layer.motion.len());
+            for curve in &layer.motion {
+                let mut keys = Vec::with_capacity(curve.keys.len());
+                for (at, sample) in &curve.keys {
+                    check()?;
+                    keys.push((
+                        *at,
+                        MotionSample {
+                            offset: Point {
+                                x: sample.offset.x,
+                                y: sample.offset.y,
+                            },
+                            scale: sample.scale,
+                            opacity: sample.opacity,
+                        },
+                    ));
+                }
+                motion.push(MotionCurve { keys });
+            }
+            copied.push(Overlay {
+                id: layer.id,
+                placement: Region {
+                    range: layer.placement.range,
+                    bounds: rect(&layer.placement.bounds),
+                },
+                layer: layer.layer,
+                text: layer.text.clone(),
+                source: layer.source,
+                motion,
+            });
+        }
+        Ok(copied)
+    };
+    let graphics = copy_layers(&project.graphics)?;
+    let mut layouts = Vec::with_capacity(settings.layouts.len());
+    for layout in &settings.layouts {
+        check()?;
+        let style = &layout.style;
+        let background = match &style.background {
+            Background::None => Background::None,
+            Background::Solid(color) => Background::Solid(*color),
+            Background::Gradient(stops) => Background::Gradient(stops.clone()),
+            Background::Image(id) if assets.contains(&id.0) => Background::Image(*id),
+            Background::Image(_) => return Err(INVALID),
+            Background::Wallpaper(name) => Background::Wallpaper(name.clone()),
+        };
+        layouts.push(LayoutVariant {
+            aspect: layout.aspect,
+            crop: rect(&layout.crop),
+            style: FrameStyle {
+                background,
+                padding: style.padding,
+                radius: style.radius,
+                blur: style.blur,
+                shadow: style.shadow,
+            },
+            layers: copy_layers(&layout.layers)?,
+        });
+    }
+    let mut audio = Vec::with_capacity(project.audio.len());
+    for track in &project.audio {
+        check()?;
+        if !tracks.contains_key(&(track.source.0, track.stream)) {
+            return Err(INVALID);
+        }
+        span_clock(track.scope)?;
+        audio.push(AudioTrack {
+            source: track.source,
+            stream: track.stream,
+            scope: track.scope,
+            role: match &track.role {
+                AudioRole::Voice => AudioRole::Voice,
+                AudioRole::System => AudioRole::System,
+                AudioRole::Music => AudioRole::Music,
+                AudioRole::Effect => AudioRole::Effect,
+                AudioRole::Subrole(name) => AudioRole::Subrole(name.clone()),
+            },
+            gain: GainEnvelope {
+                points: track.gain.points.clone(),
+            },
+            muted: track.muted,
+        });
+    }
+
+    // CC-36.02, .04–05. Keep authored dependencies in the same revision as
+    // their media references. Validate portable logical names independently
+    // of local source paths; never open a dependency during snapshotting.
+    let mut dependency_paths = BTreeSet::new();
+    for dependency in &project.dependencies {
+        check()?;
+        let name = dependency.logical_path.to_str().ok_or(INVALID)?;
+        if name.is_empty()
+            || name.contains(['\\', ':', '\0'])
+            || name.chars().any(char::is_control)
+            || name.split('/').any(|part| {
+                part.is_empty()
+                    || part == "."
+                    || part == ".."
+                    || part.ends_with(['.', ' '])
+                    || part.contains(['<', '>', '"', '|', '?', '*'])
+                    || {
+                        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+                        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                            || (stem.len() == 4
+                                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                                && matches!(stem.as_bytes()[3], b'1'..=b'9'))
+                    }
+            })
+            || !dependency_paths.insert(name.to_lowercase())
+            || dependency.file.path.as_os_str().is_empty()
+            || dependency.credit.work != dependency.file.sha256
+            || dependency
+                .version
+                .as_ref()
+                .is_some_and(|v| v.trim().is_empty() || v.chars().any(char::is_control))
+        {
+            return Err(INVALID);
+        }
+    }
+    // A file cannot also be the parent directory of another dependency.
+    for name in &dependency_paths {
+        let mut parent = name.as_str();
+        while let Some((prefix, _)) = parent.rsplit_once('/') {
+            if dependency_paths.contains(prefix) {
+                return Err(INVALID);
+            }
+            parent = prefix;
+        }
+    }
+    let mut versions = BTreeSet::new();
+    for pin in &project.dependency_versions {
+        check()?;
+        if pin.name.trim().is_empty()
+            || pin.version.trim().is_empty()
+            || pin.name.chars().any(char::is_control)
+            || pin.version.chars().any(char::is_control)
+            || !versions.insert(pin.name.to_lowercase())
+        {
+            return Err(INVALID);
+        }
+    }
+
+    // CC-30.02–05. Validate authored preferences against the stage contract,
+    // independently of the capabilities measured on the machine opening it.
+    let intent = &settings.intent;
+    let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
+    let probability = |p: f32| (0.0..=1.0).contains(&p);
+    if intent.working_color.as_ref().is_some_and(|v| !name(v))
+        || intent
+            .ducking
+            .as_ref()
+            .is_some_and(|d| !d.reduction_db.is_finite() || d.reduction_db < 0.)
+        || intent.caption_style.as_ref().is_some_and(|s| {
+            !name(&s.preset)
+                || !name(&s.font)
+                || !s.size.is_finite()
+                || s.size <= 0.
+                || !s.position.x.is_finite()
+                || !s.position.y.is_finite()
+        })
+    {
+        return Err(INVALID);
+    }
+    if let Some(d) = &intent.delivery {
+        if !name(&d.container)
+            || d.bitrate == Some(0)
+            || d.audio_codec.is_some() != d.audio_rate.is_some()
+            || d.audio_codec.as_ref().is_some_and(|codec| !name(codec))
+            || (d.video.is_none() && d.audio_codec.is_none())
+            || d.video.as_ref().is_some_and(|v| {
+                v.width == 0
+                    || v.height == 0
+                    || !name(&v.codec)
+                    || !name(&v.color_space)
+                    || !name(&v.alpha_mode)
+            })
+        {
+            return Err(INVALID);
+        }
+    }
+    for (i, (stage, backend)) in intent.preferred.iter().enumerate() {
+        use Stage::*;
+        if intent.preferred[..i]
+            .iter()
+            .any(|(prior, _)| prior == stage)
+            || !match backend {
+                Backend::Cpu => true,
+                Backend::Cuda | Backend::Mlx => matches!(stage, Speech | SceneAnalysis),
+                Backend::Nvenc => *stage == Encode,
+                Backend::Nvdec => *stage == Decode,
+                Backend::Metal => matches!(stage, Draw | Compose | Speech),
+                Backend::VideoToolbox => matches!(stage, Encode | Decode),
+                Backend::Graphics(api) => name(api) && matches!(stage, Draw | Compose),
+            }
+        {
+            return Err(INVALID);
+        }
+    }
+    // Word identifiers are stable even when a user replaces the cue text.
+    // Untimed transcript words and manually authored cues are both valid.
+    let mut words = std::collections::HashSet::with_capacity(intent.words.len());
+    for w in &intent.words {
+        check()?;
+        if !words.insert(w.id.0)
+            || !assets.contains(&w.source.0)
+            || w.confidence.is_some_and(|p| !probability(p))
+        {
+            return Err(INVALID);
+        }
+        if let Some(t) = w.timing {
+            span_clock(t)?;
+        }
+    }
+    for track in &intent.captions {
+        if !name(&track.format) || !name(&track.language) {
+            return Err(INVALID);
+        }
+        for cue in &track.cues {
+            check()?;
+            if let Some(t) = cue.scope {
+                span_clock(t)?;
+            }
+            if cue.words.iter().any(|id| !words.contains(&id.0)) {
+                return Err(INVALID);
+            }
+        }
+    }
+    let mut other_targets = BTreeSet::new();
+    if !intent.locked.is_empty() || !intent.effects.is_empty() || !intent.automation.is_empty() {
+        other_targets.extend(graphics.iter().map(|layer| layer.id.0));
+        other_targets.extend(
+            attachments
+                .iter()
+                .filter(|l| l.policy.mix_lane.is_some())
+                .map(|l| l.child.0),
+        );
+    }
+    let target = |id: ClipId| instances.contains_key(&id.0) || other_targets.contains(&id.0);
+    let mut locks = BTreeSet::new();
+    for &id in &intent.locked {
+        check()?;
+        if !target(id) || !locks.insert(id.0) {
+            return Err(INVALID);
+        }
+    }
+    for effect in &intent.effects {
+        check()?;
+        if !target(effect.target)
+            || !name(&effect.effect)
+            || !name(&effect.version)
+            || effect
+                .parameters
+                .iter()
+                .any(|(key, value)| !name(key) || !value.is_finite())
+        {
+            return Err(INVALID);
+        }
+    }
+    for a in &intent.automation {
+        check()?;
+        if !target(a.target)
+            || !name(&a.operation)
+            || a.choice.trim().is_empty()
+            || a.model_id.is_some() != a.model_version.is_some()
+            || a.model_id.as_ref().is_some_and(|v| !name(v))
+            || a.model_version.as_ref().is_some_and(|v| !name(v))
+        {
+            return Err(INVALID);
+        }
+    }
+
+    // CC-185.04–05. Calibration points live on source clocks. A retime
+    // changes sequence positions only. Validate the map against original
+    // camera gaps, including reversed playback and stationary holds.
+    if !intent.angles.is_empty() {
+        let by_clip: BTreeMap<_, _> = maps.iter().map(|map| (map.clip.0, &map.segments)).collect();
+        let before = |a: Timestamp, b: Timestamp| {
+            i128::from(a.ticks)
+                * i128::from(a.rate.denominator.get())
+                * i128::from(b.rate.numerator.get())
+                < i128::from(b.ticks)
+                    * i128::from(b.rate.denominator.get())
+                    * i128::from(a.rate.numerator.get())
+        };
+        let mut seen = BTreeSet::new();
+        for a in &intent.angles {
+            check()?;
+            let clip = instances.get(&a.clip.0).ok_or(INVALID)?;
+            if !seen.insert(a.clip.0)
+                || clip.source != a.camera
+                || !tracks.contains_key(&(a.master.0, a.master_stream))
+                || !probability(a.confidence)
+                || a.drift_ppb <= -1_000_000_000
+                || (a.method == AngleMethod::Manual && a.points.is_empty())
+                || a.points.iter().any(|p| !probability(p.confidence))
+                || a.points.windows(2).any(|p| {
+                    !before(p[0].camera, p[1].camera) || !before(p[0].reference, p[1].reference)
+                })
+            {
+                return Err(INVALID);
+            }
+            for spans in [&a.dropped, &a.uncertain] {
+                let mut last = None;
+                for &range in spans {
+                    check()?;
+                    span_clock(range)?;
+                    if last.is_some_and(|end| before(range.start, end)) {
+                        return Err(INVALID);
+                    }
+                    last = Some(range.end_exclusive);
+                }
+            }
+            let Some(segments) = by_clip.get(&a.clip.0) else {
+                // An ambiguous take may be retained for manual correction.
+                if a.uncertain.is_empty() || a.confidence != 0. {
+                    return Err(INVALID);
+                }
+                continue;
+            };
+            if !a.uncertain.is_empty() {
+                return Err(INVALID);
+            }
+            if !a.dropped.is_empty() {
+                for segment in *segments {
+                    check()?;
+                    let (lo, hi) = if before(segment.to, segment.from) {
+                        (segment.to, segment.from)
+                    } else {
+                        (segment.from, segment.to)
+                    };
+                    let i = a
+                        .dropped
+                        .partition_point(|gap| !before(lo, gap.end_exclusive));
+                    if a.dropped
+                        .get(i)
+                        .is_some_and(|gap| before(gap.start, hi) || !before(lo, gap.start))
+                    {
+                        return Err(INVALID);
+                    }
+                }
+            }
+        }
+    }
+
+    // CC-30.03–05. Use only the supplied project settings. Never merge
+    // personal preferences, credentials or hardware detection results.
+    check()?;
+    Ok(ProjectSnapshot {
+        project_id: project.project_id.clone(),
+        revision: project.revision,
+        settings: ProjectSettings {
+            intent: settings.intent.clone(),
+            timeline_rate: settings.timeline_rate,
+            audio_rate: settings.audio_rate,
+            layouts,
+        },
+        media,
+        clips,
+        attachments,
+        maps,
+        graphics,
+        audio,
+        dependencies: project.dependencies.clone(),
+        dependency_versions: project.dependency_versions.clone(),
+    })
+}

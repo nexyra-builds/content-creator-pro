@@ -1,0 +1,20 @@
+# CC-31, CC-32, CC-34, CC-35, CC-36
+[package]
+name = "creator-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }
+creator-core = { path = "../creator-core" }
+# CC-35.03. Inspect authorized candidate metadata in the existing isolated worker.
+creator-probe = { path = "../creator-probe" }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "backup"] }
+# CC-30 / CC-32. Decode typed project-owned settings.
+serde = "1"
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"

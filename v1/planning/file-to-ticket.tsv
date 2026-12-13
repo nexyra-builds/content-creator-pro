@@ -1,0 +1,748 @@
+Path	Jira owner(s)	purpose
+.gitignore	CC-01, CC-09	Keep local state and build outputs outside version control
+Cargo.lock	CC-08, CC-09, CC-10	Resolved workspace dependencies
+Cargo.toml	CC-04, CC-08, CC-11, CC-47, CC-49	Cargo package or workspace manifest
+LICENSE	CC-10	Project license
+README.md	CC-02, CC-08	Workspace setup and first run
+TASK_COMPLETION_LIST.md	CC-02, CC-279	Progress, outstanding work and evidence by ticket
+apps/creator-desktop/Cargo.toml	CC-08, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-52, CC-131, CC-133, CC-142	Cargo package or workspace manifest
+apps/creator-desktop/src/accessibility.rs	CC-49, CC-56	Shared Rust implementation
+apps/creator-desktop/src/icons.rs	CC-48, CC-51	Shared Rust implementation
+apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-58	Shared Rust implementation
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-33, CC-34, CC-35, CC-36, CC-40, CC-45, CC-47, CC-48, CC-50, CC-52, CC-53, CC-54, CC-55, CC-58	Native executable entry point
+apps/creator-desktop/src/performance.rs	CC-04, CC-34, CC-44, CC-45, CC-54, CC-61, CC-84, CC-131, CC-132, CC-133, CC-134, CC-135, CC-142	Shared Rust implementation
+apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
+apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-45, CC-50, CC-52, CC-54, CC-84	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-63, CC-78, CC-81, CC-84, CC-119, CC-142	Shared Rust implementation
+apps/creator-desktop/src/ui/performance_page.rs	CC-45, CC-48, CC-49, CC-58, CC-133	Shared Rust implementation
+apps/creator-desktop/src/ui/settings.rs	CC-49, CC-56	Shared Rust implementation
+assets/brand/cc-pro-v7.png	CC-08, CC-11, CC-48	Revision 7 application icon
+assets/brand/cc-pro-v7.svg	CC-08, CC-11, CC-48	Revision 7 application icon
+assets/brand/concept-04/README.md	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/nexyra-content-creator-pro-on-dark.png	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/nexyra-content-creator-pro-on-dark.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/nexyra-content-creator-pro-on-light.png	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/nexyra-content-creator-pro-on-light.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/nexyra-mark.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/original-header-on-dark.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/publisher-04-preview.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/brand/concept-04/type/FONT_NOTICES.txt	CC-10, CC-48	Brand typeface or license notice
+assets/brand/concept-04/type/MONTSERRAT_LICENSE.txt	CC-10, CC-48	Brand typeface or license notice
+assets/brand/concept-04/type/Montserrat-Medium.otf	CC-10, CC-48	Brand typeface or license notice
+assets/brand/concept-04/type/OFL.txt	CC-10, CC-48	Brand typeface or license notice
+assets/brand/concept-04/type/nexyra-sans-medium.woff2	CC-10, CC-48	Brand typeface or license notice
+crates/creator-accelerate/Cargo.toml	CC-132, CC-133, CC-135, CC-142, CC-143, CC-144	Cargo package or workspace manifest
+crates/creator-accelerate/src/cuda.rs	CC-132, CC-135, CC-139, CC-142	Shared Rust implementation
+crates/creator-accelerate/src/lib.rs	CC-132, CC-133, CC-135, CC-139, CC-142, CC-143, CC-144	Crate API and public module declarations
+crates/creator-accelerate/src/linux.rs	CC-132, CC-135	Shared Rust implementation
+crates/creator-accelerate/src/mlx.rs	CC-135, CC-143, CC-144	Shared Rust implementation
+crates/creator-accelerate/src/windows.rs	CC-132, CC-135	Shared Rust implementation
+crates/creator-animation/Cargo.toml	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Cargo package or workspace manifest
+crates/creator-animation/src/cc_146.rs	CC-146	archive_animation_revision() · Persist versioned animation source and complete replay metadata
+crates/creator-animation/src/cc_147.rs	CC-147	open_animation_authoring() · Build animation authoring in the existing Graphics panel
+crates/creator-animation/src/cc_148.rs	CC-148	manage_scene_runtime() · Install and roll back pinned scene runtime packs
+crates/creator-animation/src/cc_149.rs	CC-149	confine_linux_scene() · Confine arbitrary Python execution on Linux
+crates/creator-animation/src/cc_150.rs	CC-150	confine_windows_scene() · Confine authored scenes in a Windows worker
+crates/creator-animation/src/cc_151.rs	CC-151	confine_macos_scene() · Confine authored scenes in a signed macOS helper
+crates/creator-animation/src/cc_152.rs	CC-152	render_pinned_manimgl() · Implement the pinned 3b1b ManimGL adapter
+crates/creator-animation/src/cc_153.rs	CC-153	render_pinned_manim_community() · Qualify the independent Manim Community adapter
+crates/creator-animation/src/cc_155.rs	CC-155	verify_scene_output() · Verify rendered scene artifacts before timeline use
+crates/creator-animation/src/cc_156.rs	CC-156	plan_animation_placement() · Fit generated clips to the requested edit scope
+crates/creator-animation/src/lib.rs	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Crate API and public module declarations
+crates/creator-audio/Cargo.toml	CC-118, CC-119, CC-120, CC-121, CC-122, CC-123	Cargo package or workspace manifest
+crates/creator-audio/src/cc_118.rs	CC-118	enhance_narration() · Clean and level narration with reversible processing
+crates/creator-audio/src/cc_119.rs	CC-119	place_waveform_clip() · Arrange music and effects using editable waveform lanes
+crates/creator-audio/src/cc_120.rs	CC-120	suggest_beats_and_shots() · Build beat and shot suggestions with dialogue protection
+crates/creator-audio/src/cc_121.rs	CC-121	duck_music_to_dialogue() · Fit music to scope and duck only beneath chosen speech
+crates/creator-audio/src/cc_122.rs	CC-122	publish_channel_stems() · Route subroles and export recoverable channel stems
+crates/creator-audio/src/cc_123.rs	CC-123	index_licensed_audio() · Curate licensed sound cues and music moods with credits
+crates/creator-audio/src/lib.rs	CC-118, CC-119, CC-120, CC-121, CC-122, CC-123	Crate API and public module declarations
+crates/creator-automation/Cargo.toml	CC-124, CC-125, CC-126, CC-127, CC-128, CC-129, CC-130, CC-211	Cargo package or workspace manifest
+crates/creator-automation/src/cc_124.rs	CC-124	freeze_recipe_inputs() · Build stable recipe identities and immutable analysis inputs
+crates/creator-automation/src/cc_125.rs	CC-125	commit_automation_pass() · Commit reviewed automation as one reversible transaction
+crates/creator-automation/src/cc_126.rs	CC-126	draft_polished_take() · Orchestrate Polish my recording from narration to focus
+crates/creator-automation/src/cc_127.rs	CC-127	draft_impact_cue() · Add impact to a single event with coordinated sound and motion
+crates/creator-automation/src/cc_128.rs	CC-128	draft_music_bed() · Apply Add music to an explicit selection
+crates/creator-automation/src/cc_129.rs	CC-129	draft_social_short() · Create a reviewable short without altering the original
+crates/creator-automation/src/cc_130.rs	CC-130	deliver_social_variants() · Finish approved layouts for LinkedIn and YouTube
+crates/creator-automation/src/cc_211.rs	CC-211	draft_adaptive_montage() · Create reviewable montages and adaptive music edits
+crates/creator-automation/src/lib.rs	CC-124, CC-125, CC-126, CC-127, CC-128, CC-129, CC-130, CC-211	Crate API and public module declarations
+crates/creator-broker/Cargo.toml	CC-154, CC-157, CC-158, CC-159, CC-160, CC-161, CC-162, CC-163, CC-164, CC-165, CC-166, CC-167, CC-168, CC-169, CC-170, CC-171, CC-172, CC-173, CC-174, CC-175, CC-176, CC-177, CC-178, CC-179, CC-180	Cargo package or workspace manifest
+crates/creator-broker/src/cc_154.rs	CC-154	authorize_animation_call() · Implement the provider-neutral Manim dispatch boundary
+crates/creator-broker/src/cc_157.rs	CC-157	authorize_provider_context() · Implement connection profiles and explicit context sharing
+crates/creator-broker/src/cc_158.rs	CC-158	request_openai_scene_turn() · Connect the OpenAI API to the local animation broker
+crates/creator-broker/src/cc_159.rs	CC-159	request_ollama_scene_turn() · Connect Ollama and an installed Qwen model
+crates/creator-broker/src/cc_160.rs	CC-160	request_vllm_scene_turn() · Connect a self-hosted vLLM endpoint
+crates/creator-broker/src/cc_161.rs	CC-161	resolve_local_mcp_call() · Define the optional local MCP adapter boundary
+crates/creator-broker/src/cc_162.rs	CC-162	manim_get_runtime() · manim_get_runtime — Inspect Manim runtimes
+crates/creator-broker/src/cc_163.rs	CC-163	manim_search_reference() · manim_search_reference — Search or read pinned reference material
+crates/creator-broker/src/cc_164.rs	CC-164	manim_read_selection() · manim_read_selection — Read authorized editor context
+crates/creator-broker/src/cc_165.rs	CC-165	manim_inspect_project() · manim_inspect_project — Inspect an animation project
+crates/creator-broker/src/cc_166.rs	CC-166	manim_read_files() · manim_read_files — Read authorized project files
+crates/creator-broker/src/cc_167.rs	CC-167	manim_create_project() · manim_create_project — Create an authored Manim project
+crates/creator-broker/src/cc_168.rs	CC-168	manim_apply_files() · manim_apply_files — Atomically edit project files
+crates/creator-broker/src/cc_169.rs	CC-169	manim_list_scenes() · manim_list_scenes — Discover scene candidates without execution
+crates/creator-broker/src/cc_170.rs	CC-170	manim_discover_scenes() · manim_discover_scenes — Discover dynamic scenes in an isolated worker
+crates/creator-broker/src/cc_171.rs	CC-171	manim_validate_scene() · manim_validate_scene — Validate syntax or run isolated validation
+crates/creator-broker/src/cc_172.rs	CC-172	manim_render() · manim_render — Render a scene with an explicit delivery contract
+crates/creator-broker/src/cc_173.rs	CC-173	manim_job_status() · manim_job_status — Read validation/render job status
+crates/creator-broker/src/cc_174.rs	CC-174	manim_cancel_job() · manim_cancel_job — Cancel an isolated job
+crates/creator-broker/src/cc_175.rs	CC-175	manim_preview_frames() · manim_preview_frames — Return actual rendered preview frames
+crates/creator-broker/src/cc_176.rs	CC-176	manim_propose_dependencies() · manim_propose_dependencies — Propose app-managed dependency changes
+crates/creator-broker/src/cc_177.rs	CC-177	manim_expose_controls() · manim_expose_controls — Expose optional editable scene parameters
+crates/creator-broker/src/cc_178.rs	CC-178	manim_insert_timeline() · manim_insert_timeline — Insert a verified animation into the timeline
+crates/creator-broker/src/cc_179.rs	CC-179	manim_update_timeline() · manim_update_timeline — Update an existing animation clip
+crates/creator-broker/src/cc_180.rs	CC-180	manim_restore_revision() · manim_restore_revision — Restore project source as a new revision
+crates/creator-broker/src/lib.rs	CC-154, CC-157, CC-158, CC-159, CC-160, CC-161, CC-162, CC-163, CC-164, CC-165, CC-166, CC-167, CC-168, CC-169, CC-170, CC-171, CC-172, CC-173, CC-174, CC-175, CC-176, CC-177, CC-178, CC-179, CC-180	Crate API and public module declarations
+crates/creator-capture/Cargo.toml	CC-63, CC-64, CC-65, CC-66, CC-67, CC-68, CC-69, CC-70, CC-71, CC-72, CC-73, CC-74, CC-75, CC-76, CC-77, CC-78, CC-79	Cargo package or workspace manifest
+crates/creator-capture/src/cc_063.rs	CC-63	transition_recorder() · Create the native recorder state machine
+crates/creator-capture/src/cc_064.rs	CC-64	preflight_capture() · Preflight the selected sources and recording destination
+crates/creator-capture/src/cc_065.rs	CC-65	persist_take_packet() · Persist independent stream packets and geometry events
+crates/creator-capture/src/cc_066.rs	CC-66	align_capture_clocks() · Synchronize device clocks through pauses and reconnects
+crates/creator-capture/src/cc_067.rs	CC-67	open_wayland_portal_stream() · Implement native Wayland portal and PipeWire video
+crates/creator-capture/src/cc_068.rs	CC-68	open_x11_drawable() · Implement X11 screen and window recording
+crates/creator-capture/src/cc_069.rs	CC-69	open_linux_av_sources() · Capture Linux microphone, monitor audio and optional camera independently
+crates/creator-capture/src/cc_070.rs	CC-70	open_windows_graphics_capture() · Capture desktop windows through Windows.Graphics.Capture
+crates/creator-capture/src/cc_071.rs	CC-71	open_wasapi_and_camera() · Separate WASAPI recording and Media Foundation camera sources
+crates/creator-capture/src/cc_072.rs	CC-72	open_screen_capture_kit() · Implement ScreenCaptureKit content filters and system sound
+crates/creator-capture/src/cc_073.rs	CC-73	open_avfoundation_devices() · Synchronize AVFoundation camera and microphone samples
+crates/creator-capture/src/cc_074.rs	CC-74	collect_pointer_samples() · Record consent-scoped pointer metadata and fallback capabilities
+crates/creator-capture/src/cc_075.rs	CC-75	apply_recording_control() · Implement countdown, pause and compact recording controls
+crates/creator-capture/src/cc_076.rs	CC-76	schedule_local_capture() · Run local scheduled and overnight recordings with explicit consent
+crates/creator-capture/src/cc_077.rs	CC-77	recover_take_fragments() · Journal independently recoverable recording fragments
+crates/creator-capture/src/cc_078.rs	CC-78	compose_live_camera_preview() · Record live picture-in-picture while retaining independent originals
+crates/creator-capture/src/cc_079.rs	CC-79	prepare_private_presenter_notes() · Keep presenter notes and capture warnings out of the take
+crates/creator-capture/src/lib.rs	CC-63, CC-64, CC-65, CC-66, CC-67, CC-68, CC-69, CC-70, CC-71, CC-72, CC-73, CC-74, CC-75, CC-76, CC-77, CC-78, CC-79	Crate API and public module declarations
+crates/creator-compute/Cargo.toml	CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145	Cargo package or workspace manifest
+crates/creator-compute/src/cc_131.rs	CC-131	plan_cpu_only_route() · Guarantee a complete forced CPU path
+crates/creator-compute/src/cc_132.rs	CC-132	probe_stage_profile() · Replace one-frame checks with per-profile probes
+crates/creator-compute/src/cc_133.rs	CC-133	choose_stage_routes() · Route each processing stage independently
+crates/creator-compute/src/cc_134.rs	CC-134	reserve_realtime_capacity() · Protect live capture and playback from accelerator contention
+crates/creator-compute/src/cc_135.rs	CC-135	resume_failed_stage() · Recover a failed accelerator without damaging output
+crates/creator-compute/src/cc_136.rs	CC-136	probe_nvdec_transfer() · Qualify NVDEC and hardware frame transfers
+crates/creator-compute/src/cc_137.rs	CC-137	probe_nvenc_profile() · Qualify NVENC independently at 1080p60 and 4K60
+crates/creator-compute/src/cc_138.rs	CC-138	probe_graphics_stages() · Qualify accelerated drawing and composition separately
+crates/creator-compute/src/cc_139.rs	CC-139	probe_cuda_analysis() · Probe CUDA speech and analysis on Linux and Windows
+crates/creator-compute/src/cc_140.rs	CC-140	inspect_videotoolbox_sessions() · Verify VideoToolbox hardware decode and encode
+crates/creator-compute/src/cc_141.rs	CC-141	transcribe_metal_speech() · Integrate local Metal transcription independently of MLX
+crates/creator-compute/src/cc_142.rs	CC-142	score_cpu_shot_changes() · Create the Rust reference detector for shot suggestions
+crates/creator-compute/src/cc_143.rs	CC-143	activate_mlx_worker() · Isolate an optional signed arm64 MLX worker
+crates/creator-compute/src/cc_144.rs	CC-144	score_mlx_shot_changes() · Compute MLX scene scores and compare them to Rust
+crates/creator-compute/src/cc_145.rs	CC-145	transcribe_mlx_speech() · Offer offline MLX Whisper using verified local models
+crates/creator-compute/src/lib.rs	CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145	Crate API and public module declarations
+crates/creator-contracts/Cargo.toml	CC-04, CC-30, CC-185	Cargo package or workspace manifest
+crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-85, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
+crates/creator-contracts/src/lib.rs	CC-02, CC-04, CC-29, CC-54	Crate API and public module declarations
+crates/creator-core/Cargo.toml	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Cargo package or workspace manifest
+crates/creator-core/src/cc_026.rs	CC-26	rescale_media_ticks() · Represent source, sequence and sample clocks exactly
+crates/creator-core/src/cc_027.rs	CC-27	register_media_occurrence() · Identify media separately from timeline occurrences
+crates/creator-core/src/cc_028.rs	CC-28	compile_time_map() · Map source events through constant and variable retiming
+crates/creator-core/src/cc_029.rs	CC-29	resolve_attachment_graph() · Connect timeline elements and nested scenes to their anchors
+crates/creator-core/src/cc_030.rs	CC-30	snapshot_project_v2() · Define a project-owned v2 document
+crates/creator-core/src/cc_033.rs	CC-33	commit_reversible_edit() · Commit edits through one reversible Rust command path
+crates/creator-core/src/lib.rs	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Crate API and public module declarations
+crates/creator-core/src/time.rs	CC-26, CC-27, CC-28	Shared Rust implementation
+crates/creator-delivery/Cargo.toml	CC-213, CC-214, CC-216, CC-217, CC-218, CC-220, CC-221, CC-224, CC-226	Cargo package or workspace manifest
+crates/creator-delivery/src/cc_213.rs	CC-213	estimate_delivery_variants() · Create editable destination variants with honest estimates
+crates/creator-delivery/src/cc_214.rs	CC-214	encode_cpu_mp4() · Implement CPU-first H.264 and AAC MP4 profiles
+crates/creator-delivery/src/cc_216.rs	CC-216	review_mov_webm_profiles() · Qualify MOV and WebM container combinations
+crates/creator-delivery/src/cc_217.rs	CC-217	render_gif_or_audio() · Deliver animated GIF and standalone MP3 and WAV
+crates/creator-delivery/src/cc_218.rs	CC-218	package_delivery_sidecars() · Package caption, transcript, chapter and credit sidecars
+crates/creator-delivery/src/cc_220.rs	CC-220	render_master_outputs() · Render declared masters, frame sequences, stills and audio stems
+crates/creator-delivery/src/cc_221.rs	CC-221	publish_verified_output() · Validate and atomically publish each destination
+crates/creator-delivery/src/cc_224.rs	CC-224	resume_delivery_batch() · Persist and recover multi-output batches
+crates/creator-delivery/src/cc_226.rs	CC-226	authorize_render_node() · Restrict optional rendering to trusted workers
+crates/creator-delivery/src/lib.rs	CC-213, CC-214, CC-216, CC-217, CC-218, CC-220, CC-221, CC-224, CC-226	Crate API and public module declarations
+crates/creator-graphics/Cargo.toml	CC-90, CC-91, CC-92, CC-93, CC-94, CC-95, CC-96, CC-97, CC-98, CC-99, CC-100, CC-101, CC-102, CC-103, CC-104, CC-105	Cargo package or workspace manifest
+crates/creator-graphics/src/cc_090.rs	CC-90	reconstruct_pointer_path() · Reconstruct editable pointer movement in source space
+crates/creator-graphics/src/cc_091.rs	CC-91	pulse_pointer_hotspot() · Pulse the actual arrow around its pointing hotspot
+crates/creator-graphics/src/cc_092.rs	CC-92	focus_selected_region() · Build Focus here for a selected sidebar
+crates/creator-graphics/src/cc_093.rs	CC-93	plan_live_pan() · Add live Ken Burns pan and pointer-follow modes
+crates/creator-graphics/src/cc_094.rs	CC-94	suggest_camera_path() · Suggest useful zooms and resolve a single camera path
+crates/creator-graphics/src/cc_095.rs	CC-95	transform_canvas_overlay() · Enable direct drag, selection and resize for all overlays
+crates/creator-graphics/src/cc_096.rs	CC-96	reanchor_overlay() · Edit placement, layer order and attachment space
+crates/creator-graphics/src/cc_097.rs	CC-97	animate_overlay_phases() · Provide independent Enter, During and Exit animation
+crates/creator-graphics/src/cc_098.rs	CC-98	fit_animation_handles() · Fit animation handles to the visible interval
+crates/creator-graphics/src/cc_099.rs	CC-99	instantiate_graphic_group() · Ship editable broadcast groups and callout templates
+crates/creator-graphics/src/cc_100.rs	CC-100	plan_cards_and_chapters() · Create title cards, endings and exportable chapters
+crates/creator-graphics/src/cc_101.rs	CC-101	style_background_frame() · Support every background and frame control
+crates/creator-graphics/src/cc_102.rs	CC-102	derive_aspect_variant() · Preserve independent aspect-ratio variants
+crates/creator-graphics/src/cc_103.rs	CC-103	reposition_recorded_camera() · Edit the independent live webcam layout after recording
+crates/creator-graphics/src/cc_104.rs	CC-104	add_video_insets() · Layer multiple imported video insets with explicit sound
+crates/creator-graphics/src/cc_105.rs	CC-105	resolve_overlay_collisions() · Resolve conflicts among focus, captions, graphics and PiP
+crates/creator-graphics/src/lib.rs	CC-90, CC-91, CC-92, CC-93, CC-94, CC-95, CC-96, CC-97, CC-98, CC-99, CC-100, CC-101, CC-102, CC-103, CC-104, CC-105	Crate API and public module declarations
+crates/creator-interchange/Cargo.toml	CC-201, CC-202	Cargo package or workspace manifest
+crates/creator-interchange/src/cc_201.rs	CC-201	exchange_fcpxml_1_15() · Implement a documented FCPXML 1.15 exchange adapter
+crates/creator-interchange/src/cc_202.rs	CC-202	exchange_opentimelineio() · Implement and validate OpenTimelineIO exchange
+crates/creator-interchange/src/lib.rs	CC-201, CC-202	Crate API and public module declarations
+crates/creator-ipc/Cargo.toml	CC-04, CC-08, CC-38, CC-63	Cargo package or workspace manifest
+crates/creator-ipc/src/capture.rs	CC-63	Shared Rust implementation
+crates/creator-ipc/src/lib.rs	CC-04, CC-08, CC-34, CC-38, CC-63, CC-131, CC-135, CC-143	Crate API and public module declarations
+crates/creator-ipc/src/queue.rs	CC-04, CC-38	Shared Rust implementation
+crates/creator-ipc/src/render.rs	CC-38, CC-39, CC-41	Shared Rust implementation
+crates/creator-media/Cargo.toml	CC-37, CC-38, CC-39, CC-40, CC-41, CC-42, CC-43, CC-44, CC-45	Cargo package or workspace manifest
+crates/creator-media/src/cc_037.rs	CC-37	review_cpu_compositor() · Qualify one CPU-capable composition engine
+crates/creator-media/src/cc_038.rs	CC-38	request_render_buffers() · Define the typed Rust render-worker boundary
+crates/creator-media/src/cc_039.rs	CC-39	compile_shared_scene() · Compile an immutable scene plan for preview and export
+crates/creator-media/src/cc_040.rs	CC-40	advance_transport() · Synchronize transport, bounded playback and scrubbing
+crates/creator-media/src/cc_041.rs	CC-41	compile_audio_mix() · Build one role-aware mixer and stem contract
+crates/creator-media/src/cc_042.rs	CC-42	review_preview_export_parity() · Compare preview and export before and after encoding
+crates/creator-media/src/cc_043.rs	CC-43	build_indexed_proxy() · Generate time-indexed proxies and optimized media
+crates/creator-media/src/cc_044.rs	CC-44	query_visible_timeline_tiles() · Virtualize visible lanes, thumbnails and waveform tiles
+crates/creator-media/src/cc_045.rs	CC-45	allocate_worker_resources() · Budget workers, frame pools and cache bytes without quotas
+crates/creator-media/src/lib.rs	CC-37, CC-38, CC-39, CC-40, CC-41, CC-42, CC-43, CC-44, CC-45	Crate API and public module declarations
+crates/creator-platform/Cargo.toml	CC-04, CC-06, CC-07, CC-08, CC-32	Cargo package or workspace manifest
+crates/creator-platform/src/cc_004.rs	CC-04	supervise_worker() · Define typed Rust commands and supervision across workers
+crates/creator-platform/src/cc_006.rs	CC-06	evaluate_local_access() · Enforce free local operation without artificial quotas
+crates/creator-platform/src/cc_007.rs	CC-07	isolate_delivery_layers() · Keep publisher branding out of every export
+crates/creator-platform/src/cc_008.rs	CC-08	launch_native_session() · Create native desktop and worker entry points
+crates/creator-platform/src/lib.rs	CC-04, CC-06, CC-07, CC-08	Crate API and public module declarations
+crates/creator-probe/Cargo.toml	CC-04, CC-08, CC-84	Cargo package or workspace manifest
+crates/creator-probe/src/lib.rs	CC-04, CC-08, CC-84	Crate API and public module declarations
+crates/creator-quality/Cargo.toml	CC-01, CC-02, CC-03, CC-05, CC-25, CC-46, CC-60, CC-80, CC-181, CC-192, CC-209, CC-210, CC-212, CC-215, CC-219, CC-222, CC-223, CC-225, CC-228, CC-229, CC-230, CC-231, CC-232, CC-233, CC-235, CC-236, CC-237, CC-238, CC-239, CC-240, CC-241, CC-242, CC-243, CC-244, CC-245, CC-246, CC-247, CC-248, CC-249, CC-250, CC-251, CC-252, CC-253, CC-254, CC-255, CC-256, CC-257, CC-258, CC-259, CC-260, CC-261, CC-262, CC-263, CC-264, CC-265, CC-266, CC-267, CC-268, CC-269, CC-270, CC-271, CC-272, CC-273, CC-274, CC-275, CC-276, CC-277, CC-278, CC-279	Cargo package or workspace manifest
+crates/creator-quality/src/cc_001.rs	CC-01	review_baseline_snapshot() · Freeze and reproduce the 0.1.0 development baseline
+crates/creator-quality/src/cc_002.rs	CC-02	reconcile_requirement_owners() · Bind release decisions to the requirements register
+crates/creator-quality/src/cc_003.rs	CC-03	review_guide_usability() · Keep the engineering acceptance guide usable and auditable
+crates/creator-quality/src/cc_005.rs	CC-05	review_timing_fixtures() · Reproduce the HD and UHD timing fixtures
+crates/creator-quality/src/cc_025.rs	CC-25	review_first_installations() · Install the first native shell on all targets
+crates/creator-quality/src/cc_046.rs	CC-46	review_long_project_recovery() · Measure long-project behavior and offline cache recovery
+crates/creator-quality/src/cc_060.rs	CC-60	review_visual_baselines() · Create deterministic upright visual regression checks
+crates/creator-quality/src/cc_080.rs	CC-80	review_device_drift() · Run real-device capture, drift and recovery acceptance
+crates/creator-quality/src/cc_181.rs	CC-181	review_generation_loop() · Close the draft, repair and verified insertion loop
+crates/creator-quality/src/cc_192.rs	CC-192	review_first_time_demo_edits() · Validate the editable narrated-demo recipe with first-time creators
+crates/creator-quality/src/cc_209.rs	CC-209	review_creator_studies() · Verify professional coverage and beginner completion with real users
+crates/creator-quality/src/cc_210.rs	CC-210	review_live_angles_and_strokes() · Qualify desktop live-angle capture and timed drawing
+crates/creator-quality/src/cc_212.rs	CC-212	review_animation_replacement() · Generate, repair and replace an editable animation
+crates/creator-quality/src/cc_215.rs	CC-215	review_nine_second_edit() · Automate the nine-second edit acceptance scenario
+crates/creator-quality/src/cc_219.rs	CC-219	reconcile_edited_text() · Reconcile edited transcripts and subtitles after retiming
+crates/creator-quality/src/cc_222.rs	CC-222	review_narrated_polish() · Polish, review, undo and export a narrated take
+crates/creator-quality/src/cc_223.rs	CC-223	review_headline_and_snap() · Combine a moving headline and snap on a selected slice
+crates/creator-quality/src/cc_225.rs	CC-225	review_uhd_batch_recovery() · Recover a long 4K project and finish a multi-output batch
+crates/creator-quality/src/cc_228.rs	CC-228	review_offline_installations() · Run the installed offline creator acceptance suite
+crates/creator-quality/src/cc_229.rs	CC-229	review_window_demo_workflow() · Install, record, edit and finish a window demo
+crates/creator-quality/src/cc_230.rs	CC-230	review_linux_package_lifecycle() · Certify DEB, RPM and AppImage on real Linux desktops
+crates/creator-quality/src/cc_231.rs	CC-231	review_windows_package_lifecycle() · Certify EXE and MSI on clean Windows x64
+crates/creator-quality/src/cc_232.rs	CC-232	review_apple_silicon_installers() · Certify DMG and PKG on M1 and newer Macs
+crates/creator-quality/src/cc_233.rs	CC-233	review_intel_mac_installers() · Certify Intel DMG and PKG without MLX
+crates/creator-quality/src/cc_235.rs	CC-235	review_native_motion_evidence() · Verify PROD-01 — Native Rust interface, gel/water motion and measured responsiveness
+crates/creator-quality/src/cc_236.rs	CC-236	review_compositor_evidence() · Verify PROD-02 — Common preview/export rendering and audio behavior
+crates/creator-quality/src/cc_237.rs	CC-237	review_cache_evidence() · Verify PROD-03 — Proxies, virtualized timelines, bounded caches and incremental media analysis
+crates/creator-quality/src/cc_238.rs	CC-238	review_storage_evidence() · Verify PROD-04 — Disk-backed history, durable jobs, relinking and portable projects
+crates/creator-quality/src/cc_239.rs	CC-239	review_accessible_editing() · Verify PROD-05 — Complete keyboard editing, accessibility, localization and workspace control
+crates/creator-quality/src/cc_240.rs	CC-240	review_installer_matrix() · Verify PROD-06 — Windows/macOS/AppImage releases and clean-machine acceptance
+crates/creator-quality/src/cc_241.rs	CC-241	review_edit_integrity() · Verify PROD-07 — Project-owned settings, canonical timing and edit consistency
+crates/creator-quality/src/cc_242.rs	CC-242	review_capture_platforms() · Verify PROD-08 — Native whole-screen/window capture on all three platforms
+crates/creator-quality/src/cc_243.rs	CC-243	review_device_sync() · Verify PROD-09 — Device preflight, independent audio and synchronized source acquisition
+crates/creator-quality/src/cc_244.rs	CC-244	review_recorder_controls() · Verify PROD-10 — Countdown, pause/resume, take controls and recording shortcuts
+crates/creator-quality/src/cc_245.rs	CC-245	review_overnight_recovery() · Verify PROD-11 — Scheduled, overnight and interruption-recoverable recording
+crates/creator-quality/src/cc_246.rs	CC-246	review_optional_camera_inset() · Verify PROD-12 — Optional live webcam PiP with independent editing
+crates/creator-quality/src/cc_247.rs	CC-247	review_pointer_effects() · Verify PROD-13 — Pointer telemetry, editable cursor and pulse/ripple effects
+crates/creator-quality/src/cc_248.rs	CC-248	review_manual_framing() · Verify PROD-14 — Manual focus, sidebar zoom and live-video Ken Burns/pan
+crates/creator-quality/src/cc_249.rs	CC-249	review_suggested_zooms() · Verify PROD-15 — Automatic zoom suggestions and pointer-follow framing
+crates/creator-quality/src/cc_250.rs	CC-250	review_offline_asr() · Verify PROD-16 — Offline speech recognition and model lifecycle
+crates/creator-quality/src/cc_251.rs	CC-251	review_caption_delivery() · Verify PROD-17 — Editable captions, eight styles and subtitle delivery
+crates/creator-quality/src/cc_252.rs	CC-252	review_transcript_delivery() · Verify PROD-18 — Transcript export and editing the video through its transcript
+crates/creator-quality/src/cc_253.rs	CC-253	review_disfluency_removal() · Verify PROD-19 — Automatic pause and filler-sound removal
+crates/creator-quality/src/cc_254.rs	CC-254	review_voice_restoration() · Verify PROD-20 — Voice denoise, hum removal, clarity and level matching
+crates/creator-quality/src/cc_255.rs	CC-255	review_precision_editing() · Verify PROD-21 — Drag-based and precision timeline editing
+crates/creator-quality/src/cc_256.rs	CC-256	review_splice_and_import() · Verify PROD-22 — Importing, splicing and layering videos, images and graphics
+crates/creator-quality/src/cc_257.rs	CC-257	review_nested_edits() · Verify PROD-23 — Connected elements, grouped demo steps and nested scenes
+crates/creator-quality/src/cc_258.rs	CC-258	review_speed_and_transitions() · Verify PROD-24 — Advanced speed changes, holds, reverse and transitions
+crates/creator-quality/src/cc_259.rs	CC-259	review_graphics_and_cards() · Verify PROD-25 — Broadcast graphics, annotations, title cards and chapters
+crates/creator-quality/src/cc_260.rs	CC-260	review_placement_and_motion() · Verify PROD-26 — Direct placement and combined Enter/During/Exit animation
+crates/creator-quality/src/cc_261.rs	CC-261	review_background_variants() · Verify PROD-27 — Backgrounds, frames, crop and multi-aspect layouts
+crates/creator-quality/src/cc_262.rs	CC-262	review_audio_automation() · Verify PROD-28 — Audio timeline editing, music fit, fades, ducking and stems
+crates/creator-quality/src/cc_263.rs	CC-263	review_sound_licenses() · Verify PROD-29 — Licensed sound/music catalog, attention cues and beat/shot analysis
+crates/creator-quality/src/cc_264.rs	CC-264	review_scoped_automation() · Verify PROD-30 — One-click polish and range-scoped automation
+crates/creator-quality/src/cc_265.rs	CC-265	review_manim_runtimes() · Verify PROD-31 — Full Manim authoring and managed rendering runtimes
+crates/creator-quality/src/cc_266.rs	CC-266	review_provider_connections() · Verify PROD-32 — OpenAI API, Ollama/Qwen and vLLM connections
+crates/creator-quality/src/cc_267.rs	CC-267	review_scene_broker() · Verify PROD-33 — Manim tools, generation/repair loop and safe timeline insertion
+crates/creator-quality/src/cc_268.rs	CC-268	review_accelerator_matrix() · Verify PROD-34 — Complete CPU operation and optional NVIDIA/Apple/MLX acceleration
+crates/creator-quality/src/cc_269.rs	CC-269	review_media_organization() · Verify PROD-35 — Media organization, alternative takes and content search
+crates/creator-quality/src/cc_270.rs	CC-270	review_multicam_sync() · Verify PROD-36 — Multicam synchronization and angle switching
+crates/creator-quality/src/cc_271.rs	CC-271	review_color_delivery() · Verify PROD-37 — Color correction, matching and end-to-end HDR
+crates/creator-quality/src/cc_272.rs	CC-272	review_protected_regions() · Verify PROD-38 — Privacy masks, keying, background removal and object tracking
+crates/creator-quality/src/cc_273.rs	CC-273	review_motion_correction() · Verify PROD-39 — Stabilization, rolling-shutter repair and motion blur
+crates/creator-quality/src/cc_274.rs	CC-274	review_specialist_formats() · Verify PROD-40 — Professional camera/RAW, depth/Cinematic, 360 and spatial media
+crates/creator-quality/src/cc_275.rs	CC-275	review_motion_extensions() · Verify PROD-41 — Advanced motion authoring, effect extensions and ecosystem equivalents
+crates/creator-quality/src/cc_276.rs	CC-276	review_uhd_and_hd_outputs() · Verify PROD-42 — Qualified 1080p/4K60 exports and destination-specific finishing
+crates/creator-quality/src/cc_277.rs	CC-277	review_interchange_losses() · Verify PROD-43 — FCPXML/OTIO editorial interchange
+crates/creator-quality/src/cc_278.rs	CC-278	review_batch_mastering() · Verify PROD-44 — Batch variants, mastering and durable/distributed delivery
+crates/creator-quality/src/cc_279.rs	CC-279	decide_production_readiness() · Decide readiness against every mapped obligation
+crates/creator-quality/src/lib.rs	CC-01, CC-02, CC-03, CC-05, CC-25, CC-46, CC-60, CC-80, CC-181, CC-192, CC-209, CC-210, CC-212, CC-215, CC-219, CC-222, CC-223, CC-225, CC-228, CC-229, CC-230, CC-231, CC-232, CC-233, CC-235, CC-236, CC-237, CC-238, CC-239, CC-240, CC-241, CC-242, CC-243, CC-244, CC-245, CC-246, CC-247, CC-248, CC-249, CC-250, CC-251, CC-252, CC-253, CC-254, CC-255, CC-256, CC-257, CC-258, CC-259, CC-260, CC-261, CC-262, CC-263, CC-264, CC-265, CC-266, CC-267, CC-268, CC-269, CC-270, CC-271, CC-272, CC-273, CC-274, CC-275, CC-276, CC-277, CC-278, CC-279	Crate API and public module declarations
+crates/creator-release/Cargo.toml	CC-09, CC-10, CC-11, CC-12, CC-13, CC-14, CC-15, CC-16, CC-17, CC-18, CC-19, CC-20, CC-21, CC-22, CC-23, CC-24, CC-227, CC-234	Cargo package or workspace manifest
+crates/creator-release/src/cc_009.rs	CC-09	build_native_target() · Build each supported Rust target on a native runner
+crates/creator-release/src/cc_010.rs	CC-10	audit_distribution_rights() · Audit distributable media runtimes and publish corresponding source
+crates/creator-release/src/cc_011.rs	CC-11	stage_offline_payload() · Stage a self-contained native payload for each target
+crates/creator-release/src/cc_012.rs	CC-12	stage_linux_runtime() · Prepare a relocatable Linux runtime and launcher
+crates/creator-release/src/cc_013.rs	CC-13	build_debian_package() · Produce the Ubuntu and Debian amd64 DEB
+crates/creator-release/src/cc_014.rs	CC-14	build_signed_rpm() · Produce the signed Fedora x86-64 RPM
+crates/creator-release/src/cc_015.rs	CC-15	build_portable_appimage() · Produce the portable x86-64 AppImage
+crates/creator-release/src/cc_016.rs	CC-16	sign_windows_payload() · Sign and verify publisher-owned Windows binaries
+crates/creator-release/src/cc_017.rs	CC-17	build_per_user_setup() · Build a signed per-user NSIS setup EXE
+crates/creator-release/src/cc_018.rs	CC-18	build_managed_msi() · Build a signed managed MSI with repair and rollback
+crates/creator-release/src/cc_019.rs	CC-19	sign_macos_bundle() · Stage and sign native Mac app bundles inside out
+crates/creator-release/src/cc_020.rs	CC-20	build_apple_silicon_dmg() · Build the arm64 drag-install DMG
+crates/creator-release/src/cc_021.rs	CC-21	build_apple_silicon_pkg() · Build the arm64 managed PKG
+crates/creator-release/src/cc_022.rs	CC-22	build_intel_dmg() · Build the Intel drag-install DMG
+crates/creator-release/src/cc_023.rs	CC-23	build_intel_pkg() · Build the Intel managed PKG
+crates/creator-release/src/cc_024.rs	CC-24	notarize_and_staple() · Notarize and staple all four Mac containers
+crates/creator-release/src/cc_227.rs	CC-227	stage_verified_update() · Authenticate updates and recover interrupted upgrades
+crates/creator-release/src/cc_234.rs	CC-234	decide_artifact_promotion() · Block promotion unless every artifact and signed proof passes
+crates/creator-release/src/lib.rs	CC-09, CC-10, CC-11, CC-12, CC-13, CC-14, CC-15, CC-16, CC-17, CC-18, CC-19, CC-20, CC-21, CC-22, CC-23, CC-24, CC-227, CC-234	Crate API and public module declarations
+crates/creator-resources/Cargo.toml	CC-45, CC-131, CC-133, CC-134	Cargo package or workspace manifest
+crates/creator-resources/src/lib.rs	CC-45, CC-131, CC-133, CC-134	Crate API and public module declarations
+crates/creator-resources/src/linux.rs	CC-45, CC-134	Shared Rust implementation
+crates/creator-resources/src/macos.rs	CC-45, CC-134	Shared Rust implementation
+crates/creator-resources/src/preferences.rs	CC-45, CC-61, CC-131, CC-133	Shared Rust implementation
+crates/creator-resources/src/windows.rs	CC-45, CC-134	Shared Rust implementation
+crates/creator-speech/Cargo.toml	CC-106, CC-107, CC-108, CC-109, CC-110, CC-111, CC-112, CC-113, CC-114, CC-115, CC-116, CC-117	Cargo package or workspace manifest
+crates/creator-speech/src/cc_106.rs	CC-106	manage_speech_pack() · Manage verified local speech model packs
+crates/creator-speech/src/cc_107.rs	CC-107	transcribe_cpu_narration() · Transcribe selected narration with whisper.cpp on CPU
+crates/creator-speech/src/cc_108.rs	CC-108	stitch_recognition_chunks() · Align words across chunk boundaries and retain uncertainty
+crates/creator-speech/src/cc_109.rs	CC-109	repair_caption_cue() · Edit caption wording and repair untimed legacy cues
+crates/creator-speech/src/cc_110.rs	CC-110	plan_transcript_edit() · Cut and restore video through transcript selections
+crates/creator-speech/src/cc_111.rs	CC-111	export_transcript() · Export original and finished transcripts without rendering video
+crates/creator-speech/src/cc_112.rs	CC-112	apply_caption_style() · Provide eight editable offline caption styles
+crates/creator-speech/src/cc_113.rs	CC-113	transfer_timed_subtitles() · Import and deliver timed SRT and WebVTT tracks
+crates/creator-speech/src/cc_114.rs	CC-114	review_broadcast_captions() · Qualify iTT and CEA-608 separately by output profile
+crates/creator-speech/src/cc_115.rs	CC-115	detect_acoustic_hesitations() · Detect pauses and acoustic hesitations independently of text
+crates/creator-speech/src/cc_116.rs	CC-116	rank_cleanup_candidates() · Calibrate conservative cleanup for meaning and screen action
+crates/creator-speech/src/cc_117.rs	CC-117	commit_reviewed_speech_cuts() · Preview and commit synchronized cleanup cuts
+crates/creator-speech/src/lib.rs	CC-106, CC-107, CC-108, CC-109, CC-110, CC-111, CC-112, CC-113, CC-114, CC-115, CC-116, CC-117	Crate API and public module declarations
+crates/creator-storage/Cargo.toml	CC-30, CC-31, CC-32, CC-34, CC-35, CC-36	Cargo package or workspace manifest
+crates/creator-storage/src/cc_031.rs	CC-31	migrate_legacy_copy() · Migrate v1 projects without altering the originals
+crates/creator-storage/src/cc_032.rs	CC-32	save_transactional_snapshot() · Create a transactional local project and snapshot store
+crates/creator-storage/src/cc_034.rs	CC-34	recover_expired_jobs() · Persist worker jobs and recover expired leases
+crates/creator-storage/src/cc_035.rs	CC-35	relink_by_digest() · Relink missing originals by verified identity
+crates/creator-storage/src/cc_036.rs	CC-36	consolidate_portable_project() · Create and reopen portable project bundles
+crates/creator-storage/src/lib.rs	CC-31, CC-32, CC-34, CC-35, CC-36	Crate API and public module declarations
+crates/creator-storage/tests/cc_035.rs	CC-35	Shared Rust implementation
+crates/creator-storage/tests/cc_035_history.rs	CC-33, CC-35, CC-36	Shared Rust implementation
+crates/creator-storage/tests/cc_036.rs	CC-32, CC-36	Shared Rust implementation
+crates/creator-streams/Cargo.toml	CC-04, CC-43, CC-44, CC-45, CC-84, CC-131, CC-134, CC-142	Cargo package or workspace manifest
+crates/creator-streams/src/cache.rs	CC-43, CC-44, CC-45	Shared Rust implementation
+crates/creator-streams/src/decoder.rs	CC-04, CC-11, CC-12, CC-43, CC-44, CC-45, CC-84, CC-131, CC-134, CC-142	Shared Rust implementation
+crates/creator-streams/src/lib.rs	CC-04, CC-43, CC-44, CC-45, CC-84, CC-115, CC-119, CC-131, CC-134, CC-142	Crate API and public module declarations
+crates/creator-studio/Cargo.toml	CC-182, CC-183, CC-184, CC-185, CC-186, CC-187, CC-188, CC-189, CC-190, CC-191, CC-193, CC-194, CC-195, CC-196, CC-197, CC-198, CC-199, CC-200, CC-203, CC-204, CC-205, CC-206, CC-207, CC-208	Cargo package or workspace manifest
+crates/creator-studio/src/cc_182.rs	CC-182	group_alternate_takes() · Organize libraries and audition alternate takes
+crates/creator-studio/src/cc_183.rs	CC-183	find_spoken_and_visible_terms() · Find spoken phrases and visible controls offline
+crates/creator-studio/src/cc_184.rs	CC-184	review_spoken_language() · Qualify spoken languages independently of the interface
+crates/creator-studio/src/cc_185.rs	CC-185	synchronize_angles() · Synchronize camera angles using timecode and waveform alignment
+crates/creator-studio/src/cc_186.rs	CC-186	switch_angle_preserving_voice() · Switch camera angles without changing the master voice
+crates/creator-studio/src/cc_187.rs	CC-187	prepare_live_angles() · Add a desktop live multicamera workflow
+crates/creator-studio/src/cc_188.rs	CC-188	match_camera_lighting() · Correct webcam lighting and match selected camera shots
+crates/creator-studio/src/cc_189.rs	CC-189	plan_delivery_color() · Preserve color intent through high-precision HDR and SDR delivery
+crates/creator-studio/src/cc_190.rs	CC-190	inspect_privacy_coverage() · Enforce complete privacy-mask coverage across frames
+crates/creator-studio/src/cc_191.rs	CC-191	hide_sensitive_region() · Protect a selected region with Hide this
+crates/creator-studio/src/cc_193.rs	CC-193	key_presenter_matte() · Isolate presenters and key backgrounds with editable edges
+crates/creator-studio/src/cc_194.rs	CC-194	track_subject_through_occlusion() · Track subjects, masks and attached graphics through occlusion
+crates/creator-studio/src/cc_195.rs	CC-195	stabilize_camera_path() · Stabilize shaky recordings and correct rolling shutter
+crates/creator-studio/src/cc_196.rs	CC-196	interpolate_motion_frames() · Qualify optical-flow retiming and motion-aware blur
+crates/creator-studio/src/cc_197.rs	CC-197	review_camera_decode_profile() · Qualify professional camera profiles and RAW decoding
+crates/creator-studio/src/cc_198.rs	CC-198	plan_cinematic_refocus() · Qualify depth-aware and Cinematic focus controls
+crates/creator-studio/src/cc_199.rs	CC-199	project_spherical_view() · Implement spherical preview, orientation and 360-degree export
+crates/creator-studio/src/cc_200.rs	CC-200	compile_spatial_pair() · Preserve paired-eye spatial video through edits
+crates/creator-studio/src/cc_203.rs	CC-203	reconcile_professional_scope() · Maintain a versioned professional feature comparison
+crates/creator-studio/src/cc_204.rs	CC-204	track_rotoscope_contours() · Add advanced rotoscoping and surface or camera tracking
+crates/creator-studio/src/cc_205.rs	CC-205	author_motion_template() · Author reusable motion templates and ordered adjustment layers
+crates/creator-studio/src/cc_206.rs	CC-206	run_isolated_effect() · Run versioned effect extensions outside the editor
+crates/creator-studio/src/cc_207.rs	CC-207	find_licensed_assets() · Build licensed asset discovery and optional local image tools
+crates/creator-studio/src/cc_208.rs	CC-208	retime_live_strokes() · Capture and retime editable live drawing
+crates/creator-studio/src/lib.rs	CC-182, CC-183, CC-184, CC-185, CC-186, CC-187, CC-188, CC-189, CC-190, CC-191, CC-193, CC-194, CC-195, CC-196, CC-197, CC-198, CC-199, CC-200, CC-203, CC-204, CC-205, CC-206, CC-207, CC-208	Crate API and public module declarations
+crates/creator-timeline/Cargo.toml	CC-81, CC-82, CC-83, CC-84, CC-85, CC-86, CC-87, CC-88, CC-89	Cargo package or workspace manifest
+crates/creator-timeline/src/cc_081.rs	CC-81	resolve_selection_drag() · Unify selection, snapping and drag interpretation
+crates/creator-timeline/src/cc_082.rs	CC-82	plan_magnetic_trim() · Implement precise trims and magnetic assembly
+crates/creator-timeline/src/cc_083.rs	CC-83	plan_precision_trim() · Implement roll, slip, slide and split-audio edits
+crates/creator-timeline/src/cc_084.rs	CC-84	probe_imported_media() · Import video, audio, images and safe graphics
+crates/creator-timeline/src/cc_085.rs	CC-85	plan_media_placement() · Distinguish insert, replacement and picture-over-voice
+crates/creator-timeline/src/cc_086.rs	CC-86	group_connected_clips() · Expose connected groups and nested demo steps
+crates/creator-timeline/src/cc_087.rs	CC-87	retime_with_pitch_preservation() · Add pitch-preserving speed presets and editable waiting segments
+crates/creator-timeline/src/cc_088.rs	CC-88	plan_nonlinear_retime() · Map ramps, freezes, reverse and replay
+crates/creator-timeline/src/cc_089.rs	CC-89	plan_cut_transition() · Make cut transitions and jump-cut smoothing reviewable
+crates/creator-timeline/src/lib.rs	CC-81, CC-82, CC-83, CC-84, CC-85, CC-86, CC-87, CC-88, CC-89	Crate API and public module declarations
+crates/creator-ui/Cargo.toml	CC-40, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-61, CC-62	Cargo package or workspace manifest
+crates/creator-ui/src/cc_047.rs	CC-47	review_native_window_support() · Qualify the native Rust UI on every platform
+crates/creator-ui/src/cc_048.rs	CC-48	resolve_nexyra_theme() · Implement the Nexyra visual tokens and type system
+crates/creator-ui/src/cc_049.rs	CC-49	arrange_workspace() · Build the reference workspace and adaptive layouts
+crates/creator-ui/src/cc_050.rs	CC-50	stage_new_video() · Restore the brand-only viewer and safe New Video flow
+crates/creator-ui/src/cc_051.rs	CC-51	search_asset_browser() · Wire header, rail and searchable two-column assets
+crates/creator-ui/src/cc_052.rs	CC-52	apply_viewer_navigation() · Connect playback transport and inspection-only navigation
+crates/creator-ui/src/cc_053.rs	CC-53	navigate_timeline_inspector() · Implement the timeline chooser and nested inspector
+crates/creator-ui/src/cc_054.rs	CC-54	summarize_background_jobs() · Surface asynchronous jobs and recoverable UI errors
+crates/creator-ui/src/cc_055.rs	CC-55	rebind_editor_command() · Centralize commands and editable keyboard shortcuts
+crates/creator-ui/src/cc_056.rs	CC-56	build_accessible_workspace() · Expose semantic navigation and assistive editing
+crates/creator-ui/src/cc_057.rs	CC-57	resolve_locale_catalog() · Externalize and qualify multilingual UI catalogs
+crates/creator-ui/src/cc_058.rs	CC-58	sample_liquid_motion() · Implement interruptible liquid transitions in Rust
+crates/creator-ui/src/cc_059.rs	CC-59	summarize_ui_latency() · Measure native frame pacing and editing latency
+crates/creator-ui/src/cc_061.rs	CC-61	suggest_next_edit() · Teach first-time users one reversible edit
+crates/creator-ui/src/cc_062.rs	CC-62	search_workspace_commands() · Support searchable commands and workspace layouts
+crates/creator-ui/src/lib.rs	CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-61, CC-62	Crate API and public module declarations
+docs/ACCELERATORS.md	CC-131–CC-135, CC-142–CC-144	Device qualification and fallback
+docs/ARCHITECTURE.md	CC-04, CC-08, CC-38	Architecture and integration boundaries
+docs/BUILD_RECORD.md	CC-01, CC-08, CC-09, CC-13	Observed development builds and limitations
+docs/PERFORMANCE.md	CC-04, CC-44, CC-45, CC-54, CC-61, CC-119, CC-131–CC-135	Resource policy and streaming integration
+docs/STARTUP_STATUS.md	CC-08, CC-48, CC-49, CC-50, CC-58, CC-61	Startup requirements and observed behavior
+docs/measurements/CC-01.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/CC-05.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/CC-37.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/results.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/uhd.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/media/hd.mp4	CC-05, CC-08, CC-84	Original reference media for optional local inspection
+docs/media/uhd.mp4	CC-05, CC-08, CC-84	Original reference media for optional local inspection
+docs/preview/analysis.png	CC-44, CC-49, CC-119, CC-142	Native analysis view and timeline
+docs/preview/content-creator-pro-startup.mp4	CC-08, CC-48, CC-49, CC-50, CC-58	Native software renderer output for design review
+docs/preview/editor.png	CC-08, CC-48, CC-49, CC-50, CC-58	Native software renderer output for design review
+docs/preview/hold.png	CC-08, CC-48, CC-49, CC-50, CC-58	Native software renderer output for design review
+docs/preview/performance.png	CC-45, CC-47, CC-54, CC-58, CC-61, CC-132, CC-133	Native performance settings view
+planning/COVERAGE.md	CC-02	Shared project material for requirements review
+planning/checklist.tsv	CC-02	Checklist-to-function assignments
+planning/content-creator-pro-engineering-plan.md	CC-01, CC-02, CC-03	Original engineering plan
+planning/content-creator-pro-jira-import.csv	CC-02	Source ticket register for Jira import
+planning/entrypoints.tsv	CC-02	Ticket-to-function assignments
+planning/file-to-ticket.tsv	CC-02	Repository file owners generated by creator-plan
+planning/progress.tsv	CC-02, CC-279	Declared progress and supporting evidence
+planning/specifications/AUTOMATION_MATRIX.csv	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/DESIGN_SPEC.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/FEATURE_GAP_AUDIT.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/FEATURE_GAP_MATRIX.csv	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/MANIM_INTEGRATION.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/MANIM_TOOLS.json	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/PRODUCT_SPEC.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/README.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/VALIDATION.md	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/content-creator-pro-production-checklist.csv	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/content-creator-pro-production-gaps.md	CC-02	Specification indexed by the source-to-ticket register
+planning/tickets/CC-01.md	CC-01	Ticket · Freeze and reproduce the 0.1.0 development baseline
+planning/tickets/CC-02.md	CC-02	Ticket · Bind release decisions to the requirements register
+planning/tickets/CC-03.md	CC-03	Ticket · Keep the engineering acceptance guide usable and auditable
+planning/tickets/CC-04.md	CC-04	Ticket · Define typed Rust commands and supervision across workers
+planning/tickets/CC-05.md	CC-05	Ticket · Reproduce the HD and UHD timing fixtures
+planning/tickets/CC-06.md	CC-06	Ticket · Enforce free local operation without artificial quotas
+planning/tickets/CC-07.md	CC-07	Ticket · Keep publisher branding out of every export
+planning/tickets/CC-08.md	CC-08	Ticket · Create native desktop and worker entry points
+planning/tickets/CC-09.md	CC-09	Ticket · Build each supported Rust target on a native runner
+planning/tickets/CC-10.md	CC-10	Ticket · Audit distributable media runtimes and publish corresponding source
+planning/tickets/CC-100.md	CC-100	Ticket · Create title cards, endings and exportable chapters
+planning/tickets/CC-101.md	CC-101	Ticket · Support every background and frame control
+planning/tickets/CC-102.md	CC-102	Ticket · Preserve independent aspect-ratio variants
+planning/tickets/CC-103.md	CC-103	Ticket · Edit the independent live webcam layout after recording
+planning/tickets/CC-104.md	CC-104	Ticket · Layer multiple imported video insets with explicit sound
+planning/tickets/CC-105.md	CC-105	Ticket · Resolve conflicts among focus, captions, graphics and PiP
+planning/tickets/CC-106.md	CC-106	Ticket · Manage verified local speech model packs
+planning/tickets/CC-107.md	CC-107	Ticket · Transcribe selected narration with whisper.cpp on CPU
+planning/tickets/CC-108.md	CC-108	Ticket · Align words across chunk boundaries and retain uncertainty
+planning/tickets/CC-109.md	CC-109	Ticket · Edit caption wording and repair untimed legacy cues
+planning/tickets/CC-11.md	CC-11	Ticket · Stage a self-contained native payload for each target
+planning/tickets/CC-110.md	CC-110	Ticket · Cut and restore video through transcript selections
+planning/tickets/CC-111.md	CC-111	Ticket · Export original and finished transcripts without rendering video
+planning/tickets/CC-112.md	CC-112	Ticket · Provide eight editable offline caption styles
+planning/tickets/CC-113.md	CC-113	Ticket · Import and deliver timed SRT and WebVTT tracks
+planning/tickets/CC-114.md	CC-114	Ticket · Qualify iTT and CEA-608 separately by output profile
+planning/tickets/CC-115.md	CC-115	Ticket · Detect pauses and acoustic hesitations independently of text
+planning/tickets/CC-116.md	CC-116	Ticket · Calibrate conservative cleanup for meaning and screen action
+planning/tickets/CC-117.md	CC-117	Ticket · Preview and commit synchronized cleanup cuts
+planning/tickets/CC-118.md	CC-118	Ticket · Clean and level narration with reversible processing
+planning/tickets/CC-119.md	CC-119	Ticket · Arrange music and effects using editable waveform lanes
+planning/tickets/CC-12.md	CC-12	Ticket · Prepare a relocatable Linux runtime and launcher
+planning/tickets/CC-120.md	CC-120	Ticket · Build beat and shot suggestions with dialogue protection
+planning/tickets/CC-121.md	CC-121	Ticket · Fit music to scope and duck only beneath chosen speech
+planning/tickets/CC-122.md	CC-122	Ticket · Route subroles and export recoverable channel stems
+planning/tickets/CC-123.md	CC-123	Ticket · Curate licensed sound cues and music moods with credits
+planning/tickets/CC-124.md	CC-124	Ticket · Build stable recipe identities and immutable analysis inputs
+planning/tickets/CC-125.md	CC-125	Ticket · Commit reviewed automation as one reversible transaction
+planning/tickets/CC-126.md	CC-126	Ticket · Orchestrate Polish my recording from narration to focus
+planning/tickets/CC-127.md	CC-127	Ticket · Add impact to a single event with coordinated sound and motion
+planning/tickets/CC-128.md	CC-128	Ticket · Apply Add music to an explicit selection
+planning/tickets/CC-129.md	CC-129	Ticket · Create a reviewable short without altering the original
+planning/tickets/CC-13.md	CC-13	Ticket · Produce the Ubuntu and Debian amd64 DEB
+planning/tickets/CC-130.md	CC-130	Ticket · Finish approved layouts for LinkedIn and YouTube
+planning/tickets/CC-131.md	CC-131	Ticket · Guarantee a complete forced CPU path
+planning/tickets/CC-132.md	CC-132	Ticket · Replace one-frame checks with per-profile probes
+planning/tickets/CC-133.md	CC-133	Ticket · Route each processing stage independently
+planning/tickets/CC-134.md	CC-134	Ticket · Protect live capture and playback from accelerator contention
+planning/tickets/CC-135.md	CC-135	Ticket · Recover a failed accelerator without damaging output
+planning/tickets/CC-136.md	CC-136	Ticket · Qualify NVDEC and hardware frame transfers
+planning/tickets/CC-137.md	CC-137	Ticket · Qualify NVENC independently at 1080p60 and 4K60
+planning/tickets/CC-138.md	CC-138	Ticket · Qualify accelerated drawing and composition separately
+planning/tickets/CC-139.md	CC-139	Ticket · Probe CUDA speech and analysis on Linux and Windows
+planning/tickets/CC-14.md	CC-14	Ticket · Produce the signed Fedora x86-64 RPM
+planning/tickets/CC-140.md	CC-140	Ticket · Verify VideoToolbox hardware decode and encode
+planning/tickets/CC-141.md	CC-141	Ticket · Integrate local Metal transcription independently of MLX
+planning/tickets/CC-142.md	CC-142	Ticket · Create the Rust reference detector for shot suggestions
+planning/tickets/CC-143.md	CC-143	Ticket · Isolate an optional signed arm64 MLX worker
+planning/tickets/CC-144.md	CC-144	Ticket · Compute MLX scene scores and compare them to Rust
+planning/tickets/CC-145.md	CC-145	Ticket · Offer offline MLX Whisper using verified local models
+planning/tickets/CC-146.md	CC-146	Ticket · Persist versioned animation source and complete replay metadata
+planning/tickets/CC-147.md	CC-147	Ticket · Build animation authoring in the existing Graphics panel
+planning/tickets/CC-148.md	CC-148	Ticket · Install and roll back pinned scene runtime packs
+planning/tickets/CC-149.md	CC-149	Ticket · Confine arbitrary Python execution on Linux
+planning/tickets/CC-15.md	CC-15	Ticket · Produce the portable x86-64 AppImage
+planning/tickets/CC-150.md	CC-150	Ticket · Confine authored scenes in a Windows worker
+planning/tickets/CC-151.md	CC-151	Ticket · Confine authored scenes in a signed macOS helper
+planning/tickets/CC-152.md	CC-152	Ticket · Implement the pinned 3b1b ManimGL adapter
+planning/tickets/CC-153.md	CC-153	Ticket · Qualify the independent Manim Community adapter
+planning/tickets/CC-154.md	CC-154	Ticket · Implement the provider-neutral Manim dispatch boundary
+planning/tickets/CC-155.md	CC-155	Ticket · Verify rendered scene artifacts before timeline use
+planning/tickets/CC-156.md	CC-156	Ticket · Fit generated clips to the requested edit scope
+planning/tickets/CC-157.md	CC-157	Ticket · Implement connection profiles and explicit context sharing
+planning/tickets/CC-158.md	CC-158	Ticket · Connect the OpenAI API to the local animation broker
+planning/tickets/CC-159.md	CC-159	Ticket · Connect Ollama and an installed Qwen model
+planning/tickets/CC-16.md	CC-16	Ticket · Sign and verify publisher-owned Windows binaries
+planning/tickets/CC-160.md	CC-160	Ticket · Connect a self-hosted vLLM endpoint
+planning/tickets/CC-161.md	CC-161	Ticket · Define the optional local MCP adapter boundary
+planning/tickets/CC-162.md	CC-162	Ticket · manim_get_runtime — Inspect Manim runtimes
+planning/tickets/CC-163.md	CC-163	Ticket · manim_search_reference — Search or read pinned reference material
+planning/tickets/CC-164.md	CC-164	Ticket · manim_read_selection — Read authorized editor context
+planning/tickets/CC-165.md	CC-165	Ticket · manim_inspect_project — Inspect an animation project
+planning/tickets/CC-166.md	CC-166	Ticket · manim_read_files — Read authorized project files
+planning/tickets/CC-167.md	CC-167	Ticket · manim_create_project — Create an authored Manim project
+planning/tickets/CC-168.md	CC-168	Ticket · manim_apply_files — Atomically edit project files
+planning/tickets/CC-169.md	CC-169	Ticket · manim_list_scenes — Discover scene candidates without execution
+planning/tickets/CC-17.md	CC-17	Ticket · Build a signed per-user NSIS setup EXE
+planning/tickets/CC-170.md	CC-170	Ticket · manim_discover_scenes — Discover dynamic scenes in an isolated worker
+planning/tickets/CC-171.md	CC-171	Ticket · manim_validate_scene — Validate syntax or run isolated validation
+planning/tickets/CC-172.md	CC-172	Ticket · manim_render — Render a scene with an explicit delivery contract
+planning/tickets/CC-173.md	CC-173	Ticket · manim_job_status — Read validation/render job status
+planning/tickets/CC-174.md	CC-174	Ticket · manim_cancel_job — Cancel an isolated job
+planning/tickets/CC-175.md	CC-175	Ticket · manim_preview_frames — Return actual rendered preview frames
+planning/tickets/CC-176.md	CC-176	Ticket · manim_propose_dependencies — Propose app-managed dependency changes
+planning/tickets/CC-177.md	CC-177	Ticket · manim_expose_controls — Expose optional editable scene parameters
+planning/tickets/CC-178.md	CC-178	Ticket · manim_insert_timeline — Insert a verified animation into the timeline
+planning/tickets/CC-179.md	CC-179	Ticket · manim_update_timeline — Update an existing animation clip
+planning/tickets/CC-18.md	CC-18	Ticket · Build a signed managed MSI with repair and rollback
+planning/tickets/CC-180.md	CC-180	Ticket · manim_restore_revision — Restore project source as a new revision
+planning/tickets/CC-181.md	CC-181	Ticket · Close the draft, repair and verified insertion loop
+planning/tickets/CC-182.md	CC-182	Ticket · Organize libraries and audition alternate takes
+planning/tickets/CC-183.md	CC-183	Ticket · Find spoken phrases and visible controls offline
+planning/tickets/CC-184.md	CC-184	Ticket · Qualify spoken languages independently of the interface
+planning/tickets/CC-185.md	CC-185	Ticket · Synchronize camera angles using timecode and waveform alignment
+planning/tickets/CC-186.md	CC-186	Ticket · Switch camera angles without changing the master voice
+planning/tickets/CC-187.md	CC-187	Ticket · Add a desktop live multicamera workflow
+planning/tickets/CC-188.md	CC-188	Ticket · Correct webcam lighting and match selected camera shots
+planning/tickets/CC-189.md	CC-189	Ticket · Preserve color intent through high-precision HDR and SDR delivery
+planning/tickets/CC-19.md	CC-19	Ticket · Stage and sign native Mac app bundles inside out
+planning/tickets/CC-190.md	CC-190	Ticket · Enforce complete privacy-mask coverage across frames
+planning/tickets/CC-191.md	CC-191	Ticket · Protect a selected region with Hide this
+planning/tickets/CC-192.md	CC-192	Ticket · Validate the editable narrated-demo recipe with first-time creators
+planning/tickets/CC-193.md	CC-193	Ticket · Isolate presenters and key backgrounds with editable edges
+planning/tickets/CC-194.md	CC-194	Ticket · Track subjects, masks and attached graphics through occlusion
+planning/tickets/CC-195.md	CC-195	Ticket · Stabilize shaky recordings and correct rolling shutter
+planning/tickets/CC-196.md	CC-196	Ticket · Qualify optical-flow retiming and motion-aware blur
+planning/tickets/CC-197.md	CC-197	Ticket · Qualify professional camera profiles and RAW decoding
+planning/tickets/CC-198.md	CC-198	Ticket · Qualify depth-aware and Cinematic focus controls
+planning/tickets/CC-199.md	CC-199	Ticket · Implement spherical preview, orientation and 360-degree export
+planning/tickets/CC-20.md	CC-20	Ticket · Build the arm64 drag-install DMG
+planning/tickets/CC-200.md	CC-200	Ticket · Preserve paired-eye spatial video through edits
+planning/tickets/CC-201.md	CC-201	Ticket · Implement a documented FCPXML 1.15 exchange adapter
+planning/tickets/CC-202.md	CC-202	Ticket · Implement and validate OpenTimelineIO exchange
+planning/tickets/CC-203.md	CC-203	Ticket · Maintain a versioned professional feature comparison
+planning/tickets/CC-204.md	CC-204	Ticket · Add advanced rotoscoping and surface or camera tracking
+planning/tickets/CC-205.md	CC-205	Ticket · Author reusable motion templates and ordered adjustment layers
+planning/tickets/CC-206.md	CC-206	Ticket · Run versioned effect extensions outside the editor
+planning/tickets/CC-207.md	CC-207	Ticket · Build licensed asset discovery and optional local image tools
+planning/tickets/CC-208.md	CC-208	Ticket · Capture and retime editable live drawing
+planning/tickets/CC-209.md	CC-209	Ticket · Verify professional coverage and beginner completion with real users
+planning/tickets/CC-21.md	CC-21	Ticket · Build the arm64 managed PKG
+planning/tickets/CC-210.md	CC-210	Ticket · Qualify desktop live-angle capture and timed drawing
+planning/tickets/CC-211.md	CC-211	Ticket · Create reviewable montages and adaptive music edits
+planning/tickets/CC-212.md	CC-212	Ticket · Generate, repair and replace an editable animation
+planning/tickets/CC-213.md	CC-213	Ticket · Create editable destination variants with honest estimates
+planning/tickets/CC-214.md	CC-214	Ticket · Implement CPU-first H.264 and AAC MP4 profiles
+planning/tickets/CC-215.md	CC-215	Ticket · Automate the nine-second edit acceptance scenario
+planning/tickets/CC-216.md	CC-216	Ticket · Qualify MOV and WebM container combinations
+planning/tickets/CC-217.md	CC-217	Ticket · Deliver animated GIF and standalone MP3 and WAV
+planning/tickets/CC-218.md	CC-218	Ticket · Package caption, transcript, chapter and credit sidecars
+planning/tickets/CC-219.md	CC-219	Ticket · Reconcile edited transcripts and subtitles after retiming
+planning/tickets/CC-22.md	CC-22	Ticket · Build the Intel drag-install DMG
+planning/tickets/CC-220.md	CC-220	Ticket · Render declared masters, frame sequences, stills and audio stems
+planning/tickets/CC-221.md	CC-221	Ticket · Validate and atomically publish each destination
+planning/tickets/CC-222.md	CC-222	Ticket · Polish, review, undo and export a narrated take
+planning/tickets/CC-223.md	CC-223	Ticket · Combine a moving headline and snap on a selected slice
+planning/tickets/CC-224.md	CC-224	Ticket · Persist and recover multi-output batches
+planning/tickets/CC-225.md	CC-225	Ticket · Recover a long 4K project and finish a multi-output batch
+planning/tickets/CC-226.md	CC-226	Ticket · Restrict optional rendering to trusted workers
+planning/tickets/CC-227.md	CC-227	Ticket · Authenticate updates and recover interrupted upgrades
+planning/tickets/CC-228.md	CC-228	Ticket · Run the installed offline creator acceptance suite
+planning/tickets/CC-229.md	CC-229	Ticket · Install, record, edit and finish a window demo
+planning/tickets/CC-23.md	CC-23	Ticket · Build the Intel managed PKG
+planning/tickets/CC-230.md	CC-230	Ticket · Certify DEB, RPM and AppImage on real Linux desktops
+planning/tickets/CC-231.md	CC-231	Ticket · Certify EXE and MSI on clean Windows x64
+planning/tickets/CC-232.md	CC-232	Ticket · Certify DMG and PKG on M1 and newer Macs
+planning/tickets/CC-233.md	CC-233	Ticket · Certify Intel DMG and PKG without MLX
+planning/tickets/CC-234.md	CC-234	Ticket · Block promotion unless every artifact and signed proof passes
+planning/tickets/CC-235.md	CC-235	Ticket · Verify PROD-01 — Native Rust interface, gel/water motion and measured responsiveness
+planning/tickets/CC-236.md	CC-236	Ticket · Verify PROD-02 — Common preview/export rendering and audio behavior
+planning/tickets/CC-237.md	CC-237	Ticket · Verify PROD-03 — Proxies, virtualized timelines, bounded caches and incremental media analysis
+planning/tickets/CC-238.md	CC-238	Ticket · Verify PROD-04 — Disk-backed history, durable jobs, relinking and portable projects
+planning/tickets/CC-239.md	CC-239	Ticket · Verify PROD-05 — Complete keyboard editing, accessibility, localization and workspace control
+planning/tickets/CC-24.md	CC-24	Ticket · Notarize and staple all four Mac containers
+planning/tickets/CC-240.md	CC-240	Ticket · Verify PROD-06 — Windows/macOS/AppImage releases and clean-machine acceptance
+planning/tickets/CC-241.md	CC-241	Ticket · Verify PROD-07 — Project-owned settings, canonical timing and edit consistency
+planning/tickets/CC-242.md	CC-242	Ticket · Verify PROD-08 — Native whole-screen/window capture on all three platforms
+planning/tickets/CC-243.md	CC-243	Ticket · Verify PROD-09 — Device preflight, independent audio and synchronized source acquisition
+planning/tickets/CC-244.md	CC-244	Ticket · Verify PROD-10 — Countdown, pause/resume, take controls and recording shortcuts
+planning/tickets/CC-245.md	CC-245	Ticket · Verify PROD-11 — Scheduled, overnight and interruption-recoverable recording
+planning/tickets/CC-246.md	CC-246	Ticket · Verify PROD-12 — Optional live webcam PiP with independent editing
+planning/tickets/CC-247.md	CC-247	Ticket · Verify PROD-13 — Pointer telemetry, editable cursor and pulse/ripple effects
+planning/tickets/CC-248.md	CC-248	Ticket · Verify PROD-14 — Manual focus, sidebar zoom and live-video Ken Burns/pan
+planning/tickets/CC-249.md	CC-249	Ticket · Verify PROD-15 — Automatic zoom suggestions and pointer-follow framing
+planning/tickets/CC-25.md	CC-25	Ticket · Install the first native shell on all targets
+planning/tickets/CC-250.md	CC-250	Ticket · Verify PROD-16 — Offline speech recognition and model lifecycle
+planning/tickets/CC-251.md	CC-251	Ticket · Verify PROD-17 — Editable captions, eight styles and subtitle delivery
+planning/tickets/CC-252.md	CC-252	Ticket · Verify PROD-18 — Transcript export and editing the video through its transcript
+planning/tickets/CC-253.md	CC-253	Ticket · Verify PROD-19 — Automatic pause and filler-sound removal
+planning/tickets/CC-254.md	CC-254	Ticket · Verify PROD-20 — Voice denoise, hum removal, clarity and level matching
+planning/tickets/CC-255.md	CC-255	Ticket · Verify PROD-21 — Drag-based and precision timeline editing
+planning/tickets/CC-256.md	CC-256	Ticket · Verify PROD-22 — Importing, splicing and layering videos, images and graphics
+planning/tickets/CC-257.md	CC-257	Ticket · Verify PROD-23 — Connected elements, grouped demo steps and nested scenes
+planning/tickets/CC-258.md	CC-258	Ticket · Verify PROD-24 — Advanced speed changes, holds, reverse and transitions
+planning/tickets/CC-259.md	CC-259	Ticket · Verify PROD-25 — Broadcast graphics, annotations, title cards and chapters
+planning/tickets/CC-26.md	CC-26	Ticket · Represent source, sequence and sample clocks exactly
+planning/tickets/CC-260.md	CC-260	Ticket · Verify PROD-26 — Direct placement and combined Enter/During/Exit animation
+planning/tickets/CC-261.md	CC-261	Ticket · Verify PROD-27 — Backgrounds, frames, crop and multi-aspect layouts
+planning/tickets/CC-262.md	CC-262	Ticket · Verify PROD-28 — Audio timeline editing, music fit, fades, ducking and stems
+planning/tickets/CC-263.md	CC-263	Ticket · Verify PROD-29 — Licensed sound/music catalog, attention cues and beat/shot analysis
+planning/tickets/CC-264.md	CC-264	Ticket · Verify PROD-30 — One-click polish and range-scoped automation
+planning/tickets/CC-265.md	CC-265	Ticket · Verify PROD-31 — Full Manim authoring and managed rendering runtimes
+planning/tickets/CC-266.md	CC-266	Ticket · Verify PROD-32 — OpenAI API, Ollama/Qwen and vLLM connections
+planning/tickets/CC-267.md	CC-267	Ticket · Verify PROD-33 — Manim tools, generation/repair loop and safe timeline insertion
+planning/tickets/CC-268.md	CC-268	Ticket · Verify PROD-34 — Complete CPU operation and optional NVIDIA/Apple/MLX acceleration
+planning/tickets/CC-269.md	CC-269	Ticket · Verify PROD-35 — Media organization, alternative takes and content search
+planning/tickets/CC-27.md	CC-27	Ticket · Identify media separately from timeline occurrences
+planning/tickets/CC-270.md	CC-270	Ticket · Verify PROD-36 — Multicam synchronization and angle switching
+planning/tickets/CC-271.md	CC-271	Ticket · Verify PROD-37 — Color correction, matching and end-to-end HDR
+planning/tickets/CC-272.md	CC-272	Ticket · Verify PROD-38 — Privacy masks, keying, background removal and object tracking
+planning/tickets/CC-273.md	CC-273	Ticket · Verify PROD-39 — Stabilization, rolling-shutter repair and motion blur
+planning/tickets/CC-274.md	CC-274	Ticket · Verify PROD-40 — Professional camera/RAW, depth/Cinematic, 360 and spatial media
+planning/tickets/CC-275.md	CC-275	Ticket · Verify PROD-41 — Advanced motion authoring, effect extensions and ecosystem equivalents
+planning/tickets/CC-276.md	CC-276	Ticket · Verify PROD-42 — Qualified 1080p/4K60 exports and destination-specific finishing
+planning/tickets/CC-277.md	CC-277	Ticket · Verify PROD-43 — FCPXML/OTIO editorial interchange
+planning/tickets/CC-278.md	CC-278	Ticket · Verify PROD-44 — Batch variants, mastering and durable/distributed delivery
+planning/tickets/CC-279.md	CC-279	Ticket · Decide readiness against every mapped obligation
+planning/tickets/CC-28.md	CC-28	Ticket · Map source events through constant and variable retiming
+planning/tickets/CC-29.md	CC-29	Ticket · Connect timeline elements and nested scenes to their anchors
+planning/tickets/CC-30.md	CC-30	Ticket · Define a project-owned v2 document
+planning/tickets/CC-31.md	CC-31	Ticket · Migrate v1 projects without altering the originals
+planning/tickets/CC-32.md	CC-32	Ticket · Create a transactional local project and snapshot store
+planning/tickets/CC-33.md	CC-33	Ticket · Commit edits through one reversible Rust command path
+planning/tickets/CC-34.md	CC-34	Ticket · Persist worker jobs and recover expired leases
+planning/tickets/CC-35.md	CC-35	Ticket · Relink missing originals by verified identity
+planning/tickets/CC-36.md	CC-36	Ticket · Create and reopen portable project bundles
+planning/tickets/CC-37.md	CC-37	Ticket · Qualify one CPU-capable composition engine
+planning/tickets/CC-38.md	CC-38	Ticket · Define the typed Rust render-worker boundary
+planning/tickets/CC-39.md	CC-39	Ticket · Compile an immutable scene plan for preview and export
+planning/tickets/CC-40.md	CC-40	Ticket · Synchronize transport, bounded playback and scrubbing
+planning/tickets/CC-41.md	CC-41	Ticket · Build one role-aware mixer and stem contract
+planning/tickets/CC-42.md	CC-42	Ticket · Compare preview and export before and after encoding
+planning/tickets/CC-43.md	CC-43	Ticket · Generate time-indexed proxies and optimized media
+planning/tickets/CC-44.md	CC-44	Ticket · Virtualize visible lanes, thumbnails and waveform tiles
+planning/tickets/CC-45.md	CC-45	Ticket · Budget workers, frame pools and cache bytes without quotas
+planning/tickets/CC-46.md	CC-46	Ticket · Measure long-project behavior and offline cache recovery
+planning/tickets/CC-47.md	CC-47	Ticket · Qualify the native Rust UI on every platform
+planning/tickets/CC-48.md	CC-48	Ticket · Implement the Nexyra visual tokens and type system
+planning/tickets/CC-49.md	CC-49	Ticket · Build the reference workspace and adaptive layouts
+planning/tickets/CC-50.md	CC-50	Ticket · Restore the brand-only viewer and safe New Video flow
+planning/tickets/CC-51.md	CC-51	Ticket · Wire header, rail and searchable two-column assets
+planning/tickets/CC-52.md	CC-52	Ticket · Connect playback transport and inspection-only navigation
+planning/tickets/CC-53.md	CC-53	Ticket · Implement the timeline chooser and nested inspector
+planning/tickets/CC-54.md	CC-54	Ticket · Surface asynchronous jobs and recoverable UI errors
+planning/tickets/CC-55.md	CC-55	Ticket · Centralize commands and editable keyboard shortcuts
+planning/tickets/CC-56.md	CC-56	Ticket · Expose semantic navigation and assistive editing
+planning/tickets/CC-57.md	CC-57	Ticket · Externalize and qualify multilingual UI catalogs
+planning/tickets/CC-58.md	CC-58	Ticket · Implement interruptible liquid transitions in Rust
+planning/tickets/CC-59.md	CC-59	Ticket · Measure native frame pacing and editing latency
+planning/tickets/CC-60.md	CC-60	Ticket · Create deterministic upright visual regression checks
+planning/tickets/CC-61.md	CC-61	Ticket · Teach first-time users one reversible edit
+planning/tickets/CC-62.md	CC-62	Ticket · Support searchable commands and workspace layouts
+planning/tickets/CC-63.md	CC-63	Ticket · Create the native recorder state machine
+planning/tickets/CC-64.md	CC-64	Ticket · Preflight the selected sources and recording destination
+planning/tickets/CC-65.md	CC-65	Ticket · Persist independent stream packets and geometry events
+planning/tickets/CC-66.md	CC-66	Ticket · Synchronize device clocks through pauses and reconnects
+planning/tickets/CC-67.md	CC-67	Ticket · Implement native Wayland portal and PipeWire video
+planning/tickets/CC-68.md	CC-68	Ticket · Implement X11 screen and window recording
+planning/tickets/CC-69.md	CC-69	Ticket · Capture Linux microphone, monitor audio and optional camera independently
+planning/tickets/CC-70.md	CC-70	Ticket · Capture desktop windows through Windows.Graphics.Capture
+planning/tickets/CC-71.md	CC-71	Ticket · Separate WASAPI recording and Media Foundation camera sources
+planning/tickets/CC-72.md	CC-72	Ticket · Implement ScreenCaptureKit content filters and system sound
+planning/tickets/CC-73.md	CC-73	Ticket · Synchronize AVFoundation camera and microphone samples
+planning/tickets/CC-74.md	CC-74	Ticket · Record consent-scoped pointer metadata and fallback capabilities
+planning/tickets/CC-75.md	CC-75	Ticket · Implement countdown, pause and compact recording controls
+planning/tickets/CC-76.md	CC-76	Ticket · Run local scheduled and overnight recordings with explicit consent
+planning/tickets/CC-77.md	CC-77	Ticket · Journal independently recoverable recording fragments
+planning/tickets/CC-78.md	CC-78	Ticket · Record live picture-in-picture while retaining independent originals
+planning/tickets/CC-79.md	CC-79	Ticket · Keep presenter notes and capture warnings out of the take
+planning/tickets/CC-80.md	CC-80	Ticket · Run real-device capture, drift and recovery acceptance
+planning/tickets/CC-81.md	CC-81	Ticket · Unify selection, snapping and drag interpretation
+planning/tickets/CC-82.md	CC-82	Ticket · Implement precise trims and magnetic assembly
+planning/tickets/CC-83.md	CC-83	Ticket · Implement roll, slip, slide and split-audio edits
+planning/tickets/CC-84.md	CC-84	Ticket · Import video, audio, images and safe graphics
+planning/tickets/CC-85.md	CC-85	Ticket · Distinguish insert, replacement and picture-over-voice
+planning/tickets/CC-86.md	CC-86	Ticket · Expose connected groups and nested demo steps
+planning/tickets/CC-87.md	CC-87	Ticket · Add pitch-preserving speed presets and editable waiting segments
+planning/tickets/CC-88.md	CC-88	Ticket · Map ramps, freezes, reverse and replay
+planning/tickets/CC-89.md	CC-89	Ticket · Make cut transitions and jump-cut smoothing reviewable
+planning/tickets/CC-90.md	CC-90	Ticket · Reconstruct editable pointer movement in source space
+planning/tickets/CC-91.md	CC-91	Ticket · Pulse the actual arrow around its pointing hotspot
+planning/tickets/CC-92.md	CC-92	Ticket · Build Focus here for a selected sidebar
+planning/tickets/CC-93.md	CC-93	Ticket · Add live Ken Burns pan and pointer-follow modes
+planning/tickets/CC-94.md	CC-94	Ticket · Suggest useful zooms and resolve a single camera path
+planning/tickets/CC-95.md	CC-95	Ticket · Enable direct drag, selection and resize for all overlays
+planning/tickets/CC-96.md	CC-96	Ticket · Edit placement, layer order and attachment space
+planning/tickets/CC-97.md	CC-97	Ticket · Provide independent Enter, During and Exit animation
+planning/tickets/CC-98.md	CC-98	Ticket · Fit animation handles to the visible interval
+planning/tickets/CC-99.md	CC-99	Ticket · Ship editable broadcast groups and callout templates
+planning/trace/archive-members.json	CC-02	Backlog traceability and source evidence
+planning/trace/capabilities.json	CC-02	Backlog traceability and source evidence
+planning/trace/content-creator-pro-0.1.0-source.zip	CC-02	Backlog traceability and source evidence
+planning/trace/dependencies.csv	CC-02	Backlog traceability and source evidence
+planning/trace/first-changes-and-checkpoints.json	CC-02	Backlog traceability and source evidence
+planning/trace/guide-anchors.json	CC-02	Backlog traceability and source evidence
+planning/trace/guide-urls.json	CC-02	Backlog traceability and source evidence
+planning/trace/input-hashes.json	CC-02	Backlog traceability and source evidence
+planning/trace/manim-schema.json	CC-02	Backlog traceability and source evidence
+planning/trace/manim-tools.json	CC-02	Backlog traceability and source evidence
+planning/trace/professional-comparison.json	CC-02	Backlog traceability and source evidence
+planning/trace/release-artifacts.json	CC-02, CC-234, CC-279	Release inventory and platform acceptance requirements
+planning/trace/requirements.csv	CC-02	Backlog traceability and source evidence
+planning/trace/source-lines.json	CC-02	Backlog traceability and source evidence
+planning/trace/source-to-ticket.csv	CC-02	Backlog traceability and source evidence
+planning/trace/ticket-to-source.csv	CC-02	Backlog traceability and source evidence
+planning/trace/tickets.json	CC-02	Backlog traceability and source evidence
+planning/trace/workflows.json	CC-02	Backlog traceability and source evidence
+rust-toolchain.toml	CC-01, CC-09	Pinned Rust toolchain
+tools/creator-pack/Cargo.toml	CC-11, CC-12, CC-13	Cargo package or workspace manifest
+tools/creator-pack/src/main.rs	CC-11, CC-12, CC-13	Native executable entry point
+tools/creator-plan/Cargo.toml	CC-02	Cargo package or workspace manifest
+tools/creator-plan/src/inventory.rs	CC-02	Shared Rust implementation
+tools/creator-plan/src/main.rs	CC-02, CC-279	Native executable entry point
+vendor/iced_tiny_skia/Cargo.toml	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/LICENSE	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/engine.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/geometry.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/layer.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/lib.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/primitive.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/raster.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/settings.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/text.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/vector.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/window.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+vendor/iced_tiny_skia/src/window/compositor.rs	CC-47, CC-49	Pinned Iced software renderer with display scaling corrections
+workers/creator-analysis/Cargo.toml	CC-04, CC-08, CC-44, CC-45, CC-119, CC-131, CC-133, CC-135, CC-142, CC-144	Cargo package or workspace manifest
+workers/creator-analysis/src/batch.rs	CC-45, CC-134, CC-142	Shared Rust implementation
+workers/creator-analysis/src/contain.rs	CC-04, CC-45, CC-134, CC-135	Shared Rust implementation
+workers/creator-analysis/src/lib.rs	CC-04, CC-34, CC-44, CC-45, CC-54, CC-84, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-142, CC-144	Crate API and public module declarations
+workers/creator-analysis/src/main.rs	CC-04, CC-44, CC-45, CC-84, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-142, CC-144	Native executable entry point
+workers/creator-analysis/src/route.rs	CC-131, CC-132, CC-133, CC-135, CC-142, CC-144	Shared Rust implementation
+workers/creator-analysis/src/streams.rs	CC-44, CC-45, CC-119, CC-142, CC-144	Shared Rust implementation
+workers/creator-analysis/src/supervisor.rs	CC-04, CC-44, CC-45, CC-54, CC-131, CC-132, CC-133, CC-134, CC-135	Shared Rust implementation
+workers/creator-animation/Cargo.toml	CC-08, CC-146	Cargo package or workspace manifest
+workers/creator-animation/src/main.rs	CC-08, CC-146	Native executable entry point
+workers/creator-capture/Cargo.toml	CC-08, CC-63	Cargo package or workspace manifest
+workers/creator-capture/src/main.rs	CC-08, CC-63	Native executable entry point
+workers/creator-mlx/Cargo.toml	CC-08, CC-143	Cargo package or workspace manifest
+workers/creator-mlx/src/main.rs	CC-08, CC-143	Native executable entry point
+workers/creator-render/Cargo.toml	CC-08, CC-38, CC-84	Cargo package or workspace manifest
+workers/creator-render/src/headers.rs	CC-26, CC-84	Shared Rust implementation
+workers/creator-render/src/main.rs	CC-08, CC-38, CC-84	Native executable entry point

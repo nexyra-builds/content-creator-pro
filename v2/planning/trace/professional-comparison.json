@@ -1,0 +1,308 @@
+[
+  {
+    "id": "FCP-01",
+    "lead": "CC-203",
+    "line": 199,
+    "title": "Connected timeline behavior",
+    "requirement": "| FCP-01 | **Connected timeline behavior.** Storyline edits reposition surrounding footage, while attached titles, sound and supplementary video follow their parent. Free placement is also available. [Apple: Magnetic Timeline](https://support.apple.com/en-mz/guide/final-cut-pro/verb8fcfc133/mac) | **Keep this step together:** moving a demo step carries its narration, annotations, zooms and sounds. Offer an explicit **Move independently** control. |",
+    "tickets": [
+      "CC-29",
+      "CC-82",
+      "CC-86",
+      "CC-203",
+      "CC-257"
+    ]
+  },
+  {
+    "id": "FCP-02",
+    "lead": "CC-203",
+    "line": 200,
+    "title": "Precision trimming",
+    "requirement": "| FCP-02 | **Precision trimming.** Cover ripple, roll, slip, slide and split audio/video edits, plus precise source/time navigation and snapping. [Apple: Trimming](https://support.apple.com/en-tj/guide/final-cut-pro/ver1632d3c8/mac) | **Tighten this section:** suggest boundaries around words and actions; preserve enough context and show Before/After. |",
+    "tickets": [
+      "CC-82",
+      "CC-83",
+      "CC-203",
+      "CC-255"
+    ]
+  },
+  {
+    "id": "FCP-03",
+    "lead": "CC-203",
+    "line": 201,
+    "title": "Grouped edits and alternative takes",
+    "requirement": "| FCP-03 | **Grouped edits and alternative takes.** Compound clips, auditions and precision editing are documented workflow families. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Try another take:** compare alternatives without losing the surrounding edit; collapse a demo step into one expandable block. |",
+    "tickets": [
+      "CC-86",
+      "CC-182",
+      "CC-203",
+      "CC-257",
+      "CC-269"
+    ]
+  },
+  {
+    "id": "FCP-04",
+    "lead": "CC-203",
+    "line": 202,
+    "title": "Multicamera work",
+    "requirement": "| FCP-04 | **Multicamera work.** Synchronize angles, inspect them together and switch picture independently of the chosen audio. [Apple: Multicam workflow](https://support.apple.com/en-tj/guide/final-cut-pro/ver10e087fd/mac) | **Sync cameras**, then **Choose the clearest view**. Present the proposed angle changes for review. |",
+    "tickets": [
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-203",
+      "CC-270"
+    ]
+  },
+  {
+    "id": "FCP-05",
+    "lead": "CC-203",
+    "line": 203,
+    "title": "Roles, subroles and stems",
+    "requirement": "| FCP-05 | **Roles, subroles and stems.** Categorize media, organize audio lanes and deliver functional components separately. [Apple: Roles](https://support.apple.com/guide/final-cut-pro/intro-to-roles-verb71cbcbe/12.4/mac/26.6) | **Organize my tracks** and **Export voice, music and effects separately**. Keep custom categories available in a nested panel. |",
+    "tickets": [
+      "CC-41",
+      "CC-122",
+      "CC-203",
+      "CC-220",
+      "CC-262"
+    ]
+  },
+  {
+    "id": "FCP-06",
+    "lead": "CC-203",
+    "line": 204,
+    "title": "Media organization",
+    "requirement": "| FCP-06 | **Media organization.** Libraries, events, ratings, keywords, metadata, collections and indexes extend beyond a flat imported-file list. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Organize this recording:** suggest chapters, takes and reusable assets; let the user rename or regroup them. |",
+    "tickets": [
+      "CC-100",
+      "CC-182",
+      "CC-203",
+      "CC-269"
+    ]
+  },
+  {
+    "id": "FCP-07",
+    "lead": "CC-203",
+    "line": 205,
+    "title": "Proxy and optimized media",
+    "requirement": "| FCP-07 | **Proxy and optimized media.** Playback can use generated media independently of originals, with regeneration and explicit quality switching. [Apple: Proxies](https://support.apple.com/en-mo/guide/final-cut-pro/verb8e5f6fd/mac) | **Make editing smooth:** choose a suitable proxy automatically and retain original-quality export. Add **Repair missing files** to the project workflow. |",
+    "tickets": [
+      "CC-35",
+      "CC-36",
+      "CC-43",
+      "CC-203",
+      "CC-237"
+    ]
+  },
+  {
+    "id": "FCP-08",
+    "lead": "CC-203",
+    "line": 206,
+    "title": "Content search and analysis",
+    "requirement": "| FCP-08 | **Content search and analysis.** The release history documents visual/spoken-content search and edit detection; beat analysis supplies a music grid and snapping. [Apple: Release notes](https://support.apple.com/en-us/102825) · [Apple: Beat detection](https://support.apple.com/en-mide/guide/final-cut-pro/ver65b55a2b7/mac) | **Find where I explained this**, **Find this screen**, **Split into shots** and **Cut to the beat**. Results select actual source ranges. |",
+    "tickets": [
+      "CC-120",
+      "CC-142",
+      "CC-183",
+      "CC-203",
+      "CC-263",
+      "CC-269"
+    ]
+  },
+  {
+    "id": "FCP-09",
+    "lead": "CC-203",
+    "line": 207,
+    "title": "Motion editing",
+    "requirement": "| FCP-09 | **Motion editing.** Property animation, curves, framing and pan/zoom require editable timing controls. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Focus here**, **Follow this**, **Slide in**, **Fade out** and **Make it smooth** create editable animation underneath. Viewer magnification alone does not satisfy this requirement. |",
+    "tickets": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-97",
+      "CC-98",
+      "CC-203",
+      "CC-205",
+      "CC-260"
+    ]
+  },
+  {
+    "id": "FCP-10",
+    "lead": "CC-203",
+    "line": 208,
+    "title": "Titles and generated graphics",
+    "requirement": "| FCP-10 | **Titles and generated graphics.** Styled two- and three-dimensional titles, generators and reusable effects are broader than a single text overlay. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Add a branded lower third**, **Show this metric**, **Add a step card**; drag, resize and edit the result directly. |",
+    "tickets": [
+      "CC-99",
+      "CC-100",
+      "CC-203",
+      "CC-205",
+      "CC-259"
+    ]
+  },
+  {
+    "id": "FCP-11",
+    "lead": "CC-203",
+    "line": 209,
+    "title": "Transitions and retiming",
+    "requirement": "| FCP-11 | **Transitions and retiming.** Include transition controls, jump-cut smoothing, speed ramps, reverse, replay and held frames. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Smooth this cut**, **Skip the waiting**, **Slow this action**, **Freeze and explain**. Each action preserves source media and remains reversible. |",
+    "tickets": [
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-196",
+      "CC-203",
+      "CC-258"
+    ]
+  },
+  {
+    "id": "FCP-12",
+    "lead": "CC-203",
+    "line": 210,
+    "title": "Compositing",
+    "requirement": "| FCP-12 | **Compositing.** Alpha, opacity, blend operations, chroma/luma keying and complex masks enable independent visual layers. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Remove the background**, **Put this graphic behind me**, **Reveal this area**. Explain occlusion and layer order visually. |",
+    "tickets": [
+      "CC-39",
+      "CC-96",
+      "CC-193",
+      "CC-203",
+      "CC-272"
+    ]
+  },
+  {
+    "id": "FCP-13",
+    "lead": "CC-203",
+    "line": 211,
+    "title": "Tracking and intelligent masks",
+    "requirement": "| FCP-13 | **Tracking and intelligent masks.** Tracked motion can drive attached graphics or effects; Apple also documents automatically isolating subjects. [Apple: Object tracking](https://support.apple.com/en-lb/guide/final-cut-pro/vera2cbb5ce9/mac) · [Apple: Product overview](https://www.apple.com/final-cut-pro/) | **Attach this label**, **Keep this face blurred**, **Highlight this moving item**. Permit correction of failed tracking without redoing the whole effect. |",
+    "tickets": [
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-203",
+      "CC-204",
+      "CC-272"
+    ]
+  },
+  {
+    "id": "FCP-14",
+    "lead": "CC-203",
+    "line": 212,
+    "title": "Stabilization and rolling-shutter repair",
+    "requirement": "| FCP-14 | **Stabilization and rolling-shutter repair.** These compensate for shake or sensor-related distortion; stabilization can change the usable framing. [Apple: Stabilization](https://support.apple.com/en-by/guide/final-cut-pro/verbacf92b/mac) | **Steady this clip**, with a visible crop preview and an optional strength control. |",
+    "tickets": [
+      "CC-195",
+      "CC-196",
+      "CC-203",
+      "CC-273"
+    ]
+  },
+  {
+    "id": "FCP-15",
+    "lead": "CC-203",
+    "line": 213,
+    "title": "Color correction",
+    "requirement": "| FCP-15 | **Color correction.** Exposure/color controls, wheels, curves and automated light/color enhancement support correction beyond an export background color. [Apple: Color effects](https://support.apple.com/guide/final-cut-pro/intro-to-color-correction-effects-verca9e937d/12.4/mac/26.6) | **Fix my webcam lighting**, **Match these clips**, **Apply my brand look**. Preserve an advanced correction panel for manual refinement. |",
+    "tickets": [
+      "CC-188",
+      "CC-189",
+      "CC-203",
+      "CC-271"
+    ]
+  },
+  {
+    "id": "FCP-16",
+    "lead": "CC-203",
+    "line": 214,
+    "title": "Color management and HDR",
+    "requirement": "| FCP-16 | **Color management and HDR.** Source, working, display and delivery spaces must be handled deliberately, with standard and wide-gamut workflows. [Apple: HDR and wide gamut](https://support.apple.com/id-id/guide/final-cut-pro/ver09be4f91f/12.4/mac/26.6) | **Make colors consistent everywhere**, choosing the output profile from the intended destination while exposing explicit overrides. |",
+    "tickets": [
+      "CC-42",
+      "CC-189",
+      "CC-203",
+      "CC-271"
+    ]
+  },
+  {
+    "id": "FCP-17",
+    "lead": "CC-203",
+    "line": 215,
+    "title": "Audio repair and mixing",
+    "requirement": "| FCP-17 | **Audio repair and mixing.** Equalization, voice isolation, loudness adjustment, noise reduction and electrical-hum removal supplement ordinary gain and fades. [Apple: Audio enhancement](https://support.apple.com/en-tj/guide/final-cut-pro/verc1fab873/mac) | **Clean my voice** and **Balance all audio**, with per-source bypass and Before/After playback. Retain channel, pan, crossfade and effect controls underneath. |",
+    "tickets": [
+      "CC-41",
+      "CC-118",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-203",
+      "CC-254",
+      "CC-262"
+    ]
+  },
+  {
+    "id": "FCP-18",
+    "lead": "CC-203",
+    "line": 216,
+    "title": "Caption workflows",
+    "requirement": "| FCP-18 | **Caption workflows.** Timed text has distinct language, format and embedding/sidecar requirements; Apple supports SRT, iTT and CEA-608. [Apple: Captions](https://support.apple.com/en-mz/guide/final-cut-pro/ver00e40835d/mac) | **Caption this recording**, **Fix this word**, **Export transcript and subtitles**. Preview readability and timing; do not present manual text entry as transcription. |",
+    "tickets": [
+      "CC-107",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-203",
+      "CC-251"
+    ]
+  },
+  {
+    "id": "FCP-19",
+    "lead": "CC-203",
+    "line": 217,
+    "title": "Specialized media",
+    "requirement": "| FCP-19 | **Specialized media.** The guide includes 360°, camera RAW and Cinematic workflows. Spatial/stereoscopic editing also covers paired views and associated metadata. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) · [Apple: Spatial video](https://support.apple.com/en-is/guide/final-cut-pro/verdad9a56bb/mac) | **Prepare this footage** detects its type and reveals the appropriate specialized controls. These are parity obligations even when ordinary product demos are implemented first. |",
+    "tickets": [
+      "CC-197",
+      "CC-198",
+      "CC-199",
+      "CC-200",
+      "CC-203",
+      "CC-274"
+    ]
+  },
+  {
+    "id": "FCP-20",
+    "lead": "CC-203",
+    "line": 218,
+    "title": "Professional delivery and interchange",
+    "requirement": "| FCP-20 | **Professional delivery and interchange.** Role-based files or multitrack outputs, channel layouts, captions and reusable presets are documented. FCPXML exchanges media/edit metadata but is not a complete native-library representation. [Apple: Role exports](https://support.apple.com/en-ca/guide/final-cut-pro/verc9c84cdbc/mac) · [Apple Developer: FCPXML](https://developer.apple.com/documentation/professional-video-applications/fcpxml-reference) | **Create my YouTube and LinkedIn versions** and **Send an editable project**. Report unsupported interchange features instead of silently losing them. |",
+    "tickets": [
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-220",
+      "CC-224",
+      "CC-226",
+      "CC-277",
+      "CC-278"
+    ]
+  },
+  {
+    "id": "FCP-21",
+    "lead": "CC-203",
+    "line": 219,
+    "title": "Workspace and command customization",
+    "requirement": "| FCP-21 | **Workspace and command customization.** Remappable shortcuts, layouts, secondary displays and workflow extensions are documented. [Apple: Mac guide](https://support.apple.com/en-tj/guide/final-cut-pro/welcome/12.4/mac) | **Simple / Detailed** views, searchable plain-language actions and custom shortcuts. Preserve the user’s reference layout as the default. |",
+    "tickets": [
+      "CC-55",
+      "CC-56",
+      "CC-62",
+      "CC-203",
+      "CC-206",
+      "CC-239"
+    ]
+  }
+]

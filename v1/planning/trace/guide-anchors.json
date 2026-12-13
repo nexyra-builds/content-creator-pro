@@ -1,0 +1,1993 @@
+{
+  "#content-creator-pro-by-nexyra": {
+    "title": "Content Creator Pro by Nexyra",
+    "planStart": 1,
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-06",
+      "CC-50",
+      "CC-131",
+      "CC-234"
+    ]
+  },
+  "#l00": {
+    "title": "00 · Start with one repeatable edit",
+    "planStart": 31,
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-04",
+      "CC-05",
+      "CC-06",
+      "CC-07",
+      "CC-215",
+      "CC-228"
+    ]
+  },
+  "#read-the-existing-work-in-this-order": {
+    "title": "Read the existing work in this order",
+    "planStart": 35,
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-04",
+      "CC-06",
+      "CC-07",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-25",
+      "CC-26",
+      "CC-30",
+      "CC-31",
+      "CC-33",
+      "CC-34",
+      "CC-39",
+      "CC-41",
+      "CC-63",
+      "CC-132",
+      "CC-216",
+      "CC-221",
+      "CC-224",
+      "CC-234"
+    ]
+  },
+  "#engineering-sequence": {
+    "title": "Engineering sequence",
+    "planStart": 53,
+    "tickets": [
+      "CC-02",
+      "CC-06",
+      "CC-07",
+      "CC-08",
+      "CC-09",
+      "CC-11",
+      "CC-25",
+      "CC-28",
+      "CC-37",
+      "CC-38",
+      "CC-42",
+      "CC-63",
+      "CC-78",
+      "CC-80",
+      "CC-82",
+      "CC-87",
+      "CC-91",
+      "CC-103",
+      "CC-131",
+      "CC-135",
+      "CC-181",
+      "CC-192",
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-209",
+      "CC-212",
+      "CC-214",
+      "CC-215",
+      "CC-219",
+      "CC-222",
+      "CC-223",
+      "CC-224",
+      "CC-225",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-279"
+    ]
+  },
+  "#split-the-first-iteration-into-reviewable-changes": {
+    "title": "Split the first iteration into reviewable changes",
+    "planStart": 66,
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-05",
+      "CC-08",
+      "CC-09",
+      "CC-11",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-17",
+      "CC-18",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-25",
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-41",
+      "CC-42",
+      "CC-81",
+      "CC-82",
+      "CC-87",
+      "CC-214",
+      "CC-215",
+      "CC-228"
+    ]
+  },
+  "#run-the-starter-labs": {
+    "title": "Run the starter labs",
+    "planStart": 82,
+    "tickets": [
+      "CC-01",
+      "CC-05",
+      "CC-25",
+      "CC-28",
+      "CC-214",
+      "CC-215",
+      "CC-234"
+    ]
+  },
+  "#l01": {
+    "title": "01 · Build installable packages first",
+    "planStart": 119,
+    "tickets": [
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-143",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "#stage-one-native-payload-per-target": {
+    "title": "Stage one native payload per target",
+    "planStart": 134,
+    "tickets": [
+      "CC-04",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-25"
+    ]
+  },
+  "#linux-deb-rpm-and-appimage": {
+    "title": "Linux · DEB, RPM and AppImage",
+    "planStart": 152,
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "#windows-signed-exe-and-msi": {
+    "title": "Windows · signed EXE and MSI",
+    "planStart": 174,
+    "tickets": [
+      "CC-10",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-227",
+      "CC-231"
+    ]
+  },
+  "#macos-separate-arm64-and-intel-builds": {
+    "title": "macOS · separate arm64 and Intel builds",
+    "planStart": 204,
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-26",
+      "CC-143",
+      "CC-227",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ]
+  },
+  "#l02": {
+    "title": "02 · Make every edit survive a restart",
+    "planStart": 239,
+    "tickets": [
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-29",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-35",
+      "CC-36"
+    ]
+  },
+  "#build-the-edit-map": {
+    "title": "Build the edit map",
+    "planStart": 245,
+    "tickets": [
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-29",
+      "CC-33",
+      "CC-42"
+    ]
+  },
+  "#migrate-data-without-losing-a-project": {
+    "title": "Migrate data without losing a project",
+    "planStart": 254,
+    "tickets": [
+      "CC-30",
+      "CC-31",
+      "CC-33"
+    ]
+  },
+  "#implement-recovery-and-relinking": {
+    "title": "Implement recovery and relinking",
+    "planStart": 260,
+    "tickets": [
+      "CC-30",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-35",
+      "CC-36",
+      "CC-37",
+      "CC-225"
+    ]
+  },
+  "#l03": {
+    "title": "03 · Use one picture and sound pipeline",
+    "planStart": 269,
+    "tickets": [
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-42",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46"
+    ]
+  },
+  "#choose-the-engine-with-a-comparison-test": {
+    "title": "Choose the engine with a comparison test",
+    "planStart": 273,
+    "tickets": [
+      "CC-37"
+    ]
+  },
+  "#define-one-render-request": {
+    "title": "Define one render request",
+    "planStart": 277,
+    "tickets": [
+      "CC-04",
+      "CC-07",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-43",
+      "CC-45",
+      "CC-52",
+      "CC-96",
+      "CC-101",
+      "CC-112",
+      "CC-118",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-189",
+      "CC-190",
+      "CC-191"
+    ]
+  },
+  "#verify-agreement-before-encoding": {
+    "title": "Verify agreement before encoding",
+    "planStart": 291,
+    "tickets": [
+      "CC-42",
+      "CC-89",
+      "CC-189",
+      "CC-190",
+      "CC-191"
+    ]
+  },
+  "#build-for-long-projects": {
+    "title": "Build for long projects",
+    "planStart": 295,
+    "tickets": [
+      "CC-06",
+      "CC-40",
+      "CC-41",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-59",
+      "CC-225"
+    ]
+  },
+  "#l04": {
+    "title": "04 · Rebuild the reference workspace in Rust",
+    "planStart": 304,
+    "tickets": [
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-53",
+      "CC-54",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-58",
+      "CC-59",
+      "CC-60",
+      "CC-61",
+      "CC-62"
+    ]
+  },
+  "#qualify-the-toolkit-before-migrating-every-control": {
+    "title": "Qualify the toolkit before migrating every control",
+    "planStart": 308,
+    "tickets": [
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-51",
+      "CC-54",
+      "CC-56",
+      "CC-57",
+      "CC-60",
+      "CC-62"
+    ]
+  },
+  "#implement-the-exact-interaction": {
+    "title": "Implement the exact interaction",
+    "planStart": 319,
+    "tickets": [
+      "CC-40",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-53",
+      "CC-54",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-61",
+      "CC-62",
+      "CC-81",
+      "CC-84",
+      "CC-95"
+    ]
+  },
+  "#add-the-gel-motion-without-slowing-editing": {
+    "title": "Add the gel motion without slowing editing",
+    "planStart": 327,
+    "tickets": [
+      "CC-40",
+      "CC-46",
+      "CC-58",
+      "CC-59",
+      "CC-60",
+      "CC-97"
+    ]
+  },
+  "#l05": {
+    "title": "05 · Record a recoverable, editable take",
+    "planStart": 345,
+    "tickets": [
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-67",
+      "CC-68",
+      "CC-69",
+      "CC-70",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-75",
+      "CC-76",
+      "CC-77",
+      "CC-78",
+      "CC-79",
+      "CC-80"
+    ]
+  },
+  "#define-the-recorder-before-adding-devices": {
+    "title": "Define the recorder before adding devices",
+    "planStart": 349,
+    "tickets": [
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-76",
+      "CC-78",
+      "CC-79",
+      "CC-90"
+    ]
+  },
+  "#implement-each-capture-backend": {
+    "title": "Implement each capture backend",
+    "planStart": 355,
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-68",
+      "CC-69",
+      "CC-70",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "#keep-the-webcam-independent": {
+    "title": "Keep the webcam independent",
+    "planStart": 367,
+    "tickets": [
+      "CC-69",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-78",
+      "CC-79",
+      "CC-103"
+    ]
+  },
+  "#manage-long-takes": {
+    "title": "Manage long takes",
+    "planStart": 371,
+    "tickets": [
+      "CC-55",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-67",
+      "CC-68",
+      "CC-69",
+      "CC-70",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-75",
+      "CC-76",
+      "CC-77",
+      "CC-78",
+      "CC-79",
+      "CC-80"
+    ]
+  },
+  "#l06": {
+    "title": "06 · Build selection, focus and direct manipulation",
+    "planStart": 381,
+    "tickets": [
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-84",
+      "CC-85",
+      "CC-86",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-90",
+      "CC-91",
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-99",
+      "CC-100",
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-223"
+    ]
+  },
+  "#teach-the-timeline-what-a-selection-means": {
+    "title": "Teach the timeline what a selection means",
+    "planStart": 385,
+    "tickets": [
+      "CC-53",
+      "CC-55",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-84",
+      "CC-85",
+      "CC-86",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-104",
+      "CC-110",
+      "CC-223"
+    ]
+  },
+  "#recreate-the-sidebar-example-on-moving-video": {
+    "title": "Recreate the sidebar example on moving video",
+    "planStart": 398,
+    "tickets": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-96",
+      "CC-102",
+      "CC-103",
+      "CC-105",
+      "CC-223"
+    ]
+  },
+  "#animate-the-arrow-and-graphics": {
+    "title": "Animate the arrow and graphics",
+    "planStart": 406,
+    "tickets": [
+      "CC-84",
+      "CC-90",
+      "CC-91",
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-99",
+      "CC-100",
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-112",
+      "CC-127",
+      "CC-223"
+    ]
+  },
+  "#l07": {
+    "title": "07 · Turn narration into editable words and sound",
+    "planStart": 416,
+    "tickets": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-118",
+      "CC-119",
+      "CC-120",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-184"
+    ]
+  },
+  "#recognize-and-align-locally": {
+    "title": "Recognize and align locally",
+    "planStart": 420,
+    "tickets": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-218",
+      "CC-219"
+    ]
+  },
+  "#export-what-the-audience-actually-hears": {
+    "title": "Export what the audience actually hears",
+    "planStart": 426,
+    "tickets": [
+      "CC-88",
+      "CC-105",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-184",
+      "CC-218",
+      "CC-219"
+    ]
+  },
+  "#protect-speech-during-cleanup": {
+    "title": "Protect speech during cleanup",
+    "planStart": 432,
+    "tickets": [
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-219"
+    ]
+  },
+  "#mix-without-burying-the-presenter": {
+    "title": "Mix without burying the presenter",
+    "planStart": 439,
+    "tickets": [
+      "CC-98",
+      "CC-118",
+      "CC-119",
+      "CC-120",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-127",
+      "CC-128",
+      "CC-218",
+      "CC-220"
+    ]
+  },
+  "#l08": {
+    "title": "08 · Make one click safe to repeat",
+    "planStart": 449,
+    "tickets": [
+      "CC-54",
+      "CC-89",
+      "CC-94",
+      "CC-102",
+      "CC-105",
+      "CC-117",
+      "CC-121",
+      "CC-123",
+      "CC-124",
+      "CC-125",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-131",
+      "CC-191",
+      "CC-192",
+      "CC-211",
+      "CC-213",
+      "CC-222",
+      "CC-223"
+    ]
+  },
+  "#l09": {
+    "title": "09 · Qualify CPU, NVIDIA and Apple acceleration",
+    "planStart": 475,
+    "tickets": [
+      "CC-06",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-214"
+    ]
+  },
+  "#replace-the-old-hardware-check": {
+    "title": "Replace the old hardware check",
+    "planStart": 491,
+    "tickets": [
+      "CC-132",
+      "CC-134",
+      "CC-135",
+      "CC-138",
+      "CC-140",
+      "CC-221"
+    ]
+  },
+  "#wire-the-choice-into-rust": {
+    "title": "Wire the choice into Rust",
+    "planStart": 499,
+    "tickets": [
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-138",
+      "CC-141",
+      "CC-143"
+    ]
+  },
+  "#nvidia-experiment-on-both-operating-systems": {
+    "title": "NVIDIA experiment on both operating systems",
+    "planStart": 531,
+    "tickets": [
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  "#mac-experiment-1-verify-real-codec-acceleration": {
+    "title": "Mac experiment 1 · verify real codec acceleration",
+    "planStart": 544,
+    "tickets": [
+      "CC-140",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "#mac-experiment-2-detect-scene-changes-with-mlx": {
+    "title": "Mac experiment 2 · detect scene changes with MLX",
+    "planStart": 548,
+    "tickets": [
+      "CC-131",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-146",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234"
+    ]
+  },
+  "#l10": {
+    "title": "10 · Add custom animation without handing Python the editor",
+    "planStart": 572,
+    "tickets": [
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  "#work-without-a-model-first": {
+    "title": "Work without a model first",
+    "planStart": 576,
+    "tickets": [
+      "CC-99",
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-155",
+      "CC-212"
+    ]
+  },
+  "#implement-the-19-broker-contracts": {
+    "title": "Implement the 19 broker contracts",
+    "planStart": 583,
+    "tickets": [
+      "CC-154",
+      "CC-156",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-212"
+    ]
+  },
+  "#connect-providers-last": {
+    "title": "Connect providers last",
+    "planStart": 596,
+    "tickets": [
+      "CC-146",
+      "CC-147",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  "#l11": {
+    "title": "11 · Turn professional workflows into small actions",
+    "planStart": 606,
+    "tickets": [
+      "CC-182",
+      "CC-183",
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-188",
+      "CC-189",
+      "CC-190",
+      "CC-193",
+      "CC-194",
+      "CC-195",
+      "CC-196",
+      "CC-197",
+      "CC-198",
+      "CC-199",
+      "CC-200",
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211"
+    ]
+  },
+  "#build-in-dependency-order": {
+    "title": "Build in dependency order",
+    "planStart": 612,
+    "tickets": [
+      "CC-182",
+      "CC-183",
+      "CC-184",
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-188",
+      "CC-189",
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-195",
+      "CC-196",
+      "CC-197",
+      "CC-198",
+      "CC-199",
+      "CC-200",
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211"
+    ]
+  },
+  "#judge-beginner-usability-by-observation": {
+    "title": "Judge beginner usability by observation",
+    "planStart": 623,
+    "tickets": [
+      "CC-56",
+      "CC-61",
+      "CC-192",
+      "CC-203",
+      "CC-209",
+      "CC-213"
+    ]
+  },
+  "#l12": {
+    "title": "12 · Qualify delivery and block incomplete releases",
+    "planStart": 629,
+    "tickets": [
+      "CC-212",
+      "CC-213",
+      "CC-214",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-219",
+      "CC-220",
+      "CC-221",
+      "CC-222",
+      "CC-223",
+      "CC-224",
+      "CC-225",
+      "CC-226",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-279"
+    ]
+  },
+  "#create-outputs-from-a-frozen-revision": {
+    "title": "Create outputs from a frozen revision",
+    "planStart": 633,
+    "tickets": [
+      "CC-07",
+      "CC-34",
+      "CC-41",
+      "CC-111",
+      "CC-113",
+      "CC-114",
+      "CC-122",
+      "CC-123",
+      "CC-129",
+      "CC-130",
+      "CC-131",
+      "CC-135",
+      "CC-137",
+      "CC-213",
+      "CC-214",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-219",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-226"
+    ]
+  },
+  "#test-the-candidate-as-a-customer": {
+    "title": "Test the candidate as a customer",
+    "planStart": 641,
+    "tickets": [
+      "CC-06",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-80",
+      "CC-106",
+      "CC-140",
+      "CC-214",
+      "CC-216",
+      "CC-226",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "#enforce-exact-artifact-coverage": {
+    "title": "Enforce exact artifact coverage",
+    "planStart": 653,
+    "tickets": [
+      "CC-09",
+      "CC-10",
+      "CC-24",
+      "CC-226",
+      "CC-227",
+      "CC-228",
+      "CC-234"
+    ]
+  },
+  "#troubleshoot-before-approval": {
+    "title": "Troubleshoot before approval",
+    "planStart": 669,
+    "tickets": [
+      "CC-11",
+      "CC-25",
+      "CC-90",
+      "CC-109",
+      "CC-111",
+      "CC-113",
+      "CC-118",
+      "CC-132",
+      "CC-135",
+      "CC-137",
+      "CC-138",
+      "CC-218",
+      "CC-221",
+      "CC-222",
+      "CC-223",
+      "CC-228",
+      "CC-234",
+      "CC-279"
+    ]
+  },
+  "#register": {
+    "title": "Acceptance register",
+    "planStart": 685,
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#mobile": {
+    "title": "button",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#regbar": {
+    "title": "div",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#search": {
+    "title": "input",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#filter": {
+    "title": "select",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#status": {
+    "title": "select",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#clear": {
+    "title": "button",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#save": {
+    "title": "button",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#load": {
+    "title": "button",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#choose": {
+    "title": "input",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#expand": {
+    "title": "button",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#stats": {
+    "title": "p",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#notice": {
+    "title": "p",
+    "tickets": [
+      "CC-03"
+    ]
+  },
+  "#PROD-01": {
+    "title": "details",
+    "tickets": [
+      "CC-02",
+      "CC-04",
+      "CC-07",
+      "CC-08",
+      "CC-11",
+      "CC-25",
+      "CC-38",
+      "CC-46",
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-50",
+      "CC-51",
+      "CC-52",
+      "CC-54",
+      "CC-58",
+      "CC-59",
+      "CC-60",
+      "CC-61",
+      "CC-138",
+      "CC-235"
+    ]
+  },
+  "#PROD-02": {
+    "title": "details",
+    "tickets": [
+      "CC-04",
+      "CC-07",
+      "CC-37",
+      "CC-38",
+      "CC-39",
+      "CC-40",
+      "CC-41",
+      "CC-42",
+      "CC-43",
+      "CC-52",
+      "CC-119",
+      "CC-121",
+      "CC-138",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-221",
+      "CC-236"
+    ]
+  },
+  "#PROD-03": {
+    "title": "details",
+    "tickets": [
+      "CC-06",
+      "CC-43",
+      "CC-44",
+      "CC-45",
+      "CC-46",
+      "CC-59",
+      "CC-134",
+      "CC-225",
+      "CC-237"
+    ]
+  },
+  "#PROD-04": {
+    "title": "details",
+    "tickets": [
+      "CC-04",
+      "CC-06",
+      "CC-32",
+      "CC-33",
+      "CC-34",
+      "CC-35",
+      "CC-36",
+      "CC-45",
+      "CC-51",
+      "CC-54",
+      "CC-77",
+      "CC-84",
+      "CC-135",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-227",
+      "CC-238"
+    ]
+  },
+  "#PROD-05": {
+    "title": "details",
+    "tickets": [
+      "CC-47",
+      "CC-48",
+      "CC-49",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-57",
+      "CC-58",
+      "CC-60",
+      "CC-61",
+      "CC-62",
+      "CC-75",
+      "CC-192",
+      "CC-209",
+      "CC-239"
+    ]
+  },
+  "#PROD-06": {
+    "title": "details",
+    "tickets": [
+      "CC-01",
+      "CC-02",
+      "CC-03",
+      "CC-05",
+      "CC-08",
+      "CC-09",
+      "CC-10",
+      "CC-11",
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-25",
+      "CC-143",
+      "CC-227",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-240"
+    ]
+  },
+  "#PROD-07": {
+    "title": "details",
+    "tickets": [
+      "CC-01",
+      "CC-26",
+      "CC-27",
+      "CC-28",
+      "CC-29",
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33",
+      "CC-35",
+      "CC-50",
+      "CC-215",
+      "CC-241"
+    ]
+  },
+  "#PROD-08": {
+    "title": "details",
+    "tickets": [
+      "CC-12",
+      "CC-63",
+      "CC-64",
+      "CC-65",
+      "CC-67",
+      "CC-68",
+      "CC-70",
+      "CC-72",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-242"
+    ]
+  },
+  "#PROD-09": {
+    "title": "details",
+    "tickets": [
+      "CC-19",
+      "CC-64",
+      "CC-65",
+      "CC-66",
+      "CC-69",
+      "CC-71",
+      "CC-72",
+      "CC-73",
+      "CC-78",
+      "CC-79",
+      "CC-80",
+      "CC-228",
+      "CC-229",
+      "CC-231",
+      "CC-243"
+    ]
+  },
+  "#PROD-10": {
+    "title": "details",
+    "tickets": [
+      "CC-55",
+      "CC-63",
+      "CC-66",
+      "CC-75",
+      "CC-79",
+      "CC-80",
+      "CC-244"
+    ]
+  },
+  "#PROD-11": {
+    "title": "details",
+    "tickets": [
+      "CC-64",
+      "CC-76",
+      "CC-77",
+      "CC-80",
+      "CC-135",
+      "CC-245"
+    ]
+  },
+  "#PROD-12": {
+    "title": "details",
+    "tickets": [
+      "CC-64",
+      "CC-69",
+      "CC-71",
+      "CC-73",
+      "CC-78",
+      "CC-80",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-193",
+      "CC-228",
+      "CC-229",
+      "CC-246"
+    ]
+  },
+  "#PROD-13": {
+    "title": "details",
+    "tickets": [
+      "CC-28",
+      "CC-65",
+      "CC-67",
+      "CC-70",
+      "CC-72",
+      "CC-74",
+      "CC-90",
+      "CC-91",
+      "CC-127",
+      "CC-222",
+      "CC-228",
+      "CC-230",
+      "CC-247"
+    ]
+  },
+  "#PROD-14": {
+    "title": "details",
+    "tickets": [
+      "CC-92",
+      "CC-93",
+      "CC-94",
+      "CC-105",
+      "CC-228",
+      "CC-248"
+    ]
+  },
+  "#PROD-15": {
+    "title": "details",
+    "tickets": [
+      "CC-74",
+      "CC-93",
+      "CC-94",
+      "CC-126",
+      "CC-222",
+      "CC-249"
+    ]
+  },
+  "#PROD-16": {
+    "title": "details",
+    "tickets": [
+      "CC-106",
+      "CC-107",
+      "CC-108",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-222",
+      "CC-228",
+      "CC-250"
+    ]
+  },
+  "#PROD-17": {
+    "title": "details",
+    "tickets": [
+      "CC-57",
+      "CC-105",
+      "CC-108",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-126",
+      "CC-184",
+      "CC-218",
+      "CC-219",
+      "CC-222",
+      "CC-228",
+      "CC-251"
+    ]
+  },
+  "#PROD-18": {
+    "title": "details",
+    "tickets": [
+      "CC-31",
+      "CC-108",
+      "CC-109",
+      "CC-110",
+      "CC-111",
+      "CC-130",
+      "CC-218",
+      "CC-219",
+      "CC-228",
+      "CC-252"
+    ]
+  },
+  "#PROD-19": {
+    "title": "details",
+    "tickets": [
+      "CC-115",
+      "CC-116",
+      "CC-117",
+      "CC-126",
+      "CC-222",
+      "CC-253"
+    ]
+  },
+  "#PROD-20": {
+    "title": "details",
+    "tickets": [
+      "CC-118",
+      "CC-126",
+      "CC-254"
+    ]
+  },
+  "#PROD-21": {
+    "title": "details",
+    "tickets": [
+      "CC-40",
+      "CC-53",
+      "CC-55",
+      "CC-56",
+      "CC-61",
+      "CC-81",
+      "CC-82",
+      "CC-83",
+      "CC-85",
+      "CC-87",
+      "CC-209",
+      "CC-255"
+    ]
+  },
+  "#PROD-22": {
+    "title": "details",
+    "tickets": [
+      "CC-84",
+      "CC-85",
+      "CC-104",
+      "CC-156",
+      "CC-256"
+    ]
+  },
+  "#PROD-23": {
+    "title": "details",
+    "tickets": [
+      "CC-27",
+      "CC-29",
+      "CC-33",
+      "CC-82",
+      "CC-85",
+      "CC-86",
+      "CC-110",
+      "CC-117",
+      "CC-124",
+      "CC-125",
+      "CC-257"
+    ]
+  },
+  "#PROD-24": {
+    "title": "details",
+    "tickets": [
+      "CC-28",
+      "CC-87",
+      "CC-88",
+      "CC-89",
+      "CC-196",
+      "CC-215",
+      "CC-219",
+      "CC-258"
+    ]
+  },
+  "#PROD-25": {
+    "title": "details",
+    "tickets": [
+      "CC-95",
+      "CC-96",
+      "CC-99",
+      "CC-100",
+      "CC-127",
+      "CC-192",
+      "CC-208",
+      "CC-210",
+      "CC-218",
+      "CC-223",
+      "CC-259"
+    ]
+  },
+  "#PROD-26": {
+    "title": "details",
+    "tickets": [
+      "CC-95",
+      "CC-96",
+      "CC-97",
+      "CC-98",
+      "CC-99",
+      "CC-112",
+      "CC-205",
+      "CC-208",
+      "CC-223",
+      "CC-260"
+    ]
+  },
+  "#PROD-27": {
+    "title": "details",
+    "tickets": [
+      "CC-101",
+      "CC-102",
+      "CC-103",
+      "CC-104",
+      "CC-105",
+      "CC-129",
+      "CC-207",
+      "CC-213",
+      "CC-261"
+    ]
+  },
+  "#PROD-28": {
+    "title": "details",
+    "tickets": [
+      "CC-41",
+      "CC-42",
+      "CC-98",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-123",
+      "CC-128",
+      "CC-192",
+      "CC-217",
+      "CC-220",
+      "CC-223",
+      "CC-262"
+    ]
+  },
+  "#PROD-29": {
+    "title": "details",
+    "tickets": [
+      "CC-10",
+      "CC-120",
+      "CC-123",
+      "CC-127",
+      "CC-128",
+      "CC-142",
+      "CC-144",
+      "CC-192",
+      "CC-211",
+      "CC-263"
+    ]
+  },
+  "#PROD-30": {
+    "title": "details",
+    "tickets": [
+      "CC-02",
+      "CC-53",
+      "CC-61",
+      "CC-81",
+      "CC-92",
+      "CC-94",
+      "CC-124",
+      "CC-125",
+      "CC-126",
+      "CC-127",
+      "CC-128",
+      "CC-129",
+      "CC-130",
+      "CC-191",
+      "CC-192",
+      "CC-209",
+      "CC-211",
+      "CC-222",
+      "CC-223",
+      "CC-228",
+      "CC-264"
+    ]
+  },
+  "#PROD-31": {
+    "title": "details",
+    "tickets": [
+      "CC-146",
+      "CC-147",
+      "CC-148",
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-155",
+      "CC-156",
+      "CC-181",
+      "CC-212",
+      "CC-265"
+    ]
+  },
+  "#PROD-32": {
+    "title": "details",
+    "tickets": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212",
+      "CC-266"
+    ]
+  },
+  "#PROD-33": {
+    "title": "details",
+    "tickets": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-154",
+      "CC-155",
+      "CC-156",
+      "CC-161",
+      "CC-162",
+      "CC-163",
+      "CC-164",
+      "CC-165",
+      "CC-166",
+      "CC-167",
+      "CC-168",
+      "CC-169",
+      "CC-170",
+      "CC-171",
+      "CC-172",
+      "CC-173",
+      "CC-174",
+      "CC-175",
+      "CC-176",
+      "CC-177",
+      "CC-178",
+      "CC-179",
+      "CC-180",
+      "CC-181",
+      "CC-212",
+      "CC-267"
+    ]
+  },
+  "#PROD-34": {
+    "title": "details",
+    "tickets": [
+      "CC-06",
+      "CC-10",
+      "CC-11",
+      "CC-19",
+      "CC-22",
+      "CC-37",
+      "CC-45",
+      "CC-107",
+      "CC-131",
+      "CC-132",
+      "CC-133",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-140",
+      "CC-141",
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-153",
+      "CC-226",
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-268"
+    ]
+  },
+  "#PROD-35": {
+    "title": "details",
+    "tickets": [
+      "CC-51",
+      "CC-182",
+      "CC-183",
+      "CC-184",
+      "CC-207",
+      "CC-269"
+    ]
+  },
+  "#PROD-36": {
+    "title": "details",
+    "tickets": [
+      "CC-185",
+      "CC-186",
+      "CC-187",
+      "CC-210",
+      "CC-270"
+    ]
+  },
+  "#PROD-37": {
+    "title": "details",
+    "tickets": [
+      "CC-188",
+      "CC-189",
+      "CC-271"
+    ]
+  },
+  "#PROD-38": {
+    "title": "details",
+    "tickets": [
+      "CC-42",
+      "CC-89",
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-204",
+      "CC-272"
+    ]
+  },
+  "#PROD-39": {
+    "title": "details",
+    "tickets": [
+      "CC-88",
+      "CC-89",
+      "CC-93",
+      "CC-195",
+      "CC-196",
+      "CC-273"
+    ]
+  },
+  "#PROD-40": {
+    "title": "details",
+    "tickets": [
+      "CC-197",
+      "CC-198",
+      "CC-199",
+      "CC-200",
+      "CC-274"
+    ]
+  },
+  "#PROD-41": {
+    "title": "details",
+    "tickets": [
+      "CC-97",
+      "CC-99",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-206",
+      "CC-207",
+      "CC-208",
+      "CC-209",
+      "CC-210",
+      "CC-211",
+      "CC-275"
+    ]
+  },
+  "#PROD-42": {
+    "title": "details",
+    "tickets": [
+      "CC-05",
+      "CC-07",
+      "CC-37",
+      "CC-39",
+      "CC-100",
+      "CC-102",
+      "CC-113",
+      "CC-114",
+      "CC-129",
+      "CC-130",
+      "CC-131",
+      "CC-137",
+      "CC-140",
+      "CC-213",
+      "CC-214",
+      "CC-215",
+      "CC-216",
+      "CC-217",
+      "CC-218",
+      "CC-219",
+      "CC-220",
+      "CC-221",
+      "CC-225",
+      "CC-228",
+      "CC-229",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-276"
+    ]
+  },
+  "#PROD-43": {
+    "title": "details",
+    "tickets": [
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-277"
+    ]
+  },
+  "#PROD-44": {
+    "title": "details",
+    "tickets": [
+      "CC-34",
+      "CC-54",
+      "CC-122",
+      "CC-130",
+      "CC-135",
+      "CC-213",
+      "CC-220",
+      "CC-221",
+      "CC-224",
+      "CC-225",
+      "CC-226",
+      "CC-234",
+      "CC-278"
+    ]
+  }
+}

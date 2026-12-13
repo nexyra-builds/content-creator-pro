@@ -1,0 +1,230 @@
+[
+  {
+    "id": "manim_get_runtime",
+    "title": "Inspect Manim runtimes",
+    "lead": "CC-162",
+    "pointer": "/tools/0",
+    "tickets": [
+      "CC-162",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Report the selected engine and exact available runtime pins/capabilities. ManimGL is the first-class target. Do not install, upgrade, run project code or silently select Manim Community."
+  },
+  {
+    "id": "manim_search_reference",
+    "title": "Search or read pinned reference material",
+    "lead": "CC-163",
+    "pointer": "/tools/1",
+    "tickets": [
+      "CC-163",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Search or expand the local documentation/source index for the exact engine pin. Return provenance and source ranges. No live web lookup, external URL fetching or code execution."
+  },
+  {
+    "id": "manim_read_selection",
+    "title": "Read authorized editor context",
+    "lead": "CC-164",
+    "pointer": "/tools/2",
+    "tickets": [
+      "CC-164",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Read the current authorized timeline selection, selected clips, project settings and available asset metadata. No whole-library scan or source-media upload is implied."
+  },
+  {
+    "id": "manim_inspect_project",
+    "title": "Inspect an animation project",
+    "lead": "CC-165",
+    "pointer": "/tools/3",
+    "tickets": [
+      "CC-165",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Read the animation project manifest and file inventory at an immutable revision, including engine pin, asset bindings and hashes. Imported Python is not executed."
+  },
+  {
+    "id": "manim_read_files",
+    "title": "Read authorized project files",
+    "lead": "CC-166",
+    "pointer": "/tools/4",
+    "tickets": [
+      "CC-166",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Read source/configuration text or return host-managed binary references from an immutable project revision. Address existing files by host-issued file IDs."
+  },
+  {
+    "id": "manim_create_project",
+    "title": "Create an authored Manim project",
+    "lead": "CC-167",
+    "pointer": "/tools/5",
+    "tickets": [
+      "CC-167",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Create a versioned project for an explicitly pinned runtime. Accept arbitrary user/model-authored Python within the project; templates and exposed parameter forms are optional. Saving code never runs it."
+  },
+  {
+    "id": "manim_apply_files",
+    "title": "Atomically edit project files",
+    "lead": "CC-168",
+    "pointer": "/tools/6",
+    "tickets": [
+      "CC-168",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Apply an all-or-nothing file transaction against expected_revision and per-file hashes. Create a new recoverable revision. Never write outside the project or execute changed code."
+  },
+  {
+    "id": "manim_list_scenes",
+    "title": "Discover scene candidates without execution",
+    "lead": "CC-169",
+    "pointer": "/tools/7",
+    "tickets": [
+      "CC-169",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Scan project syntax and registered scene metadata without importing Python modules. Static discovery may be incomplete; unresolved inheritance or dynamic factories require isolated runtime validation."
+  },
+  {
+    "id": "manim_discover_scenes",
+    "title": "Discover dynamic scenes in an isolated worker",
+    "lead": "CC-170",
+    "pointer": "/tools/8",
+    "tickets": [
+      "CC-170",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Run explicitly requested project-module imports or scene factories in an isolated worker and register renderable scene IDs. This supports imported/generated scene classes that static discovery cannot resolve. It executes Python and is never a read-only inspection."
+  },
+  {
+    "id": "manim_validate_scene",
+    "title": "Validate syntax or run isolated validation",
+    "lead": "CC-171",
+    "pointer": "/tools/9",
+    "tickets": [
+      "CC-171",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Syntax mode parses/compiles without importing or executing source; omit scene_id to validate all Python files in the project snapshot before any scene has been registered. Runtime mode requires a scene_id and may import modules/construct scenes, so it runs in a genuinely isolated worker and may return an asynchronous job. Neither mode proves final visual correctness."
+  },
+  {
+    "id": "manim_render",
+    "title": "Render a scene with an explicit delivery contract",
+    "lead": "CC-172",
+    "pointer": "/tools/10",
+    "tickets": [
+      "CC-172",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Queue an isolated draft/final render from an immutable snapshot. Report requested output FPS and actual native render FPS separately. Do not silently retime, truncate, pad or substitute engines. Require qualified format, alpha and frame-sequence capabilities."
+  },
+  {
+    "id": "manim_job_status",
+    "title": "Read validation/render job status",
+    "lead": "CC-173",
+    "pointer": "/tools/11",
+    "tickets": [
+      "CC-173",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Read job progress, diagnostics and immutable result references. A successful process exit alone does not qualify a rendered output for insertion."
+  },
+  {
+    "id": "manim_cancel_job",
+    "title": "Cancel an isolated job",
+    "lead": "CC-174",
+    "pointer": "/tools/12",
+    "tickets": [
+      "CC-174",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Request cancellation of the named job and reap its worker/process tree. Preserve source revisions and previously verified outputs. Partial artifacts never become verified timeline media."
+  },
+  {
+    "id": "manim_preview_frames",
+    "title": "Return actual rendered preview frames",
+    "lead": "CC-175",
+    "pointer": "/tools/13",
+    "tickets": [
+      "CC-175",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Extract requested frames from a verified output and return host image references. Only a vision-capable model receiving image content can visually inspect them. A text-only model receives metadata and must not claim it saw the frames."
+  },
+  {
+    "id": "manim_propose_dependencies",
+    "title": "Propose app-managed dependency changes",
+    "lead": "CC-176",
+    "pointer": "/tools/14",
+    "tickets": [
+      "CC-176",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Record a dependency request and proposed pinned lockfile change. Never install packages, run a shell, fetch a user-supplied URL, or modify a runtime implicitly. Existing authorization may cover the proposal; the host decides the next app-managed step."
+  },
+  {
+    "id": "manim_expose_controls",
+    "title": "Expose optional editable scene parameters",
+    "lead": "CC-177",
+    "pointer": "/tools/15",
+    "tickets": [
+      "CC-177",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Attach an optional JSON-Schema parameter form and typed bindings to authored scene code. This is an editable convenience, not a template whitelist or a restriction on Python features. Saving bindings does not execute the scene."
+  },
+  {
+    "id": "manim_insert_timeline",
+    "title": "Insert a verified animation into the timeline",
+    "lead": "CC-178",
+    "pointer": "/tools/16",
+    "tickets": [
+      "CC-178",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Insert the explicitly named verified output as overlay, insert or replacement within a host-authorized scope. Compare timeline revision atomically and commit one undo transaction. Draft use must be explicit. No unrelated timeline changes."
+  },
+  {
+    "id": "manim_update_timeline",
+    "title": "Update an existing animation clip",
+    "lead": "CC-179",
+    "pointer": "/tools/17",
+    "tickets": [
+      "CC-179",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Replace only the specified clip output/bindings with a newly verified render. Check both timeline and clip revisions, preserve placement by default, and produce one undo transaction. Never overwrite newer manual edits on a stale job completion."
+  },
+  {
+    "id": "manim_restore_revision",
+    "title": "Restore project source as a new revision",
+    "lead": "CC-180",
+    "pointer": "/tools/18",
+    "tickets": [
+      "CC-180",
+      "CC-181",
+      "CC-267"
+    ],
+    "requirement": "Copy a prior project snapshot into a new revision using optimistic concurrency. Retain history, immutable outputs and runtime pins. This changes source/configuration only; it does not execute code or automatically alter timeline clips."
+  }
+]

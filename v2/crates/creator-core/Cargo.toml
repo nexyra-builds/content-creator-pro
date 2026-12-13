@@ -1,0 +1,11 @@
+# CC-26, CC-27, CC-28, CC-29, CC-30, CC-33
+[package]
+name = "creator-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }

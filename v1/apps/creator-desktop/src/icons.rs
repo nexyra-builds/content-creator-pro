@@ -1,0 +1,80 @@
+//! CC-48 / CC-51. Local line artwork for the compact native tool rail.
+use iced::widget::svg;
+/// CC-51. 24-unit stroke paths paired with text or tooltips by the caller.
+pub fn glyph(id: &str) -> svg::Svg<'static> {
+    let d = match id {
+        "Check" => "M4 12L10 18L20 6",
+        "Settings" => {
+            "M2 6H8 M12 6H22 M2 18H13 M17 18H22 M2 12H4 M8 12H22 M8 4H12V8H8Z M13 16H17V20H13Z M4 10H8V14H4Z"
+        }
+        "Media" => "M4 4H10L12 7H21V20H3V4Z M3 10H21",
+        "Text" => "M4 7V4H20V7M12 4V20M8 20H16",
+        "Captions" => "M2 5H22V19H2Z M5 11H8 M12 11H19 M5 15H12 M15 15H19",
+        "Focus" => {
+            "M4 9V4H9 M15 4H20V9 M20 15V20H15 M9 20H4V15 M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12Z"
+        }
+        "Background" => {
+            "M3 4H21V20H3Z M3 17L9 11L14 16L17 13L21 17 M17 8A1 1 0 1 1 15 8A1 1 0 1 1 17 8"
+        }
+        "Video" => "M3 6H16V18H3Z M16 11L21 7V17L16 13",
+        "Audio" => {
+            "M8 17V6L20 3V15 M8 17A3 2.7 0 1 1 2 17A3 2.7 0 1 1 8 17 M20 15A3 2.7 0 1 1 14 15A3 2.7 0 1 1 20 15"
+        }
+        "Clean up" => {
+            "M9 4L11 10L17 12L11 14L9 20L7 14L1 12L7 10Z M18 2V8M15 5H21 M19 16V21 M16.5 18.5H21.5"
+        }
+        "Select" => "M4 3L20 12L13 13L10 20Z",
+        "Pan" => {
+            "M8 13V5Q10 2 11 5V11V3Q13 0 14 3V11V5Q17 3 17 6V12V9Q20 6 20 10V15Q19 22 13 22Q9 22 6 18L3 13Q3 10 6 12L8 14"
+        }
+        "Undo" => "M4 5V11H10 M4 11Q8 5 14 7Q20 8 20 18",
+        "Redo" => "M20 5V11H14 M20 11Q16 5 10 7Q4 8 4 18",
+        "Export" => "M5 12H3V20H21V12H19 M12 15V3L7 8M12 3L17 8",
+        "Import" => "M5 14H3V20H21V14H19 M12 3V15L7 10M12 15L17 10",
+        "Record" => "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12 M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12",
+        "Play" => "M6 4L20 12L6 20Z",
+        "Split" => {
+            "M7 5A3 3 0 1 1 1 5A3 3 0 1 1 7 5M7 19A3 3 0 1 1 1 19A3 3 0 1 1 7 19M6 7L21 20M6 17L21 4"
+        }
+        "Volume" => "M3 9H7L12 5V19L7 15H3Z M15 8Q19 12 15 16M18 5Q25 12 18 19",
+        "Full screen" => "M3 9V4H8 M16 4H21V9 M21 15V20H16 M8 20H3V15",
+        "Close" => "M6 6L18 18M6 18L18 6",
+        "Back" => "M15 5L8 12L15 19",
+        "Snap" => "M4 4V13Q4 21 12 21Q20 21 20 13V4H15V13Q15 16 12 16Q9 16 9 13V4Z M4 8H9 M15 8H20",
+        "Link" => "M9 15L15 9M8 11L5 14Q0 21 9 20L12 17M12 7L15 4Q24 2 20 10L17 13",
+        "Tools" | "Graphic" => "M3 4H12V13H3Z M21 15A6 6 0 1 1 9 15A6 6 0 1 1 21 15",
+        "Shape" => "M4 4H20V20H4Z",
+        "Blur" => "M12 3C11 6 5 10 5 14A7 7 0 0 0 19 14C19 10 13 6 12 3Z",
+        "Focus left" => "M4 3V21 M8 6H20V10H8Z M8 14H15V18H8Z",
+        "Focus center" => "M12 3V21 M3 6H21V10H3Z M6 14H18V18H6Z",
+        "Focus right" => "M20 3V21 M4 6H16V10H4Z M9 14H16V18H9Z",
+        "Measure" => "M3 8H21V16H3Z M7 8V12M12 8V11M17 8V12",
+        "More" => "M5 9L12 16L19 9",
+        _ => "M5 12H19M12 5V19",
+    };
+    let tone = match id {
+        "Record" => "#ff867b",
+        "Clean up" => "#ffdc60",
+        _ => "#e0ecf8",
+    };
+    // CC-48. The finite set of path/color pairs is shared by all pages.
+    thread_local! {
+        static ICONS: std::cell::RefCell<std::collections::HashMap<(&'static str, &'static str), svg::Handle>> =
+            std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let handle = ICONS.with_borrow_mut(|icons| {
+        icons.entry((d, tone)).or_insert_with(|| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{d}" stroke="{tone}" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+            );
+            svg::Handle::from_memory(svg.into_bytes())
+        }).clone()
+    });
+    iced::widget::svg(handle)
+        .style(|theme: &iced::Theme, _| svg::Style {
+            color: (theme.palette().background == iced::Color::BLACK)
+                .then_some(theme.palette().text),
+        })
+        .width(18)
+        .height(18)
+}

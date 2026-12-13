@@ -1,0 +1,178 @@
+[
+  {
+    "id": "Checkpoint A",
+    "title": "First native packages",
+    "requirement": "00–01. Start the UI and engine experiments in 03–04 in parallel. Install a minimal Rust shell everywhere, see the logo, probe a clip offline.",
+    "line": 57,
+    "tickets": [
+      "CC-08",
+      "CC-11",
+      "CC-25"
+    ]
+  },
+  {
+    "id": "Checkpoint B",
+    "title": "Trust an edit",
+    "requirement": "02–04, basic edits from 06 and MP4 from 12 The nine-second exercise passes from each installed build after restart.",
+    "line": 58,
+    "tickets": [
+      "CC-28",
+      "CC-42",
+      "CC-82",
+      "CC-87",
+      "CC-215"
+    ]
+  },
+  {
+    "id": "Checkpoint C",
+    "title": "Trust a take",
+    "requirement": "05–06 on the common clocks, storage and compositor Record narration and optional live camera, cut, move the camera, pulse the pointer and replay the export.",
+    "line": 59,
+    "tickets": [
+      "CC-78",
+      "CC-80",
+      "CC-91",
+      "CC-103",
+      "CC-229"
+    ]
+  },
+  {
+    "id": "Checkpoint D",
+    "title": "Automate the demo",
+    "requirement": "07–09 and 12, with keyboard, recovery and performance checks throughout Pass the seven mandatory capabilities, independent audio, social variants, subtitles and both transcripts on CPU. Repeat with optional hardware.",
+    "line": 60,
+    "tickets": [
+      "CC-131",
+      "CC-135",
+      "CC-192",
+      "CC-219",
+      "CC-222",
+      "CC-223",
+      "CC-228"
+    ]
+  },
+  {
+    "id": "Checkpoint E",
+    "title": "Specialist work",
+    "requirement": "10–11 plus batch delivery in 12 Demonstrate custom animation, professional editing, color, interchange and format-specific tests. Track each exception.",
+    "line": 61,
+    "tickets": [
+      "CC-181",
+      "CC-201",
+      "CC-202",
+      "CC-203",
+      "CC-209",
+      "CC-212",
+      "CC-225"
+    ]
+  },
+  {
+    "id": "Checkpoint F",
+    "title": "Release review",
+    "requirement": "Repeat 01 and 12 on the exact candidate Verify signatures, upgrades, removal and evidence. Keep full scope open until every requirement passes.",
+    "line": 62,
+    "tickets": [
+      "CC-228",
+      "CC-230",
+      "CC-231",
+      "CC-232",
+      "CC-233",
+      "CC-234",
+      "CC-279"
+    ]
+  },
+  {
+    "id": "Change 01",
+    "title": "Baseline fixtures",
+    "requirement": "QA, independent Core tests are captured. The timing checker accepts both references and rejects an unedited source.",
+    "line": 70,
+    "tickets": [
+      "CC-01",
+      "CC-05"
+    ]
+  },
+  {
+    "id": "Change 02",
+    "title": "Native entry point",
+    "requirement": "Desktop, independent A signed-in OS user can open the Rust logo window, cancel a picker, probe a real file and close without indexing a library. No app sign-in exists.",
+    "line": 71,
+    "tickets": [
+      "CC-08"
+    ]
+  },
+  {
+    "id": "Change 03",
+    "title": "Payload staging",
+    "requirement": "Release, after 02 Native jobs create all nine development containers. Preserve a separate production signing and validation step.",
+    "line": 72,
+    "tickets": [
+      "CC-11",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-17",
+      "CC-18",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23"
+    ]
+  },
+  {
+    "id": "Change 04",
+    "title": "Source time map",
+    "requirement": "Core, after 01 Unit tests cover cut boundaries, repeat occurrences, sample 180,000 and variable-rate source timestamps.",
+    "line": 73,
+    "tickets": [
+      "CC-26",
+      "CC-27",
+      "CC-28"
+    ]
+  },
+  {
+    "id": "Change 05",
+    "title": "Project storage",
+    "requirement": "Storage, after 04 A migrated project keeps settings, undo and media identity after a forced stop.",
+    "line": 74,
+    "tickets": [
+      "CC-30",
+      "CC-31",
+      "CC-32",
+      "CC-33"
+    ]
+  },
+  {
+    "id": "Change 06",
+    "title": "One render request",
+    "requirement": "Media, after 04 Frame 225 and the pre-encode audio agree across preview and file output.",
+    "line": 75,
+    "tickets": [
+      "CC-38",
+      "CC-39",
+      "CC-41",
+      "CC-42"
+    ]
+  },
+  {
+    "id": "Change 07",
+    "title": "Native range editor",
+    "requirement": "Desktop, after 02, 05 and 06 The user can perform the complete exercise with mouse or keyboard and reopen the result.",
+    "line": 76,
+    "tickets": [
+      "CC-81",
+      "CC-82",
+      "CC-87",
+      "CC-214"
+    ]
+  },
+  {
+    "id": "Change 08",
+    "title": "Repackage and rerun",
+    "requirement": "Platform QA, after 03 and 07 A new installation of the exact current revision passes both fixture sizes. The old shell cannot satisfy this check.",
+    "line": 77,
+    "tickets": [
+      "CC-25",
+      "CC-215"
+    ]
+  }
+]
