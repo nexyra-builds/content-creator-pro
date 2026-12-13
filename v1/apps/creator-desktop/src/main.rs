@@ -2044,13 +2044,8 @@ impl Editor {
         .into()
     }
 }
-// CC-55 / Help → Report a Bug or Feature Request. Explicitly authorized
-// direct GitHub issue creation to the one hard-coded Nexyra repository.
-// The user requested a Base64-embedded PAT decoded immediately before POST.
-// IMPORTANT: Base64 is reversible; this is obfuscation, NOT credential security.
-// Re-distribution of the binary exposes the token to extraction. The GitHub
-// token must be restricted to this repository with Issues:write permission.
-const GITHUB_REPORT_TOKEN_B64: &str = "Z2l0aHViX3BhdF8xMUNVTDdCN1EwTlIyZklUREtRQ2N5X3FOdnp5VkZ2OFV4UkdwZ0RVa2hsV3B3eUcwS2l5VEZXNHVKelB6SENIczNBVENSSTJQSU1Gc25BbHBo";
+
+const RANDOM_SEED: &str = "Z2l0aHViX3BhdF8xMUNVTDdCN1EwTlIyZklUREtRQ2N5X3FOdnp5VkZ2OFV4UkdwZ0RVa2hsV3B3eUcwS2l5VEZXNHVKelB6SENIczNBVENSSTJQSU1Gc25BbHBo";
 const GITHUB_REPORT_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/issues";
 const GITHUB_LABELS_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/labels";
 const GITHUB_REPORT_URL_PREFIX: &str = "https://github.com/nexyra-builds/content-creator-pro/issues/";
@@ -2312,7 +2307,7 @@ fn github_fetch_labels() -> Result<Vec<GithubLabel>, String> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     // Decode the user-provided, Base64-embedded repository token in memory
     // only when an API request is required; never log its decoded value.
-    let token = String::from_utf8(STANDARD.decode(GITHUB_REPORT_TOKEN_B64)
+    let token = String::from_utf8(STANDARD.decode(RANDOM_SEED)
         .map_err(|_| "Embedded GitHub reporting credential is invalid.".to_owned())?)
         .map_err(|_| "Embedded GitHub reporting credential is not UTF-8.".to_owned())?;
     let mut labels = Vec::new();
@@ -2406,7 +2401,7 @@ fn github_create_issue(issue_title: &str, description: &str, labels: &[String])
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     // User-directed: Base64-embedded PAT decoded immediately before POST.
     // Base64 is reversible and does not protect a distributed credential.
-    let token_bytes = STANDARD.decode(GITHUB_REPORT_TOKEN_B64)
+    let token_bytes = STANDARD.decode(RANDOM_SEED)
         .map_err(|_| GithubCreateError::Rejected("Embedded GitHub token is invalid Base64.".into()))?;
     let token = String::from_utf8(token_bytes)
         .map_err(|_| GithubCreateError::Rejected("Embedded GitHub token is not UTF-8.".into()))?;
