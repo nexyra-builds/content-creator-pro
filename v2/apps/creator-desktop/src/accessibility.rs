@@ -1,0 +1,304 @@
+//! CC-49 / CC-56. Per-user display preferences. Call load and save from the blocking pool.
+//! They never change a project's media, captions or performance profile.
+use iced::Color;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{ErrorKind, Read, Write},
+    path::Path,
+};
+use tempfile::NamedTempFile;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ink {
+    #[serde(rename = "#FFFFFF")]
+    White,
+    #[default]
+    #[serde(rename = "#EDEDED")]
+    Snow,
+    #[serde(rename = "#CCCCCC")]
+    Silver,
+    #[serde(rename = "#ADADAD")]
+    Gray,
+}
+
+impl Ink {
+    pub const ALL: [Self; 4] = [Self::White, Self::Snow, Self::Silver, Self::Gray];
+
+    pub fn color(self) -> Color {
+        let level = match self {
+            Self::White => 0xff,
+            Self::Snow => 0xed,
+            Self::Silver => 0xcc,
+            Self::Gray => 0xad,
+        };
+        Color::from_rgb8(level, level, level)
+    }
+
+    pub fn hex(self) -> &'static str {
+        match self {
+            Self::White => "#FFFFFF",
+            Self::Snow => "#EDEDED",
+            Self::Silver => "#CCCCCC",
+            Self::Gray => "#ADADAD",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preferences {
+    pub font_percent: u16,
+    pub ultra_dark: bool,
+    pub ink: Ink,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            // CC-49 / CC-56.04. Only new profiles and explicit resets use this scale.
+            font_percent: 80,
+            ultra_dark: false,
+            ink: Ink::default(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Document {
+    version: u16,
+    settings: Preferences,
+}
+
+fn regular(file: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if file.nlink() != 1 {
+            return false;
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if file.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    file.is_file()
+}
+
+fn exists(path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if regular(&meta) => Ok(true),
+        Ok(_) => Err("Accessibility preferences require a regular, unlinked file.".into()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("Cannot inspect accessibility preferences ({e}).")),
+    }
+}
+
+// Refuse a substituted symlink or named pipe between inspection and open.
+fn open(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !regular(&file.metadata()?) {
+        return Err(std::io::Error::other(
+            "Expected a regular preferences file.",
+        ));
+    }
+    Ok(file)
+}
+
+impl Preferences {
+    fn validate(self) -> Result<Self, String> {
+        if !(80..=200).contains(&self.font_percent) {
+            return Err("Choose a font size between 80% and 200%.".into());
+        }
+        Ok(self)
+    }
+
+    pub fn load() -> Result<Self, String> {
+        const MAX: u64 = 16 * 1024;
+        let path = creator_resources::Settings::path()?.with_file_name("accessibility.json");
+        if !exists(&path)? {
+            return Ok(Self::default());
+        }
+        let mut bytes = Vec::new();
+        open(&path)
+            .and_then(|file| file.take(MAX + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("Cannot read accessibility preferences ({e})."))?;
+        if bytes.len() > MAX as usize {
+            return Err("Accessibility preferences exceed the document size limit.".into());
+        }
+        let doc: Document = serde_json::from_slice(&bytes)
+            .map_err(|_| "Invalid accessibility preferences.".to_owned())?;
+        if doc.version != 1 {
+            return Err("Unsupported accessibility preferences version.".into());
+        }
+        doc.settings.validate()
+    }
+
+    pub fn save(self) -> Result<(), String> {
+        let path = creator_resources::Settings::path()?.with_file_name("accessibility.json");
+        let directory = path.parent().ok_or("Missing settings directory.")?;
+        let data = serde_json::to_vec_pretty(&Document {
+            version: 1,
+            settings: self.validate()?,
+        })
+        .map_err(|_| "Cannot serialize accessibility preferences.")?;
+        fs::create_dir_all(directory)
+            .map_err(|e| format!("Cannot create the settings directory ({e})."))?;
+        let mut temp = NamedTempFile::new_in(directory)
+            .map_err(|e| format!("Cannot create an accessibility preferences file ({e})."))?;
+        temp.write_all(&data)
+            .and_then(|_| temp.as_file().sync_all())
+            .map_err(|e| format!("Cannot write accessibility preferences ({e})."))?;
+        if exists(&path)? {
+            temp.persist(&path)
+        } else {
+            temp.persist_noclobber(&path)
+        }
+        .map_err(|e| format!("Cannot save accessibility preferences ({}).", e.error))?;
+        #[cfg(unix)]
+        fs::File::open(directory)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|e| {
+                format!("Accessibility preferences were saved but directory sync failed ({e}).")
+            })?;
+        Ok(())
+    }
+}
+
+use crate::{Editor, Message, performance};
+use iced::{Task, widget::scrollable};
+
+#[derive(Debug, Clone)]
+pub enum Action {
+    Loaded(Result<Preferences, String>),
+    Tab(bool),
+    Size(u16),
+    Dark(bool),
+    Text(Ink),
+    Defaults,
+    Apply,
+    Saved(Result<Preferences, String>),
+    Cancel,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub active: Preferences,
+    pub draft: Preferences,
+    pub editing: bool,
+    pub saving: bool,
+    pub ready: bool,
+    pub note: String,
+}
+
+impl State {
+    pub fn load() -> Task<Message> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(Preferences::load)
+                    .await
+                    .unwrap_or_else(|_| Err("Could not load display settings.".into()))
+            },
+            |r| Message::Appearance(Action::Loaded(r)),
+        )
+    }
+}
+
+impl Editor {
+    // Accessibility owns a separate draft. Applying it cannot acknowledge
+    // first-run calibration or replace a pending hardware budget.
+    fn leave_accessibility(&mut self) -> Task<Message> {
+        self.appearance.editing = false;
+        self.appearance.draft = self.appearance.active;
+        if self
+            .perf
+            .config
+            .as_ref()
+            .is_some_and(|cfg| cfg.setup_pending || cfg.settings != self.perf.draft)
+        {
+            scrollable::snap_to(
+                scrollable::Id::new("settings-content"),
+                scrollable::RelativeOffset::START,
+            )
+        } else {
+            self.performance(performance::Msg::Close)
+        }
+    }
+
+    pub fn appearance_action(&mut self, action: Action) -> Task<Message> {
+        let state = &mut self.appearance;
+        match action {
+            Action::Loaded(result) => {
+                state.ready = true;
+                match result {
+                    Ok(settings) => {
+                        state.active = settings;
+                        state.draft = settings;
+                    }
+                    Err(message) => state.note = message,
+                }
+            }
+            Action::Saved(result) => {
+                state.saving = false;
+                match result {
+                    Ok(settings) => {
+                        state.active = settings;
+                        state.note.clear();
+                        return self.leave_accessibility();
+                    }
+                    Err(message) => state.note = message,
+                }
+            }
+            _ if !self.perf.open || state.saving || self.perf.saving => (),
+            Action::Tab(editing) => {
+                if editing != state.editing {
+                    state.editing = editing;
+                    return scrollable::snap_to(
+                        scrollable::Id::new("settings-content"),
+                        scrollable::RelativeOffset::START,
+                    );
+                }
+            }
+            Action::Cancel => return self.leave_accessibility(),
+            _ if !state.editing || !state.ready => (),
+            Action::Size(percent) => state.draft.font_percent = percent.clamp(80, 200),
+            Action::Dark(on) => state.draft.ultra_dark = on,
+            Action::Text(ink) => state.draft.ink = ink,
+            Action::Defaults => state.draft = Preferences::default(),
+            Action::Apply if state.draft == state.active && state.note.is_empty() => {
+                return self.leave_accessibility();
+            }
+            Action::Apply => {
+                state.saving = true;
+                let settings = state.draft;
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || settings.save().map(|_| settings))
+                            .await
+                            .unwrap_or_else(|_| Err("Could not save display settings.".into()))
+                    },
+                    |r| Message::Appearance(Action::Saved(r)),
+                );
+            }
+        }
+        Task::none()
+    }
+}

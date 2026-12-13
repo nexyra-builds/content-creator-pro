@@ -1,0 +1,31 @@
+# CC-04 CC-08 CC-47 — Native desktop workspace.
+[workspace]
+resolver = "3"
+members = ["apps/creator-desktop","crates/*","workers/*","tools/*"]
+
+default-members = ["apps/creator-desktop"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["Nexyra contributors"]
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# CC-08 CC-11. Fast builds of the CPU design preview. No signing or release promotion.
+[profile.preview]
+inherits = "release"
+lto = false
+opt-level = 2
+codegen-units = 16
+
+# CC-47 / CC-49. Use the pinned software renderer with the HiDPI corrections.
+[patch.crates-io]
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }

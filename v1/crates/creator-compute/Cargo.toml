@@ -1,0 +1,12 @@
+# CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145
+[package]
+name = "creator-compute"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-media = {path="../creator-media"}
+creator-contracts = { path = "../creator-contracts" }

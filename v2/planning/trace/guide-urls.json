@@ -1,0 +1,929 @@
+{
+  "https://blog.github.com/changelog/2026-10-01-github-actions-macos-14-runner-image-retirement/": {
+    "planLines": [
+      148
+    ],
+    "tickets": [
+      "CC-09",
+      "CC-11"
+    ]
+  },
+  "https://developer.apple.com/documentation/avfoundation/avcapturesession/synchronizationclock": {
+    "planLines": [
+      365
+    ],
+    "tickets": [
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos": {
+    "planLines": [
+      233
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-227",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/coregraphics/cgevent": {
+    "planLines": [
+      365
+    ],
+    "tickets": [
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://developer.apple.com/documentation/coremedia/cmsyncconverttime(_:from:to:)": {
+    "planLines": [
+      365
+    ],
+    "tickets": [
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://developer.apple.com/documentation/professional-video-applications/fcpxml-reference": {
+    "planLines": [
+      621
+    ],
+    "tickets": [
+      "CC-201",
+      "CC-202",
+      "CC-203"
+    ]
+  },
+  "https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos": {
+    "planLines": [
+      365
+    ],
+    "tickets": [
+      "CC-72",
+      "CC-73",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://developer.apple.com/documentation/security/app-sandbox": {
+    "planLines": [
+      581
+    ],
+    "tickets": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-212"
+    ]
+  },
+  "https://developer.apple.com/documentation/security/customizing-the-notarization-workflow": {
+    "planLines": [
+      233
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-227",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/": {
+    "planLines": [
+      233
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-227",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/videotoolbox": {
+    "planLines": [
+      546
+    ],
+    "tickets": [
+      "CC-140",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/videotoolbox/kvtcompressionpropertykey_usinghardwareacceleratedvideoencoder": {
+    "planLines": [
+      546
+    ],
+    "tickets": [
+      "CC-140",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac": {
+    "planLines": [
+      233
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-227",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution": {
+    "planLines": [
+      233
+    ],
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-21",
+      "CC-22",
+      "CC-23",
+      "CC-24",
+      "CC-227",
+      "CC-232",
+      "CC-233"
+    ]
+  },
+  "https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new": {
+    "planLines": [
+      533
+    ],
+    "tickets": [
+      "CC-136",
+      "CC-137",
+      "CC-139",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  "https://doc.rust-lang.org/cargo/commands/cargo-build.html": {
+    "planLines": [
+      84
+    ],
+    "tickets": [
+      "CC-01",
+      "CC-05"
+    ]
+  },
+  "https://doc.rust-lang.org/cargo/reference/workspaces.html": {
+    "planLines": [
+      84
+    ],
+    "tickets": [
+      "CC-01",
+      "CC-05"
+    ]
+  },
+  "https://docs.appimage.org/reference/appdir.html": {
+    "planLines": [
+      172
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "https://docs.firegiant.com/wix/osmf/": {
+    "planLines": [
+      176
+    ],
+    "tickets": [
+      "CC-10",
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-231"
+    ]
+  },
+  "https://docs.firegiant.com/wix/tools/wixexe/": {
+    "planLines": [
+      202
+    ],
+    "tickets": [
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-227",
+      "CC-231"
+    ]
+  },
+  "https://docs.github.com/en/actions/reference/runners/github-hosted-runners": {
+    "planLines": [
+      148
+    ],
+    "tickets": [
+      "CC-09",
+      "CC-11"
+    ]
+  },
+  "https://docs.manim.community/en/stable/guides/configuration.html": {
+    "planLines": [
+      579
+    ],
+    "tickets": [
+      "CC-148",
+      "CC-152",
+      "CC-153",
+      "CC-212"
+    ]
+  },
+  "https://docs.nvidia.com/video-technologies/video-codec-sdk/13.0/ffmpeg-with-nvidia-gpu/index.html": {
+    "planLines": [
+      542
+    ],
+    "tickets": [
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  "https://docs.ollama.com/capabilities/tool-calling": {
+    "planLines": [
+      598
+    ],
+    "tickets": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  "https://docs.opencv.org/4.x/d4/dee/tutorial_optical_flow.html": {
+    "planLines": [
+      617
+    ],
+    "tickets": [
+      "CC-190",
+      "CC-191",
+      "CC-193",
+      "CC-194",
+      "CC-204"
+    ]
+  },
+  "https://docs.pipewire.org/1.2/audio-capture_8c-example.html": {
+    "planLines": [
+      359
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "https://docs.pipewire.org/structspa__meta__cursor.html": {
+    "planLines": [
+      359
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "https://docs.pipewire.org/structspa__meta__header.html": {
+    "planLines": [
+      359
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "https://docs.rs/tracing/latest/tracing/": {
+    "planLines": [
+      331
+    ],
+    "tickets": [
+      "CC-46",
+      "CC-59",
+      "CC-60"
+    ]
+  },
+  "https://docs.vllm.ai/en/stable/features/tool_calling/": {
+    "planLines": [
+      598
+    ],
+    "tickets": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  "https://ffmpeg.org/doxygen/trunk/md_LICENSE.html": {
+    "planLines": [
+      147
+    ],
+    "tickets": [
+      "CC-09",
+      "CC-10",
+      "CC-11"
+    ]
+  },
+  "https://ffmpeg.org/ffmpeg-filters.html": {
+    "planLines": [
+      115,
+      288
+    ],
+    "tickets": [
+      "CC-04",
+      "CC-05",
+      "CC-41",
+      "CC-118",
+      "CC-119",
+      "CC-121",
+      "CC-122",
+      "CC-214",
+      "CC-215"
+    ]
+  },
+  "https://ffmpeg.org/ffmpeg.html#Advanced-Video-options": {
+    "planLines": [
+      542
+    ],
+    "tickets": [
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  "https://ffmpeg.org/ffprobe.html": {
+    "planLines": [
+      115
+    ],
+    "tickets": [
+      "CC-05",
+      "CC-214",
+      "CC-215"
+    ]
+  },
+  "https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html": {
+    "planLines": [
+      359
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html": {
+    "planLines": [
+      359
+    ],
+    "tickets": [
+      "CC-55",
+      "CC-67",
+      "CC-69",
+      "CC-74",
+      "CC-75",
+      "CC-90"
+    ]
+  },
+  "https://github.com/3b1b/manim": {
+    "planLines": [
+      579
+    ],
+    "tickets": [
+      "CC-148",
+      "CC-152",
+      "CC-153",
+      "CC-212"
+    ]
+  },
+  "https://github.com/AccessKit/accesskit": {
+    "planLines": [
+      310
+    ],
+    "tickets": [
+      "CC-47",
+      "CC-56",
+      "CC-57",
+      "CC-62"
+    ]
+  },
+  "https://github.com/AppImage/appimagetool": {
+    "planLines": [
+      172
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "https://github.com/containers/bubblewrap": {
+    "planLines": [
+      581
+    ],
+    "tickets": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-212"
+    ]
+  },
+  "https://github.com/ggml-org/whisper.cpp": {
+    "planLines": [
+      422,
+      542
+    ],
+    "tickets": [
+      "CC-106",
+      "CC-107",
+      "CC-134",
+      "CC-135",
+      "CC-136",
+      "CC-137",
+      "CC-138",
+      "CC-139",
+      "CC-141",
+      "CC-145",
+      "CC-184",
+      "CC-219",
+      "CC-230",
+      "CC-231"
+    ]
+  },
+  "https://github.com/iced-rs/iced": {
+    "planLines": [
+      310
+    ],
+    "tickets": [
+      "CC-47",
+      "CC-56",
+      "CC-57",
+      "CC-62"
+    ]
+  },
+  "https://github.com/ml-explore/mlx-examples/blob/main/whisper/README.md": {
+    "planLines": [
+      566
+    ],
+    "tickets": [
+      "CC-141",
+      "CC-144",
+      "CC-145",
+      "CC-232"
+    ]
+  },
+  "https://github.com/projectfluent/fluent-rs": {
+    "planLines": [
+      310
+    ],
+    "tickets": [
+      "CC-47",
+      "CC-56",
+      "CC-57",
+      "CC-62"
+    ]
+  },
+  "https://github.com/snakers4/silero-vad": {
+    "planLines": [
+      434
+    ],
+    "tickets": [
+      "CC-115",
+      "CC-116",
+      "CC-219"
+    ]
+  },
+  "https://github.com/tesseract-ocr/tesseract": {
+    "planLines": [
+      614
+    ],
+    "tickets": [
+      "CC-182",
+      "CC-183",
+      "CC-184",
+      "CC-207",
+      "CC-211"
+    ]
+  },
+  "https://github.com/xiph/rnnoise": {
+    "planLines": [
+      441
+    ],
+    "tickets": [
+      "CC-118"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.graphicscapturesession.iscursorcaptureenabled": {
+    "planLines": [
+      363
+    ],
+    "tickets": [
+      "CC-70",
+      "CC-71",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/msiexec": {
+    "planLines": [
+      202
+    ],
+    "tickets": [
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-227",
+      "CC-231"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/desktop/seccrypto/signtool": {
+    "planLines": [
+      202
+    ],
+    "tickets": [
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-227",
+      "CC-231"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture": {
+    "planLines": [
+      363
+    ],
+    "tickets": [
+      "CC-70",
+      "CC-71",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiocaptureclient-getbuffer": {
+    "planLines": [
+      363
+    ],
+    "tickets": [
+      "CC-70",
+      "CC-71",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording": {
+    "planLines": [
+      363
+    ],
+    "tickets": [
+      "CC-70",
+      "CC-71",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/win32/medfound/mfsampleextension-devicetimestamp": {
+    "planLines": [
+      363
+    ],
+    "tickets": [
+      "CC-70",
+      "CC-71",
+      "CC-74",
+      "CC-90"
+    ]
+  },
+  "https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation": {
+    "planLines": [
+      581
+    ],
+    "tickets": [
+      "CC-149",
+      "CC-150",
+      "CC-151",
+      "CC-152",
+      "CC-153",
+      "CC-212"
+    ]
+  },
+  "https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html": {
+    "planLines": [
+      172
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "https://ml-explore.github.io/mlx-c/build/html/ops.html": {
+    "planLines": [
+      554
+    ],
+    "tickets": [
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-232"
+    ]
+  },
+  "https://ml-explore.github.io/mlx-c/build/html/overview.html": {
+    "planLines": [
+      552
+    ],
+    "tickets": [
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-232"
+    ]
+  },
+  "https://ml-explore.github.io/mlx/build/html/install.html": {
+    "planLines": [
+      552
+    ],
+    "tickets": [
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-145",
+      "CC-232"
+    ]
+  },
+  "https://ml-explore.github.io/mlx/build/html/usage/lazy_evaluation.html": {
+    "planLines": [
+      554
+    ],
+    "tickets": [
+      "CC-142",
+      "CC-143",
+      "CC-144",
+      "CC-232"
+    ]
+  },
+  "https://nsis.sourceforge.io/Docs/Chapter3.html": {
+    "planLines": [
+      202
+    ],
+    "tickets": [
+      "CC-16",
+      "CC-17",
+      "CC-18",
+      "CC-227",
+      "CC-231"
+    ]
+  },
+  "https://opencolorio.readthedocs.io/en/latest/": {
+    "planLines": [
+      616
+    ],
+    "tickets": [
+      "CC-188",
+      "CC-189",
+      "CC-204"
+    ]
+  },
+  "https://opentimelineio.readthedocs.io/en/latest/tutorials/otio-timeline-structure.html": {
+    "planLines": [
+      621
+    ],
+    "tickets": [
+      "CC-201",
+      "CC-202",
+      "CC-203"
+    ]
+  },
+  "https://platform.openai.com/docs/guides/function-calling": {
+    "planLines": [
+      598
+    ],
+    "tickets": [
+      "CC-157",
+      "CC-158",
+      "CC-159",
+      "CC-160",
+      "CC-181",
+      "CC-212"
+    ]
+  },
+  "https://rpm.org/docs/6.0.x/man/rpmbuild.1": {
+    "planLines": [
+      172
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "https://rpm.org/docs/6.0.x/man/rpmsign.1": {
+    "planLines": [
+      172
+    ],
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-14",
+      "CC-15",
+      "CC-230"
+    ]
+  },
+  "https://support.apple.com/en-us/102825": {
+    "planLines": [
+      610
+    ],
+    "tickets": [
+      "CC-182",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-207",
+      "CC-208",
+      "CC-209"
+    ]
+  },
+  "https://theupdateframework.github.io/specification/latest/": {
+    "planLines": [
+      667
+    ],
+    "tickets": [
+      "CC-227",
+      "CC-234"
+    ]
+  },
+  "https://www.apple.com/final-cut-pro/": {
+    "planLines": [
+      610
+    ],
+    "tickets": [
+      "CC-182",
+      "CC-187",
+      "CC-203",
+      "CC-204",
+      "CC-205",
+      "CC-207",
+      "CC-208",
+      "CC-209"
+    ]
+  },
+  "https://www.ffmpeg.org/ffmpeg-formats.html": {
+    "planLines": [
+      375
+    ],
+    "tickets": [
+      "CC-64",
+      "CC-77",
+      "CC-79"
+    ]
+  },
+  "https://www.mltframework.org/docs/framework/": {
+    "planLines": [
+      275
+    ],
+    "tickets": [
+      "CC-37"
+    ]
+  },
+  "https://www.mltframework.org/plugins/LinkTimeremap/": {
+    "planLines": [
+      275
+    ],
+    "tickets": [
+      "CC-37"
+    ]
+  },
+  "https://www.scenedetect.com/docs/latest/api/detectors.html#adaptivedetector": {
+    "planLines": [
+      564
+    ],
+    "tickets": [
+      "CC-142",
+      "CC-144",
+      "CC-232"
+    ]
+  },
+  "https://www.sqlite.org/backup.html": {
+    "planLines": [
+      262
+    ],
+    "tickets": [
+      "CC-32",
+      "CC-33",
+      "CC-36",
+      "CC-225"
+    ]
+  },
+  "https://www.sqlite.org/lang_transaction.html": {
+    "planLines": [
+      262
+    ],
+    "tickets": [
+      "CC-32",
+      "CC-33",
+      "CC-36",
+      "CC-225"
+    ]
+  },
+  "https://www.sqlite.org/wal.html": {
+    "planLines": [
+      262
+    ],
+    "tickets": [
+      "CC-32",
+      "CC-33",
+      "CC-36",
+      "CC-225"
+    ]
+  },
+  "https://www.w3.org/TR/webvtt1/": {
+    "planLines": [
+      430
+    ],
+    "tickets": [
+      "CC-105",
+      "CC-109",
+      "CC-112",
+      "CC-113",
+      "CC-114",
+      "CC-184",
+      "CC-218",
+      "CC-219"
+    ]
+  },
+  "https://www.x.org/guide/extensions/": {
+    "planLines": [
+      361
+    ],
+    "tickets": [
+      "CC-68",
+      "CC-69",
+      "CC-74",
+      "CC-90"
+    ]
+  }
+}

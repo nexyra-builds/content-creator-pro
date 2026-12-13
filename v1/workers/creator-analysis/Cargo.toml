@@ -1,0 +1,26 @@
+# CC-08 CC-45 CC-119 · Scheduled scene and waveform analysis
+[package]
+name = "creator-analysis"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "GPL-3.0-or-later"
+authors = ["Nexyra contributors"]
+publish = false
+
+[dependencies]
+# CC-04 CC-44 CC-45 CC-119 CC-131 CC-133 CC-135 CC-142 CC-144
+creator-contracts = {path="../../crates/creator-contracts"}
+creator-media = {path="../../crates/creator-media"}
+creator-compute = {path="../../crates/creator-compute"}
+creator-resources = {path="../../crates/creator-resources"}
+creator-streams = {path="../../crates/creator-streams"}
+creator-probe = {path="../../crates/creator-probe"}
+creator-accelerate = {path="../../crates/creator-accelerate"}
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+libloading = "0.8.9"
+rayon = "1.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

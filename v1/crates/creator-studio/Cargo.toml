@@ -1,0 +1,19 @@
+# CC-182, CC-183, CC-184, CC-185, CC-186, CC-187, CC-188, CC-189, CC-190, CC-191, CC-193, CC-194, CC-195, CC-196, CC-197, CC-198, CC-199, CC-200, CC-203, CC-204, CC-205, CC-206, CC-207, CC-208
+[package]
+name = "creator-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }
+# CC-182.01, .05–06. Library metadata and the existing journaled project writer.
+creator-storage = { path = "../creator-storage" }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+# CC-185.01, .05. Reuse the canonical clock and time-map checks.
+creator-core = { path = "../creator-core" }
+rayon = "1.12"

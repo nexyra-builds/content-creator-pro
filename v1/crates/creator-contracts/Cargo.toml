@@ -1,0 +1,10 @@
+# CC-04 · Shared ticket contracts.
+[package]
+name = "creator-contracts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# CC-30.02–04 / CC-185.05. Only typed project data enters the v2 codec.
+serde = { version = "1", features = ["derive"] }

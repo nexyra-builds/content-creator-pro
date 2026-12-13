@@ -1,0 +1,11 @@
+# CC-90, CC-91, CC-92, CC-93, CC-94, CC-95, CC-96, CC-97, CC-98, CC-99, CC-100, CC-101, CC-102, CC-103, CC-104, CC-105
+[package]
+name = "creator-graphics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+creator-contracts = { path = "../creator-contracts" }

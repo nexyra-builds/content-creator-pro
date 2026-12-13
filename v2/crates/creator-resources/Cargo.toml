@@ -1,0 +1,16 @@
+# CC-45 CC-131 CC-133 CC-134 · Physical resources and local settings
+[package]
+name = "creator-resources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

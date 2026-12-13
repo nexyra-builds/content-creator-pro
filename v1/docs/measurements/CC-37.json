@@ -1,0 +1,767 @@
+{
+  "fixture": "CC-37 prototype UHD60 MOV, 1 second, two generated 640x360 sources",
+  "os": "Linux",
+  "arch": "x86_64",
+  "tools": {
+    "ffmpeg": {
+      "binary_sha256": "51ed6e2755d9e0a99607670e0783784be02bde417c933e7fc41ec5693b450983",
+      "version": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+    },
+    "ffprobe": {
+      "binary_sha256": "026397cbb06826b42acfaf121526b77b4b08645ef4dd394a43ac0d0b8233f5b1",
+      "version": "ffprobe version 7.1.6-0+deb13u1 Copyright (c) 2007-2026 the FFmpeg developers"
+    },
+    "melt": {
+      "binary_sha256": "17436e2d76f3317fa0c0a7dfa21cf28b505530a94f891845e38d507aae90ef0d",
+      "version": "melt 7.30.0"
+    }
+  },
+  "inputs": {
+    "base.mov": "5b0758826cb8c04473238ed7d52c250d83c627e59990925bd44fa74f7fecdbca",
+    "pip.mov": "3b20c212a5220837418228a241a2ed8f8dbb1d694348d6f0e07e6b3e6163eef6",
+    "font.otf": "956632cfc12cba5ab0c1f12b7a21cad4bf2c9aed759f4207ea252d0066cea5d6",
+    "fixture_mov.mlt": "353019fb37001c6fa0c14619bd104d625ff744df4e5a96b417b44002acd572af"
+  },
+  "commands": {
+    "sources_mov": [
+      [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=black:s=640x360:r=60:d=1.5,drawbox=x=64:y=128:w=64:h=64:c=white:t=fill:enable='eq(n,31)'",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=300:sample_rate=48000:duration=1.5",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-threads",
+        "2",
+        "-crf",
+        "10",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "pcm_f32le",
+        "-ac",
+        "2",
+        "-ar",
+        "48000",
+        "base.mov"
+      ],
+      [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=white:s=640x360:r=60:d=1.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=exprs='0.125*sin(2*PI*900*t)*between(t,0.550,0.883333)':s=48000:d=1.5",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-threads",
+        "2",
+        "-crf",
+        "10",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "pcm_f32le",
+        "-ac",
+        "2",
+        "-ar",
+        "48000",
+        "pip.mov"
+      ]
+    ],
+    "run_mov": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "-consumer",
+        "avformat:result.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "threaded": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "-consumer",
+        "avformat:threaded.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-2",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "slice23": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "in=23",
+        "out=26",
+        "-consumer",
+        "avformat:slice23.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "slice24": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "in=24",
+        "out=27",
+        "-consumer",
+        "avformat:slice24.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "slice25": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "in=25",
+        "out=28",
+        "-consumer",
+        "avformat:slice25.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "seek24_mov": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "in=24",
+        "out=24",
+        "-consumer",
+        "avformat:seek24.mov",
+        "f=mov",
+        "vcodec=libx264",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ],
+    "badcodec": [
+      [
+        "melt",
+        "-silent",
+        "-profile",
+        "uhd_2160p_60",
+        "fixture_mov.mlt",
+        "in=0",
+        "out=1",
+        "-consumer",
+        "avformat:badcodec.mov",
+        "f=mov",
+        "vcodec=cc37_missing_codec",
+        "preset=ultrafast",
+        "threads=4",
+        "crf=16",
+        "pix_fmt=yuv420p",
+        "acodec=pcm_f32le",
+        "channels=2",
+        "frequency=48000",
+        "mlt_audio_format=f32le",
+        "sample_fmt=flt",
+        "real_time=-1",
+        "terminate_on_pause=1"
+      ]
+    ]
+  },
+  "single": {
+    "file": "result.mov",
+    "sha256": "fa50f3eb95ebd573b92ca8e113aac291521eec8015b710d5cb19898bcc298f0a",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p",
+        "avg_frame_rate": "60/1",
+        "time_base": "1/15360",
+        "duration_ts": 15360,
+        "nb_frames": "60"
+      },
+      {
+        "codec_name": "pcm_f32le",
+        "sample_fmt": "flt",
+        "sample_rate": "48000",
+        "channels": 2,
+        "avg_frame_rate": "0/0",
+        "time_base": "1/48000",
+        "duration_ts": 48000,
+        "nb_frames": "48000"
+      }
+    ],
+    "continuous_packet_pts": true,
+    "frames": 60,
+    "sample_frames": 48000,
+    "flash": [
+      24
+    ],
+    "pip_gray": 127,
+    "background_gray": 1,
+    "title_pixels_over_120": 40,
+    "pcm_sha256": "7d658879a63596f6d9a68772044925cd3120a57879f3ba6d05b3e94b59071cde",
+    "samples_off_16bit_grid": 95200,
+    "left_300hz": [
+      0.08836891729438501,
+      0.02209223014569452,
+      0.08836891729438501
+    ],
+    "left_900hz": [
+      2.826999332953356e-06,
+      0.08838781548746937,
+      2.826999332953356e-06
+    ]
+  },
+  "parallel": {
+    "file": "threaded.mov",
+    "sha256": "fa50f3eb95ebd573b92ca8e113aac291521eec8015b710d5cb19898bcc298f0a",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p",
+        "avg_frame_rate": "60/1",
+        "time_base": "1/15360",
+        "duration_ts": 15360,
+        "nb_frames": "60"
+      },
+      {
+        "codec_name": "pcm_f32le",
+        "sample_fmt": "flt",
+        "sample_rate": "48000",
+        "channels": 2,
+        "avg_frame_rate": "0/0",
+        "time_base": "1/48000",
+        "duration_ts": 48000,
+        "nb_frames": "48000"
+      }
+    ],
+    "continuous_packet_pts": true,
+    "frames": 60,
+    "sample_frames": 48000,
+    "flash": [
+      24
+    ],
+    "pip_gray": 127,
+    "background_gray": 1,
+    "title_pixels_over_120": 40,
+    "pcm_sha256": "7d658879a63596f6d9a68772044925cd3120a57879f3ba6d05b3e94b59071cde",
+    "samples_off_16bit_grid": 95200,
+    "left_300hz": [
+      0.08836891729438501,
+      0.02209223014569452,
+      0.08836891729438501
+    ],
+    "left_900hz": [
+      2.826999332953356e-06,
+      0.08838781548746937,
+      2.826999332953356e-06
+    ]
+  },
+  "elapsed_seconds": [
+    5.548,
+    4.235
+  ],
+  "concurrent_seeks": [
+    {
+      "file": "slice23.mov",
+      "sha256": "1236f65d6f0c895c83166c0b0217eaf9d1ec3b99c8ed2c97e9baa51d94c821b4",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 3840,
+          "height": 2160,
+          "pix_fmt": "yuv420p",
+          "avg_frame_rate": "60/1",
+          "time_base": "1/15360",
+          "duration_ts": 1024,
+          "nb_frames": "4"
+        },
+        {
+          "codec_name": "pcm_f32le",
+          "sample_fmt": "flt",
+          "sample_rate": "48000",
+          "channels": 2,
+          "avg_frame_rate": "0/0",
+          "time_base": "1/48000",
+          "duration_ts": 3200,
+          "nb_frames": "3200"
+        }
+      ],
+      "continuous_packet_pts": true,
+      "frames": 4,
+      "sample_frames": 3200,
+      "flash": [
+        1
+      ],
+      "pip_gray": 127,
+      "background_gray": 1,
+      "title_pixels_over_120": 40,
+      "pcm_sha256": "d124c3e3003383340e0df14a01352d3168ea61b39c92fe88a09cc1147f749c4b",
+      "samples_off_16bit_grid": 6400,
+      "matches_continuous_pcm": true
+    },
+    {
+      "file": "slice24.mov",
+      "sha256": "0329cc4b784157820ba359db0e37c2dcea0cb81f222cdf6d6a4486516928c82a",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 3840,
+          "height": 2160,
+          "pix_fmt": "yuv420p",
+          "avg_frame_rate": "60/1",
+          "time_base": "1/15360",
+          "duration_ts": 1024,
+          "nb_frames": "4"
+        },
+        {
+          "codec_name": "pcm_f32le",
+          "sample_fmt": "flt",
+          "sample_rate": "48000",
+          "channels": 2,
+          "avg_frame_rate": "0/0",
+          "time_base": "1/48000",
+          "duration_ts": 3200,
+          "nb_frames": "3200"
+        }
+      ],
+      "continuous_packet_pts": true,
+      "frames": 4,
+      "sample_frames": 3200,
+      "flash": [
+        0
+      ],
+      "pip_gray": 127,
+      "background_gray": 1,
+      "title_pixels_over_120": 40,
+      "pcm_sha256": "1e083a57e0f9436f67e9e4242d00ca6bc4836612f81c5ec961ada160d8abfeda",
+      "samples_off_16bit_grid": 6400,
+      "matches_continuous_pcm": true
+    },
+    {
+      "file": "slice25.mov",
+      "sha256": "534318406e7e22f80290e3641485984e259081c66ce0f344a8a7cb1c09b42d9d",
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 3840,
+          "height": 2160,
+          "pix_fmt": "yuv420p",
+          "avg_frame_rate": "60/1",
+          "time_base": "1/15360",
+          "duration_ts": 1024,
+          "nb_frames": "4"
+        },
+        {
+          "codec_name": "pcm_f32le",
+          "sample_fmt": "flt",
+          "sample_rate": "48000",
+          "channels": 2,
+          "avg_frame_rate": "0/0",
+          "time_base": "1/48000",
+          "duration_ts": 3200,
+          "nb_frames": "3200"
+        }
+      ],
+      "continuous_packet_pts": true,
+      "frames": 4,
+      "sample_frames": 3200,
+      "flash": [],
+      "pip_gray": 127,
+      "background_gray": 1,
+      "title_pixels_over_120": 40,
+      "pcm_sha256": "5b4bd4e9bcb0803b780b9319ee2afe752c21f40a556db91a769c1a12e31e28b6",
+      "samples_off_16bit_grid": 6400,
+      "matches_continuous_pcm": true
+    }
+  ],
+  "loaded_mlt_files": 27,
+  "loaded_mlt_bytes": 6395664,
+  "plugin_module_bytes": 5936056,
+  "plugin_modules": 25,
+  "peak_observed_RSS_KiB_parallel": 646576,
+  "peak_observed_threads_parallel": 86,
+  "missing_codec": {
+    "process_exit": 0,
+    "streams": [
+      {
+        "codec_name": "pcm_f32le",
+        "sample_fmt": "flt",
+        "sample_rate": "48000",
+        "channels": 2,
+        "avg_frame_rate": "0/0",
+        "time_base": "1/48000",
+        "duration_ts": 1600,
+        "nb_frames": "1600"
+      }
+    ],
+    "verdict": "Rejected due to missing H.264 stream."
+  },
+  "single_frame_counterexample": {
+    "file": "seek24.mov",
+    "sha256": "1665b47ce16dda5c9cab0bc4cb6d4c20ebbb818b6e5d856376c2e8e96c053ac8",
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 3840,
+        "height": 2160,
+        "pix_fmt": "yuv420p",
+        "avg_frame_rate": "60/1",
+        "time_base": "1/15360",
+        "duration_ts": 256,
+        "nb_frames": "1"
+      },
+      {
+        "codec_name": "pcm_f32le",
+        "sample_fmt": "flt",
+        "sample_rate": "48000",
+        "channels": 2,
+        "avg_frame_rate": "0/0",
+        "time_base": "1/48000",
+        "duration_ts": 800,
+        "nb_frames": "800"
+      }
+    ],
+    "continuous_packet_pts": true,
+    "frames": 1,
+    "sample_frames": 800,
+    "flash": [
+      0
+    ],
+    "pip_gray": 127,
+    "background_gray": 1,
+    "title_pixels_over_120": 40,
+    "pcm_sha256": "56a43ef88ddfcd0f56f7dd973312c0e73d62f59655c01d7b4e59aaa3be8b3fb6",
+    "samples_off_16bit_grid": 0
+  },
+  "limitations": [
+    "A single-frame request at frame 24 rendered the correct image but silent audio. The sampled four-frame seeks preserved every PCM byte.",
+    "MLT logged an audio timestamp fallback. All decoded packet timestamps and durations matched the expected time bases in the tested outputs.",
+    "The drawtext filter reported an unknown to BT.709 input color-space negotiation warning.",
+    "Limited Linux prototype. Other OS targets, real motion throughput, alternate CPU builds, redistribution review and broader concurrency tests remain open.",
+    "The module footprint excludes transitive dependencies and non-MLT files.",
+    "Two fixed synthetic clips test a prescribed ducking envelope, not automatic speech recognition."
+  ],
+  "rust_review": {
+    "alpha_pip_gray": 127,
+    "decoded_pcm_sha256": "7d658879a63596f6d9a68772044925cd3120a57879f3ba6d05b3e94b59071cde",
+    "engine": "mlt",
+    "fixture_sha256": "2994c04ed8e1a63648c2e340d9697904734e248180a7a1d786c094c7ac4d234e",
+    "flash_frame": 24,
+    "frames": 60,
+    "output_bytes": 421875,
+    "parallel_ms": 3063,
+    "pins": {
+      "ffmpeg": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+      "ffprobe": "ffprobe version 7.1.6-0+deb13u1 Copyright (c) 2007-2026 the FFmpeg developers",
+      "mlt": "melt 7.30.0"
+    },
+    "platform": "linux-x64",
+    "plugin_bytes": {
+      "libmltavformat.so": 182344,
+      "libmltcore.so": 178248,
+      "libmltdecklink.so": 55464,
+      "libmltfrei0r.so": 38912,
+      "libmltgdk.so": 63480,
+      "libmltglaxnimate-qt6.so": 4381752,
+      "libmltglaxnimate.so": 4176320,
+      "libmltjackrack.so": 108616,
+      "libmltkdenlive.so": 26616,
+      "libmltmovit.so": 120992,
+      "libmltnormalize.so": 22520,
+      "libmltoldfilm.so": 30712,
+      "libmltopencv.so": 30888,
+      "libmltplus.so": 157944,
+      "libmltplusgpl.so": 75944,
+      "libmltqt.so": 342256,
+      "libmltqt6.so": 350712,
+      "libmltresample.so": 22600,
+      "libmltrtaudio.so": 26784,
+      "libmltrubberband.so": 18592,
+      "libmltsdl.so": 47176,
+      "libmltsdl2.so": 38984,
+      "libmltsox.so": 22520,
+      "libmltvidstab.so": 26696,
+      "libmltvorbis.so": 18424,
+      "libmltxine.so": 35008,
+      "libmltxml.so": 68016
+    },
+    "profile": "3840x2160p60 H.264 / stereo PCM F32 48000",
+    "redistribution": null,
+    "samples": 48000,
+    "seek_frames": [
+      23,
+      24,
+      25
+    ],
+    "seek_pcm_match": true,
+    "seek_window": 4,
+    "serial_ms": 5613,
+    "threaded_match": true,
+    "ticket": "CC-37",
+    "title_visible": true,
+    "tone_amplitudes": [
+      [
+        0.08836891729438501,
+        2.8269993329425904e-06
+      ],
+      [
+        0.022092230145694586,
+        0.08838781548746778
+      ],
+      [
+        0.08836891729438501,
+        2.8269993329425904e-06
+      ]
+    ],
+    "build_sha256": "7528468e50fec72094905d8791c3700794dcd9d8aa93a36cc49847acdcae3ae1"
+  },
+  "rust_negative_controls": [
+    "CC-37.01–04 MLT on linux-x64, fixture 2994c04ed8e1a63648c2e340d9697904734e248180a7a1d786c094c7ac4d234e: Missing native tool melt. Keep the decision open.",
+    "CC-37.01–04 MLT on linux-x64, fixture 2994c04ed8e1a63648c2e340d9697904734e248180a7a1d786c094c7ac4d234e: MLT CPU composition reported a missing or incompatible service or codec. Keep the decision open.",
+    "Interrupted child returned Cancelled"
+  ],
+  "decision": "Provisional MLT adapter. The native Linux prototype passed with four-frame seek windows. No cross-platform selection or redistribution approval.",
+  "module_inventory": [
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/libmlt++-7.so.7.30.0",
+      "bytes": 182352,
+      "sha256": "16feb69fb0b39a7342255e0a3b2e2d4da1e7c8508f728e1224599ae366146e5b"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/libmlt-7.so.7.30.0",
+      "bytes": 277256,
+      "sha256": "c1f946c9b700300bfc0dfea4d4fb03542192649fab59e518576e2c78df334894"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltavformat.so",
+      "bytes": 182344,
+      "sha256": "4115ac23cbbff320b7048f9fe6a85ca7e57d7bee1f46240797ec6b5114e3b08e"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltcore.so",
+      "bytes": 178248,
+      "sha256": "1d6a667848f572b808fd07e0e85c490f076af28f67b261bd9224c3468c313399"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltdecklink.so",
+      "bytes": 55464,
+      "sha256": "3ff475ca6cd79f18a0644f123c4161f1af94dfc193d4a9e82eb15c42108f8aed"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltfrei0r.so",
+      "bytes": 38912,
+      "sha256": "b913b371df5e6a287d59713f911b8673c72f8d3158148029e05f6885decf1911"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltgdk.so",
+      "bytes": 63480,
+      "sha256": "3fdfb7fdd1799788cf203916d1931ea82d0bf68c4cd4207e416f35c1d7de7aa4"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltglaxnimate.so",
+      "bytes": 4176320,
+      "sha256": "e39f4e85b3b6b608319c943ada255ec6eabdf27575e0fe14f3b04ff06400d044"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltjackrack.so",
+      "bytes": 108616,
+      "sha256": "1b3e9c59bf4a422175bb20a2990dd8d3f3bf9f8188bde61bd1ab92c1f40739fd"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltkdenlive.so",
+      "bytes": 26616,
+      "sha256": "ae4f525e43bc95d4bd95a24d97576541f381ad8ed41300fb9a1e68538801902f"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltmovit.so",
+      "bytes": 120992,
+      "sha256": "a9ea0bbc49c2033061f2e1990122faad74f4bc4b2d57047dc9763c242c87df21"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltnormalize.so",
+      "bytes": 22520,
+      "sha256": "5197d0f9102691f17393d46b0e2c431968ba1150e2013760364314e7dc5e6c32"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltoldfilm.so",
+      "bytes": 30712,
+      "sha256": "397f7854f16edd9654cfc5c7d6c5bbb87fb601acb3e9ef2bf809fa3a3582b5dd"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltopencv.so",
+      "bytes": 30888,
+      "sha256": "16fc1820dccaf27714cfba0956b19d2685a57f498a421faaa0a9510e3d310cbd"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltplus.so",
+      "bytes": 157944,
+      "sha256": "1fe14ce3a2128e2168d002d17f093dc7368ca20d1a349cadd1c310751a753c2b"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltplusgpl.so",
+      "bytes": 75944,
+      "sha256": "da4de752d21b78a658148298ba12ce83dc16a46dc06a3c8b77ab6e6485456841"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltqt.so",
+      "bytes": 342256,
+      "sha256": "5390ae5c8f858025fd995d0fac9b88fcfc078c9e98ef5fc05549fba49223cacd"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltresample.so",
+      "bytes": 22600,
+      "sha256": "ee94f9238a3325a410bf7432aa1e9a7f667ea349066b2ae25d21f7a0bc26f863"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltrtaudio.so",
+      "bytes": 26784,
+      "sha256": "149b12afe5bb929b1e5ac9ff3c77f93ad42076405bbd6fc9226656cfd0c5cec1"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltrubberband.so",
+      "bytes": 18592,
+      "sha256": "fae10292441765c7eca461871bf3bcb15f3a07195412ce6fb49334dc42d12a76"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltsdl.so",
+      "bytes": 47176,
+      "sha256": "20744b17e3456330e2783ba7e8b6d7ae860014108f5aa0ac9906e5adcc262aeb"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltsdl2.so",
+      "bytes": 38984,
+      "sha256": "7a6000153c1adbd5b4330bb98d1a6a074492fa24a605e5235343f62d5d463896"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltsox.so",
+      "bytes": 22520,
+      "sha256": "57bb5b9f90ad24576a618473859db72d82e1708f447139df099819d68ce42c85"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltvidstab.so",
+      "bytes": 26696,
+      "sha256": "e6db2a7b30775b70bb08564bb28e3e03c8473d56c2bd437b2ab2c8402a926304"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltvorbis.so",
+      "bytes": 18424,
+      "sha256": "474e728cc5a2df025d5556478075dd348b19b8e3a5a4191cb3dc2268c746449b"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltxine.so",
+      "bytes": 35008,
+      "sha256": "8c041f2d3d61d11c621b89a42a8d32729205621965fb276fa32d272ae8b31a91"
+    },
+    {
+      "path": "/usr/lib/x86_64-linux-gnu/mlt-7/libmltxml.so",
+      "bytes": 68016,
+      "sha256": "6de8599f2fe7ded7658ce98cd9321bddaa5a1e09a3771d859897aca79c2f9550"
+    }
+  ],
+  "scope": "The plugin_bytes field lists the installed repository. The module inventory reports only the MLT files observed loaded by the worker.",
+  "reviewer": "ChatGPT automated Linux fixture review"
+}

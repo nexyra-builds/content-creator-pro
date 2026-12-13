@@ -1,0 +1,208 @@
+[
+  {
+    "file": "content-creator-pro-{version}-linux-x64.deb",
+    "build": "CC-13",
+    "qualification": "CC-230",
+    "tickets": [
+      "CC-12",
+      "CC-13",
+      "CC-228",
+      "CC-230",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-linux-x64.rpm",
+    "build": "CC-14",
+    "qualification": "CC-230",
+    "tickets": [
+      "CC-12",
+      "CC-14",
+      "CC-228",
+      "CC-230",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-linux-x64.AppImage",
+    "build": "CC-15",
+    "qualification": "CC-230",
+    "tickets": [
+      "CC-12",
+      "CC-15",
+      "CC-228",
+      "CC-230",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-windows-x64.exe",
+    "build": "CC-17",
+    "qualification": "CC-231",
+    "tickets": [
+      "CC-16",
+      "CC-17",
+      "CC-228",
+      "CC-231",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-windows-x64.msi",
+    "build": "CC-18",
+    "qualification": "CC-231",
+    "tickets": [
+      "CC-16",
+      "CC-18",
+      "CC-228",
+      "CC-231",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-macos-arm64.dmg",
+    "build": "CC-20",
+    "qualification": "CC-232",
+    "tickets": [
+      "CC-19",
+      "CC-20",
+      "CC-24",
+      "CC-228",
+      "CC-232",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data",
+      "notarization"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-macos-arm64.pkg",
+    "build": "CC-21",
+    "qualification": "CC-232",
+    "tickets": [
+      "CC-19",
+      "CC-21",
+      "CC-24",
+      "CC-228",
+      "CC-232",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data",
+      "notarization"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-macos-x64.dmg",
+    "build": "CC-22",
+    "qualification": "CC-233",
+    "tickets": [
+      "CC-19",
+      "CC-22",
+      "CC-24",
+      "CC-228",
+      "CC-233",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data",
+      "notarization"
+    ]
+  },
+  {
+    "file": "content-creator-pro-{version}-macos-x64.pkg",
+    "build": "CC-23",
+    "qualification": "CC-233",
+    "tickets": [
+      "CC-19",
+      "CC-23",
+      "CC-24",
+      "CC-228",
+      "CC-233",
+      "CC-234",
+      "CC-240",
+      "CC-279"
+    ],
+    "proofs": [
+      "publisher_or_detached_signature",
+      "clean_install",
+      "offline_cpu_export",
+      "capture_edit_reopen",
+      "upgrade",
+      "remove_keep_user_data",
+      "notarization"
+    ]
+  }
+]

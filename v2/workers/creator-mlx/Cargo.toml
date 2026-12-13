@@ -1,0 +1,12 @@
+# CC-08 CC-143 · Diagnostic entry point
+[package]
+name = "creator-mlx"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "GPL-3.0-or-later"
+authors = ["Nexyra contributors"]
+publish = false
+
+[dependencies]
+creator-ipc = { path = "../../crates/creator-ipc" }
