@@ -1,0 +1,284 @@
+# CC-09/10/11/13/17/19/20: native builds; CC-234: complete-set preview publication.
+name: Build and publish installers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a publisher midway through its draft transaction. Concurrent
+# runs get unique versions; publication itself is serialized below.
+concurrency:
+  group: installers-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_BUILD_JOBS: '2'
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.identity.outputs.version }}
+      rust: ${{ steps.identity.outputs.rust }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Identify the immutable source and package version
+        id: identity
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, subprocess, tomllib
+          root = pathlib.Path('.')
+          if not (root / 'prod/Cargo.lock').is_file():
+              raise SystemExit('Cargo.lock is required')
+          sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if sha != os.environ['GITHUB_SHA']:
+              raise SystemExit('Checkout revision differs from workflow revision')
+          base = tomllib.loads((root / 'prod/Cargo.toml').read_text())['workspace']['package']['version']
+          rust = tomllib.loads((root / 'prod/rust-toolchain.toml').read_text())['toolchain']['channel']
+          if not re.fullmatch(r'\d+\.\d+\.\d+', base) or not re.fullmatch(r'\d+\.\d+\.\d+', rust):
+              raise SystemExit('Pin numeric workspace and Rust versions')
+          revision = int(os.environ['GITHUB_RUN_NUMBER'])
+          if not 0 < revision < 65536 or any(int(x) > 65535 for x in base.split('.')):
+              raise SystemExit('Version exceeds Windows four-part version limits')
+          version = f'{base}.{revision}'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\nrust={rust}\n')
+          pathlib.Path('dist').mkdir()
+          subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=content-creator-pro/',
+                          '-o', f'dist/content-creator-pro-{version}-source.tar.gz', 'HEAD',
+                          'prod', 'tools/ci', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installers-source
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  debian:
+    needs: candidate
+    runs-on: ubuntu-24.04
+    container: debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo
+      RUSTUP_HOME: ${{ github.workspace }}/.ci-cache/rustup
+      VERSION: ${{ needs.candidate.outputs.version }}
+      RUST_VERSION: ${{ needs.candidate.outputs.rust }}
+    steps:
+      - name: Install Debian 12 build prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config clang libclang-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev \
+            libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libfontconfig1-dev python3 python3-pil dpkg-dev binutils xz-utils \
+            desktop-file-utils shared-mime-info
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            .ci-cache
+            prod/target
+          key: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-${{ github.sha }}
+          restore-keys: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-
+      - name: Install the repository-pinned Rust toolchain
+        run: |
+          test "$(uname -m)" = x86_64
+          curl --fail --silent --show-error --proto '=https' --tlsv1.2 https://sh.rustup.rs -o /tmp/ccpro-rustup.sh
+          sh /tmp/ccpro-rustup.sh -y --profile minimal --default-toolchain "$RUST_VERSION"
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+      - name: Build the complete native workspace
+        working-directory: prod
+        run: cargo build --locked --release --workspace --target x86_64-unknown-linux-gnu
+      - name: Stage and build the Debian installer
+        run: |
+          python3 tools/ci/stage_runtime.py --binaries prod/target/x86_64-unknown-linux-gnu/release \
+            --output build/payload --version "$VERSION" --source-sha "$GITHUB_SHA" --target x86_64-unknown-linux-gnu
+          python3 tools/ci/package_debian.py --payload build/payload --output dist --version "$VERSION" --source-sha "$GITHUB_SHA"
+          cp build/payload/runtime-manifest.json dist/runtime-linux.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installers-linux
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  desktop:
+    needs: candidate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows
+            target: x86_64-pc-windows-msvc
+          - os: macos-15
+            platform: macos
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.candidate.outputs.version }}
+      RUST_VERSION: ${{ needs.candidate.outputs.rust }}
+      NATIVE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Install icon conversion dependency
+        run: python -m pip install Pillow==12.0.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            prod/target
+            .ci-cache/media
+          key: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-${{ github.sha }}
+          restore-keys: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-
+      - name: Install native Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
+          actual="$(rustc +"$RUST_VERSION" -vV | sed -n 's/^host: //p' | tr -d '\r')"
+          test "$actual" = "$NATIVE_TARGET"
+      - name: Prepare Windows packaging
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis --version=3.13 --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
+          'RUSTFLAGS=-C target-feature=+crt-static' >> $env:GITHUB_ENV
+      - name: Prepare Apple silicon packaging
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          brew install pkg-config ffmpeg@8
+          echo 'MACOSX_DEPLOYMENT_TARGET=15.0' >> "$GITHUB_ENV"
+          echo 'RUSTFLAGS=-C link-arg=-Wl,-headerpad_max_install_names' >> "$GITHUB_ENV"
+      - name: Build complete native workspace
+        shell: bash
+        working-directory: prod
+        run: cargo build --locked --release --workspace --target "$NATIVE_TARGET"
+      - name: Stage native binaries and media tools
+        shell: bash
+        run: |
+          python tools/ci/stage_runtime.py --binaries "prod/target/$NATIVE_TARGET/release" \
+            --output build/payload --version "$VERSION" --source-sha "$GITHUB_SHA" --target "$NATIVE_TARGET"
+      - name: Configure optional Windows publisher certificate
+        if: matrix.platform == 'windows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:WINDOWS_SIGNING_PFX_BASE64 -and -not $env:WINDOWS_SIGNING_PASSWORD) {
+            Write-Host 'No Windows signing credentials configured; building an unsigned preview.'
+            exit 0
+          }
+          if (-not $env:WINDOWS_SIGNING_PFX_BASE64 -or -not $env:WINDOWS_SIGNING_PASSWORD) {
+            throw 'Both Windows certificate secrets are required when signing is configured.'
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'ccpro-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
+            $password = ConvertTo-SecureString $env:WINDOWS_SIGNING_PASSWORD -AsPlainText -Force
+            $certificates = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password)
+            $leaf = @($certificates | Where-Object HasPrivateKey)
+            if ($leaf.Count -ne 1) { throw 'Expected one private-key publisher certificate.' }
+            "WINDOWS_SIGNING_THUMBPRINT=$($leaf[0].Thumbprint)" >> $env:GITHUB_ENV
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+          }
+      - name: Configure optional Apple signing and notarization
+        if: matrix.platform == 'macos' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: python tools/ci/configure_macos_signing.py
+      - name: Build Windows setup EXE
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          ./tools/ci/package_windows.ps1 -Payload build/payload -Output dist -Version $env:VERSION -SourceSha $env:GITHUB_SHA
+          Copy-Item build/payload/runtime-manifest.json dist/runtime-windows.json
+      - name: Build Apple silicon DMG
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          python tools/ci/package_macos.py --payload build/payload --output dist --version "$VERSION" --source-sha "$GITHUB_SHA" --minimum-os 15.0
+          cp build/payload/runtime-manifest.json dist/runtime-macos.json
+      - name: Remove temporary Windows signing identity
+        if: always() && matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          if ($env:WINDOWS_SIGNING_THUMBPRINT -match '^[A-Fa-f0-9]{40}$') {
+            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_SIGNING_THUMBPRINT" -Force -ErrorAction SilentlyContinue
+          }
+      - name: Remove temporary Apple signing keychain
+        if: always() && matrix.platform == 'macos'
+        run: python tools/ci/configure_macos_signing.py --cleanup
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installers-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish:
+    needs: [candidate, debian, desktop]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: installer-repository-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Verify complete set and publish a destination-repository release
+        env:
+          INSTALLER_REPOSITORY: nexyra-builds/content-creator
+          INSTALLER_CHANNEL: preview
+          INSTALLER_PUBLISH_TOKEN: ${{ secrets.INSTALLER_PUBLISH_TOKEN }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          python3 tools/ci/publish_installers.py --directory dist --version "$VERSION" \
+            --source-sha "$GITHUB_SHA" --source-repository "$GITHUB_REPOSITORY"

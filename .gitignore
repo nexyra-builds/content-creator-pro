@@ -1,0 +1,5 @@
+# CC-09: local CI staging, downloads and Python compiler output are not source.
+/.ci-cache/
+/build/
+/dist/
+/tools/ci/__pycache__/

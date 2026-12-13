@@ -1,6 +1,6 @@
 # Local development and UAT
 
-The active Rust workspace is [`prod/`](prod/Cargo.toml). Run the commands below from the repository root, `content-creator-pro/`, unless stated otherwise. Local UAT uses the source-built desktop and its sibling workers; installer work remains deferred.
+The active Rust workspace is [`prod/`](prod/Cargo.toml). Run the commands below from the repository root, `content-creator-pro/`, unless stated otherwise. Local UAT uses the source-built desktop and its sibling workers. The user has now authorized [automatic installer CI/CD](prod/docs/INSTALLER_CI.md); local UAT commands below remain unchanged.
 
 ## Install local dependencies
 
