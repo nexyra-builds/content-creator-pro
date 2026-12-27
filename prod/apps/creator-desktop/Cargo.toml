@@ -12,6 +12,7 @@ publish = false
 gpu-ui = ["iced/wgpu"]
 
 [dependencies]
+getrandom = "=0.4.4"
 iced = {version="=0.13.1", default-features=false, features=["tiny-skia","tokio","svg","image-without-codecs","canvas","advanced","lazy"]}
 # CC-08 / CC-47. Enable the local pinned shell's first-window startup mode.
 iced_winit = { version = "=0.13.0", default-features = false, features = ["initial-fullscreen", "document-activation"] }
@@ -19,7 +20,7 @@ iced_winit = { version = "=0.13.0", default-features = false, features = ["initi
 resvg = {version="=0.42.0", default-features=false, features=["raster-images"]}
 rfd = {version="=0.15.4", default-features=false, features=["xdg-portal","tokio"]}
 # CC-58.02/.05. A one-shot hover-dismiss timer avoids idle repaint loops.
-tokio = {version="1",features=["rt","sync","time"]}
+tokio = {version="1",features=["rt","sync","time","process","io-util","macros"]}
 serde = {version="1",features=["derive","rc"]}
 serde_json = "1"
 # CC-32 / CC-51. Format persisted history timestamps in the OS local timezone.

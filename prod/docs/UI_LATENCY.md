@@ -48,6 +48,20 @@ its complete latency requirements can be considered satisfied.
 
 ## Implemented reductions in rendering work
 
+- During launch, the desktop starts the first explicitly requested ordinary
+  project, prepares shared artwork and uses spare splash time for the saved
+  Performance profile. A pending optional probe is cancelled at handoff.
+  Bundles still require a destination. A slow project can finish after launch.
+- Export reads duration from the committed session. Opening warms up to 12
+  State Manager entries with a 15-second freshness window. Library cards
+  are prefetched on project replacement and reused for 30 seconds for that
+  revision. Search maps source IDs once per card rebuild. Successful report
+  label reads are reused for five minutes after the first request.
+- The [Linux scrolling replay](measurements/ui-cache-2026-12-27/README.md)
+  measures the combined change. Rectangular clipping, opaque panel fills,
+  aligned backdrop copies, glyph blending and overlapping damage regions
+  have software-renderer fast paths. The simple two-stop gradient path
+  approximates horizontal sample offsets to the nearest pixel per row.
 - The software compositor compares retained layers and repairs an older back
   buffer using that buffer's age. It paints only changed regions, then presents
   the complete retained buffer on every native redraw. Native expose regions

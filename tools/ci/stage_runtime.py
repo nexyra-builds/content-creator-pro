@@ -184,6 +184,16 @@ def stage(args):
     for encoder in ("libx264", "libx265", "libvpx-vp9", "aac", "libopus"):
         if not re.search(r"\s" + re.escape(encoder) + r"\s", encoders):
             raise RuntimeError(f"Media runtime lacks the existing export encoder {encoder}")
+    filters = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-filters")
+    required = ("afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
+                "aresample", "apad", "atrim", "asetpts", "fps", "colorspace")
+    for name in required:
+        if not re.search(r"\s" + re.escape(name) + r"\s", filters):
+            raise RuntimeError(f"Bundled media runtime lacks the required filter {name}")
+    media["verified_filters"] = list(required)
+    media["optional_encoders"] = [name for name in (
+        "h264_nvenc", "h264_amf", "h264_vaapi", "h264_videotoolbox"
+    ) if re.search(r"\s" + re.escape(name) + r"\s", encoders)]
     (notices / "media-provenance.json").write_text(json.dumps(media, indent=2) + "\n")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=WORKSPACE))
     # Component inventory records actual resolved versions/licenses, not certification.

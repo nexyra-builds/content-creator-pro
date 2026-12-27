@@ -70,14 +70,31 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
         self.content.as_widget_mut().overlay(&mut tree.children[0], layout, renderer, translation)
     }
 }
-// CC-48 / CC-50 / CC-51. All placements share the same unmodified SVG handle.
-static WORDMARK: std::sync::LazyLock<svg::Handle> =
-    std::sync::LazyLock::new(|| svg::Handle::from_memory(launch::HEADER));
+// CC-48 / CC-50 / CC-51. The supplied SVG embeds a large bitmap. Rasterize
+// it once during startup, instead of decoding it for each panel width.
+pub(super) static WORDMARK: std::sync::LazyLock<w::image::Handle> =
+    std::sync::LazyLock::new(|| {
+        let mark = launch::paint(launch::HEADER, 2488, 156, None);
+        let mut rgba = Vec::with_capacity(mark.data().len());
+        for pixel in mark.pixels() {
+            let c = pixel.demultiply();
+            rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+        w::image::Handle::from_rgba(mark.width(), mark.height(), rgba)
+    });
 // CC-55 / CC-58. Embedded transparent acknowledgement artwork has a stable
 // image identity so redraws reuse the renderer's decoded-image cache.
-static REPORT_THANK_YOU: std::sync::LazyLock<w::image::Handle> =
-    std::sync::LazyLock::new(|| w::image::Handle::from_bytes(
-        include_bytes!("../../../assets/brand/report-thank-you.png").as_slice()));
+pub(super) static REPORT_THANK_YOU: std::sync::LazyLock<w::image::Handle> =
+    std::sync::LazyLock::new(|| {
+        let bytes = include_bytes!("../../../assets/brand/report-thank-you.png");
+        match image::load_from_memory_with_format(bytes, image::ImageFormat::Png) {
+            Ok(image) => {
+                let rgba = image.into_rgba8();
+                w::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
+            }
+            Err(_) => w::image::Handle::from_bytes(bytes.as_slice()),
+        }
+    });
 // CC-51 / CC-55. Shape these fixed labels once. Button bounds and flyout
 // anchors share the same font size, widths, inset and 10-logical-pixel gaps.
 const MENU_INSET: f32 = 10.;
@@ -139,11 +156,21 @@ fn face(
 }
 const MATTE: Color = iced::color!(0x101010);
 const EDGE: Color = iced::color!(0x343434);
+// CC-49 / CC-56. Red light is a display preference. The two neutrals
+// separate surfaces even with the accent removed.
+const SLATE: Color = iced::color!(0x121518);
+const RED_EDGE: Color = iced::color!(0x642326);
+pub(super) const RED: Color = iced::color!(0xbf4142);
+pub(super) const RED_INK: Color = iced::color!(0xe6ceca);
 fn mono(theme: &Theme) -> bool {
     theme.palette().background == Color::BLACK
 }
 fn tone(theme: &Theme, normal: Color) -> Color {
-    if mono(theme) {
+    if theme.palette().primary == RED {
+        if normal == SUB { iced::color!(0xbba5a2) }
+        else if normal == INK { RED_INK }
+        else { iced::color!(0xef8480) }
+    } else if mono(theme) {
         theme.palette().text
     } else {
         normal
@@ -157,7 +184,10 @@ fn surface(
     weight: f32,
     raised: bool,
 ) -> container::Style {
-    if mono(theme) {
+    if theme.palette().primary == RED {
+        face(if raised { SLATE } else { Color::BLACK }, RED_EDGE, radius, weight.min(1.))
+            .color(RED_INK)
+    } else if mono(theme) {
         face(
             if raised { MATTE } else { Color::BLACK },
             EDGE,
@@ -187,6 +217,31 @@ fn title<'a>(s: &'static str) -> w::Text<'a> {
 }
 /// Preserve button roles in matte mode with outlines and an inset fill.
 fn style(t: &Theme, state: u8, s: button::Status) -> button::Style {
+    if t.palette().primary == RED {
+        let active = state == 2 && !matches!(s, button::Status::Disabled);
+        let hover = matches!(s, button::Status::Hovered | button::Status::Pressed);
+        let (fill, line) = if active {
+            (blend(if hover { RED } else { iced::color!(0x942b2f) }, RED_EDGE), RED)
+        } else if hover {
+            (iced::color!(0x32191c).into(), RED)
+        } else if state == 1 {
+            (Color::BLACK.into(), RED_EDGE)
+        } else {
+            (Color::TRANSPARENT.into(), Color::TRANSPARENT)
+        };
+        return button::Style {
+            background: Some(if active || hover { fill.scale_alpha(0.8) } else { fill }),
+            text_color: if active { iced::color!(0xffe5dd) } else { RED_INK },
+            border: Border::default().rounded(32).width(1.).color(line),
+            shadow: if active {
+                iced::Shadow {
+                    color: Color { a: 0.16, ..RED },
+                    blur_radius: 3.,
+                    ..Default::default()
+                }
+            } else { Default::default() },
+        };
+    }
     if mono(t) {
         let ink = t.palette().text;
         let hover = matches!(s, button::Status::Hovered | button::Status::Pressed);
@@ -308,7 +363,9 @@ fn scroll_area<'a>(content: impl Into<El<'a>>) -> w::Scrollable<'a, M> {
             style.vertical_rail.background = None;
             style.vertical_rail.scroller.color = match s {
                 scrollable::Status::Active => {
-                    if mono(t) {
+                    if t.palette().primary == RED {
+                        RED
+                    } else if mono(t) {
                         iced::color!(0x656565)
                     } else {
                         iced::color!(0x38566e)
@@ -349,7 +406,7 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
     let wordmark_width = header_mark(width, e.panel == P::Hidden);
     if wordmark_width >= 294. {
         items = items.push(
-            svg(WORDMARK.clone())
+            w::image(WORDMARK.clone())
                 .width(wordmark_width)
                 .height(h * 0.56)
                 .content_fit(iced::ContentFit::Contain),
@@ -477,6 +534,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
         e.rail,
         e.library,
         std::sync::Arc::as_ptr(&e.library_cards),
+        e.library_note.as_str(),
         e.search.as_str(),
         width.to_bits(),
     );
@@ -487,19 +545,22 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
             // blocking worker. Search is an in-memory filter, and clicking a
             // source from another project never grants access to its path.
             let needle = e.search.to_lowercase();
+            // Preserve first-match selection for repeated source IDs.
+            let sources: std::collections::HashMap<_, _> = e.session.items.iter()
+                .enumerate().rev().filter_map(|(index, asset)| asset.source_id.map(|id| (id, index)))
+                .collect();
             let mut count = 0usize;
             for item in e.library_cards.iter() {
                 if !needle.is_empty() && !item.title.to_lowercase().contains(&needle) {
                     continue;
                 }
                 count += 1;
-                let existing = e.session.items.iter().enumerate()
-                    .find(|(_, asset)| asset.source_id == Some(item.source_id));
+                let existing = sources.get(&item.source_id);
                 let caption = format!("{} · {}{}", item.title, item.state,
                     if item.favorite { " · Favorite" } else { "" });
                 let mut card = button(text(caption).size(12))
                     .width(Fill).padding(8).style(|t, status| style(t, 1, status));
-                if let Some((index, _)) = existing { card = card.on_press(M::Select(index)); }
+                if let Some(&index) = existing { card = card.on_press(M::Select(index)); }
                 tiles = tiles.push(card);
             }
             if count == 0 {
@@ -620,6 +681,8 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
             border: Border::default().rounded(18).width(1).color(
                 if matches!(s, text_input::Status::Focused) {
                     tone(t, CYAN)
+                } else if t.palette().primary == RED {
+                    RED_EDGE
                 } else if mono(t) {
                     EDGE
                 } else {
@@ -629,7 +692,9 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
             icon: tone(t, SUB),
             placeholder: tone(t, SUB),
             value: tone(t, INK),
-            selection: if mono(t) {
+            selection: if t.palette().primary == RED {
+                RED_EDGE
+            } else if mono(t) {
                 iced::color!(0x414141)
             } else {
                 iced::color!(0x2159b9)
@@ -696,6 +761,19 @@ fn clock(n: u64) -> String {
 }
 /// CC-50.01–02, CC-52. Keep the empty viewer's SVG outside the media composition.
 fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
+    if e.recorder.commands.is_some() {
+        let content: El = if let Some(image) = &e.recorder.image {
+            w::image(image.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Contain).into()
+        } else {
+            let label = match &e.recorder.status {
+                Some(creator_ipc::capture::Update::Waiting(_)) => "Waiting for sources…",
+                Some(creator_ipc::capture::Update::Finalizing) => "Saving your recording…",
+                _ => "Preparing preview…",
+            };
+            hint(label).into()
+        };
+        return container(content).padding(12).center_x(width).center_y(height).style(quiet).into();
+    }
     let inset = (width.min(height) * 0.029).clamp(7., 16.);
     let inner_width = (width - 2. * inset).max(1.);
     let selected = loaded(e);
@@ -733,7 +811,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         }
     });
     let center: El = match (video, handle) {
-        (None, _) => svg(WORDMARK.clone())
+        (None, _) => w::image(WORDMARK.clone())
             .width(inner_width * 0.60)
             .height(Fill)
             .content_fit(iced::ContentFit::Contain)
@@ -1193,52 +1271,123 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
             }
         }
         P::Record => {
-            list = list
-                .push(title("Record screen"))
-                .push(hint("Recording setup preview"));
-            // CC-48.05. Keep the native checkbox and its full label hit area.
-            // Supply the check as an SVG instead of a private icon-font glyph.
-            for (label, checked, toggle) in [
-                ("Microphone", e.mic, M::Mic as fn(bool) -> M),
-                ("Webcam", e.cam, M::Camera),
-            ] {
-                let control = w::checkbox(label, checked)
-                    .on_toggle(toggle)
-                    .size(17)
-                    .text_size(13)
-                    .style(move |theme, status| {
-                        let mut check = w::checkbox::primary(theme, status);
-                        if mono(theme) {
-                            check.background = Color::BLACK.into();
-                            check.border.color = if checked {
-                                theme.palette().text
-                            } else {
-                                iced::color!(0x818181)
-                            };
-                            check.text_color = Some(theme.palette().text);
+            use crate::recording::Action as A;
+            use creator_ipc::capture::{Control as C, Corner, Update};
+            let r = &e.recorder;
+            let command = |c| M::Record(A::Command(c));
+            if !r.allowed[3] {
+                list = list.push(hint("Screen recording is blocked."))
+                    .push(pill("Manage access", M::Show(P::Record), 2).width(Fill));
+            } else if let Some(status) = &r.status {
+                top = row![title("Record screen")].align_y(Center);
+                let pending = r.pending.is_some();
+                let end = |label, c| pill(label, command(c), 1).width(Fill)
+                    .on_press_maybe((!pending).then_some(command(c)));
+                match status {
+                    Update::Waiting(note) => {
+                        list = list.push(hint(note)).push(end("Cancel", C::Cancel));
+                    }
+                    Update::Preview {width, height, free_mb} => {
+                        list = list.push(pill("Start recording", command(C::Start), 2)
+                            .width(Fill).on_press_maybe((!pending).then_some(command(C::Start))))
+                            .push(end("Cancel preview", C::Cancel))
+                            .push(hint(format!("{width} × {height}   ·   {} fps", if r.fps60 {60} else {30})))
+                            .push(hint(format!("{:.1} GB free", *free_mb as f64 / 1024.)))
+                            .push(hint("Preview stays live. Choose another window or move the editor off the captured display to avoid a repeating image."));
+                        if r.enabled[2] || r.enabled[0] {
+                            list = list.push(hint("The shared MP4 includes the selected effects and audio. Raw inputs stay local."));
                         }
-                        check
-                    })
-                    .icon(w::checkbox::Icon {
-                        font: super::UI_FONT,
-                        code_point: ' ',
-                        size: None,
-                        line_height: Default::default(),
-                        shaping: Default::default(),
-                    });
-                let mut field = stack![control];
-                if checked {
-                    field = field.push(
-                        container(glyph("Check").width(15).height(15))
-                            .center_x(17)
-                            .center_y(Fill),
-                    );
+                    }
+                    Update::Countdown(n) => {
+                        list = list.push(title("Get ready")).push(text(n.to_string()).size(34))
+                            .push(end("Cancel", C::Cancel));
+                    }
+                    Update::Live { millis, paused, camera_gap } => {
+                        let (label, c) = if *paused { ("Resume", C::Resume) } else { ("Pause", C::Pause) };
+                        list = list.push(title(if *paused {"Paused"} else {"Recording"}))
+                            .push(text(format!("{:02}:{:02}:{:02}", millis/3600000, millis/60000%60, millis/1000%60)).size(24))
+                            .push(pill("Stop and save",command(C::Stop),2).width(Fill)
+                                .on_press_maybe((!pending).then_some(command(C::Stop))))
+                            .push(end(label,c));
+                        if *camera_gap {list=list.push(hint("Webcam disconnected. Screen recording continues."));}
+                    }
+                    Update::Finalizing => list = list.push(hint("Finishing video and checking audio…")),
+                    _ => {}
                 }
-                list = list.push(field);
+                for (i, label) in ["Microphone","Computer sound"].into_iter().enumerate(){
+                    if r.enabled[i] {
+                        list = list.push(hint(if r.peaks[i]>0.0001 {label.to_owned()} else {format!("{label} · silent")}))
+                            .push(w::progress_bar(0.0..=1.0, r.peaks[i].sqrt()).height(5));
+                    }
+                }
+                if r.enabled[2] {list=list.push(hint("Webcam · picture-in-picture"));}
+            } else {
+                let chooser = |devices: &[(String,String)], index:usize| {
+                    let labels: Vec<_> = devices.iter().enumerate().map(|(i,(_,label))|format!("{}. {}",i+1,label)).collect();
+                    let current=labels.get(r.selected[index]).cloned();
+                    w::pick_list(labels,current,move |label:String| {
+                        let i=label.split('.').next().and_then(|n|n.parse::<usize>().ok()).unwrap_or(1);
+                        M::Record(A::Select(index,i.saturating_sub(1)))
+                    }).text_size(12).width(Fill).padding(7)
+                };
+                list=list.push(title("Record screen"));
+                if !r.note.is_empty(){list=list.push(hint(&r.note));}
+                if r.scanning {list=list.push(hint("Finding displays and devices…"));}
+                else if !r.sources.screens.is_empty() {
+                    list=list.push(chooser(&r.sources.screens,0));
+                    for (i,(label,devices)) in [
+                        ("Microphone",&r.sources.microphones),("Computer sound",&r.sources.outputs),
+                        ("Webcam · PiP",&r.sources.cameras)
+                    ].into_iter().enumerate(){
+                        let checked=r.enabled[i];
+                        let control=w::checkbox(label,checked)
+                            .on_toggle_maybe((!devices.is_empty()).then_some(move|v|M::Record(A::Enable(i,v))))
+                            .size(17).text_size(13)
+                            .icon(w::checkbox::Icon{font:super::UI_FONT,code_point:' ',size:None,line_height:Default::default(),shaping:Default::default()});
+                        let mut field=stack![control];
+                        if checked{
+                            field=field.push(container(glyph("Check").width(15).height(15)).center_x(17).center_y(Fill));
+                        }
+                        list=list.push(field);
+                        if checked {list=list.push(chooser(devices,i+1));}
+                        else if !r.allowed[i]{list=list.push(hint("Blocked in Security"));}
+                        else if devices.is_empty(){list=list.push(hint("No device detected"));}
+                    }
+                    if r.enabled[2]{
+                        list=list.push(hint("Camera position"));
+                        for pair in [[("Top left",Corner::TopLeft),("Top right",Corner::TopRight)],
+                                     [("Lower left",Corner::BottomLeft),("Lower right",Corner::BottomRight)]]{
+                            let mut corners=w::Row::new().spacing(3);
+                            for (name,corner) in pair{
+                                corners=corners.push(pill(name,M::Record(A::Position(corner)),if r.corner==corner{2}else{1}).width(Fill));
+                            }
+                            list=list.push(corners);
+                        }
+                    }
+                    list=list.push(row![
+                        pill("30 fps",M::Record(A::Fps(false)),if r.fps60{1}else{2}).width(Fill),
+                        pill("60 fps",M::Record(A::Fps(true)),if r.fps60{2}else{1}).width(Fill)
+                    ].spacing(4)).push(hint("Countdown"));
+                    let mut delay=w::Row::new().spacing(4);
+                    for (label,secs) in [("Off",0),("3 s",3),("5 s",5)]{
+                        delay=delay.push(pill(label,M::Record(A::Delay(secs)),if r.countdown.unwrap_or(3)==secs{2}else{1}).width(Fill));
+                    }
+                    list=list.push(delay).push(hint(r.folder.as_ref().map(|p|p.display().to_string())
+                        .unwrap_or_else(||"Local working files · HD video included in the project".into())))
+                        .push(pill("Change working folder",M::Record(A::Folder),1).width(Fill));
+                }
+                if !r.scanning{list=list.push(pill("Refresh devices",M::Record(A::Refresh),1).width(Fill));}
+                list = list.push(hint("Manage recording access in Settings → Security."));
+                if !r.sources.screens.is_empty() && !r.scanning{
+                    return container(column![
+                        top,scroll_area(list.padding(iced::Padding::new(0.).right(7))).height(Fill),
+                        row![
+                            pill("Preview",M::Record(A::Preview),1).width(Fill),
+                            pill("Start recording",M::Record(A::Start),2).width(iced::Length::FillPortion(2))
+                        ].spacing(6)
+                    ].spacing(10)).padding(13).width(width).height(height).style(panel).into();
+                }
             }
-            list = list.push(hint(
-                "These controls do not access any devices. Screen and camera capture are pending.",
-            ));
         }
         P::Export => {
             list = list.push(export_page::view(e));
@@ -1278,12 +1427,53 @@ struct Tracks(
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
 #[derive(Default)]
 struct TrackCache {
+    dragging: bool,
     geometry: canvas::Cache,
     last: std::cell::RefCell<Option<(Tracks, bool, Color)>>,
 }
 /// CC-49 / CC-53. Draw empty, labelled lanes without fabricating a sequence.
 impl canvas::Program<M> for Tracks {
     type State = TrackCache;
+
+    // CC-40.02 / CC-52.01. Hit-test against the same inset and clock as draw.
+    fn update(
+        &self, cache: &mut TrackCache, event: canvas::Event, bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> (canvas::event::Status, Option<M>) {
+        use canvas::event::Status::{Captured, Ignored};
+        use mouse::Event::*;
+        let canvas::Event::Mouse(event) = event else { return (Ignored, None) };
+        let left = (bounds.width * 0.09).clamp(86., 114.);
+        let width = (bounds.width - left - 14.).max(1.);
+        let start_drag = matches!(event, ButtonPressed(mouse::Button::Left));
+        let x = match event {
+            ButtonPressed(mouse::Button::Left) => {
+                cache.dragging = false;
+                let Some(p) = cursor.position_in(bounds) else { return (Ignored, None) };
+                if p.x < left - 5. || self.0.unwrap_or(0) == 0 {
+                    return (Captured, Some(M::Show(P::Chooser)));
+                }
+                cache.dragging = true;
+                p.x
+            }
+            CursorMoved { position } if cache.dragging => position.x - bounds.x,
+            ButtonReleased(mouse::Button::Left) | CursorLeft if cache.dragging => {
+                cache.dragging = false;
+                return (Captured, None);
+            }
+            _ => return (Ignored, None),
+        };
+        let duration = self.0.unwrap_or(0).saturating_mul(48).min(i64::MAX as u64) as i64;
+        let (position, lo, end) = self.3;
+        let hi = if end == 0 { duration } else { end };
+        if hi <= lo { return (Captured, None); }
+        let ratio = f64::from(((x - left) / width).clamp(0., 1.));
+        // Select the last visible frame at the right edge, never the exclusive end.
+        let raw = ((duration as f64 * ratio) as i64).min(hi - 1);
+        let tick = (raw / 800 * 800).max(lo);
+        (Captured, (start_drag || tick != position).then_some(M::Scrub(tick)))
+    }
+
     fn draw(
         &self,
         cache: &TrackCache,
@@ -1358,7 +1548,12 @@ impl canvas::Program<M> for Tracks {
             // CC-44. Snap the edges once. Subpixel changes in the software
             // canvas clip can otherwise erase narrow peaks at large offsets.
             let mut bar = |x: f32, y: f32, width: f32, height: f32, c: Color| {
-                let c = if mono(theme) {
+                let c = if theme.palette().primary == RED {
+                    if c == LINE || c == iced::color!(0x163348) { RED_EDGE }
+                    else if c == iced::color!(0x0d394a) { Color::BLACK }
+                    else if c == CYAN || c == iced::color!(0xffc96b) { tone(theme, c) }
+                    else { RED }
+                } else if mono(theme) {
                     if c == LINE || c == iced::color!(0x163348) {
                         EDGE
                     } else if c == iced::color!(0x0d394a) {
@@ -1502,7 +1697,6 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         .width(Fill)
         .height(Fill),
     )
-    .on_press(msg.clone())
     .interaction(mouse::Interaction::Pointer);
     // CC-49 / CC-53 / CC-54. Keep the timeline stable while a job changes
     // state. Show its controls here without reserving a permanent footer.
@@ -1523,7 +1717,12 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     } else {
         None
     };
-    let compact = width < 520.;
+    let cleanup = loaded(e).and_then(|asset| {
+        let stream = asset.streams.iter().find(|s| s.kind == "audio")?;
+        let id = asset.source_id.or_else(|| asset.identity.map(|pair| pair.0))?;
+        Some(e.session.trade_show.get(&id) == Some(&stream.index))
+    });
+    let compact = width < if cleanup.is_some() { 710. } else { 520. };
     let mut head = row![title("Timeline")]
         .spacing(if compact { 6. } else { 14. })
         .align_y(Center);
@@ -1534,7 +1733,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         let available = if compact {
             width - 30.
         } else {
-            width - 252. - if action.is_some() { 86. } else { 0. }
+            width - 252. - if cleanup.is_some() { 195. } else { 0. } - if action.is_some() { 86. } else { 0. }
         };
         let label = short(status, (available / 8.).max(1.) as usize);
         let detail = if let Some(view) = &e.perf.result {
@@ -1567,13 +1766,23 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             head = head.push(message);
         }
     } else if width >= 624. {
-        head = head.push(hint(if e.perf.result.is_some() {
-            "Sampled motion and audio peaks   ·   Click for tools"
+        head = head.push(hint(if loaded(e).is_some_and(|asset| asset.duration_ms > 0) {
+            "Click or drag to scrub"
         } else {
             "Click the timeline to choose an action"
         }));
     }
     head = head.push(horizontal_space());
+    if let Some(enabled) = cleanup {
+        let label = if width < 520. { "Trade show" } else { "Trade show · 100% mix" };
+        let mut toggle = w::checkbox(label, enabled).size(16).text_size(13);
+        if !e.busy && !e.project_processing() {
+            toggle = toggle.on_toggle(|_| M::TradeShow);
+        }
+        head = head.push(tooltip(toggle, container(text(
+            "Full-strength speech cleanup on the selected source. Separate music and effects are preserved. Sound already mixed with speech may change."
+        ).size(12)).max_width(305), tooltip::Position::Top).style(quiet));
+    }
     if let Some((label, message)) = action {
         head = head.push(pill(label, message, 1).width(72).height(30));
     }
@@ -1628,7 +1837,48 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         if enabled { item = item.on_press(M::MenuCommand(Box::new(command))); }
         item.into()
     };
-    let menu: El<'a> = if e.report_open && (e.report_busy || e.report_submitted) {
+    let menu: El<'a> = if let Some((pin, target)) = &e.recorder.challenge {
+        use crate::recording::Action as A;
+        let labels = ["microphone", "computer audio", "webcam", "screen recording"];
+        let mut changes = Vec::new();
+        for (value, verb) in [(true, "Allow"), (false, "Block")] {
+            let names: Vec<_> = labels.iter().enumerate().filter_map(|(i, name)|
+                (target[i] == value && target[i] != e.recorder.allowed[i]).then_some(*name)).collect();
+            if !names.is_empty() {
+                changes.push(format!("{verb} {}", names.join(", ")));
+            }
+        }
+        let mut digits = row![].spacing(14);
+        for i in 0..4 {
+            let current = i == e.recorder.entered.len();
+            let value = e.recorder.entered.get(i..i+1).unwrap_or("").to_owned();
+            digits = digits.push(container(text(value).size(31)).center_x(52).center_y(61)
+                .style(move |t| container::Style::default()
+                    .background(tone(t, INK).scale_alpha(0.025))
+                    .border(iced::Border::default().rounded(12.).width(if current {2.} else {1.})
+                        .color(tone(t, if current {CYAN} else {SUB})))));
+        }
+        // Use a single keyboard/paste target across the four visual cells.
+        let input = text_input("", &e.recorder.entered)
+            .id(w::text_input::Id::new("record-pin"))
+            .size(1).padding([30, 0]).width(Fill)
+            .style(|_,_|w::text_input::Style{
+                background:Color::TRANSPARENT.into(), border:Default::default(),
+                icon:Color::TRANSPARENT,placeholder:Color::TRANSPARENT,
+                value:Color::TRANSPARENT,selection:Color::TRANSPARENT})
+            .on_input(|v| M::Record(A::Pin(v)))
+            .on_submit(M::Record(A::Allow));
+        let mut card = column![
+            art(56.),
+            text("Confirm recording access").size(21).align_x(Center),
+            text(changes.join("\n")).size(14).width(Fill).align_x(Center),
+            text(format!("Enter {pin}")).size(14),
+            stack![container(digits).center_x(Fill),input],
+            hint("Local access ends when you quit. Change it in Settings → Security.").align_x(Center),
+        ].width(Fill).spacing(14).align_x(Center);
+        if !e.recorder.note.is_empty() {card = card.push(hint(e.recorder.note.clone()));}
+        card.push(pill("Cancel", M::Record(A::Dismiss), 1).width(125)).into()
+    } else if e.report_open && (e.report_busy || e.report_submitted) {
         // CC-54 / CC-55 / CC-58. Submission has its own visual state; keep
         // the fixed card bounds and the draft while the worker runs. The bar
         // schedules only widget redraws, never application-wide polling.
@@ -1649,7 +1899,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             let icon_size = (brand_width * 0.075).clamp(20., 44.);
             let brand = row![
                 art(icon_size),
-                svg(WORDMARK.clone()).width((brand_width - icon_size - 12.).max(1.))
+                w::image(WORDMARK.clone()).width((brand_width - icon_size - 12.).max(1.))
                     .height(icon_size).content_fit(iced::ContentFit::Contain),
             ].spacing(12).align_y(Center);
             column![
@@ -2011,7 +2261,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             title("State Manager"),
             hint("A changed project is preserved every five minutes. Restoring also protects your current state."),
         ].spacing(8);
-        if e.history.loading {
+        if e.history.loading && e.session.versions_loaded.is_none() {
             menu = menu.push(hint("Loading version history…"));
         } else if e.session.versions.is_empty() {
             menu = menu.push(hint("No historical versions yet."));
@@ -2141,7 +2391,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         || e.portable
         || e.portable_review.is_some()
         || e.dependency_issues.is_some();
-    let modal = e.report_open || e.confirm.is_some() || project_dialog || e.menu == Some("Shortcuts");
+    let modal = e.recorder.challenge.is_some() || e.report_open || e.confirm.is_some() || project_dialog || e.menu == Some("Shortcuts");
     let outer = if modal {
         8.
     } else {
@@ -2153,6 +2403,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
     // its labels accordion opens. Other dialogs keep their existing sizing.
     let w = (size.width - outer - 8.).max(1.).min(if e.report_open {
         window_size.width * 0.80
+    } else if e.recorder.challenge.is_some() {
+        440.
     } else if project_dialog {
         720.
     } else if modal {
@@ -2299,6 +2551,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                 else if !e.shortcuts_ready { "Loading keyboard shortcuts…" }
                 else if e.auto_save_pending { "Loading editor preferences…" }
                 else if e.perf.measuring.is_some() { "Measuring performance…" }
+                else if e.busy { "Opening project and reading media metadata…" }
                 else { "Ready" };
             (completed as f32 / 5., status)
         } else { (1., "Starting…") };
@@ -2417,12 +2670,12 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             });
         frame.into()
     };
-    let project_dialog = e.confirm.is_some() || e.relink.is_some() || e.portable
+    let project_dialog = e.recorder.challenge.is_some() || e.confirm.is_some() || e.relink.is_some() || e.portable
         || e.portable_review.is_some() || e.dependency_issues.is_some() || e.menu == Some("Shortcuts");
-    let menu_style = |_: &Theme, status| button::Style {
+    let menu_style = |theme: &Theme, status| button::Style {
         background: None,
         text_color: Color { a: if matches!(status,
-            button::Status::Hovered | button::Status::Pressed) { 1. } else { 0.5 }, ..INK },
+            button::Status::Hovered | button::Status::Pressed) { 1. } else { 0.5 }, ..tone(theme, INK) },
         ..button::Style::default()
     };
     let mut file = button(text("File").size(MENU_TEXT_SIZE))
@@ -2483,8 +2736,8 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         bar = bar.push(controls);
     }
     let bar = container(bar).padding([0, 8]).width(Fill).height(bar_height)
-        .style(|_| container::Style::default()
-            .background(Color::BLACK).color(INK));
+        .style(|t| container::Style::default()
+            .background(Color::BLACK).color(tone(t, INK)));
     let bar = w::mouse_area(bar).on_press(M::MenuDismiss)
         .on_right_press(M::MenuDismiss).on_middle_press(M::MenuDismiss);
     // CC-54 / CC-55. Anchor menus immediately below their bar buttons.
@@ -2511,7 +2764,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             Space::new(Fill, Fill).into()
         } else {
             container(Space::new(Fill, Fill)).width(Fill).height(Fill)
-                .style(|_| container::Style::default().background(DEEP)).into()
+                .style(|t| container::Style::default().background(if mono(t) { Color::BLACK } else { DEEP })).into()
         };
         layers = layers.push(backdrop);
         if !e.modal.waiting {

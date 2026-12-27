@@ -585,7 +585,8 @@ pub fn commit_reversible_edit(
     let next = &candidate.settings.intent;
     let settings_changed = project.settings != candidate.settings;
     let audio_changed = project.settings.audio_rate != candidate.settings.audio_rate
-        || saved.ducking != next.ducking;
+        || saved.ducking != next.ducking
+        || saved.trade_show != next.trade_show;
     if (audio_changed && audio_locked)
         || (settings_changed
             && matches!(request.action, EditAction::Undo | EditAction::Redo)
@@ -857,7 +858,7 @@ pub fn commit_reversible_edit(
             }
         }
     }
-    let media_changed = project.media != candidate.media;
+    let media_changed = project.media != candidate.media || project.dependencies != candidate.dependencies;
     if media_changed && ranges.is_empty() && !matches!(request.scope, Selection::WholeVideo) {
         return Err(INVALID);
     }

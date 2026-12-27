@@ -53,8 +53,9 @@ impl Editor {
     /// CC-32 / CC-36 / CC-55. One processing gate owns background save and
     /// restore availability, including the separate still-preview worker.
     pub(crate) fn project_processing(&self) -> bool {
-        self.viewer.playing || self.perf.active.is_some() || self.perf.saving
-            || self.perf.measuring.is_some() || self.export.busy || self.library_owner.is_some()
+        self.recorder.commands.is_some() || self.viewer.playing || self.perf.active.is_some() || self.perf.saving
+            || self.perf.measuring.is_some() || self.export.busy
+            || (self.library_writing && self.library_owner.is_some())
             || (self.viewer.owner.is_some() && self.session.selected
                 .and_then(|index| self.session.items.get(index))
                 .is_some_and(|asset| creator_probe::is_still(&asset.format)))
@@ -113,7 +114,9 @@ impl Editor {
             }
             Msg::Due(_) => (),
             Msg::Refresh => {
-                if !self.busy && self.session.project.is_some() {
+                if !self.busy && self.session.project.is_some()
+                    && self.session.versions_loaded.is_none_or(|at| at.elapsed() >= Duration::from_secs(15))
+                {
                     self.history.status.clear();
                     return self.begin(Job::History(self.session.clone()));
                 }

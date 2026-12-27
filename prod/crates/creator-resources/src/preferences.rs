@@ -25,13 +25,12 @@ pub struct Settings {
     pub mode: Mode,
 }
 impl Default for Settings {
-    /// CC-133.05. New profiles and the explicit Defaults action prefer a
-    /// qualified device. Loading a saved profile keeps its exact policy.
+    /// CC-133.05. Fresh profiles compare qualified routes. Preserve saved policies.
     fn default() -> Self {
         Self {
             cpu_percent: 80,
             ram_percent: 80,
-            mode: Mode::Accelerated,
+            mode: Mode::Auto,
         }
     }
 }

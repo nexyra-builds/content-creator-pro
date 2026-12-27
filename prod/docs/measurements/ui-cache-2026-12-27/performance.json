@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "settings": {
+    "cpu_percent": 80,
+    "ram_percent": 80,
+    "mode": "accelerated"
+  },
+  "setup_complete": true
+}

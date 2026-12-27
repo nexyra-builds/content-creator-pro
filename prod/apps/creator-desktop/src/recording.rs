@@ -1,0 +1,1002 @@
+//! CC-51/63/64/75/78. The editor owns setup and consent. Only the sibling
+//! worker opens capture devices. No capture or filesystem I/O in the update loop.
+use super::{Editor, Job, Message, Panel};
+use creator_ipc::capture::{
+    Backdrop, Check, Control, Corner, MIC_SAMPLES, Report, Request, Sources, Tuning, Update,
+};
+use iced::{Task, widget::image::Handle};
+use std::{path::PathBuf, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+    sync::mpsc,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Defaults {
+    pub tuning: Tuning,
+    pub preferred: [Option<String>; 4],
+    pub volume: u8,
+    pub brand: Option<String>,
+}
+impl Default for Defaults {
+    fn default() -> Self {
+        Self {
+            tuning: Tuning {
+                noise_reduction: 70,
+                low_cut: true,
+                level_voice: true,
+                limit: true,
+                ..Default::default()
+            },
+            preferred: Default::default(),
+            volume: 45,
+            brand: None,
+        }
+    }
+}
+#[derive(Default)]
+pub struct State {
+    pub devices: bool,
+    pub check: Option<Check>,
+    pub defaults: Defaults,
+    pub saved: Option<Defaults>,
+    pub mic_test: Option<std::sync::Arc<std::sync::OnceLock<Vec<u8>>>>,
+    pub scan_screen: bool,
+    pub saving: bool,
+    // CC-63/64. Process-local consent only. Never serialize it with a take,
+    // preferences, session recovery or a shared project.
+    pub allowed: [bool; 4],
+    pub access_configured: bool,
+    pub security: bool,
+    pub proposed: [bool; 4],
+    recording_inputs: [bool; 3],
+    // At most one challenge, bound to the exact rights shown in the dialog.
+    // Keep neither the code nor an accepted token after dismissal.
+    pub challenge: Option<(String, [bool; 4])>,
+    pub entered: String,
+    pub sources: Sources,
+    pub selected: [usize; 5],
+    pub enabled: [bool; 3],
+    pub corner: Corner,
+    pub fps60: bool,
+    pub countdown: Option<u32>,
+    pub folder: Option<PathBuf>,
+    pub note: String,
+    pub scanning: bool,
+    polling_audio: bool,
+    pub commands: Option<mpsc::Sender<Control>>,
+    pub pending: Option<Control>,
+    preview_tuning: Option<Tuning>,
+    start_when_ready: bool,
+    pub status: Option<Update>,
+    pub image: Option<Handle>,
+    pub peaks: [f32; 2],
+    generation: u64,
+    project: Option<(u128, u64)>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Action {
+    Devices,
+    Load,
+    Loaded(Result<Defaults, String>),
+    Save,
+    Saved(Result<Defaults, String>),
+    Brand,
+    BrandLoaded(Result<Option<String>, String>),
+    Test(Check),
+    Tune(Tuning),
+    Volume(u8),
+    Pin(String),
+    Allow,
+    Dismiss,
+    Security,
+    Access(usize, bool),
+    ApplyAccess,
+    Refresh,
+    PollAudio,
+    Found(u64, bool, Result<Sources, String>),
+    Select(usize, usize),
+    Enable(usize, bool),
+    Position(Corner),
+    Fps(bool),
+    Delay(u32),
+    Folder,
+    Destination(Option<PathBuf>),
+    Preview,
+    Start,
+    Command(Control),
+    End,
+    Progress(u64, Update, [f32; 2], Option<Handle>),
+    Finished(u64, Result<Option<PathBuf>, String>),
+}
+
+impl Editor {
+    pub fn record_action(&mut self, action: Action) -> Task<Message> {
+        let busy = self.busy || self.project_processing();
+        let s = &mut self.recorder;
+        let active = s.commands.is_some();
+        let worker = || {
+            std::env::current_exe()
+                .map(|p| {
+                    p.with_file_name(format!("creator-capture{}", std::env::consts::EXE_SUFFIX))
+                })
+                .map_err(|_| "Cannot locate the recording worker.".to_string())
+        };
+        match action {
+            Action::Progress(id, update, peaks, picture) if id == s.generation && active => {
+                if matches!(
+                    (&s.pending, &update),
+                    (Some(Control::Start), Update::Preview { .. })
+                        | (Some(Control::Pause), Update::Live { paused: false, .. })
+                        | (Some(Control::Resume), Update::Live { paused: true, .. })
+                        | (
+                            Some(Control::Stop | Control::Cancel),
+                            Update::Live { .. }
+                                | Update::Preview { .. }
+                                | Update::Countdown(_)
+                                | Update::Waiting(_)
+                                | Update::Checking { .. }
+                        )
+                ) {
+                    return Task::none();
+                }
+                s.pending = None;
+                // At most one slider update per preview frame. Reserve one
+                // command slot so revocation never waits behind a slider drag.
+                if let Some(tuning) = s.preview_tuning
+                    && let Some(tx) = &s.commands
+                    && tx.capacity() > 1
+                    && tx.try_send(Control::Tune(tuning)).is_ok()
+                {
+                    s.preview_tuning = None;
+                }
+                if s.start_when_ready && matches!(update, Update::Preview { .. }) {
+                    s.start_when_ready = false;
+                    s.image = picture;
+                    s.status = Some(update);
+                    return self.record_action(Action::Command(Control::Start));
+                }
+                s.status = Some(update);
+                s.image = picture;
+                s.peaks = peaks;
+            }
+            Action::Finished(id, result) if id == s.generation && active => {
+                s.commands = None;
+                s.preview_tuning = None;
+                s.image = None;
+                s.status = None;
+                s.pending = None;
+                s.peaks = [0.; 2];
+                let check = s.check.take();
+                match result {
+                    Ok(Some(path)) => {
+                        s.note = format!("Recording finished. Local source in {}", path.display());
+                        if !self.busy && s.project == self.session.project {
+                            s.note = "HD recording finished. Share the saved .ccpro project.".into();
+                            self.media_drawer = false;
+                            self.library = false;
+                            self.rail = 0;
+                            self.search.clear();
+                            return self.begin(Job::Take(path, self.session.clone()));
+                        }
+                    }
+                    Ok(None) => {
+                        s.note = if matches!(check, Some(Check::Mic | Check::Replay))
+                            && s.mic_test.as_ref().is_some_and(|v| v.get().is_some())
+                        {
+                            "Mic test ready. Replay it with your current settings."
+                        } else if check.is_some() {
+                            "Device check ended."
+                        } else {
+                            "Preview closed. Nothing recorded."
+                        }
+                        .into()
+                    }
+                    Err(e) => s.note = e,
+                }
+            }
+            Action::End if active => {
+                let control = if matches!(s.status, Some(Update::Live { .. })) {
+                    Control::Stop
+                } else {
+                    Control::Cancel
+                };
+                return self.record_action(Action::Command(control));
+            }
+            Action::Command(control) if active && s.pending.is_none() => {
+                if matches!(
+                    (&s.status, control),
+                    (Some(Update::Preview { .. }), Control::Start)
+                        | (Some(Update::Live { paused: false, .. }), Control::Pause)
+                        | (Some(Update::Live { paused: true, .. }), Control::Resume)
+                        | (Some(Update::Live { .. }), Control::Stop)
+                        | (
+                            Some(
+                                Update::Waiting(_)
+                                    | Update::Checking { .. }
+                                    | Update::Preview { .. }
+                                    | Update::Countdown(_)
+                            ),
+                            Control::Cancel
+                        )
+                ) && s.commands.as_ref().unwrap().try_send(control).is_ok()
+                {
+                    s.pending = Some(control);
+                    if matches!(control, Control::Cancel | Control::Stop) {
+                        s.image = None;
+                    }
+                }
+            }
+            Action::Load => {
+                return Task::perform(
+                    async {
+                        tokio::task::spawn_blocking(|| -> Result<Defaults, String> {
+                            use std::io::Read;
+                            let path = creator_resources::Settings::path()?
+                                .with_file_name("recording-v1.json");
+                            if !path.exists() {
+                                return Ok(Defaults::default());
+                            }
+                            let invalid =
+                                "Invalid recording defaults. Review Devices and save again.";
+                            let mut bytes = Vec::new();
+                            if !path
+                                .symlink_metadata()
+                                .is_ok_and(|m| m.is_file() && m.len() <= 16384)
+                            {
+                                return Err(invalid.into());
+                            }
+                            std::fs::File::open(path)
+                                .map_err(|_| invalid)?
+                                .take(16385)
+                                .read_to_end(&mut bytes)
+                                .map_err(|_| invalid)?;
+                            let mut defaults: Defaults =
+                                serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+                            if defaults.brand.as_ref().is_some_and(|v| {
+                                v.len() != 64 || !v.bytes().all(|c| c.is_ascii_hexdigit())
+                            }) {
+                                return Err(invalid.into());
+                            }
+                            let t = &mut defaults.tuning;
+                            t.brightness = t.brightness.clamp(-40, 40);
+                            t.contrast = t.contrast.clamp(-40, 40);
+                            t.gain_db = t.gain_db.clamp(-18, 12);
+                            t.noise_reduction = t.noise_reduction.min(100);
+                            defaults.volume = defaults.volume.min(100);
+                            Ok(defaults)
+                        })
+                        .await
+                        .map_err(|_| "Recording settings unavailable.")?
+                    },
+                    |r| Message::Record(Action::Loaded(r)),
+                );
+            }
+            Action::Loaded(result) => match result {
+                Ok(v) => s.defaults = v,
+                Err(e) => s.note = e,
+            },
+            Action::Saved(result) => {
+                s.saving = false;
+                match result {
+                    Ok(prefs) => {
+                        s.saved = Some(prefs);
+                        s.note = if s.saved.as_ref() == Some(&s.defaults) {
+                            "Defaults saved for all projects."
+                        } else {
+                            "New changes have not been saved."
+                        }
+                        .into();
+                    }
+                    Err(e) => s.note = e,
+                }
+            }
+            Action::BrandLoaded(result) => {
+                s.saving = false;
+                match result {
+                    Ok(Some(id)) => {
+                        s.defaults.brand = Some(id);
+                        s.defaults.tuning.backdrop = Backdrop::Image;
+                        s.note = "Background ready.".into();
+                    }
+                    Ok(None) => (),
+                    Err(e) => s.note = e,
+                }
+            }
+            Action::Devices
+                if self.perf.open
+                    && !self.perf.saving
+                    && !self.appearance.saving
+                    && (!active || s.check.is_some()) =>
+            {
+                s.security = false;
+                s.devices = true;
+                self.appearance.editing = false;
+                let refresh = if active {
+                    Task::none()
+                } else {
+                    self.record_action(Action::Refresh)
+                };
+                return Task::batch([
+                    refresh,
+                    iced::widget::scrollable::snap_to(
+                        iced::widget::scrollable::Id::new("settings-content"),
+                        iced::widget::scrollable::RelativeOffset::START,
+                    ),
+                ]);
+            }
+            Action::Tune(v)
+                if self.perf.open && s.devices && (!active || s.check == Some(Check::Camera)) =>
+            {
+                s.defaults.tuning = v;
+                s.note.clear();
+                if s.check == Some(Check::Camera) {
+                    s.preview_tuning = Some(v);
+                }
+            }
+            Action::Save if self.perf.open && s.devices && !s.saving => {
+                let prefs = s.defaults.clone();
+                s.saving = true;
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || -> Result<Defaults, String> {
+                            use std::io::Write;
+                            let path = creator_resources::Settings::path()?
+                                .with_file_name("recording-v1.json");
+                            let error = "Cannot save recording defaults.";
+                            let parent = path.parent().ok_or(error)?;
+                            std::fs::create_dir_all(parent).map_err(|_| error)?;
+                            let mut f =
+                                tempfile::NamedTempFile::new_in(parent).map_err(|_| error)?;
+                            f.write_all(&serde_json::to_vec(&prefs).map_err(|_| error)?)
+                                .map_err(|_| error)?;
+                            f.as_file().sync_all().map_err(|_| error)?;
+                            f.persist(path).map_err(|_| error)?;
+                            Ok(prefs)
+                        })
+                        .await
+                        .map_err(|_| "Recording settings interrupted.")?
+                    },
+                    |r| Message::Record(Action::Saved(r)),
+                );
+            }
+            Action::Brand if self.perf.open && s.devices && !s.saving && !active => {
+                s.saving = true;
+                return iced::window::get_latest()
+                    .and_then(|id| {
+                        iced::window::run_with_handles(id, |h| {
+                            rfd::AsyncFileDialog::new().set_parent(&h)
+                        })
+                    })
+                    .then(|d| {
+                        Task::perform(
+                            async move {
+                                let Some(file) = d
+                                    .set_title("Choose a webcam background")
+                                    .add_filter("Image", &["png", "jpg", "jpeg"])
+                                    .pick_file()
+                                    .await
+                                else {
+                                    return Ok(None);
+                                };
+                                tokio::task::spawn_blocking(
+                                    move || -> Result<Option<String>, String> {
+                                        use sha2::{Digest, Sha256};
+                                        use std::io::Write;
+                                        let error = "Choose a PNG or JPEG up to 4096 × 4096.";
+                                        let mut reader = image::io::Reader::open(file.path())
+                                            .map_err(|_| error)?
+                                            .with_guessed_format()
+                                            .map_err(|_| error)?;
+                                        let mut bounds = image::io::Limits::default();
+                                        bounds.max_image_width = Some(4096);
+                                        bounds.max_image_height = Some(4096);
+                                        bounds.max_alloc = Some(96 << 20);
+                                        reader.limits(bounds);
+                                        let img = reader.decode().map_err(|_| error)?;
+                                        let img = if img.width() > 1920 || img.height() > 1080 {
+                                            img.resize(
+                                                1920,
+                                                1080,
+                                                image::imageops::FilterType::Lanczos3,
+                                            )
+                                        } else {
+                                            img
+                                        };
+                                        let mut bytes = std::io::Cursor::new(Vec::new());
+                                        img.write_to(&mut bytes, image::ImageFormat::Png)
+                                            .map_err(|_| error)?;
+                                        let key = format!("{:x}", Sha256::digest(bytes.get_ref()));
+                                        let path = creator_resources::Settings::path()?
+                                            .with_file_name(format!("camera-{key}.png"));
+                                        let error = "Cannot save the background.";
+                                        let mut f = tempfile::NamedTempFile::new_in(
+                                            path.parent().ok_or(error)?,
+                                        )
+                                        .map_err(|_| error)?;
+                                        f.write_all(bytes.get_ref()).map_err(|_| error)?;
+                                        f.persist(path).map_err(|_| error)?;
+                                        Ok(Some(key))
+                                    },
+                                )
+                                .await
+                                .map_err(|_| "Image processing interrupted.")?
+                            },
+                            |r| Message::Record(Action::BrandLoaded(r)),
+                        )
+                    });
+            }
+            Action::Security
+                if self.perf.open
+                    && !self.perf.saving
+                    && !self.appearance.saving
+                    && !s.security
+                    && s.challenge.is_none() =>
+            {
+                s.proposed = s.allowed;
+                s.devices = false;
+                s.security = true;
+                self.appearance.editing = false;
+                return iced::widget::scrollable::snap_to(
+                    iced::widget::scrollable::Id::new("settings-content"),
+                    iced::widget::scrollable::RelativeOffset::START,
+                );
+            }
+            Action::Access(i, on)
+                if i < 4 && self.perf.open && s.security && s.challenge.is_none() =>
+            {
+                s.proposed[i] = on;
+            }
+            Action::ApplyAccess | Action::Access(_, true) if s.challenge.is_none() => {
+                let mut target = s.allowed;
+                match action {
+                    Action::ApplyAccess if self.perf.open && s.security => target = s.proposed,
+                    Action::Access(i, true) if !active && i < 4 && !s.allowed[i] => {
+                        if self.perf.open && s.devices {
+                            target[i] = true;
+                        } else if i == 3 && !self.perf.open {
+                            if s.allowed.iter().any(|&v| v) {
+                                target[3] = true;
+                            } else {
+                                target.fill(true);
+                            }
+                        } else {
+                            return Task::none();
+                        }
+                    }
+                    _ => return Task::none(),
+                }
+                if target == s.allowed {
+                    return Task::none();
+                }
+                s.entered.clear();
+                s.note.clear();
+                let Ok(random) = getrandom::u32() else {
+                    self.info = "Couldn’t generate a PIN. Recording access unchanged.".into();
+                    return Task::none();
+                };
+                s.challenge = Some((format!("{:04}", random % 10_000), target));
+            }
+            Action::Pin(value) if s.challenge.is_some() => {
+                s.entered = if value.len() <= 4 && value.bytes().all(|c| c.is_ascii_digit()) {
+                    value
+                } else {
+                    String::new()
+                };
+                s.note.clear();
+                if s.entered.len() == 4 {
+                    return self.record_action(Action::Allow);
+                }
+            }
+            Action::Dismiss | Action::Allow if s.challenge.is_some() => {
+                let allow = matches!(action, Action::Allow);
+                let (pin, target) = s.challenge.as_ref().unwrap();
+                if allow && pin != &s.entered {
+                    s.entered.clear();
+                    s.note = "That PIN didn’t match. Try again.".into();
+                    return Task::none();
+                }
+                let target = *target;
+                s.challenge = None;
+                s.entered.clear();
+                s.note.clear();
+                if !allow {
+                    return Task::none();
+                }
+                // Publish the confirmed set together. Invalidate any in-flight
+                // scan and remove identities only for inputs that lost access.
+                if s.scanning {
+                    s.generation = s.generation.wrapping_add(1);
+                    s.scanning = false;
+                }
+                s.polling_audio = false;
+                s.allowed = target;
+                s.access_configured = true;
+                s.proposed = target;
+                for (enabled, allowed) in s.enabled.iter_mut().zip(target) {
+                    *enabled &= allowed;
+                }
+                if !target[0] {
+                    s.sources.microphones.clear();
+                    s.mic_test = None;
+                }
+                if !target[1] {
+                    s.sources.outputs.clear();
+                }
+                if !target[2] {
+                    s.sources.cameras.clear();
+                }
+                if !target[3] {
+                    s.sources.screens.clear();
+                }
+                let stop = (!target[3] && s.check.is_none())
+                    || (!target[0] && s.check == Some(Check::Replay))
+                    || s.recording_inputs
+                        .iter()
+                        .zip(target)
+                        .any(|(&used, allowed)| used && !allowed);
+                if active
+                    && stop
+                    && !matches!(s.status, Some(Update::Finalizing))
+                    && !matches!(s.pending, Some(Control::Stop | Control::Cancel))
+                {
+                    s.image = None;
+                    s.pending = Some(Control::Cancel);
+                    // The worker finalizes a live take and cancels a test or preview.
+                    if let Some(tx) = &s.commands {
+                        let _ = tx.try_send(Control::Cancel);
+                    }
+                }
+                if !self.perf.open && !active && target[3] {
+                    return self.dispatch(Message::Show(Panel::Record));
+                }
+                if s.devices && !active {
+                    return self.record_action(Action::Refresh);
+                }
+            }
+            Action::Found(id, poll, result)
+                if id == s.generation && (if poll { s.polling_audio } else { s.scanning }) =>
+            {
+                if poll {
+                    s.polling_audio = false;
+                    if s.challenge.is_some() || (active && s.check != Some(Check::Camera)) {
+                        return Task::none();
+                    }
+                } else {
+                    s.scanning = false;
+                }
+                match result {
+                    Ok(mut list) => {
+                        if poll {
+                            if list.microphones == s.sources.microphones
+                                && list.outputs == s.sources.outputs
+                                && list.speakers == s.sources.speakers
+                            {
+                                return Task::none();
+                            }
+                            list.screens = std::mem::take(&mut s.sources.screens);
+                            list.cameras = std::mem::take(&mut s.sources.cameras);
+                        }
+                        if !s.allowed[0] {
+                            list.microphones.clear();
+                        }
+                        if !s.allowed[1] {
+                            list.outputs.clear();
+                        }
+                        if !s.allowed[2] {
+                            list.cameras.clear();
+                        }
+                        for (index, (old, new)) in [
+                            &s.sources.screens,
+                            &s.sources.microphones,
+                            &s.sources.outputs,
+                            &s.sources.cameras,
+                            &s.sources.speakers,
+                        ]
+                        .into_iter()
+                        .zip([
+                            &list.screens,
+                            &list.microphones,
+                            &list.outputs,
+                            &list.cameras,
+                            &list.speakers,
+                        ])
+                        .enumerate()
+                        {
+                            if poll && matches!(index, 0 | 3) {
+                                continue;
+                            }
+                            // AVFoundation slots can move when a USB mic connects.
+                            let same = |a: &(String, String), b: &(String, String)| {
+                                if cfg!(target_os = "macos") && matches!(index, 1 | 3) {
+                                    a.1 == b.1
+                                } else {
+                                    a.0 == b.0
+                                }
+                            };
+                            let current = old
+                                .get(s.selected[index])
+                                .and_then(|x| new.iter().position(|p| same(x, p)));
+                            let preferred = index
+                                .checked_sub(1)
+                                .and_then(|i| s.defaults.preferred[i].as_ref())
+                                .and_then(|id| new.iter().position(|p| p.0 == *id));
+                            // A new mic/output or a jack route change takes priority.
+                            // Preserve the enable switches and system-wide defaults.
+                            let initial = !poll && old.is_empty();
+                            let mut found = current.or(preferred);
+                            if matches!(index, 1 | 4) && !(initial && preferred.is_some()) {
+                                let plugged = new
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, item)| {
+                                        if item.0.is_empty() || old.contains(item) {
+                                            return None;
+                                        }
+                                        let label = format!("{} {}", item.0, item.1).to_lowercase();
+                                        let headset = [
+                                            "headset",
+                                            "headphone",
+                                            "earbud",
+                                            "external mic",
+                                            "airpods",
+                                        ]
+                                        .iter()
+                                        .any(|name| label.contains(name));
+                                        let added = !old.iter().any(|p| same(p, item));
+                                        if headset || (added && (!initial || label.contains("usb")))
+                                        {
+                                            Some((headset, i))
+                                        } else {
+                                            None
+                                        }
+                                    })
+                                    .max();
+                                if let Some((_, i)) = plugged {
+                                    s.defaults.preferred[index - 1] = Some(new[i].0.clone());
+                                    found = Some(i);
+                                }
+                            }
+                            if index > 0 && index < 4 && found.is_none() {
+                                s.enabled[index - 1] = false;
+                            }
+                            s.selected[index] = found.unwrap_or(0);
+                        }
+                        s.sources = list;
+                    }
+                    Err(_) if poll => (),
+                    Err(e) => {
+                        s.sources = Sources::default();
+                        s.enabled = [false; 3];
+                        s.note = e;
+                    }
+                }
+            }
+            _ if active
+                && !(matches!(action, Action::PollAudio) && s.check == Some(Check::Camera)) =>
+            {
+                ()
+            }
+            Action::Destination(path) => {
+                if path.is_some() {
+                    s.folder = path;
+                }
+            }
+            _ if (if self.perf.open {
+                !s.devices
+            } else {
+                self.panel != Panel::Record
+            }) || self.report_open
+                || self.confirm.is_some()
+                || self.splash.is_some() =>
+            {
+                ()
+            }
+            _ if !s.allowed[3] && !self.perf.open => (),
+            Action::Refresh | Action::PollAudio => {
+                let poll = matches!(action, Action::PollAudio);
+                if poll {
+                    if s.polling_audio
+                        || s.scanning
+                        || s.challenge.is_some()
+                        || !(s.allowed[0] || s.allowed[1])
+                    {
+                        return Task::none();
+                    }
+                    s.polling_audio = true;
+                } else {
+                    if s.scanning && s.scan_screen == (s.allowed[3] && !self.perf.open) {
+                        return Task::none();
+                    }
+                    s.scan_screen = s.allowed[3] && !self.perf.open;
+                    s.generation = s.generation.wrapping_add(1);
+                    s.polling_audio = false;
+                    s.scanning = true;
+                    s.note.clear();
+                }
+                let id = s.generation;
+                let flags: String = ['m', 'o', 'c', 's']
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, c)| {
+                        (s.allowed[i] && (!poll || i < 2) && (i != 3 || !self.perf.open))
+                            .then_some(c)
+                    })
+                    .collect();
+                return Task::perform(
+                    async move {
+                        let mut cmd = Command::new(worker()?);
+                        #[cfg(windows)]
+                        cmd.creation_flags(0x08000000);
+                        let result = tokio::time::timeout(
+                            Duration::from_secs(if poll { 4 } else { 20 }),
+                            cmd.arg("--sources-v1")
+                                .arg(flags)
+                                .stdin(Stdio::null())
+                                .kill_on_drop(true)
+                                .output(),
+                        )
+                        .await
+                        .map_err(|_| "Device listing timed out. Check permissions and refresh.")?
+                        .map_err(|_| "Cannot start creator-capture. Build the entire workspace.")?;
+                        if !result.status.success() {
+                            return Err(String::from_utf8_lossy(&result.stderr)
+                                .trim()
+                                .chars()
+                                .take(240)
+                                .collect());
+                        }
+                        serde_json::from_slice(&result.stdout)
+                            .map_err(|_| "Incompatible recording worker.".into())
+                    },
+                    move |result| Message::Record(Action::Found(id, poll, result)),
+                );
+            }
+            Action::Select(index, value) if index < 5 => {
+                s.selected[index] = value;
+                s.note.clear();
+                if index > 0 {
+                    s.defaults.preferred[index - 1] = [
+                        &s.sources.microphones,
+                        &s.sources.outputs,
+                        &s.sources.cameras,
+                        &s.sources.speakers,
+                    ][index - 1]
+                        .get(value)
+                        .map(|x| x.0.clone());
+                }
+            }
+            Action::Volume(v) => {
+                s.defaults.volume = v;
+                s.note.clear();
+            }
+            Action::Enable(index, value) if index < 3 && s.allowed[index] => {
+                s.enabled[index] = value
+            }
+            Action::Position(pos) => s.corner = pos,
+            Action::Fps(fast) => s.fps60 = fast,
+            Action::Delay(delay) => s.countdown = Some(delay),
+            Action::Folder => {
+                return iced::window::get_latest()
+                    .and_then(|id| {
+                        iced::window::run_with_handles(id, |h| {
+                            rfd::AsyncFileDialog::new().set_parent(&h)
+                        })
+                    })
+                    .then(|d| {
+                        Task::perform(
+                            async move {
+                                d.set_title("Recording folder")
+                                    .pick_folder()
+                                    .await
+                                    .map(|p| p.path().to_owned())
+                            },
+                            |p| Message::Record(Action::Destination(p)),
+                        )
+                    });
+            }
+            Action::Start | Action::Preview | Action::Test(_) if !s.scanning && !s.saving => {
+                s.start_when_ready = matches!(action, Action::Start);
+                let check = if let Action::Test(kind) = action {
+                    Some(kind)
+                } else {
+                    None
+                };
+                if check.is_some() != self.perf.open {
+                    return Task::none();
+                }
+                let enabled = match check {
+                    Some(Check::Camera) => [false, false, true],
+                    Some(Check::Mic) => [true, false, false],
+                    Some(Check::Replay)
+                        if !s.allowed[0]
+                            || s.mic_test.as_ref().is_none_or(|v| v.get().is_none()) =>
+                    {
+                        return Task::none();
+                    }
+                    Some(Check::Speaker | Check::Replay) => [false; 3],
+                    None => s.enabled,
+                };
+                if (check.is_none() && !s.allowed[3]) || (0..3).any(|i| enabled[i] && !s.allowed[i])
+                {
+                    s.note = "Allow access in Settings → Security first.".into();
+                    return Task::none();
+                }
+                if busy || self.viewer.owner.is_some() || self.closing {
+                    s.note="Pause playback and wait for the current job to finish, then preview again.".into();
+                    return Task::none();
+                }
+                let screen = if check.is_some() {
+                    "display:unused".into()
+                } else if let Some((id, _)) = s.sources.screens.get(s.selected[0]) {
+                    id.clone()
+                } else {
+                    return Task::none();
+                };
+                let mut inputs = [None, None, None];
+                for (index, devices) in [
+                    &s.sources.microphones,
+                    &s.sources.outputs,
+                    &s.sources.cameras,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if enabled[index] && s.allowed[index] {
+                        let Some(device) = devices.get(s.selected[index + 1]) else {
+                            s.note = "Refresh and choose an available input.".into();
+                            return Task::none();
+                        };
+                        inputs[index] = Some(device.0.clone());
+                    }
+                }
+                s.polling_audio = false;
+                let [microphone, output, camera] = inputs;
+                let settings = self
+                    .perf
+                    .config
+                    .as_ref()
+                    .map(|c| c.settings)
+                    .unwrap_or_default();
+                s.generation = s.generation.wrapping_add(1);
+                let id = s.generation;
+                // Keep originals in the local profile unless a working folder
+                // was explicitly chosen. Project publication owns the .ccpro path.
+                let Some(root) = s.folder.clone().or_else(|| {
+                    creator_resources::Settings::path().ok().map(|p| p.with_file_name("takes"))
+                }) else {
+                    s.note = "Choose a working folder for recording.".into();
+                    return Task::none();
+                };
+                let mut request = Request {
+                    generation: id,
+                    screen,
+                    check,
+                    tuning: s.defaults.tuning,
+                    background: None,
+                    speaker: s
+                        .sources
+                        .speakers
+                        .get(s.selected[4])
+                        .map(|v| v.0.clone())
+                        .filter(|id| !id.is_empty()),
+                    volume: s.defaults.volume,
+                    microphone,
+                    output,
+                    camera,
+                    corner: s.corner,
+                    fps: if s.fps60 { 60 } else { 30 },
+                    countdown: s.countdown.unwrap_or(3),
+                    folder: root,
+                    editor_pid: std::process::id(),
+                    cpu_percent: settings.cpu_percent,
+                    ram_percent: settings.ram_percent,
+                };
+                let (tx, mut controls) = mpsc::channel::<Control>(2);
+                let brand = s.defaults.brand.clone();
+                if check == Some(Check::Mic) {
+                    s.mic_test = Some(Default::default());
+                }
+                let mic_test = s.mic_test.clone();
+                s.check = check;
+                s.recording_inputs = enabled;
+                s.commands = Some(tx);
+                s.project = self.session.project;
+                s.note.clear();
+                s.status = Some(Update::Waiting("Connecting to recording worker…".into()));
+                self.file = false;
+                self.menu = None;
+                return Task::stream(iced::stream::channel(3, move |mut output| async move {
+                    use iced::futures::SinkExt;
+                    let result=async{
+                        let root=request.folder.clone();
+                        let brand=if request.camera.is_some(){brand}else{None};
+                        request.background=tokio::task::spawn_blocking(move||->Result<_,String>{
+                            if let Some(key)=brand{Ok(Some(creator_resources::Settings::path()?.with_file_name(format!("camera-{key}.png"))))}else{Ok(None)}
+                        }).await.map_err(|_|"Background lookup interrupted.")??;
+                        let folder=tokio::task::spawn_blocking(move||{
+                            if check.is_some(){return tempfile::tempdir();}
+                            std::fs::create_dir_all(&root)?;
+                            tempfile::Builder::new().prefix(&chrono::Local::now().format("Take %Y-%m-%d %H-%M-%S ").to_string()).tempdir_in(root)
+                        }).await.map_err(|_|"Recording folder check interrupted.")?.map_err(|_|"Cannot write here. Choose another recording folder.")?;
+                        // Only remove an empty folder on cancellation. A failure
+                        // after recording starts must preserve all original media.
+                        request.folder=folder.keep();
+                        let run=async{
+                            let mut child=Command::new(worker()?).arg("--record-v1").env("RTEN_NUM_THREADS","2").kill_on_drop(true)
+                                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().map_err(|_|"Cannot launch creator-capture.")?;
+                            let mut writer=child.stdin.take().unwrap();
+                            let mut reader=BufReader::new(child.stdout.take().unwrap());
+                            let ended="The recording worker stopped unexpectedly.";
+                            let mut data=serde_json::to_vec(&request).map_err(|_|"Invalid recording destination.")?;
+                            data.push(b'\n');
+                            writer.write_all(&data).await.map_err(|_|ended)?;
+                            if check==Some(Check::Replay) {
+                                let bytes=mic_test.as_ref().and_then(|v|v.get()).ok_or(ended)?;
+                                tokio::time::timeout(Duration::from_secs(5),writer.write_all(bytes)).await.map_err(|_|ended)?.map_err(|_|ended)?;
+                            }
+                            let mut timeout=Duration::from_secs(15);
+                            loop {
+                                let read=async{
+                                    let mut line=String::new();
+                                    if (&mut reader).take(8192).read_line(&mut line).await.map_err(|_|ended)?==0{return Err(ended);}
+                                    let report:Report=serde_json::from_str(&line).map_err(|_|"Invalid recording worker response.")?;
+                                    if report.generation!=id{return Err("Stale recording response.");}
+                                    if matches!(report.update,Update::MicSample{..}) {
+                                        if check!=Some(Check::Mic)||report.size.is_some(){return Err(ended);}
+                                        let mut bytes=vec![0;MIC_SAMPLES*size_of::<f32>()];
+                                        reader.read_exact(&mut bytes).await.map_err(|_|ended)?;
+                                        mic_test.as_ref().ok_or(ended)?.set(bytes).map_err(|_|ended)?;
+                                    }
+                                    let picture=if let Some([w,h])=report.size{
+                                        if !(1..=640).contains(&w)||!(1..=360).contains(&h){return Err("Invalid preview dimensions.");}
+                                        let mut pixels=vec![0;(w*h*4)as usize];
+                                        reader.read_exact(&mut pixels).await.map_err(|_|ended)?;
+                                        Some(Handle::from_rgba(w,h,pixels))
+                                    }else{None};
+                                    Ok((report,picture))
+                                };
+                                tokio::pin!(read);
+                                let (report,picture)=loop{
+                                    tokio::select!{
+                                        result=tokio::time::timeout(timeout,&mut read)=>break result.map_err(|_|"Recording worker timed out.")??,
+                                        command=controls.recv()=>{
+                                            let cmd=command.ok_or(ended)?;
+                                            let line=serde_json::to_string(&cmd).map_err(|_|ended)?+"\n";
+                                            writer.write_all(line.as_bytes()).await.map_err(|_|ended)?;
+                                            timeout=Duration::from_secs(15);
+                                        }
+                                    }
+                                };
+                                timeout=Duration::from_secs(match report.update{Update::Waiting(_)=>130,Update::Finalizing=>300,_=>15});
+                                match report.update{
+                                    Update::Saved|Update::Cancelled=>{
+                                        let status=tokio::time::timeout(Duration::from_secs(5),child.wait()).await.map_err(|_|ended)?.map_err(|_|ended)?;
+                                        if !status.success(){return Err(ended.to_owned());}
+                                        return Ok(matches!(report.update,Update::Saved).then(||request.folder.join("Recording.mp4")));
+                                    }
+                                    Update::MicSample{..}=>continue,
+                                    Update::Error(e)=>return Err(e),
+                                    update=>output.send(Message::Record(Action::Progress(id,update,report.peaks,picture))).await.map_err(|_|ended)?,
+                                }
+                            }
+                        }.await;
+                        if !matches!(run,Ok(Some(_))){
+                            let path=request.folder.clone();
+                            let _=tokio::task::spawn_blocking(move||std::fs::remove_dir(path)).await;
+                        }
+                        run.map_err(|e| if check.is_some() { e } else {format!("{e} Recording folder: {}",request.folder.display())})
+                    }.await;
+                    let _ = output
+                        .send(Message::Record(Action::Finished(id, result)))
+                        .await;
+                }));
+            }
+            _ => (),
+        }
+        Task::none()
+    }
+}

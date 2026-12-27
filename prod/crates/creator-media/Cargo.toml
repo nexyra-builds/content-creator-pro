@@ -8,6 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+creator-audio = { path = "../creator-audio" }
 creator-contracts = { path = "../creator-contracts" }
 # CC-38.01–04 · Reuse the project clock, typed render messages and bounded queue.
 creator-core = { path = "../creator-core" }

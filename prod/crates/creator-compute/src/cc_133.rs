@@ -22,6 +22,14 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach the hardware and driver manifest, forced backend, input digest, raw measurements, fallback result and reproducible commands.
+///
+/// CC-214-sub-1 · Production MP4 encoder dispatch
+/// - [ ] `CC-214-sub-1.01` Keep encode_cpu_mp4 a CPU-only, independently working baseline; explicitly add a separate hardware encoder adapter/dispatch extension in creator-delivery and connect it through existing render/delivery consumers.
+/// - [ ] `CC-214-sub-1.02` Resolve requested output profile against qualified NVENC, AMD AMF/VAAPI or VideoToolbox encode capabilities independently of decode, compositor and scene/speech choices; honor CPU-only and Performance overrides.
+/// - [ ] `CC-214-sub-1.03` Use original media and the same frozen scene/audio/caption interpretation as CPU. Preserve exact chosen dimensions/rational rate, VFR mapping, frame conversion, color/precision and selected quality policy.
+/// - [ ] `CC-214-sub-1.04` Accept compatible device surfaces only when the full pipeline qualifies; support CPU-rendered input to a hardware encoder and safe transfers without pretending all stages run on GPU.
+/// - [ ] `CC-214-sub-1.05` Encode/mux the same audio intent and preserve timestamps, synchronization, duration and complete required frame delivery. Produce a unique staged artifact and cancellation state for the downstream CC-221 validation/publication contract; never overwrite the last successful destination in the encoder.
+/// - [ ] `CC-214-sub-1.06` On busy encoder, unsupported profile or device loss use the documented recoverable CPU route once, preserving requested result, or explain a specific nonrecoverable incompatibility. Show requested versus actual backend in estimates and job progress.
 pub fn choose_stage_routes(
     ctx: &TaskContext,
     profile: &VideoProfile,
@@ -115,6 +123,10 @@ fn allowed(stage: Stage, backend: &Backend) -> bool {
         }
         Backend::Metal => cfg!(target_os = "macos") && matches!(stage, Draw | Compose | Speech),
         Backend::VideoToolbox => cfg!(target_os = "macos") && matches!(stage, Encode | Decode),
+        Backend::Graphics(name) if stage == Encode => {
+            (name == "h264_amf" && cfg!(all(target_os="windows", target_arch="x86_64")))
+                || (name == "h264_vaapi" && cfg!(all(target_os="linux", target_arch="x86_64")))
+        }
         Backend::Graphics(_) => matches!(stage, Draw | Compose),
     }
 }

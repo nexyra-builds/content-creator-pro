@@ -333,7 +333,8 @@ fn retain_versions(directory: &Path, versions: &[Version], document: Option<&Pat
     Ok(pending)
 }
 
-pub(super) fn refresh(ctx: &TaskContext, mut active: Session) -> Result<Session, String> {
+pub(super) fn refresh(ctx: &TaskContext, mut active: Session,
+    opened: Option<(&ProjectSnapshot, Option<[u8; 32]>)>) -> Result<Session, String> {
     let Some((project, _)) = active.project else {
         active.versions = Arc::new(Vec::new());
         active.active_version = None;
@@ -341,25 +342,29 @@ pub(super) fn refresh(ctx: &TaskContext, mut active: Session) -> Result<Session,
         return Ok(active);
     };
     let (directory, _lock) = directory(project)?;
-    clean_staging(ctx, &directory)?;
+    if opened.is_none() { clean_staging(ctx, &directory)?; }
     let mut versions = catalog(ctx, &directory, project)?;
-    if versions.len() > 12 {
+    if opened.is_none() && versions.len() > 12 {
         active.maintenance_pending |= retain_versions(&directory, &versions, active.document.as_deref())?;
         versions = catalog(ctx, &directory, project)?;
     }
-    let state = match active.file.as_ref() {
-        Some(store) => {
+    let state = match (opened, active.file.as_ref()) {
+        _ if !versions.iter().any(|v| Some(v.project) == active.project) => None,
+        (Some((snapshot, digest)), _) => Some(fingerprint(ctx, snapshot, &directory,
+            digest, &mut active.history_fingerprint)?),
+        (None, Some(store)) => {
             let update = creator_storage::cc_032::save_transactional_snapshot(ctx, ProjectCommand::Open, store)
                 .map_err(|_| "Cannot reconcile project version history with the current state.")?;
             Some(fingerprint(ctx, &update.project, &directory,
                 update.document_digest, &mut active.history_fingerprint)?)
         }
-        None => None,
+        (None, None) => None,
     };
     if !versions.iter().any(|v| Some(v.sequence) == active.active_version && Some(v.project) == active.project && Some(v.state_digest) == state) {
         active.active_version = versions.iter().find(|v| Some(v.project) == active.project && Some(v.state_digest) == state).map(|v| v.sequence);
     }
     active.versions = Arc::new(versions.into_iter().take(12).collect());
+    active.versions_loaded = Some(std::time::Instant::now());
     Ok(active)
 }
 

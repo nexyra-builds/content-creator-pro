@@ -243,11 +243,37 @@ fn draw(
                         .map(|c| c.a() as f32 / 255.0)
                         .unwrap_or(1.0);
 
+                let x = physical_glyph.x + placement.left;
+                let y = physical_glyph.y - placement.top
+                    + (run.line_y * transformation.scale_factor()).round() as i32;
+                // CC-49 / CC-58. Cached glyphs already have physical size
+                // and premultiplied color. Avoid creating a sampling pipeline
+                // per letter. Keep the binary viewport mask for nested text.
+                if opacity == 1.0 && x >= 0 && y >= 0
+                    && x as u32 + placement.width <= pixels.width()
+                    && y as u32 + placement.height <= pixels.height()
+                {
+                    let stride = pixels.width() as usize;
+                    let width = placement.width as usize;
+                    for (i, src) in buffer.chunks_exact(width * 4).enumerate() {
+                        let start = (y as usize + i) * stride + x as usize;
+                        let row = &mut pixels.data_mut()[start * 4..(start + width) * 4];
+                        for (col, (dst, ink)) in row.chunks_exact_mut(4).zip(src.chunks_exact(4)).enumerate() {
+                            if ink[3] == 0 || clip_mask.is_some_and(|m| m.data()[start + col] == 0) {
+                                continue;
+                            }
+                            let inv = 255 - u16::from(ink[3]);
+                            for c in 0..4 {
+                                let under = (inv * u16::from(dst[c]) + 127) / 255;
+                                dst[c] = ink[c].saturating_add(under as u8);
+                            }
+                        }
+                    }
+                    continue;
+                }
                 pixels.draw_pixmap(
-                    physical_glyph.x + placement.left,
-                    physical_glyph.y - placement.top
-                        + (run.line_y * transformation.scale_factor()).round()
-                            as i32,
+                    x,
+                    y,
                     pixmap,
                     &tiny_skia::PixmapPaint {
                         opacity,

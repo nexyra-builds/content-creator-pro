@@ -15,7 +15,7 @@ pub const HEADER: &[u8] =
 pub const ICON: &[u8] = include_bytes!("../../../assets/brand/cc-pro-v7.svg");
 
 /// CC-08. Scale the supplied SVG, preserving its canvas and optical center.
-fn paint(svg: &[u8], width: u32, height: u32, backdrop: Option<Color>) -> tiny_skia::Pixmap {
+pub(super) fn paint(svg: &[u8], width: u32, height: u32, backdrop: Option<Color>) -> tiny_skia::Pixmap {
     let tree =
         usvg::Tree::from_data(svg, &usvg::Options::default()).expect("embedded Nexyra artwork");
     let mut px = tiny_skia::Pixmap::new(width, height).expect("valid display area");
@@ -99,7 +99,9 @@ impl Splash {
         let band_h = (h - 2. * above).max(0.);
         let foot = snap((h * 0.055).min((above - bar).max(0.)));
         let line = snap(span * progress.clamp(0., 1.));
-        let (background, progress) = if preferences.ultra_dark {
+        let (background, progress) = if preferences.red_light {
+            (Color::BLACK, crate::ui::RED)
+        } else if preferences.ultra_dark {
             (Color::BLACK, preferences.ink.color())
         } else {
             (BACKDROP, Color::WHITE)

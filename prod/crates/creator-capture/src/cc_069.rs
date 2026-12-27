@@ -559,58 +559,68 @@ pub fn open_linux_av_sources(
                     .map(|(c, _)| c.into_inner())
                     .map_err(|_| LOST)
                 };
-                let offer = if camera {
-                    let min = Rectangle {
-                        width: 1,
-                        height: 1,
-                    };
-                    let max = Rectangle {
-                        width: i32::MAX as u32,
-                        height: i32::MAX as u32,
-                    };
-                    encode(object!(
-                        SpaTypes::ObjectParamFormat,
-                        ParamType::EnumFormat,
-                        property!(Key::MediaType, Id, MediaType::Video),
-                        property!(Key::MediaSubtype, Id, MediaSubtype::Raw),
-                        property!(
-                            Key::VideoFormat,
-                            Choice,
-                            Enum,
-                            Id,
-                            Format::BGRA,
-                            Format::BGRA,
-                            Format::BGRx,
-                            Format::RGBA,
-                            Format::RGBx,
-                            Format::RGB,
-                            Format::BGR
-                        ),
-                        property!(
-                            Key::VideoSize,
-                            Choice,
-                            Range,
-                            Rectangle,
-                            Rectangle {
-                                width: 1280,
-                                height: 720
-                            },
-                            min,
-                            max
-                        ),
-                        property!(
-                            Key::VideoFramerate,
-                            Choice,
-                            Range,
-                            Fraction,
-                            Fraction { num: 30, denom: 1 },
-                            Fraction { num: 0, denom: 1 },
-                            Fraction {
-                                num: i32::MAX as u32,
-                                denom: 1
-                            }
-                        )
-                    ))?
+                let offers = if camera {
+                    // Prefer a useful webcam mode at presentation frame rates.
+                    // Some V4L2 sources choose the smallest matching resolution.
+                    let mut offers = Vec::new();
+                    for (width, height, rate) in
+                        [(1280, 720, 24), (640, 360, 24), (640, 360, 0), (1, 1, 0)]
+                    {
+                        let min = Rectangle { width, height };
+                        let max = Rectangle {
+                            width: i32::MAX as u32,
+                            height: i32::MAX as u32,
+                        };
+                        offers.push(encode(object!(
+                            SpaTypes::ObjectParamFormat,
+                            ParamType::EnumFormat,
+                            property!(Key::MediaType, Id, MediaType::Video),
+                            property!(Key::MediaSubtype, Id, MediaSubtype::Raw),
+                            property!(
+                                Key::VideoFormat,
+                                Choice,
+                                Enum,
+                                Id,
+                                Format::BGRA,
+                                Format::BGRA,
+                                Format::BGRx,
+                                Format::RGBA,
+                                Format::RGBx,
+                                Format::RGB,
+                                Format::BGR,
+                                Format::YUY2,
+                                Format::UYVY
+                            ),
+                            property!(
+                                Key::VideoSize,
+                                Choice,
+                                Range,
+                                Rectangle,
+                                Rectangle {
+                                    width: 1280,
+                                    height: 720
+                                },
+                                min,
+                                max
+                            ),
+                            property!(
+                                Key::VideoFramerate,
+                                Choice,
+                                Range,
+                                Fraction,
+                                Fraction { num: 30, denom: 1 },
+                                Fraction {
+                                    num: rate,
+                                    denom: 1
+                                },
+                                Fraction {
+                                    num: i32::MAX as u32,
+                                    denom: 1
+                                }
+                            )
+                        ))?);
+                    }
+                    offers
                 } else {
                     let mut info = AudioInfoRaw::new();
                     info.set_format(AudioFormat::F32LE);
@@ -622,11 +632,11 @@ pub fn open_linux_av_sources(
                         spa::sys::SPA_AUDIO_CHANNEL_FR,
                     ]);
                     info.set_position(positions);
-                    encode(spa::pod::Object {
+                    vec![encode(spa::pod::Object {
                         type_: SpaTypes::ObjectParamFormat.as_raw(),
                         id: ParamType::EnumFormat.as_raw(),
                         properties: info.into(),
-                    })?
+                    })?]
                 };
                 let header = encode(object!(
                     SpaTypes::ObjectParamMeta,
@@ -687,6 +697,8 @@ pub fn open_linux_av_sources(
                                             | Format::RGBx
                                             | Format::RGB
                                             | Format::BGR
+                                            | Format::YUY2
+                                            | Format::UYVY
                                     )
                                     && image.size().width != 0
                                     && image.size().height != 0
@@ -727,7 +739,10 @@ pub fn open_linux_av_sources(
                         StreamFlags::AUTOCONNECT
                             | StreamFlags::DONT_RECONNECT
                             | StreamFlags::MAP_BUFFERS,
-                        &mut [Pod::from_bytes(&offer).ok_or(LOST)?],
+                        &mut offers
+                            .iter()
+                            .map(|bytes| Pod::from_bytes(bytes).ok_or(LOST))
+                            .collect::<Result<Vec<_>, _>>()?,
                     )
                     .map_err(|_| LOST)?;
                 let mut linked = false;
@@ -769,7 +784,9 @@ pub fn open_linux_av_sources(
                     };
                     let header = buffer.find_meta::<MetaHeader>();
                     let flags = header.map_or(MetaHeaderFlags::empty(), |h| h.flags());
-                    if flags.intersects(MetaHeaderFlags::GAP | MetaHeaderFlags::CORRUPTED) {
+                    if flags.contains(MetaHeaderFlags::CORRUPTED)
+                        || (camera && flags.contains(MetaHeaderFlags::GAP))
+                    {
                         gap = true;
                         continue;
                     }
@@ -798,9 +815,11 @@ pub fn open_linux_av_sources(
                     }
                     let chunk = plane.chunk();
                     let len = chunk.size() as usize;
+                    let empty = flags.contains(MetaHeaderFlags::GAP)
+                        || chunk.as_raw().flags & spa::sys::SPA_CHUNK_FLAG_EMPTY as i32 != 0;
                     if len == 0
                         || chunk.flags().contains(ChunkFlags::CORRUPTED)
-                        || chunk.as_raw().flags & spa::sys::SPA_CHUNK_FLAG_EMPTY as i32 != 0
+                        || (camera && empty)
                     {
                         gap = true;
                         continue;
@@ -819,8 +838,32 @@ pub fn open_linux_av_sources(
                         let Rectangle { width, height } = image.size();
                         let row = (width as usize).checked_mul(4).ok_or(LOST)?;
                         let packed = matches!(image.format(), Format::RGB | Format::BGR);
-                        let incoming = if packed { width as usize * 3 } else { row };
-                        let pitch = stride.unsigned_abs() as usize;
+                        let yuv = matches!(image.format(), Format::YUY2 | Format::UYVY);
+                        if yuv && width % 2 != 0 {
+                            return Err(LOST);
+                        }
+                        let incoming = if yuv {
+                            width as usize * 2
+                        } else if packed {
+                            width as usize * 3
+                        } else {
+                            row
+                        };
+                        let pitch = if stride == 0 {
+                            incoming
+                        } else {
+                            stride.unsigned_abs() as usize
+                        };
+                        // Packed camera samples share chroma across each pair of pixels.
+                        // Untagged V4L2 frames default to limited-range BT.601.
+                        let full = image.color_range() == spa::sys::SPA_VIDEO_COLOR_RANGE_0_255;
+                        let hd = image.color_matrix() == spa::sys::SPA_VIDEO_COLOR_MATRIX_BT709;
+                        let (bias, scale, bu, gu, gv, rv) = match (full, hd) {
+                            (false, false) => (16, 298, 516, 100, 208, 409),
+                            (false, true) => (16, 298, 541, 55, 136, 459),
+                            (true, false) => (0, 256, 454, 88, 183, 359),
+                            (true, true) => (0, 256, 475, 48, 120, 403),
+                        };
                         let rows = height as usize;
                         let size = row.checked_mul(rows).ok_or(LOST)?;
                         if size > limit
@@ -837,7 +880,27 @@ pub fn open_linux_av_sources(
                         for y in 0..rows {
                             let origin = if stride < 0 { rows - 1 - y } else { y };
                             let line = &src[origin * pitch..origin * pitch + incoming];
-                            if packed {
+                            if yuv {
+                                for &[a, b, c, d] in line.as_chunks::<4>().0 {
+                                    let (y0, u, y1, v) = if image.format() == Format::YUY2 {
+                                        (a, b, c, d)
+                                    } else {
+                                        (b, a, d, c)
+                                    };
+                                    let u = i32::from(u) - 128;
+                                    let v = i32::from(v) - 128;
+                                    for luma in [y0, y1] {
+                                        let y = (i32::from(luma) - bias) * scale + 128;
+                                        let byte = |value: i32| (value >> 8).clamp(0, 255) as u8;
+                                        frame.pixels.extend_from_slice(&[
+                                            byte(y + rv * v),
+                                            byte(y - gu * u - gv * v),
+                                            byte(y + bu * u),
+                                            255,
+                                        ]);
+                                    }
+                                }
+                            } else if packed {
                                 for &[r, g, b] in line.as_chunks::<3>().0 {
                                     frame.pixels.extend_from_slice(&[r, g, b, 255]);
                                 }
@@ -879,7 +942,21 @@ pub fn open_linux_av_sources(
                         if !matches!(stride, 0 | 8) {
                             return Err(LOST);
                         }
-                        decode(&mut packet, src, ticks)?;
+                        if empty {
+                            // A delivered, sized silent buffer advances the audio clock.
+                            // Its memory may still contain samples from the previous turn.
+                            if !len.is_multiple_of(8) || len > limit {
+                                return Err(LOST);
+                            }
+                            let PacketData::Sound(audio) = &mut packet else {
+                                return Err(INVALID);
+                            };
+                            audio.pts = Timestamp { ticks, rate };
+                            audio.samples.clear();
+                            audio.samples.resize(len / 4, 0.);
+                        } else {
+                            decode(&mut packet, src, ticks)?;
+                        }
                     }
                     drop(buffer);
                     prior = Some((

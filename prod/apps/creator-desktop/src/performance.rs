@@ -907,9 +907,9 @@ impl Editor {
                         f.open = config.setup_pending || (f.open && !close_on_success);
                         f.config = Some(config);
                         f.hardware_checked_at = Some(Instant::now());
-                        // CC-61 / CC-132. Prepare first-run measurements
-                        // while the loading screen owns the window.
-                        let measure = f.open;
+                        // CC-54 / CC-132. Also warm the saved profile in
+                        // the remaining splash time on subsequent launches.
+                        let measure = f.open || (self.startup_loading && self.elapsed < crate::launch::END);
                         let schedule = changed || f.queued;
                         let task = if schedule {
                             self.schedule()
@@ -930,7 +930,7 @@ impl Editor {
                 let Some((draft, active)) = &f.measuring else {
                     return Task::none();
                 };
-                if !f.open || !Arc::ptr_eq(active, &token) {
+                if (!f.open && !self.startup_loading) || !Arc::ptr_eq(active, &token) {
                     return Task::none();
                 }
                 let draft = *draft;
@@ -959,7 +959,7 @@ impl Editor {
             }
             // Ignore results after dismissal, mode changes or a superseding request.
             Msg::Measured(token, result) => {
-                if !f.open
+                if (!f.open && !self.startup_loading)
                     || !f
                         .measuring
                         .as_ref()
@@ -1066,7 +1066,8 @@ impl Editor {
                 f.failed = true;
             }
             Msg::Retry => return self.schedule(),
-            _ if !f.open || f.saving || f.config.is_none() => (),
+            _ if (!f.open && !(self.startup_loading && matches!(m, Msg::Measure)))
+                || f.saving || f.config.is_none() => (),
             Msg::CPU(percent) | Msg::Level(percent) => {
                 let percent = percent.clamp(1, 100);
                 f.draft.cpu_percent = percent;

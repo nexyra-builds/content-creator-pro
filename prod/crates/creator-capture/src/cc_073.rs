@@ -2,6 +2,7 @@
 //! Assignment: planning/tickets/CC-73.md
 //! Prerequisites: CC-64, CC-66
 
+#[cfg(target_os = "macos")]
 use creator_contracts::{Failure, TaskContext, domain::*};
 
 /// CC-73 · Synchronize AVFoundation camera and microphone samples
@@ -23,11 +24,52 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
+/// CC-73.01/.02/.04. Configure the worker's owned AVFoundation pipe with
+/// exactly one selected stream. Never let AVFoundation pick a second input.
+#[cfg(target_os = "macos")]
 pub fn open_avfoundation_devices(
     ctx: &TaskContext,
-    devices: &[DeviceChoice],
-    grants: &[CaptureGrant],
-) -> Result<Vec<StreamDescriptor>, Failure> {
-    ctx.pending("CC-73")
+    grant: &CaptureGrant,
+    cmd: &mut std::process::Command,
+) -> Result<(), Failure> {
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire)
+        || grant.scope_id.is_empty()
+        || grant
+            .expiry
+            .is_some_and(|t| t <= std::time::SystemTime::now())
+    {
+        return Err(Failure::Cancelled("CC-73"));
+    }
+    match &grant.source {
+        DeviceChoice::Microphone(id) if id.starts_with("avname:") => {
+            let name = &id["avname:".len()..];
+            if name.contains([':', '\0'])
+                || name.starts_with("none")
+                || name.starts_with("default")
+                || !name
+                    .trim_start()
+                    .chars()
+                    .next()
+                    .is_some_and(char::is_alphabetic)
+            {
+                return Err(Failure::Invalid("CC-73"));
+            }
+            cmd.args(["-f", "avfoundation", "-i", &format!("none:{name}")]);
+        }
+        DeviceChoice::Microphone(id) if id.parse::<u32>().is_ok() => {
+            cmd.args(["-f", "avfoundation", "-i", &format!("none:{id}")]);
+        }
+        DeviceChoice::Camera(id) if id.parse::<u32>().is_ok() => {
+            cmd.args([
+                "-f",
+                "avfoundation",
+                "-framerate",
+                "30",
+                "-i",
+                &format!("{id}:none"),
+            ]);
+        }
+        _ => return Err(Failure::Invalid("CC-73")),
+    }
+    Ok(())
 }

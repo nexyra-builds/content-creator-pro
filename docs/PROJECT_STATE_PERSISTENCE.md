@@ -1,9 +1,36 @@
 # Project state and restore inventory
 
-Updated 2026-12-13. Owners: CC-30, CC-32, CC-33, CC-36 and CC-50, with the
+Updated 2026-12-27. Owners include CC-30, CC-32, CC-33, CC-36 and CC-50, with the
 feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
+
+## Timeline Trade show speech processing
+
+CC-30/32/33/36/38/41/52/118/214. The optional canonical revision field
+`settings.intent.trade_show_v1` is a source-ID-sorted JSON array. Each
+entry has `source` (the existing hex source ID) and `stream` (the original
+audio stream index as a u32). One selected stream per source is supported.
+Absence means bypass. Disabling the last entry omits the field and preserves
+the earlier v2 encoding. Duplicate IDs, missing streams and picture streams
+are rejected. The v1 key pins the preset. Older readers that check canonical
+digests may reject projects using the new field.
+
+This uses the existing revision, undo, Save, Save As, Auto-save and historical
+snapshot packet paths. A reopened snapshot supplies the processing map.
+The project retains the original recording MP4 and its baked picture.
+No processed audio sidecar, personal device name, cache or generated PIN is
+needed. Edit history belongs to the working store. The exported MP4 contains
+the rendered result. Capture-time processing and any sound already mixed into
+one source cannot be reversed by this control.
+
+Observed on Linux with a private project copy. Auto-save changed the packet,
+Undo and Redo changed the timeline checkbox, explicit Save and a fresh process
+restored the enabled state and the original MP4 digest. Save As and historical
+restore with this field have not been separately exercised. Preview uses the
+selected source. The project export mixer limits cleanup to voice lanes.
+The new export cadence checkbox and bounded recent result cache are session
+controls outside the authored revision.
 
 ## Project data that currently round-trips
 
@@ -35,6 +62,29 @@ historical `.ccpro` can restore its authored project and assets without other
 historical packets; its descriptive version label lives in the version metadata
 alongside that packet.
 
+## Recorded takes and device defaults
+
+CC-32/33/36/50/64/75/78/118/193. Record setup does not publish a file. Preview checks a unique directory and the desktop removes an empty directory on exit. Encoding starts after Start and the countdown. The default working location is `takes/` beside `performance.json`. A chosen working folder overrides it for this session. Existing take folders in Videos or Movies stay in place.
+
+Only a completed, probed HD `Recording.mp4` enters the project as normal media with SHA-256, byte count, stream metadata and display name. PiP, the fitted background and the audible mix are baked in. The editor retains the current project state, including unfinished edits. Saving does not render the timeline or search for siblings. These files remain local to the take directory.
+
+| Local file | Content |
+| --- | --- |
+| `screen.mp4` | Independent screen when any mic, system audio or webcam input was active. A silent screen-only take uses the main MP4 alone for video. |
+| `camera.mp4` | Clean webcam before background, mirroring or tonal corrections. |
+| `microphone.flac`, `computer.flac` | Separate clean stereo audio for each enabled source. Only the presentation mix receives mic processing. |
+| `background.png` | Normalized copy of the selected custom image when recording with that webcam effect. |
+| `background.jpg` | Exact 1600 × 900 bundled scene used by the webcam. A scene selection serializes as `{"Scene":"Executive"}` or another stable name. |
+| `timing.jsonl` | Version 1, one JSON event per line. Start stores fps, corner, enabled inputs, host microseconds and the tuning at capture. Pause, resume and stop record host and take microseconds. Camera gaps carry take microseconds. |
+
+Save, Save As, Auto-save and historical `project.ccpro` snapshots share the existing packet writer. SQLite user version 2 holds the saved revision JSON plus the bundle manifest and embedded media blocks. An empty draft can have no media. Auto-save waits during capture and starts after the verified import. Unnamed projects use the private projects directory. Opening a packet validates and extracts its approved originals. See [Linux save and relocation checks](../prod/docs/measurements/recording-2026-12-27/README.md). Recording-specific historical restore has not been independently exercised. Interrupted capture files and separately adjustable camera, mic and background layers are outside the new packet.
+
+Older packets may contain raw camera and microphone files as explicit `ProjectDependency` entries of kind `recording`, version 1, under `recordings/<take SHA-256>/<filename>`. The reader and writer preserve those existing entries. No migration deletes legacy material. Check older projects for these originals before sharing.
+
+Device tuning is global per user. **Save defaults** atomically replaces `recording-v1.json` beside the resource settings. Its JSON contains optional preferred IDs in mic, computer audio, webcam and speaker order, test volume, an optional brand digest and `tuning` (gain_db, low_cut, level_voice, noise_reduction, limit, mirror, grid, brightness, contrast, backdrop). Missing `level_voice` in an existing v1 configuration reads as false. Fresh Speech and Trade show presets enable it. Older device preferences remain readable. Native endpoint identifiers can change on upgrade or reconnect, so review unavailable devices and save new preferences. The grid is for preview only. Custom JPG/PNG input is normalized to `camera-<SHA-256>.png` beside those defaults. Missing preferences use built-in defaults. Invalid preferences require review and resave. These files do not migrate with a project or get replaced by project restore. The PIN, access switches, active device streams, audition samples, recording folder selection and live capture controls stay in memory. Opening a project cannot grant device access.
+
+Each request keeps one fresh, four-digit challenge and the exact proposed permission set in memory. Security switches edit a draft. Apply access rights commits the batch only after the matching PIN. Cancel or acceptance destroys the challenge. None of these values are written to recording settings, journal, Auto-save, historical versions or portable projects. A later edit requires a fresh confirmation. Approved rights last until changed or the app exits.
+
 ## Files needed by each persistence mechanism
 
 The application profile is the parent directory of
@@ -55,6 +105,9 @@ identified as a user-selected file.
 | Active historical selection | `Session.active_version`; recovery binding for an interrupted restored session | Shown in State Manager and reconciled using the canonical authored-state digest. A real new edit clears the active-version marker. Restoring keeps the public working file and preserves the previous live state as an independent historical packet. |
 | Reusable media library | Library-owned durable media copies and index | Separate from project packet ownership. Explicitly added extracted media is preserved before the originating workspace can be cleaned. |
 | Global preferences | `performance.json`, `editor.json` (Auto-save), shortcuts and accessibility preferences | Application-level settings, outside project packets. A saved explicit Auto-save choice is respected; absence of a choice defaults to enabled. |
+| Text and control size | `accessibility.json` version 1, integer `settings.font_percent` from 70 to 200 | Default and reset remain 80. Existing values need no migration. Before downgrading to a build with an 80% minimum, apply a value of at least 80%. Save, Auto-save, historical snapshots and project restore exclude this user preference. |
+| Red light theme | `accessibility.json` version 1, optional boolean `settings.red_light` | Missing means false. Apply writes the flag only when enabled. It cannot be combined with `ultra_dark`. Older builds reject an unknown field, so apply Navy or Ultra dark before downgrading. This preference is global and excluded from Save, Auto-save, version snapshots and project restore. |
+| UI caches | In-memory sequence duration, version catalog freshness, local library cards, report labels, artwork and calibration curves | Derived on demand or during load. No project schema change or migration. Save, Auto-save and historical snapshots omit these caches. Reopening or restoring uses committed project data and refreshes derived values. |
 
 Live undo history is preserved through Save and Save As, but the current
 CC-36 packet format is deliberately a current-revision format. Opening a normal

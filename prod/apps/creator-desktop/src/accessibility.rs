@@ -9,6 +9,9 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+pub(crate) const MIN_FONT_PERCENT: u16 = 70;
+pub(crate) const MAX_FONT_PERCENT: u16 = 200;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ink {
     #[serde(rename = "#FFFFFF")]
@@ -50,6 +53,8 @@ impl Ink {
 pub struct Preferences {
     pub font_percent: u16,
     pub ultra_dark: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub red_light: bool,
     pub ink: Ink,
 }
 
@@ -59,6 +64,7 @@ impl Default for Preferences {
             // CC-49 / CC-56.04. Only new profiles and explicit resets use this scale.
             font_percent: 80,
             ultra_dark: false,
+            red_light: false,
             ink: Ink::default(),
         }
     }
@@ -125,8 +131,11 @@ fn open(path: &Path) -> std::io::Result<fs::File> {
 
 impl Preferences {
     fn validate(self) -> Result<Self, String> {
-        if !(80..=200).contains(&self.font_percent) {
-            return Err("Choose a font size between 80% and 200%.".into());
+        if self.red_light && self.ultra_dark {
+            return Err("Choose one appearance at a time.".into());
+        }
+        if !(MIN_FONT_PERCENT..=MAX_FONT_PERCENT).contains(&self.font_percent) {
+            return Err(format!("Choose a font size between {MIN_FONT_PERCENT}% and {MAX_FONT_PERCENT}%."));
         }
         Ok(self)
     }
@@ -191,7 +200,7 @@ pub enum Action {
     Loaded(Result<Preferences, String>),
     Tab(bool),
     Size(u16),
-    Dark(bool),
+    Theme { ultra_dark: bool, red_light: bool },
     Text(Ink),
     Defaults,
     Apply,
@@ -269,7 +278,9 @@ impl Editor {
             }
             _ if !self.perf.open || state.saving || self.perf.saving => (),
             Action::Tab(editing) => {
-                if editing != state.editing {
+                if editing != state.editing || self.recorder.security || self.recorder.devices {
+                    self.recorder.devices=false;
+                    self.recorder.security = false;
                     state.editing = editing;
                     return scrollable::snap_to(
                         scrollable::Id::new("settings-content"),
@@ -279,8 +290,13 @@ impl Editor {
             }
             Action::Cancel => return self.leave_accessibility(),
             _ if !state.editing || !state.ready => (),
-            Action::Size(percent) => state.draft.font_percent = percent.clamp(80, 200),
-            Action::Dark(on) => state.draft.ultra_dark = on,
+            Action::Size(percent) => {
+                state.draft.font_percent = percent.clamp(MIN_FONT_PERCENT, MAX_FONT_PERCENT);
+            }
+            Action::Theme { ultra_dark, red_light } => {
+                state.draft.ultra_dark = ultra_dark;
+                state.draft.red_light = red_light;
+            }
             Action::Text(ink) => state.draft.ink = ink,
             Action::Defaults => state.draft = Preferences::default(),
             Action::Apply if state.draft == state.active && state.note.is_empty() => {

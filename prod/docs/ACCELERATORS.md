@@ -1,5 +1,17 @@
 # CPU and optional GPU scene analysis in 0.3.0
 
+## 2026-12-27 delivery update
+
+CC-214-sub-1. The desktop has a constrained H.264 path with device sampling
+and CPU fallback for eligible unchanged HD material. Encoder candidates
+are NVENC, AMF on Windows, VAAPI for AMD on Linux and VideoToolbox on Apple
+silicon. Compute backends such as MLX and ROCm remain distinct from the
+hardware video encoder. Linux NVENC was exercised. AMD and Apple hardware,
+driver exhaustion, stage preferences and full quality parity need native
+qualification. See [measurements](measurements/recording-2026-12-27/README.md)
+and [backend references](measurements/recording-2026-12-27/SOURCES.md).
+The older scene-analysis notes below describe the earlier baseline.
+
 CC-45 · CC-131–CC-135 · CC-139 · CC-142–CC-144
 
 The [video, graphics and audio parity plan](ACCELERATOR_PARITY_PLAN.md) extends
@@ -14,7 +26,7 @@ originals. Use the [full execution order](../../JIRA/EXECUTION_ORDER.md) and eac
 ticket's exact function mappings before implementation. All new tickets start
 Remaining; this documentation does not enable AMD, codecs or speech at runtime.
 
-**New profiles use Prefer device in Settings → Performance.** Saved choices stay in effect. Select Auto for speed-based selection or CPU only to skip device loading. The analysis worker can offload one operation, the mean absolute difference between two consecutive 160 × 90 normalized luma planes. This score helps identify changes in a video. Decoding, RGB conversion, audio waveform analysis and candidate selection run on the CPU. This decision does not enable hardware encoding, transcription, playback or export.
+**New profiles use Auto in Settings → Performance.** Saved choices stay in effect. Auto compares verified scene score timings including transfers. CPU only skips device loading. Prefer device appears after a successful adapter check. The analysis worker can offload one operation, the mean absolute difference between two consecutive 160 × 90 normalized luma planes. This score helps identify changes in a video. Decoding, RGB conversion, audio waveform analysis and candidate selection run on the CPU. This decision does not enable hardware encoding, transcription, playback or export.
 
 **Implemented adapters: NVIDIA CUDA on Linux/Windows x64 and MLX on Apple silicon, subject to native qualification. AMD ROCm/HIP is a proposed integration, not an implemented adapter.** Installing ROCm does not currently enable AMD scene scoring in this application. The design below identifies the work needed to add it without weakening CPU support or changing unrelated processing stages.
 

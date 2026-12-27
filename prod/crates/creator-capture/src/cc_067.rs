@@ -495,7 +495,8 @@ pub fn open_wayland_portal_stream(
                             Fraction,
                             fps,
                             Fraction { num: 0, denom: 1 },
-                            fps
+                            // Portal sources may run at the monitor refresh rate.
+                            Fraction { num: 240, denom: 1 }
                         )
                     ))?;
                     stream

@@ -358,6 +358,9 @@ pub fn register() -> Result<String, String> {
 <key>CFBundleIconFile</key><string>ccpro-project.icns</string>
 <key>CFBundleVersion</key><string>{}</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>Use the selected webcam for picture-in-picture recording.</string>
+<key>NSMicrophoneUsageDescription</key><string>Record narration with your selected microphone.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Include computer audio when you enable it for a recording.</string>
 <key>CFBundleDocumentTypes</key><array><dict>
 <key>CFBundleTypeName</key><string>Content Creator Pro project</string>
 <key>CFBundleTypeIconFile</key><string>ccpro-project.icns</string>

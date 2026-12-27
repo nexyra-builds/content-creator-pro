@@ -24,12 +24,36 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
+/// CC-75.01–03. Record a boundary against its actual owner. The recorder
+/// advances only after the command is accepted. Stop never implies Ready.
 pub fn apply_recording_control(
     ctx: &TaskContext,
     state: CaptureState,
     control: RecorderControl,
     now: Timestamp,
+    take_id: &str,
 ) -> Result<CaptureEvent, Failure> {
-    ctx.pending("CC-75")
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-75"));
+    }
+    if now.ticks < 0 || take_id.is_empty() {
+        return Err(Failure::Invalid("CC-75"));
+    }
+    use CaptureState::*;
+    use RecorderControl::*;
+    let (next, reason) = match (state, control) {
+        (Preflight, StartCountdown) => (Countdown, "countdown"),
+        (Recording, Pause) => (Paused, "pause"),
+        (Paused, Resume) => (Recording, "resume"),
+        (Recording | Paused, Stop) => (Finalizing, "stop"),
+        (AwaitingConsent | Preflight | Countdown, Cancel) => (Idle, "cancel"),
+        (Recording, MarkFocus) => return ctx.pending("CC-75"),
+        _ => return Err(Failure::Invalid("CC-75")),
+    };
+    Ok(CaptureEvent {
+        at: now,
+        next,
+        take_id: take_id.to_owned(),
+        reason: Some(reason.into()),
+    })
 }

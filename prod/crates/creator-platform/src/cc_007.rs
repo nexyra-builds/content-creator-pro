@@ -183,6 +183,7 @@ pub fn isolate_delivery_layers(ctx: &TaskContext, view: &ScenePlan) -> Result<Re
         clips,
         graphics,
         mix: MixPlan {
+            trade_show: content.mix.trade_show.clone(),
             sample_rate: content.mix.sample_rate,
             delay_samples: content.mix.delay_samples,
             tracks,

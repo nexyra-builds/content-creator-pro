@@ -73,9 +73,38 @@ impl Pipeline {
                 if opaque && quality == tiny_skia::FilterQuality::Nearest
                     && pattern.tx.abs() < i32::MAX as f32
                     && pattern.ty.abs() < i32::MAX as f32
-                    && clip_mask.is_some()
                     && opacity.is_finite() && (0.0..=1.0).contains(&opacity)
                 {
+                    // CC-49 / CC-58. Fractional UI zoom can stretch the
+                    // prepared backdrop by part of one row. Copy contiguous
+                    // nearest-neighbour spans, selecting the source row for
+                    // each destination y. The layer mask is rectangular.
+                    let stride = pixels.width() as usize;
+                    let rows = pixels.height() as usize;
+                    let x0 = (clip_bounds.x.floor() as usize).min(stride);
+                    let x1 = ((clip_bounds.x + clip_bounds.width).ceil() as usize).min(stride);
+                    let y0 = (clip_bounds.y.floor() as usize).min(rows);
+                    let y1 = ((clip_bounds.y + clip_bounds.height).ceil() as usize).min(rows);
+                    if opacity == 1.0 && x1 > x0 + 2 && y1 > y0 + 2
+                        && pattern.tx == 0.0 && image.width() == pixels.width()
+                        && (pattern.sx - 1.0).abs() * (stride as f32) < 0.01
+                        && (pattern.sy - 1.0).abs() * (image.height() as f32) <= 1.0
+                    {
+                        let inside = |x, y| clip_mask.is_none_or(|m| m.data()[y * stride + x] == 255);
+                        let left = x0 + usize::from(!inside(x0, y0 + 1));
+                        let right = x1 - usize::from(!inside(x1 - 1, y0 + 1));
+                        let top = (y0 + usize::from(!inside(x0 + 1, y0)))
+                            .max(pattern.ty.round() as usize);
+                        let bottom = (y1 - usize::from(!inside(x0 + 1, y1 - 1)))
+                            .min((pattern.ty + pattern.sy * image.height() as f32).round() as usize);
+                        for row in top..bottom {
+                            let src = (((row as f32 + 0.5 - pattern.ty) / pattern.sy) as usize)
+                                .min(image.height() as usize - 1);
+                            pixels.data_mut()[(row * stride + left) * 4..(row * stride + right) * 4]
+                                .copy_from_slice(&image.data()[(src * stride + left) * 4..(src * stride + right) * 4]);
+                        }
+                        return;
+                    }
                     let ox = pattern.tx.round() as i64;
                     let oy = pattern.ty.round() as i64;
                     let left = (clip_bounds.x.floor() as i64).max(0).max(ox);
@@ -212,23 +241,28 @@ impl Cache {
 
         if let hash_map::Entry::Vacant(entry) = self.entries.entry(id) {
             let image = graphics::image::load(handle).ok()?;
-
-            let mut buffer =
-                vec![0u32; image.width() as usize * image.height() as usize];
-
+            let (width, height) = image.dimensions();
+            let bytes = image.as_raw();
+            let mut buffer = vec![0u32; bytes.len() / 4];
             let mut opaque = true;
-            for (i, pixel) in image.pixels().enumerate() {
-                let [r, g, b, a] = pixel.0;
-                opaque &= a == 255;
-
-                buffer[i] = bytemuck::cast(
-                    tiny_skia::ColorU8::from_rgba(b, g, r, a).premultiply(),
-                );
+            for (row, target) in bytes.chunks(4096).zip(buffer.chunks_mut(1024)) {
+                if row.chunks_exact(4).all(|p| p[3] == 255) {
+                    for (out, p) in target.iter_mut().zip(row.chunks_exact(4)) {
+                        *out = u32::from_ne_bytes([p[2], p[1], p[0], 255]);
+                    }
+                } else {
+                    opaque = false;
+                    for (out, p) in target.iter_mut().zip(row.chunks_exact(4)) {
+                        *out = bytemuck::cast(
+                            tiny_skia::ColorU8::from_rgba(p[2], p[1], p[0], p[3]).premultiply(),
+                        );
+                    }
+                }
             }
 
             let _ = entry.insert(Some(Entry {
-                width: image.width(),
-                height: image.height(),
+                width,
+                height,
                 pixels: buffer,
                 opaque,
             }));

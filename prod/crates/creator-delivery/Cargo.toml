@@ -8,6 +8,9 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+creator-compute = { path = "../creator-compute" }
+creator-resources = { path = "../creator-resources" }
+rayon = "1.12"
 creator-contracts = { path = "../creator-contracts" }
 creator-core = { path = "../creator-core" }
 creator-media = { path = "../creator-media" }

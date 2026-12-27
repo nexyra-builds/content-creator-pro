@@ -37,6 +37,7 @@ pipewire = { version = "0.10.1", features = ["v0_3_65"] }
 libpulse-binding = "=2.30.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+cpal = "=0.18.2"
 # CC-70.01–06. Native consent picker, capture frame pool and owned image buffers.
 windows = { version = "=0.62.2", features = ["Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Graphics_Imaging", "Storage_Streams", "Win32_UI_Shell", "Win32_Foundation"] }
 windows-future = "=0.3.2"

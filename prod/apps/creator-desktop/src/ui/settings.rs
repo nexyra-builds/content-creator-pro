@@ -2,12 +2,98 @@
 //! when the content is taller than the available logical viewport.
 use super::performance_page::performance_page;
 use super::*;
-use crate::accessibility::{Action, Ink};
+use crate::accessibility::{Action, Ink, MAX_FONT_PERCENT, MIN_FONT_PERCENT};
+use creator_ipc::capture::Scene;
 use iced::widget::column;
+
+// CC-193. Tiny pre-rendered RGBA thumbnails have stable handle identities.
+// Full-resolution JPEGs stay in the capture worker, outside the UI draw path.
+static SCENE_TILES: std::sync::LazyLock<[(Scene, &str, w::image::Handle); 10]> =
+    std::sync::LazyLock::new(|| {
+        let tile = |pixels: &'static [u8; 160 * 90 * 4]| {
+            w::image::Handle::from_rgba(160, 90, pixels.as_slice())
+        };
+        [
+            (
+                Scene::Atrium,
+                "Atrium",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/atrium.rgba"
+                )),
+            ),
+            (
+                Scene::Crystal,
+                "Crystal",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/crystal.rgba"
+                )),
+            ),
+            (
+                Scene::Earthrise,
+                "Earthrise",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/earthrise.rgba"
+                )),
+            ),
+            (
+                Scene::Lounge,
+                "Lounge",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/lounge.rgba"
+                )),
+            ),
+            (
+                Scene::Library,
+                "Library",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/library.rgba"
+                )),
+            ),
+            (
+                Scene::Garden,
+                "Garden",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/garden.rgba"
+                )),
+            ),
+            (
+                Scene::Executive,
+                "Executive",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/executive.rgba"
+                )),
+            ),
+            (
+                Scene::Loft,
+                "Loft",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/loft.rgba"
+                )),
+            ),
+            (
+                Scene::Study,
+                "Study",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/study.rgba"
+                )),
+            ),
+            (
+                Scene::Skyline,
+                "Skyline",
+                tile(include_bytes!(
+                    "../../../../crates/creator-studio/assets/scenes/skyline.rgba"
+                )),
+            ),
+        ]
+    });
 
 pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     let display = &e.appearance;
     let first = e.perf.config.as_ref().is_some_and(|c| c.setup_pending);
+    use crate::recording::Action as Record;
+    let security = e.recorder.security;
+    let devices = e.recorder.devices;
+    let capturing = e.recorder.commands.is_some();
     let reading = display.editing;
     let margin = (size.width * 0.032).clamp(10., 48.);
     let width = (size.width - 2. * margin).clamp(1., 1640.);
@@ -22,7 +108,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         .height(top);
     if width >= 746. {
         header = header.push(
-            svg(WORDMARK.clone())
+            w::image(WORDMARK.clone())
                 .width((width * 0.31).min(415.))
                 .height(top * 0.5)
                 .content_fit(iced::ContentFit::Contain),
@@ -40,8 +126,13 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         pill(
             name,
             M::Appearance(Action::Tab(access)),
-            if reading == access { 2 } else { 0 },
+            if !devices && !security && reading == access {
+                2
+            } else {
+                0
+            },
         )
+        .on_press_maybe((!capturing).then_some(M::Appearance(Action::Tab(access))))
         .width(Fill)
         .height(34)
     };
@@ -61,19 +152,363 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     } else {
         "Accessibility"
     };
-    let strip = container(row![tab(performance, false), tab(accessibility_label, true)].spacing(3))
-        .style(quiet)
-        .padding(3)
-        .width((width - 54.).clamp(1., 299.));
+    let security_tab = pill(
+        "Security",
+        M::Record(Record::Security),
+        if security { 2 } else { 0 },
+    )
+    .width(Fill)
+    .height(34);
+    let devices_tab = pill(
+        "Devices",
+        M::Record(Record::Devices),
+        if devices { 2 } else { 0 },
+    )
+    .width(Fill)
+    .height(34);
+    let strip = container(if capturing && e.recorder.check.is_none() {
+        row![security_tab]
+    } else {
+        row![
+            tab(performance, false),
+            tab(accessibility_label, true),
+            devices_tab,
+            security_tab
+        ]
+        .spacing(3)
+    })
+    .style(quiet)
+    .padding(3)
+    .width((width - 54.).clamp(
+        1.,
+        if capturing && e.recorder.check.is_none() {
+            120.
+        } else {
+            514.
+        },
+    ));
     header = header.push(strip);
-    let page = if reading {
+    let page = if devices {
+        use creator_ipc::capture::{Backdrop as B, Check, Control, Update};
+        let r = &e.recorder;
+        let t = r.defaults.tuning;
+        let tune = |v| M::Record(Record::Tune(v));
+        let choose = |list: &[(String, String)], index: usize| {
+            let labels: Vec<_> = list
+                .iter()
+                .enumerate()
+                .map(|(i, (_, v))| format!("{}. {v}", i + 1))
+                .collect();
+            let current = labels.get(r.selected[index]).cloned();
+            w::pick_list(labels, current, move |label: String| {
+                let i = label
+                    .split('.')
+                    .next()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1);
+                M::Record(Record::Select(index, i.saturating_sub(1)))
+            })
+            .placeholder("No device detected")
+            .text_size(13)
+            .padding(9)
+            .width(Fill)
+        };
+        let check = |kind, label, available| {
+            let stop = r.check == Some(kind);
+            let msg = if stop {
+                M::Record(Record::Command(Control::Cancel))
+            } else {
+                M::Record(Record::Test(kind))
+            };
+            pill(
+                if stop { "Stop test" } else { label },
+                msg.clone(),
+                if stop { 1 } else { 2 },
+            )
+            .on_press_maybe(
+                (stop || (!capturing && !r.scanning && available && !r.saving)).then_some(msg),
+            )
+            .width(Fill)
+        };
+        let toggle = |label: &'static str, on: bool, v| {
+            row![
+                text(label).size(14).width(Fill),
+                w::toggler(on)
+                    .size(21)
+                    .on_toggle(move |_| M::Record(Record::Tune(v)))
+            ]
+            .align_y(Center)
+        };
+        let mut sound = column![title("Microphone")].spacing(11);
+        if r.allowed[0] {
+            sound = sound.push(choose(&r.sources.microphones, 1)).push(check(
+                Check::Mic,
+                "Record 10 seconds and listen",
+                !r.sources.microphones.is_empty(),
+            ));
+            if r.mic_test.as_ref().is_some_and(|v| v.get().is_some()) {
+                sound = sound.push(check(Check::Replay, "Replay mic test", true));
+            }
+        } else {
+            sound = sound
+                .push(pill("Allow microphone", M::Record(Record::Access(0, true)), 1).width(Fill));
+        }
+        if let Some(Update::Checking {
+            message,
+            clipped,
+            levels,
+        }) = &r.status
+            && matches!(r.check, Some(Check::Mic | Check::Replay | Check::Speaker))
+        {
+            let peak = r.peaks[0];
+            sound = sound.push(hint(message));
+            if !levels.is_empty() {
+                let mut wave = row![].spacing(2).height(48).align_y(Center);
+                for v in levels {
+                    wave = wave.push(
+                        container(Space::new(Fill, (v.sqrt() * 48.).clamp(2., 48.)))
+                            .width(Fill)
+                            .style(|th| container::Style::default().background(tone(th, CYAN))),
+                    );
+                }
+                sound = sound.push(wave).push(hint(format!(
+                    "Input peak   {:.1} dBFS",
+                    20. * peak.max(0.00001).log10()
+                )));
+            }
+            if *clipped {
+                sound = sound.push(
+                    text("Clipping detected. Lower the device input level.")
+                        .size(14)
+                        .color(iced::color!(0xff936a)),
+                );
+            }
+        }
+        let mut quiet = t;
+        quiet.noise_reduction = 0;
+        quiet.low_cut = false;
+        quiet.level_voice = false;
+        quiet.limit = false;
+        quiet.gain_db = 0;
+        let mut voice = quiet;
+        voice.low_cut = true;
+        voice.level_voice = true;
+        voice.limit = true;
+        voice.noise_reduction = 70;
+        let mut show = voice;
+        show.noise_reduction = 95;
+        sound=sound.push(hint("Voice processing"))
+            .push(row![pill("Bypass",tune(quiet),if t==quiet{2}else{1}).width(Fill),
+                pill("Speech",tune(voice),if t==voice{2}else{1}).width(Fill),
+                pill("Noisy room",tune(show),if t==show{2}else{1}).width(Fill)].spacing(5))
+            .push(hint(format!("Noise suppression   {}%",t.noise_reduction)))
+            .push(w::slider(0..=100,t.noise_reduction,move |v|{let mut n=t;n.noise_reduction=v;tune(n)}))
+            .push(hint(format!("Mic gain   {:+} dB",t.gain_db)))
+            .push(w::slider(-18..=12,t.gain_db,move|v|{let mut n=t;n.gain_db=v;tune(n)}))
+            .push(toggle("Reduce low rumble",t.low_cut,creator_ipc::capture::Tuning{low_cut:!t.low_cut,..t}))
+            .push(toggle("Level narration",t.level_voice,creator_ipc::capture::Tuning{level_voice:!t.level_voice,..t}))
+            .push(toggle("Limit loud peaks",t.limit,creator_ipc::capture::Tuning{limit:!t.limit,..t}))
+            .push(hint("For crowds, keep the mic close. High suppression may soften speech. Compare using headphones."))
+            .push(title("Speakers"))
+            .push(choose(&r.sources.speakers,4))
+            .push(hint(format!("Test volume   {}%",r.defaults.volume)))
+            .push(w::slider(0..=100,r.defaults.volume,|v|M::Record(Record::Volume(v))))
+            .push(check(Check::Speaker,"Test left and right",true));
+        let mut camera = column![title("Webcam")].spacing(11);
+        if r.allowed[2] {
+            camera = camera.push(choose(&r.sources.cameras, 3)).push(check(
+                Check::Camera,
+                "Preview camera",
+                !r.sources.cameras.is_empty(),
+            ));
+        } else {
+            camera = camera
+                .push(pill("Allow webcam", M::Record(Record::Access(2, true)), 1).width(Fill));
+        }
+        let preview: El<'_> = if let Some(img) = &r.image {
+            w::image(img.clone())
+                .width(Fill)
+                .height(Fill)
+                .content_fit(iced::ContentFit::Contain)
+                .into()
+        } else {
+            container(
+                column![
+                    glyph("Video"),
+                    hint(if r.check == Some(Check::Camera) {
+                        "Connecting to webcam…"
+                    } else {
+                        "Start preview to check framing"
+                    })
+                ]
+                .align_x(Center)
+                .spacing(9),
+            )
+            .center_x(Fill)
+            .center_y(Fill)
+            .into()
+        };
+        camera = camera.push(
+            container(preview)
+                .style(super::quiet)
+                .height((page_width * 0.21).clamp(148., 260.))
+                .width(Fill),
+        );
+        if let Some(Update::Checking { message, .. }) = &r.status
+            && r.check == Some(Check::Camera)
+        {
+            camera = camera.push(hint(message));
+        }
+        camera = camera
+            .push(
+                row![
+                    pill(
+                        "Mirror",
+                        tune(creator_ipc::capture::Tuning {
+                            mirror: !t.mirror,
+                            ..t
+                        }),
+                        if t.mirror { 2 } else { 1 }
+                    )
+                    .width(Fill),
+                    pill(
+                        "Preview grid",
+                        tune(creator_ipc::capture::Tuning { grid: !t.grid, ..t }),
+                        if t.grid { 2 } else { 1 }
+                    )
+                    .width(Fill)
+                ]
+                .spacing(7),
+            )
+            .push(hint(format!("Brightness   {:+}", t.brightness)))
+            .push(w::slider(-40..=40, t.brightness, move |v| {
+                let mut n = t;
+                n.brightness = v;
+                tune(n)
+            }))
+            .push(hint(format!("Contrast   {}%", 100 + t.contrast)))
+            .push(w::slider(-40..=40, t.contrast, move |v| {
+                let mut n = t;
+                n.contrast = v;
+                tune(n)
+            }))
+            .push(title("Picture-in-picture background"));
+        for choices in [
+            [
+                ("Original", B::Original),
+                ("Blur", B::Blur),
+                ("Aurora", B::Aurora),
+            ],
+            [
+                ("Dusk", B::Dusk),
+                ("Slate", B::Slate),
+                ("My image", B::Image),
+            ],
+        ] {
+            let mut buttons = row![].spacing(6);
+            for (name, bg) in choices {
+                let msg = if bg == B::Image && r.defaults.brand.is_none() {
+                    M::Record(Record::Brand)
+                } else {
+                    tune(creator_ipc::capture::Tuning { backdrop: bg, ..t })
+                };
+                buttons =
+                    buttons.push(pill(name, msg, if t.backdrop == bg { 2 } else { 1 }).width(Fill));
+            }
+            camera = camera.push(buttons);
+        }
+        // Keep recognizable thumbnails and label the selected scene even
+        // when the camera is off. Only the background is cropped to fit.
+        let per_row = if width < 490. { 2 } else { 5 };
+        for group in SCENE_TILES.chunks(per_row) {
+            let mut tiles = row![].spacing(6);
+            for (scene, name, handle) in group {
+                let bg = B::Scene(*scene);
+                let selected = t.backdrop == bg;
+                let content = column![
+                    w::image(handle.clone())
+                        .width(Fill)
+                        .height(54)
+                        .content_fit(iced::ContentFit::Contain),
+                    text(*name).size(12).width(Fill).align_x(Center),
+                ]
+                .spacing(4);
+                let tile = button(content)
+                    .padding(5)
+                    .width(Fill)
+                    .on_press(tune(creator_ipc::capture::Tuning { backdrop: bg, ..t }))
+                    .style(move |theme, status| {
+                        let mut paint = style(theme, if selected { 2 } else { 1 }, status);
+                        paint.border.radius = 8.0.into();
+                        paint
+                    });
+                tiles = tiles.push(tile);
+            }
+            camera = camera.push(tiles);
+        }
+        camera=camera.push(pill("Choose branded image…",M::Record(Record::Brand),1).width(Fill)
+            .on_press_maybe((!capturing && !r.saving).then_some(M::Record(Record::Brand))))
+            .push(hint("The selected effect is part of the recording. Raw webcam and mic files stay local."));
+        let left = container(sound).style(panel).width(Fill).padding(18);
+        let right = container(camera).style(panel).width(Fill).padding(18);
+        let cards: El<'_> = if width < 865. {
+            column![left, right].spacing(16).into()
+        } else {
+            row![left, right].spacing(18).into()
+        };
+        let body=column![row![text("Audio and video").size(25).width(Fill),
+            pill("Refresh devices",M::Record(Record::Refresh),1).width(155)
+                .on_press_maybe((!capturing && !r.scanning).then_some(M::Record(Record::Refresh)))].align_y(Center),
+            hint("Adjustments apply to new recordings across all projects. Save defaults to keep them after restart.")].spacing(12);
+
+        container(body.push(cards).max_width(1160.))
+            .center_x(Fill)
+            .into()
+    } else if security {
+        let mut page = column![
+            text("Recording access").size(26),
+            hint("These permissions apply only to this app session. Your operating system may also ask for permission."),
+            hint("Choose your changes, then apply them with one PIN. Blocking an active input ends its preview or stops and saves the recording.")
+        ].spacing(14).max_width(730.);
+        for (i, name) in [
+            (3, "Screen recording"),
+            (0, "Microphone"),
+            (2, "Webcam"),
+            (1, "Computer audio"),
+        ] {
+            let allowed = e.recorder.allowed[i];
+            let proposed = e.recorder.proposed[i];
+            let switch = w::toggler(proposed)
+                .size(23)
+                .on_toggle(move |on| M::Record(Record::Access(i, on)));
+            let status = match (allowed, proposed) {
+                (true, true) => "Allowed",
+                (false, false) => "Blocked",
+                (true, false) => "Allowed → Block",
+                (false, true) => "Blocked → Allow",
+            };
+            page = page.push(
+                container(
+                    row![text(name).size(16).width(Fill), hint(status), switch]
+                        .align_y(Center)
+                        .spacing(14),
+                )
+                .padding(16)
+                .style(panel),
+            );
+        }
+        if capturing && e.recorder.check.is_none() {
+            page = page.push(hint("Return to Record for preview and recording controls."));
+        }
+        container(page).center_x(Fill).into()
+    } else if reading {
         accessibility(e, page_width)
     } else {
         performance_page(e, page_width, content_height)
     };
     let note = if reading { &display.note } else { &e.perf.note };
     let mut content = column![page].width(page_width).spacing(gap);
-    if !note.is_empty() {
+    if !devices && !security && !note.is_empty() {
         content = content.push(text(note.clone()).size(13).style(|t| text::Style {
             color: Some(tone(t, iced::color!(0xffc96b))),
         }));
@@ -157,6 +592,59 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             .width(if compact { 83 } else { 189 })
             .height(39),
         );
+    if devices {
+        footer = row![
+            text(e.recorder.note.clone()).size(13).width(Fill),
+            pill(
+                if capturing { "Stop test" } else { "Done" },
+                M::Performance(Perf::Close),
+                1
+            )
+            .width(125)
+            .height(39),
+            pill(
+                if e.recorder.saving {
+                    "Saving…"
+                } else if e.recorder.saved.as_ref() == Some(&e.recorder.defaults) {
+                    "Defaults saved"
+                } else {
+                    "Save defaults"
+                },
+                M::Record(Record::Save),
+                2
+            )
+            .on_press_maybe((!e.recorder.saving).then_some(M::Record(Record::Save)))
+            .width(166)
+            .height(39)
+        ]
+        .align_y(Center)
+        .spacing(9);
+    } else if security {
+        footer = row![
+            horizontal_space(),
+            pill(
+                if e.recorder.check.is_some() {
+                    "Stop test"
+                } else if capturing {
+                    "Return to Record"
+                } else {
+                    "Done"
+                },
+                M::Performance(Perf::Close),
+                1
+            )
+            .width(if compact { 100 } else { 165 })
+            .height(39),
+            pill("Apply access rights", M::Record(Record::ApplyAccess), 2)
+                .on_press_maybe(
+                    (e.recorder.allowed != e.recorder.proposed)
+                        .then_some(M::Record(Record::ApplyAccess))
+                )
+                .width(if compact { 154 } else { 198 })
+                .height(39)
+        ]
+        .spacing(9);
+    }
     container(
         column![header, pages, footer]
             .width(width)
@@ -214,29 +702,38 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
     ]
     .spacing(5)
     .align_y(Center);
-    let scale = w::slider(80u16..=200, percent, |pct| M::Appearance(Action::Size(pct)))
-        .step(5u16)
-        .width(Fill)
-        .height(31)
-        .style(|t, s| {
-            let mut value = w::slider::default(t, s);
-            let ink = tone(t, CYAN);
-            value.rail.backgrounds = (
-                ink.into(),
-                if mono(t) {
-                    EDGE
-                } else {
-                    iced::color!(0x2b4c64)
-                }
-                .into(),
-            );
-            value.rail.width = 5.;
-            value.handle.shape = w::slider::HandleShape::Circle { radius: 9. };
-            value.handle.background = Color::WHITE.into();
-            value.handle.border_width = 2.;
-            value.handle.border_color = ink;
-            value
-        });
+    let scale = w::slider(MIN_FONT_PERCENT..=MAX_FONT_PERCENT, percent, |pct| {
+        M::Appearance(Action::Size(pct))
+    })
+    .step(5u16)
+    .width(Fill)
+    .height(31)
+    .style(|t, s| {
+        let mut value = w::slider::default(t, s);
+        let ink = tone(t, CYAN);
+        value.rail.backgrounds = (
+            ink.into(),
+            if t.palette().primary == RED {
+                RED_EDGE
+            } else if mono(t) {
+                EDGE
+            } else {
+                iced::color!(0x2b4c64)
+            }
+            .into(),
+        );
+        value.rail.width = 5.;
+        value.handle.shape = w::slider::HandleShape::Circle { radius: 9. };
+        value.handle.background = if t.palette().primary == RED {
+            RED_INK
+        } else {
+            Color::WHITE
+        }
+        .into();
+        value.handle.border_width = 2.;
+        value.handle.border_color = ink;
+        value
+    });
     let preview = container(
         column![
             text("Aa").size(32. * sample_scale),
@@ -258,7 +755,15 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
         column![
             size_heading,
             hint("Text and controls scale together across the app."),
-            column![scale, row![hint("80%"), horizontal_space(), hint("200%")]].spacing(2),
+            column![
+                scale,
+                row![
+                    hint(format!("{MIN_FONT_PERCENT}%")),
+                    horizontal_space(),
+                    hint(format!("{MAX_FONT_PERCENT}%"))
+                ]
+            ]
+            .spacing(2),
             preview,
             hint("Apply changes to resize the workspace.")
         ]
@@ -267,34 +772,60 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
     .padding(pad)
     .width(card)
     .style(panel);
-    let theme_choice = |name: &'static str, dark: bool| {
-        let selected = prefs.ultra_dark == dark;
-        let surface = if dark { Color::BLACK } else { PANEL };
-        let outline = if dark {
+    let theme_choice = |name: &'static str, ultra_dark: bool, red_light: bool| {
+        let selected = (prefs.ultra_dark, prefs.red_light) == (ultra_dark, red_light);
+        let surface = if red_light {
+            SLATE
+        } else if ultra_dark {
+            Color::BLACK
+        } else {
+            PANEL
+        };
+        let outline = if red_light {
+            RED
+        } else if ultra_dark {
             iced::color!(0x666666)
         } else {
             iced::color!(0x3e789e)
         };
         let sample = container(Space::new(17., 17.)).style(move |_| face(surface, outline, 5., 1.));
-        let content = row![sample, text(name).size(13)].spacing(7).align_y(Center);
+        let mut content = row![sample, text(name).size(13)].spacing(7).align_y(Center);
+        if selected {
+            content = content.push(glyph("Check").width(14).height(14));
+        }
         button(container(content).center_x(Fill).center_y(Fill))
             .width(Fill)
             .height(43)
             .padding(1)
             .style(move |t, s| style(t, if selected { 2 } else { 1 }, s))
-            .on_press(M::Appearance(Action::Dark(dark)))
+            .on_press(M::Appearance(Action::Theme {
+                ultra_dark,
+                red_light,
+            }))
+    };
+    let choices = [
+        theme_choice("Navy", false, false),
+        theme_choice("Ultra dark", true, false),
+        theme_choice("Red light", false, true),
+    ]
+    .map(Element::from);
+    let choices: El<'static> = if inside >= 426. {
+        w::Row::with_children(choices).spacing(8).into()
+    } else {
+        w::Column::with_children(choices).spacing(8).into()
     };
     let mut contrast = column![
         text("Appearance").size(19),
         hint("Choose the background for the editor and settings."),
-        row![
-            theme_choice("Navy", false),
-            theme_choice("Ultra dark", true)
-        ]
-        .spacing(8)
+        choices
     ]
     .spacing(17);
-    if prefs.ultra_dark {
+    if prefs.red_light {
+        contrast = contrast.push(container(column![
+            title("Red light"),
+            hint("Black and slate panels with subtle red highlights. Video colors stay unchanged.")
+        ].spacing(8)).width(Fill).padding(16).style(quiet));
+    } else if prefs.ultra_dark {
         contrast = contrast
             .push(title("Text color"))
             .push(hint("Choose the shade that feels easiest to read."));

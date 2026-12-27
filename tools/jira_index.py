@@ -441,8 +441,12 @@ def task_report(ticket, workspace, catalog, all_sources):
     original = (SOURCE / "tickets" / f"{ticket}.md").read_bytes()
     mirror = (work / "planning/tickets" / f"{ticket}.md").read_bytes()
     print("Workspace specification matches JIRA:", original == mirror)
-    path, function = mappings[ticket]
+    path, function, *adapter = mappings[ticket]
     print(f"Implementation: {workspace}/{path} :: {function}()")
+    if adapter:
+        if ticket != "CC-214-sub-1" or adapter != ["crates/creator-delivery/src/cc_214.rs", "encode_accelerated_mp4"]:
+            raise ValueError(f"{ticket} invalid adapter mapping")
+        print(f"Delivery adapter: {workspace}/{adapter[0]} :: {adapter[1]}()")
     if "anchor" in item:
         print(f"Additive scope after {item['anchor']}; planned mappings do not establish implementation.")
         if item["entrypoints"][0] != {"file": path, "function": function}:

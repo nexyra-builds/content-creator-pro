@@ -25,6 +25,9 @@ pub struct StreamInfo {
     pub codec: String,
     pub time_base_num: u32,
     pub time_base_den: u32,
+    /// CC-214. Exact stream length in native ticks when the container provides it.
+    #[serde(default)]
+    pub duration_ts: Option<u64>,
     pub width: u32,
     pub height: u32,
     pub frame_rate_num: u32,

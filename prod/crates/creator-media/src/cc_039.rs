@@ -294,13 +294,14 @@ pub fn compile_shared_scene(
     // CC-39.01 / CC-41.01–05. Freeze the exact same bus order and
     // sample automation for preview and delivery. Preserve the caller's
     // domain error and drop the intermediate snapshot's audio promptly.
-    let mix = crate::cc_041::compile_audio_mix(ctx, &frozen.audio, frozen.settings.audio_rate)
+    let mut mix = crate::cc_041::compile_audio_mix(ctx, &frozen.audio, frozen.settings.audio_rate)
         .map_err(|e| match e {
             Failure::Cancelled(_) => CANCELLED,
             Failure::Invalid(_) => INVALID,
             Failure::Unavailable(_) => Failure::Unavailable("CC-39"),
             other => other,
         })?;
+    mix.trade_show = frozen.settings.intent.trade_show;
     drop(frozen.audio);
     check()?;
     Ok((

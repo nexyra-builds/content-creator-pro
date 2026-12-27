@@ -124,7 +124,9 @@ pub fn encode_cpu_mp4(
         .args(["-f", "rawvideo", "-pixel_format", "rgba", "-video_size"])
         .arg(format!("{}x{}", video.width, video.height))
         .arg("-framerate").arg(format!("{}/{}", video.fps.numerator, video.fps.denominator))
-        .args(["-i", "pipe:0", "-map", "0:v:0", "-an", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads"])
+        .arg("-filter_threads").arg(budget.threads.clamp(1, 4).to_string())
+        .args(["-i", "pipe:0", "-map", "0:v:0", "-an", "-vf",
+            "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads"])
         .arg(budget.threads.max(1).to_string());
     match encoder {
         "libx264" | "libx265" => {
@@ -157,7 +159,7 @@ pub fn encode_cpu_mp4(
             let mut slots = [Arc::default(), Arc::default()];
             let picture_plan = RenderPlan { revision: plan.revision, layout: plan.layout.clone(),
                 clips: plan.clips.clone(), graphics: plan.graphics.clone(), maps: plan.maps.clone(),
-                mix: MixPlan { sample_rate: plan.mix.sample_rate, tracks: vec![], delay_samples: 0 } };
+                mix: MixPlan { trade_show: Default::default(), sample_rate: plan.mix.sample_rate, tracks: vec![], delay_samples: 0 } };
             let mut last_notice = Instant::now();
             let mut still_cache:Option<([u8;32],Vec<u8>)>=None;
             for index in 0..frames {
@@ -447,4 +449,557 @@ pub fn available_encoders(ctx:&TaskContext)->Result<std::collections::BTreeSet<S
     let mut command=std::process::Command::new(tool("ffmpeg")?);command.args(["-hide_banner","-encoders"]).stdin(std::process::Stdio::null());
     let bytes=capture(ctx,command,1024*1024,Duration::from_secs(15))?;
     Ok(String::from_utf8_lossy(&bytes).lines().filter_map(|line|{let mut fields=line.split_ascii_whitespace();let flags=fields.next()?;let name=fields.next()?;(flags.len()==6&&(flags.starts_with('V')||flags.starts_with('A'))).then(||name.to_owned())}).collect())
+}
+/// CC-214-sub-1. Fast delivery for an unedited authorized original. The caller
+/// synthesizes exactly one full-duration occurrence only for selected-source
+/// export. Authored compositions continue through the shared CPU evaluator.
+pub fn encode_accelerated_mp4(
+    ctx: &TaskContext,
+    plan: &RenderPlan,
+    profile: &DeliveryProfile,
+    staging: &Path,
+    pins: &ScenePins,
+    source: &std::sync::Mutex<std::fs::File>,
+    options: &EncodingOptions,
+    budget: ResourceBudget,
+    mode: creator_resources::Mode,
+    high_quality: bool,
+    progress: &(dyn Fn(u64, u64, Duration, &'static str) + Sync),
+) -> Result<Option<FileRecord>, String> {
+    use creator_resources::Mode;
+    use sha2::{Digest as _, Sha256};
+    use std::{
+        fs::File,
+        io::{BufRead, BufReader, Read, Seek},
+        process::{Command, Stdio},
+        sync::atomic::Ordering,
+        time::Instant,
+    };
+    options.validate(profile)?;
+    let video = profile.video.as_ref().ok_or("Missing export profile.")?;
+    let [clip] = plan.clips.as_slice() else {
+        return Ok(None);
+    };
+    let pixels = u64::from(video.width) * u64::from(video.height);
+    if profile.container != "mp4"
+        || video.codec != "h264"
+        || video.color_space != "bt709"
+        || options.rate_control != "Quality"
+        || plan.mix.delay_samples != 0
+        || plan.mix.tracks.len() > 1
+        || plan.mix.tracks.iter().any(|a| {
+            a.source != clip.source
+                || a.muted
+                || !a.gain.points.is_empty()
+                || a.scope.start.ticks != 0
+        })
+        || clip.sequence != clip.original
+        || clip.original.start.ticks != 0
+        || !plan.graphics.is_empty()
+        || !plan.layout.layers.is_empty()
+        || !plan.maps.is_empty()
+        || !pins.3.is_empty()
+        || !pins.4.is_empty()
+        || budget.threads == 0
+        || budget.ram_bytes < pixels * 96
+        || options.project_digest == [0; 32]
+    {
+        return Ok(None);
+    }
+    if ctx.project.map(|p| p.to_string()).as_ref() != Some(&pins.0)
+        || ctx.revision != Some(plan.revision.0)
+        || pins.1 != plan.revision
+        || ctx.job.is_none()
+    {
+        return Err("The export no longer belongs to this project revision.".into());
+    }
+    let check = || {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            Err("Export cancelled.".to_owned())
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    let end = clip.original.end_exclusive;
+    let n = u128::try_from(end.ticks).map_err(|_| "Invalid video duration.")?
+        * u128::from(end.rate.denominator.get())
+        * u128::from(video.fps.numerator.get());
+    let d = u128::from(end.rate.numerator.get()) * u128::from(video.fps.denominator.get());
+    // Keep fractional final frames with the general evaluator.
+    if n == 0 || n % d != 0 {
+        return Ok(None);
+    }
+    let frames = u64::try_from(n / d).map_err(|_| "Export too long.")?;
+    let seconds = end.ticks as f64 * f64::from(end.rate.denominator.get())
+        / f64::from(end.rate.numerator.get());
+    let file = source
+        .lock()
+        .map_err(|_| "The authorized original is busy.")?;
+    let input = || -> Result<Stdio, String> {
+        let mut handle = file
+            .try_clone()
+            .map_err(|_| "Cannot open the authorized input.")?;
+        handle
+            .rewind()
+            .map_err(|_| "Cannot rewind the authorized input.")?;
+        Ok(Stdio::from(handle))
+    };
+    let probe = tool("ffprobe")?;
+    let ffmpeg = tool("ffmpeg")?;
+    let mut inspect = Command::new(&probe);
+    inspect.stdin(input()?).args([
+        "-v",
+        "error",
+        "-threads",
+        "1",
+        "-protocol_whitelist",
+        "fd",
+        "-f",
+        "mov",
+        "-show_streams",
+        "-of",
+        "json",
+        "-i",
+        "fd:",
+    ]);
+    let Ok(bytes) = capture(ctx, inspect, 128 * 1024, Duration::from_secs(15)) else {
+        check()?;
+        return Ok(None);
+    };
+    let info: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid input stream inventory.")?;
+    let Some(streams) = info["streams"].as_array() else {
+        return Ok(None);
+    };
+    let Some(v) = streams.first() else {
+        return Ok(None);
+    };
+    let sd = v["color_space"].as_str().unwrap_or("smpte170m");
+    if streams.len() != 1 + plan.mix.tracks.len()
+        || clip.stream != 0
+        || v["codec_name"] != "h264"
+        || v["pix_fmt"] != "yuv420p"
+        || v["width"] != video.width
+        || v["height"] != video.height
+        || v["sample_aspect_ratio"]
+            .as_str()
+            .is_some_and(|r| r != "1:1")
+        || v["field_order"]
+            .as_str()
+            .is_some_and(|r| r != "progressive" && r != "unknown")
+        || v["color_range"] == "pc"
+        || !matches!(sd, "bt709" | "smpte170m" | "bt470bg")
+        || !matches!(v["color_transfer"].as_str(), None | Some("bt709"))
+        || !matches!(v["color_primaries"].as_str(), None | Some("bt709"))
+        || streams.iter().any(|s| s["start_time"] != "0.000000")
+        || streams.get(1).is_some_and(|a| {
+            a["codec_name"] != "aac"
+                || a["sample_rate"] != "48000"
+                || a["channels"] != 2
+                || plan.mix.tracks[0].stream != 1
+        })
+    {
+        return Ok(None);
+    }
+    let fps = format!("{}/{}", video.fps.numerator, video.fps.denominator);
+    let baked = high_quality
+        && pins
+            .2
+            .iter()
+            .any(|m| m.id == clip.source && m.display_name.as_deref() == Some("Recording.mp4"));
+    let copy = baked
+        && sd == "bt709"
+        && v["r_frame_rate"] == fps
+        && v["avg_frame_rate"] == fps
+        && v["nb_frames"].as_str().and_then(|s| s.parse::<u64>().ok()) == Some(frames);
+    let audio = profile.audio_codec.is_some();
+    let silent = streams.len() == 1;
+    let available = available_encoders(ctx)?;
+    if !available.contains("libx264") || audio && !available.contains("aac") {
+        return Ok(None);
+    }
+    let amd = if cfg!(target_os = "linux") {
+        std::fs::read_dir("/sys/class/drm")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .find_map(|entry| {
+                let name = entry.file_name();
+                if !name.to_str()?.starts_with("renderD")
+                    || std::fs::read_to_string(entry.path().join("device/vendor"))
+                        .ok()?
+                        .trim()
+                        != "0x1002"
+                {
+                    return None;
+                }
+                Some(Path::new("/dev/dri").join(name))
+            })
+    } else {
+        None
+    };
+    let cpu = ("libx264", "CPU · x264", Backend::Cpu);
+    let mut candidates = Vec::new();
+    if !copy
+        && mode != Mode::Cpu
+        && high_quality
+        && options.quality == 16
+        && options.compression == "medium"
+    {
+        if cfg!(all(
+            target_arch = "x86_64",
+            any(target_os = "linux", target_os = "windows")
+        )) {
+            candidates.push(("h264_nvenc", "NVIDIA NVENC", Backend::Nvenc));
+            if amd.is_some() {
+                candidates.push((
+                    "h264_vaapi",
+                    "AMD VAAPI",
+                    Backend::Graphics("h264_vaapi".into()),
+                ));
+            }
+            if cfg!(target_os = "windows") {
+                candidates.push(("h264_amf", "AMD AMF", Backend::Graphics("h264_amf".into())));
+            }
+        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            candidates.push(("h264_videotoolbox", "VideoToolbox", Backend::VideoToolbox));
+        }
+        candidates.retain(|(codec, _, _)| available.contains(*codec));
+    }
+    // One demuxer and one continuous codec session. No RGBA round trip,
+    // filesystem frame queue, segment boundaries or independent audio clocks.
+    let sample_frames = frames.min(if mode == Mode::Auto { 60 } else { 8 });
+    let run = |codec: &str,
+               label: &'static str,
+               path: &Path,
+               sample: bool|
+     -> Result<u64, String> {
+        check()?;
+        let start = Instant::now();
+        let mut cmd = Command::new(&ffmpeg);
+        let team = budget.threads.clamp(1, 32);
+        let filters = if sd == "bt709" {
+            1
+        } else {
+            (team / 4).clamp(1, 4)
+        };
+        let dec = (team / 3).clamp(1, 6);
+        let enc = team
+            .saturating_sub(dec + filters + usize::from(audio))
+            .max(1);
+        cmd.env_remove("FFREPORT")
+            .env("OMP_NUM_THREADS", filters.to_string())
+            .env("OMP_THREAD_LIMIT", filters.to_string())
+            .env("OMP_SCHEDULE", "static")
+            .env("OMP_MAX_ACTIVE_LEVELS", "1")
+            .env("OMP_WAIT_POLICY", "PASSIVE")
+            .stdin(input()?)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .args([
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-xerror",
+                "-nostats",
+                "-stats_period",
+                "0.2",
+                "-progress",
+                "pipe:1",
+                "-filter_threads",
+            ])
+            .arg(filters.to_string())
+            .arg("-threads")
+            .arg(dec.to_string());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if codec == "h264_vaapi" {
+            cmd.arg("-vaapi_device")
+                .arg(amd.as_ref().ok_or("No AMD render device.")?);
+        }
+        cmd.args(["-protocol_whitelist", "fd", "-f", "mov", "-i", "fd:"]);
+        if silent && audio && !sample {
+            cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
+        }
+        cmd.args([
+            "-map",
+            "0:v:0",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-c:v",
+            codec,
+        ]);
+        if codec != "copy" {
+            // Change the YUV matrix once per *source* picture. Preserve the
+            // existing transfer curve and primaries. Duplicate references
+            // on the encoder side, including CUDA frames when supported.
+            let mut filter = String::new();
+            if sd != "bt709" {
+                filter.push_str("colorspace=iall=bt601-6-625:all=bt709:fast=1:range=tv,");
+            }
+            filter.push_str(match codec {
+                "h264_vaapi" => "format=nv12,hwupload,",
+                "h264_nvenc" => "format=yuv420p,hwupload_cuda,",
+                _ => "format=yuv420p,",
+            });
+            filter.push_str(&format!("fps={fps}:start_time=0:round=up:eof_action=pass"));
+            cmd.args([
+                "-vf",
+                &filter,
+                "-fps_mode",
+                "cfr",
+                "-color_primaries",
+                "bt709",
+                "-colorspace",
+                "bt709",
+                "-color_trc",
+                "bt709",
+                "-color_range",
+                "tv",
+                "-threads:v",
+            ])
+            .arg(enc.to_string());
+            match codec {
+                "libx264" => {
+                    cmd.args(["-preset", &options.compression, "-crf"])
+                        .arg(options.quality.to_string());
+                }
+                "h264_nvenc" => {
+                    cmd.args([
+                        "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "16", "-b:v", "0",
+                    ]);
+                }
+                "h264_vaapi" => {
+                    cmd.args(["-rc_mode", "CQP", "-qp", "16"]);
+                }
+                "h264_amf" => {
+                    cmd.args([
+                        "-quality", "quality", "-rc", "cqp", "-qp_i", "16", "-qp_p", "16",
+                    ]);
+                }
+                "h264_videotoolbox" => {
+                    cmd.args(["-allow_sw", "0", "-q:v", "85"]);
+                }
+                _ => return Err("Unknown encoder.".into()),
+            }
+        }
+        if sample {
+            cmd.args(["-an", "-frames:v"])
+                .arg(sample_frames.to_string());
+        } else {
+            if audio {
+                cmd.args(["-map", if silent { "1:a:0" } else { "0:a:0" }]);
+                let cleanup = plan.mix.tracks.first().is_some_and(|lane|
+                    matches!(lane.role, AudioRole::Voice)
+                    && plan.mix.trade_show.get(&lane.source.0) == Some(&lane.stream));
+                if baked && !cleanup
+                    && !silent
+                    && streams[1]["duration"]
+                        .as_str()
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .is_some_and(|t| (t - seconds).abs() < 0.002)
+                {
+                    cmd.args(["-c:a", "copy"]);
+                } else {
+                    let filter = if cleanup {
+                        format!("{},apad", creator_media::cc_041::TRADE_SHOW_FILTER)
+                    } else {
+                        "apad".to_owned()
+                    };
+                    cmd.args(["-af", &filter, "-c:a", "aac", "-threads:a", "1", "-ar"])
+                        .arg(profile.audio_rate.unwrap().to_string())
+                        .arg("-ac")
+                        .arg(options.channels.to_string())
+                        .arg("-b:a")
+                        .arg(options.audio_bitrate.to_string());
+                }
+            } else {
+                cmd.arg("-an");
+            }
+            cmd.arg("-t")
+                .arg(format!("{seconds:.9}"))
+                .args(["-movie_timescale", "720000", "-movflags", "+faststart"]);
+            progress(0, frames, Duration::ZERO, label);
+        }
+        cmd.args(["-f", "mp4", "-n"]).arg(path);
+        let mut child = cmd.spawn().map_err(|_| "Cannot start the media encoder.")?;
+        let pipe = child.stdout.take().unwrap();
+        let count = std::thread::scope(|scope| -> Result<u64, String> {
+            let monitor = scope.spawn(move || {
+                let mut count = 0;
+                for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                    if let Some(f) = line
+                        .strip_prefix("frame=")
+                        .and_then(|s| s.trim().parse::<u64>().ok())
+                    {
+                        count = f;
+                        if !sample && f < frames {
+                            progress(f, frames, start.elapsed(), label);
+                        }
+                    }
+                }
+                count
+            });
+            loop {
+                if ctx.cancelled.load(Ordering::Acquire)
+                    || start.elapsed() > Duration::from_secs(if sample { 12 } else { 86400 })
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    check()?;
+                    return Err("The encoder timed out.".into());
+                }
+                match child.try_wait() {
+                    Ok(None) => std::thread::sleep(Duration::from_millis(8)),
+                    Ok(Some(s)) if s.success() => break,
+                    Ok(Some(_)) => return Err(format!("{label} could not encode this video.")),
+                    Err(_) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err("Cannot monitor the video encoder.".into());
+                    }
+                }
+            }
+            monitor
+                .join()
+                .map_err(|_| "The encoder progress reader stopped.".into())
+        })?;
+        if count != if sample { sample_frames } else { frames } {
+            return Err(format!("{label} did not deliver every requested frame."));
+        }
+        Ok(start.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64)
+    };
+
+    let mut selected = cpu.clone();
+    if copy {
+        selected = ("copy", "Original H.264", Backend::Cpu);
+    } else if !candidates.is_empty() {
+        progress(0, frames, Duration::ZERO, "Checking encoders");
+        let mut probes = Vec::new();
+        let mut preferred = None;
+        // Compare the same original sample including upload, conversion and
+        // session startup. A listed codec alone cannot select a live device.
+        for (index, (codec, label, backend)) in
+            candidates.iter().chain(std::iter::once(&cpu)).enumerate()
+        {
+            check()?;
+            let is_cpu = backend == &Backend::Cpu;
+            let cost = if is_cpu && (mode != Mode::Auto || probes.is_empty()) {
+                None
+            } else {
+                let sample = staging.with_file_name(format!("probe-{index}.mp4"));
+                let Ok(ns) = run(codec, label, &sample, true) else {
+                    continue;
+                };
+                let mut verify = Command::new(&probe);
+                verify
+                    .args([
+                        "-v",
+                        "error",
+                        "-threads",
+                        "1",
+                        "-protocol_whitelist",
+                        "fd",
+                        "-count_frames",
+                        "-show_entries",
+                        "stream=codec_name,width,height,nb_read_frames",
+                        "-of",
+                        "json",
+                        "-i",
+                        "fd:",
+                    ])
+                    .stdin(Stdio::from(
+                        File::open(&sample).map_err(|_| "The encoder sample disappeared.")?,
+                    ));
+                let result = capture(ctx, verify, 16384, Duration::from_secs(12));
+                let _ = std::fs::remove_file(sample);
+                let Some(info) = result
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                else {
+                    continue;
+                };
+                let stream = &info["streams"][0];
+                if stream["codec_name"] != "h264"
+                    || stream["width"] != video.width
+                    || stream["height"] != video.height
+                    || stream["nb_read_frames"]
+                        .as_str()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        != Some(sample_frames)
+                {
+                    continue;
+                }
+                Some(ns)
+            };
+            if !is_cpu && preferred.is_none() {
+                preferred = Some(backend.clone());
+            }
+            probes.push(Capability {
+                median_ns: cost,
+                headroom_ok: true,
+                adapter: label.to_string(),
+                stage: Stage::Encode,
+                backend: backend.clone(),
+                profile: video.clone(),
+                status: ProbeStatus::Measured,
+            });
+        }
+        let preference = match (mode, preferred) {
+            (Mode::Accelerated, Some(device)) => {
+                RoutingMode::Preferred(vec![(Stage::Encode, device)])
+            }
+            _ => RoutingMode::Automatic,
+        };
+        if let Ok(routes) =
+            creator_compute::cc_133::choose_stage_routes(ctx, video, &probes, preference)
+            && let Some(route) = routes.first()
+            && let Some(device) = candidates.into_iter().find(|c| c.2 == route.selected)
+        {
+            selected = device;
+        }
+    }
+    check()?;
+    let mut path = staging.with_file_name("stream.mp4");
+    let mut label = selected.1;
+    if run(selected.0, label, &path, false).is_err() {
+        check()?;
+        if selected.0 == cpu.0 {
+            return Ok(None);
+        }
+        label = "CPU · x264 fallback";
+        path = staging.with_file_name("recovery.mp4");
+        run(cpu.0, label, &path, false)?;
+    }
+    progress(frames, frames, Duration::ZERO, label);
+    let mut output = File::open(&path).map_err(|_| "The encoder produced no output.")?;
+    let mut hash = Sha256::new();
+    let mut bytes = 0;
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        check()?;
+        let n = output
+            .read(&mut buffer)
+            .map_err(|_| "Cannot verify the encoded output.")?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+        bytes += n as u64;
+    }
+    if bytes == 0 {
+        return Err("The encoder produced an empty output.".into());
+    }
+    Ok(Some(FileRecord {
+        path,
+        sha256: hash.finalize().into(),
+        bytes,
+    }))
 }

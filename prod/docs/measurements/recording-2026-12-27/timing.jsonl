@@ -1,0 +1,4 @@
+{"camera":true,"computer":true,"corner":"BottomRight","event":"start","fps":30,"host_us":10039123,"microphone":true,"version":1}
+{"event":"pause","host_us":11432810,"take_us":1393615}
+{"event":"resume","host_us":12071880,"take_us":1393615}
+{"event":"stop","host_us":13574949,"take_us":2896683}

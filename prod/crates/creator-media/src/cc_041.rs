@@ -2,6 +2,8 @@
 //! Assignment: planning/tickets/CC-41.md
 //! Prerequisites: CC-38, CC-39
 
+pub use creator_audio::cc_118::TRADE_SHOW_FILTER;
+
 use creator_contracts::{Failure, TaskContext, domain::*};
 
 /// CC-41 · Build one role-aware mixer and stem contract
@@ -273,6 +275,7 @@ pub fn compile_audio_mix(
     // CC-41.05. The decoder trims resampled PCM to the exact project
     // interval. In-place level, mute and peak protection add no delay.
     Ok(MixPlan {
+        trade_show: Default::default(),
         sample_rate,
         tracks: routes,
         delay_samples: 0,

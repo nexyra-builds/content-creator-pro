@@ -11,13 +11,13 @@ pub const PRESETS: [&str;6] = ["Maximum Quality (4K)", "High Quality (1080p)", "
 #[derive(Debug, Clone)]
 pub enum Msg {
     Open,
+    MatchRecording(bool),
     Preset(&'static str),
     Select(&'static str, &'static str),
     Text(&'static str, String),
-    Prepared(u64, Option<(u128,u64)>, Result<(f64,String),String>),
     Start,
     Cancel,
-    Progress(u64,u64,u64,Duration),
+    Progress(u64,u64,u64,Duration,&'static str),
     Finished(u64,Option<(u128,u64)>,Result<Option<PathBuf>,String>),
     OpenOutput(bool),
     Opened(Result<(),String>),
@@ -30,6 +30,7 @@ pub struct State {
     pub width: String,
     pub height: String,
     pub fps: String,
+    pub match_recording:bool,
     pub aspect: &'static str,
     pub rate_control: &'static str,
     pub bitrate: String,
@@ -49,13 +50,16 @@ pub struct State {
     pub progress: f32,
     pub remaining: Option<Duration>,
     pub output: Option<PathBuf>,
+    // CC-214. One bounded verified result owned by this editor session.
+    recent: Arc<std::sync::Mutex<Option<([u8;32],Arc<[u8]>)>>>,
+    route: &'static str,
     epoch: u64,
     owner: Option<Arc<TaskContext>>,
 }
 impl Default for State {
     fn default()->Self { Self {
-        busy:false,preset:PRESETS[1],container:"MP4",codec:"H.264",width:"1920".into(),height:"1080".into(),fps:"60".into(),aspect:"16:9",
-        rate_control:"Quality",bitrate:"16000".into(),quality:"20".into(),compression:"Balanced",audio:"AAC",audio_rate:"48000",audio_bitrate:"192".into(),channels:"Stereo",audio_quality:"10".into(),target_size:"100".into(),still_duration:"5".into(),duration:None,scope:"Project sequence; selected source when no sequence is authored".into(),status:String::new(),error:String::new(),progress:0.,remaining:None,output:None,epoch:0,owner:None,
+        busy:false,match_recording:true,preset:PRESETS[1],container:"MP4",codec:"H.264",width:"1920".into(),height:"1080".into(),fps:"60".into(),aspect:"16:9",
+        rate_control:"Quality",bitrate:"16000".into(),quality:"16".into(),compression:"Balanced",audio:"AAC",audio_rate:"48000",audio_bitrate:"256".into(),channels:"Stereo",audio_quality:"10".into(),target_size:"100".into(),still_duration:"5".into(),duration:None,scope:"Project sequence; selected source when no sequence is authored".into(),status:String::new(),error:String::new(),progress:0.,remaining:None,output:None,recent:Default::default(),route:"",epoch:0,owner:None,
     } }
 }
 impl State {
@@ -91,38 +95,53 @@ impl State {
 
 impl Editor {
     pub fn export_action(&mut self,message:Msg)->Task<Message>{
-        match message {
-            Msg::Open=>{
-                if self.export.busy{return Task::none();}
-                self.export.error.clear();self.export.epoch=self.export.epoch.wrapping_add(1);
-                let epoch=self.export.epoch;let session=self.session.clone();let owner=session.project;
-                let still=self.export.still_duration.parse::<f64>().unwrap_or(5.);
-                return Task::perform(async move {tokio::task::spawn_blocking(move||{
-                    let _workspace=session.workspace.clone();
-                    if let (Some(path),Some((project,revision)))=(&session.file,session.project){
-                        let ctx=TaskContext{project:Some(project),revision:Some(revision),..Default::default()};
-                        let document=creator_storage::cc_032::save_transactional_snapshot(&ctx,ProjectCommand::Open,path).map_err(|_|"Cannot inspect this project revision.")?.project;
-                        if !document.clips.is_empty(){
-                            let duration=document.clips.iter().map(|clip|clip.sequence.end_exclusive.ticks as f64*clip.sequence.end_exclusive.rate.denominator.get()as f64/clip.sequence.end_exclusive.rate.numerator.get()as f64)
-                                .chain(document.audio.iter().map(|track|track.scope.end_exclusive.ticks as f64*track.scope.end_exclusive.rate.denominator.get()as f64/track.scope.end_exclusive.rate.numerator.get()as f64)).fold(0.,f64::max);
-                            return Ok((duration,"Current authored project sequence".into()));
-                        }
-                    }
-                    let source=session.selected.and_then(|i|session.items.get(i)).ok_or("Select a source or author a sequence before exporting.")?;
-                    Ok((if source.duration_ms==0{still}else{source.duration_ms as f64/1000.},"Selected source (the project has no authored sequence)".into()))
-                }).await.unwrap_or_else(|_|Err("The export preparation worker stopped.".into()))},move|result|Message::Export(Msg::Prepared(epoch,owner,result)));
+        // Reject stale inspector events before allocating an export job or
+        // presenting a native chooser. Record only produces a project asset.
+        if matches!(message, Msg::Start) {
+            if self.panel != crate::Panel::Export || self.recorder.commands.is_some()
+                || self.recorder.challenge.is_some() || self.perf.open || self.closing {
+                return Task::none();
             }
-            Msg::Prepared(epoch,owner,result) if epoch==self.export.epoch&&owner==self.session.project=>match result{Ok((duration,scope))=>{self.export.duration=Some(duration);self.export.scope=scope;},Err(error)=>{self.export.duration=None;self.export.error=error;}},
+            let sequence = self.session.sequence_seconds.is_some_and(|s| s.is_finite() && s > 0.);
+            let source = self.session.selected.and_then(|i| self.session.items.get(i))
+                .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()
+                    && asset.identity.is_some_and(|(_, bytes)| bytes > 0));
+            if !sequence && !source {
+                self.export.error = "Select available media or record a take before exporting.".into();
+                return Task::none();
+            }
+        }
+        match message {
+            Msg::Open => {
+                if self.export.busy { return Task::none(); }
+                self.export.error.clear();
+                // CC-51 / CC-213. A panel visit reads only committed session
+                // metadata. Start still validates the frozen project on disk.
+                if let Some(seconds) = self.session.sequence_seconds {
+                    self.export.duration = Some(seconds);
+                    self.export.scope = "Current authored project sequence".into();
+                } else if let Some(source) = self.session.selected.and_then(|i| self.session.items.get(i)) {
+                    self.export.duration = Some(if source.duration_ms == 0 {
+                        self.export.still_duration.parse().unwrap_or(5.)
+                    } else { source.duration_ms as f64 / 1000. });
+                    self.export.scope = "Selected source with timeline edits".into();
+                } else {
+                    self.export.duration = None;
+                    self.export.scope.clear();
+                    self.export.error = "Select a source or author a sequence before exporting.".into();
+                }
+            }
+            Msg::MatchRecording(enabled) if !self.export.busy=>self.export.match_recording=enabled,
             Msg::Preset(name) if !self.export.busy=>{
                 if name!=PRESETS[5]{
                     self.export.container="MP4";self.export.codec="H.264";self.export.fps="60".into();
-                    self.export.audio="AAC";self.export.audio_rate="48000";self.export.audio_bitrate="192".into();
+                    self.export.audio="AAC";self.export.audio_rate="48000";self.export.audio_bitrate=if name==PRESETS[0] || name==PRESETS[1] {"256"} else {"192"}.into();
                     self.export.channels="Stereo";self.export.audio_quality="10".into();self.export.compression="Balanced";self.export.rate_control="Quality";
                 }
                 self.export.preset=name;
                 match name{
                     "Maximum Quality (4K)"=>{self.export.width="3840".into();self.export.height="2160".into();self.export.quality="16".into();self.export.bitrate="45000".into();self.export.compression="Smallest";self.export.rate_control="Quality";self.export.aspect="16:9";},
-                    "High Quality (1080p)"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.quality="20".into();self.export.bitrate="16000".into();self.export.compression="Balanced";self.export.rate_control="Quality";self.export.aspect="16:9";},
+                    "High Quality (1080p)"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.quality="16".into();self.export.bitrate="16000".into();self.export.compression="Balanced";self.export.rate_control="Quality";self.export.aspect="16:9";},
                     "Web Optimized"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.fps="30".into();self.export.quality="23".into();self.export.bitrate="8000".into();self.export.compression="Balanced";self.export.rate_control="Bitrate";self.export.aspect="16:9";},
                     "Social Media Optimized"=>{self.export.width="1080".into();self.export.height="1920".into();self.export.fps="30".into();self.export.quality="21".into();self.export.bitrate="10000".into();self.export.aspect="9:16";},
                     "Small File Size"=>{self.export.width="1280".into();self.export.height="720".into();self.export.fps="30".into();self.export.quality="28".into();self.export.bitrate="2500".into();self.export.compression="Smallest";self.export.rate_control="Bitrate";self.export.aspect="16:9";},_=>()}
@@ -137,7 +156,7 @@ impl Editor {
             }
             Msg::Text(field,value) if !self.export.busy=>{
                 if value.len()>32{return Task::none();}self.export.preset=PRESETS[5];self.export.error.clear();
-                match field{"width"=>{self.export.width=value;self.export.aspect="Custom";},"height"=>{self.export.height=value;self.export.aspect="Custom";},"fps"=>self.export.fps=value,"bitrate"=>self.export.bitrate=value,"quality"=>self.export.quality=value,"audio_bitrate"=>self.export.audio_bitrate=value,"audio_quality"=>self.export.audio_quality=value,"target"=>self.export.target_size=value,"still"=>{self.export.still_duration=value;if self.session.selected.and_then(|i|self.session.items.get(i)).is_some_and(|asset|asset.duration_ms==0){self.export.duration=self.export.still_duration.parse().ok();}},_=>()}
+                match field{"width"=>{self.export.width=value;self.export.aspect="Custom";},"height"=>{self.export.height=value;self.export.aspect="Custom";},"fps"=>self.export.fps=value,"bitrate"=>self.export.bitrate=value,"quality"=>self.export.quality=value,"audio_bitrate"=>self.export.audio_bitrate=value,"audio_quality"=>self.export.audio_quality=value,"target"=>self.export.target_size=value,"still"=>{self.export.still_duration=value;if self.session.sequence_seconds.is_none()&&self.session.selected.and_then(|i|self.session.items.get(i)).is_some_and(|asset|asset.duration_ms==0){self.export.duration=self.export.still_duration.parse().ok();}},_=>()}
             }
             Msg::Start if !self.export.busy=>{
                 if self.busy||self.project_processing(){self.export.error="Finish the active project operation before exporting.".into();return Task::none();}
@@ -154,12 +173,19 @@ impl Editor {
                 let filename=format!("{name}.{}",profile.container);
                 // CC-51 / CC-213. The native save chooser belongs to the
                 // editor, including when its window occupies the full screen.
-                let mut request=Some((session,profile,options,owner,budget,filename));
+                let mode=self.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default();
+                let high_quality=self.export.preset==PRESETS[1];
+                self.export.route="";
+                let match_recording=high_quality && self.export.match_recording
+                    && session.sequence_seconds.is_none() && session.selected.and_then(|i|session.items.get(i))
+                        .is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
+                let recent=self.export.recent.clone();
+                let mut request=Some((session,profile,options,owner,budget,filename,recent));
                 return iced::window::get_latest().then(|id|match id{
                     Some(id)=>iced::window::run_with_handles(id,|handles|rfd::AsyncFileDialog::new().set_parent(&handles)).map(Ok),
                     None=>Task::done(Err("The application window is unavailable. Retry export.".to_owned())),
                 }).then(move|dialog|{
-                    let Some((session,profile,options,owner,budget,filename))=request.take() else{return Task::none();};
+                    let Some((session,profile,options,owner,budget,filename,recent))=request.take() else{return Task::none();};
                     let dialog=match dialog{Ok(dialog)=>dialog,Err(error)=>return Task::done(Message::Export(Msg::Finished(epoch,original_owner,Err(error))))};
                     Task::stream(iced::stream::channel(8,move|mut output|async move{
                     use iced::futures::SinkExt;
@@ -170,8 +196,8 @@ impl Editor {
                         tokio::task::spawn_blocking(move||{
                             let available=budget.unwrap_or_else(||creator_resources::Hardware::detect().budget(&creator_resources::Settings::default()));
                             let budget=ResourceBudget{ram_bytes:available.memory_bytes,gpu_bytes:0,scratch_bytes:0,threads:available.threads};
-                            run_export(&owner,session,profile,options,budget,selected.path().to_owned(),still,&|done,total,elapsed|{
-                                if let Ok(mut sender)=progress.try_lock(){let _=sender.try_send(Message::Export(Msg::Progress(epoch,done,total,elapsed)));}
+                            run_export(&owner,session,profile,options,budget,selected.path().to_owned(),still,mode,high_quality,match_recording,recent,&|done,total,elapsed,route|{
+                                if let Ok(mut sender)=progress.try_lock(){let _=sender.try_send(Message::Export(Msg::Progress(epoch,done,total,elapsed,route)));}
                             }).map(Some)
                         }).await.unwrap_or_else(|_|Err("The export worker stopped. The previous destination was kept.".into()))
                     }else{Ok(None)};
@@ -180,14 +206,15 @@ impl Editor {
                 });
             }
             Msg::Cancel=>{if let Some(owner)=&self.export.owner{owner.cancelled.store(true,Ordering::Release);self.export.status="Cancelling export…".into();}}
-            Msg::Progress(epoch,done,total,elapsed) if epoch==self.export.epoch&&self.export.busy=>{
+            Msg::Progress(epoch,done,total,elapsed,route) if epoch==self.export.epoch&&self.export.busy=>{
                 self.export.progress=done as f32/total.max(1)as f32;
-                self.export.status=if done>=total{"Video rendered; finishing audio and independent validation…".into()}else{format!("Rendering frame {done} of {total} · CPU")};
+                self.export.route=route;
+                self.export.status=if done>=total{format!("{route} · Verifying video and audio…")}else{format!("{route} · Frame {done} of {total}")};
                 self.export.remaining=(done>=8&&done<total).then(||Duration::try_from_secs_f64(elapsed.as_secs_f64()/done as f64*(total-done)as f64).ok()).flatten();
             }
             Msg::Finished(epoch,owner,result) if epoch==self.export.epoch=>{
                 self.export.busy=false;self.export.owner=None;self.export.remaining=None;
-                match result{Ok(Some(path))=>{self.export.progress=1.;self.export.status=if owner==self.session.project{"Export complete. The output passed independent decoding checks."}else{"Export complete for the previously selected project revision. The output passed independent decoding checks."}.into();self.export.output=Some(path);},Ok(None)=>self.export.status="Export cancelled.".into(),Err(error)=>{self.export.status="Export not completed.".into();self.export.error=error;}}
+                match result{Ok(Some(path))=>{self.export.progress=1.;self.export.status=if owner==self.session.project{format!("Export complete · {} · Verified",self.export.route)}else{"Export complete for the previously selected project revision. The output passed independent decoding checks.".into()};self.export.output=Some(path);},Ok(None)=>self.export.status="Export cancelled.".into(),Err(error)=>{self.export.status="Export not completed.".into();self.export.error=error;}}
             }
             Msg::OpenOutput(folder)=>{
                 if let Some(path)=self.export.output.clone(){return Task::perform(async move{tokio::task::spawn_blocking(move||{
@@ -207,7 +234,7 @@ impl Editor {
 
 /// CC-213 / CC-214 / CC-216 / CC-221. Hold the complete session workspace
 /// through encoding, validate authorized bytes, and publish only a verified output.
-fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut options:EncodingOptions,budget:ResourceBudget,mut destination:PathBuf,still_seconds:f64,progress:&(dyn Fn(u64,u64,Duration)+Sync))->Result<PathBuf,String>{
+fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,budget:ResourceBudget,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:Arc<std::sync::Mutex<Option<([u8;32],Arc<[u8]>)>>>,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync))->Result<PathBuf,String>{
     use sha2::{Digest as _,Sha256};use std::{fs::File,io::{Read,Seek},sync::Mutex};
     let check=||if ctx.cancelled.load(Ordering::Acquire){Err("Export cancelled.".to_owned())}else{Ok(())};
     check()?;
@@ -216,7 +243,7 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
     let parent=destination.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).canonicalize().map_err(|_|"Cannot access the export folder.")?;
     destination=parent.join(destination.file_name().ok_or("Choose an output filename.")?);
     let target_identity=destination.canonicalize().unwrap_or_else(|_|destination.clone());
-    for path in session.document.iter().chain(session.file.iter()).chain(session.items.iter().map(|asset|&asset.path)) {
+    for path in session.document.iter().chain(session.file.iter()).chain(session.items.iter().map(|asset|&asset.path)).chain(session.approved.keys()) {
         if path.canonicalize().unwrap_or_else(|_|path.to_owned())==target_identity {
             return Err("Choose an output filename different from the project document, working store and imported originals.".into());
         }
@@ -230,6 +257,13 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
     }else{ProjectSnapshot{project_id:ctx.project.unwrap().to_string(),revision:Revision(0),settings:ProjectSettings{intent:Default::default(),timeline_rate:profile.video.as_ref().unwrap().fps,audio_rate:NonZeroU32::new(48_000).unwrap(),layouts:vec![]},media:vec![],clips:vec![],attachments:vec![],maps:vec![],graphics:vec![],audio:vec![],dependencies:vec![],dependency_versions:vec![]}};
     let selected=session.selected.and_then(|i|session.items.get(i));
     if snapshot.clips.is_empty(){
+        // A source fallback cannot replace authored audio or graphics.
+        if !snapshot.audio.is_empty() || !snapshot.graphics.is_empty()
+            || !snapshot.maps.is_empty() || !snapshot.attachments.is_empty()
+            || snapshot.settings.layouts.iter().any(|layout| !layout.layers.is_empty())
+        {
+            return Err("The timeline has edits but no video clip. Add a video clip before exporting.".into());
+        }
         let asset=selected.ok_or("Select a source or author a sequence before exporting.")?;
         if !asset.inspected{return Err("Import or locate the selected source before exporting.".into());}
         let (sha256,bytes)=asset.identity.ok_or("The selected source has no verified content identity.")?;
@@ -237,6 +271,8 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
         if !snapshot.media.iter().any(|media|media.id.0==id){snapshot.media.push(MediaSource{display_name:Some(asset.name()).filter(|name|!name.is_empty()),id:SourceId(id),original:FileRecord{path:asset.path.clone(),sha256,bytes},streams:vec![],metadata:None,sampled_sha256:asset.sampled_sha256});}
     }
     let fallback=snapshot.clips.is_empty();
+    let simple=fallback && snapshot.settings.layouts.is_empty() && snapshot.dependencies.is_empty()
+        && snapshot.dependency_versions.is_empty() && snapshot.settings.intent==ProjectIntent { trade_show:snapshot.settings.intent.trade_show.clone(), ..Default::default() };
     let selected_id=selected.map(|asset|asset.source_id.or(asset.identity.map(|id|id.0))).flatten();
     let mut required=std::collections::BTreeSet::new();
     if fallback{required.insert(selected_id.ok_or("The selected source identity is unavailable.")?);}else{
@@ -267,16 +303,37 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
     if fallback{
         let id=selected_id.unwrap();let info=infos.get(&id).ok_or("The selected source cannot be inspected.")?;
         let video=info.streams.iter().find(|stream|stream.kind=="video").ok_or("Select a video or still image for video export.")?;
+        // CC-213/214. Resolve this option only from the verified original.
+        // Explicit rates and authored sequences always keep the chosen grid.
+        if match_recording && video.frame_rate_den>0 && [30u32,60].iter().any(|f|f.checked_mul(video.frame_rate_den)==Some(video.frame_rate_num)){
+            profile.video.as_mut().unwrap().fps=Rate{numerator:NonZeroU32::new(video.frame_rate_num/video.frame_rate_den).unwrap(),denominator:NonZeroU32::MIN};
+        }
         let millis=if info.duration_ms==0{(still_seconds*1000.).round()as u64}else{info.duration_ms};
         // CC-26 / CC-30 / CC-214. An occurrence's original span must use
         // the actual stream clock. A millisecond UI duration is not that clock.
         // A static image has no native presentation interval. Its export-only
         // hold clock uses milliseconds so fractional durations remain exact.
         let rate=if creator_probe::is_still(&info.format){Rate{numerator:NonZeroU32::new(1000).unwrap(),denominator:NonZeroU32::new(1).unwrap()}}else{Rate{numerator:NonZeroU32::new(video.time_base_den).ok_or("Invalid source clock.")?,denominator:NonZeroU32::new(video.time_base_num).ok_or("Invalid source clock.")?}};
-        let ticks=(u128::from(millis)*u128::from(rate.numerator.get())).div_ceil(1000*u128::from(rate.denominator.get()));
+        // The rounded container duration can extend past the last picture,
+        // especially when exporting 30 fps captures at 60 fps.
+        let ticks=video.duration_ts.filter(|_|!creator_probe::is_still(&info.format)).map(u128::from)
+            .unwrap_or_else(||(u128::from(millis)*u128::from(rate.numerator.get())).div_ceil(1000*u128::from(rate.denominator.get())));
         let span=TimeSpan{start:Timestamp{ticks:0,rate},end_exclusive:Timestamp{ticks:i64::try_from(ticks).map_err(|_|"The source is too long.")?,rate}};
         snapshot.clips=vec![Occurrence{id:ClipId(1),source:SourceId(id),stream:video.index,original:span,sequence:span}];
-        snapshot.audio=info.streams.iter().filter(|stream|stream.kind=="audio").map(|stream|AudioTrack{source:SourceId(id),stream:stream.index,scope:span,role:AudioRole::System,muted:false,gain:GainEnvelope{points:vec![]}}).collect();
+        // AAC packets can finish slightly before the last picture. Mix only the
+        // declared interval and let delivery fill the remaining samples with silence.
+        snapshot.audio=info.streams.iter().filter(|stream|stream.kind=="audio").map(|stream|{
+            let mut scope=span;
+            if let Some(length)=stream.duration_ts.and_then(|n|i64::try_from(n).ok())
+                && i128::from(length)*i128::from(stream.time_base_num)*i128::from(rate.numerator.get())
+                    < i128::from(span.end_exclusive.ticks)*i128::from(rate.denominator.get())*i128::from(stream.time_base_den)
+            {
+                let audio_clock=Rate{numerator:NonZeroU32::new(stream.time_base_den).unwrap(),denominator:NonZeroU32::new(stream.time_base_num).unwrap()};
+                scope=TimeSpan{start:Timestamp{ticks:0,rate:audio_clock},end_exclusive:Timestamp{ticks:length,rate:audio_clock}};
+            }
+            AudioTrack{source:SourceId(id),stream:stream.index,scope,
+                role:if snapshot.settings.intent.trade_show.get(&id)==Some(&stream.index) {AudioRole::Voice} else {AudioRole::System},muted:false,gain:GainEnvelope{points:vec![]}}
+        }).collect();
         snapshot.maps.clear();
     }
     let video=profile.video.as_ref().unwrap();
@@ -301,7 +358,37 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
     let mut identity=Sha256::new();identity.update(&canonical);identity.update(serde_json::to_vec(&profile).map_err(|_|"Cannot freeze the output profile.")?);identity.update(format!("{options:?}").as_bytes());options.project_digest=identity.finalize().into();
     drop(db);
     let staged=temp.path().join(format!("output.{}",profile.container));
-    let encoded=creator_delivery::cc_214::encode_cpu_mp4(ctx,&scene.content,&profile,&staged,&pins,&grants,&options,budget,progress)?;
+    // Pin the complete project, input digests, interpretation and Performance
+    // policy. Cached bytes never skip original checks or final verification.
+    let key:[u8;32]=Sha256::new().chain_update(options.project_digest)
+        .chain_update(format!("{mode:?}/{high_quality}")).finalize().into();
+    let limit=(budget.ram_bytes/32).min(32<<20);
+    let hit=recent.lock().ok().and_then(|mut slot|{
+        if slot.as_ref().is_some_and(|(k,b)|*k!=key||b.len() as u64>limit){*slot=None;}
+        slot.as_ref().map(|(_,b)|b.clone())
+    });
+    let mut encoded=None;
+    if let Some(data)=hit {
+        use std::io::Write;
+        let mut file=File::create_new(&staged).map_err(|_|"Cannot stage a cached export.")?;
+        let mut hash=Sha256::new();
+        for chunk in data.chunks(256*1024){
+            check()?;hash.update(chunk);file.write_all(chunk).map_err(|_|"Cannot write the cached export.")?;
+        }
+        encoded=Some(FileRecord{path:staged.clone(),bytes:data.len() as u64,sha256:hash.finalize().into()});
+        progress(1,1,Duration::ZERO,"Verified cache");
+    } else if simple && let Some(id)=selected_id && let Some(file)=grants.get(&id)
+        && infos.get(&id).is_some_and(|i|i.streams.first().is_some_and(|s|s.codec=="h264" && !s.alpha)) {
+        encoded=creator_delivery::cc_214::encode_accelerated_mp4(ctx,&scene.content,&profile,&staged,&pins,file,&options,budget,mode,high_quality,progress)?;
+    }
+    let encoded=match encoded {
+        Some(record)=>record,
+        None=>{
+            check()?;
+            creator_delivery::cc_214::encode_cpu_mp4(ctx,&scene.content,&profile,&staged,&pins,&grants,&options,budget,
+                &|done,total,time|progress(done,total,time,"CPU · compositor"))?
+        }
+    };
     // A still cache or completed decoder may outlive an edited original.
     // Recheck every original before committing the destination.
     for media in snapshot.media.iter().filter(|media|required.contains(&media.id.0)) {
@@ -312,7 +399,14 @@ fn run_export(ctx:&TaskContext,session:Session,profile:DeliveryProfile,mut optio
         if bytes!=media.original.bytes||<[u8;32]>::from(digest.finalize())!=media.original.sha256{return Err("An original changed during export. The previous destination was kept.".into());}
     }
     let duration=Duration::try_from_secs_f64(seconds).map_err(|_|"The project duration exceeds the delivery clock.")?;
-    let result=creator_delivery::cc_221::publish_verified_output(ctx,&encoded,&profile,&destination,duration,options.channels,previous)?;
+    let result=creator_delivery::cc_221::publish_verified_output(ctx,&encoded,&profile,&destination,duration,options.channels,previous,budget.threads)?;
+    if result.file.bytes<=limit && let Ok(file)=File::open(&result.file.path) {
+        let mut data=Vec::new();
+        if file.take(limit+1).read_to_end(&mut data).ok()==Some(result.file.bytes as usize)
+            && <[u8;32]>::from(Sha256::digest(&data))==result.file.sha256 && let Ok(mut slot)=recent.lock(){
+            *slot=Some((key,data.into()));
+        }
+    }
     Ok(result.file.path)
 }
 

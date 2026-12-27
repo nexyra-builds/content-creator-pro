@@ -2216,12 +2216,14 @@ pub fn request_render_buffers<'a>(
             .threads
             .min(thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get));
         let concurrent_picture = video.is_some() && request.stage == Stage::Compose;
-        let paired_lanes = audio_grants.is_empty() && enabled > 1 && slots >= 2 + usize::from(concurrent_picture);
+        // A filtered lane must never be satisfied by an unprocessed paired pipe.
+        let cleanup = mixing && !plan.mix.trade_show.is_empty();
+        let paired_lanes = !cleanup && audio_grants.is_empty() && enabled > 1 && slots >= 2 + usize::from(concurrent_picture);
         let read_audio = |file: &mut std::fs::File,
                           mut samples: Vec<f32>,
                           decoded: bool|
          -> Result<Option<AudioResult>, Fault> {
-            let block = if let Some((id, role_id, start, end, first_sample, count)) = audio {
+            let block = if let Some((_, role_id, start, end, first_sample, count)) = audio {
                 if samples.is_empty() {
                     samples
                         .try_reserve_exact(count)
@@ -2232,8 +2234,9 @@ pub fn request_render_buffers<'a>(
                 // channel order. Read each additional native stream through
                 // the same authorized descriptor, with one reusable block.
                 let load_pcm = |file: &mut std::fs::File,
-                                stream_id: u32,
-                                pts: Timestamp,
+                                lane: &AudioTrack,
+                                mapped_edge: Option<Timestamp>,
+                                mut pts: Timestamp,
                                 low: i64,
                                 high: i64,
                                 data: &mut [f32],
@@ -2241,8 +2244,31 @@ pub fn request_render_buffers<'a>(
                                 peer: Option<(u32, i64, i64, &mut [f32])>|
                  -> Result<(), Fault> {
                     if !ready {
-                        let filter =
-                            format!("aresample={rate},atrim=start_pts={low}:end_pts={high}");
+                        let stream_id = lane.stream;
+                        let filter = if cleanup && matches!(lane.role, AudioRole::Voice)
+                            && plan.mix.trade_show.get(&lane.source.0) == Some(&stream_id)
+                        {
+                            // Warm the gate across adjacent blocks. Stay within both
+                            // the lane and the mapped occurrence, including any
+                            // earlier samples already requested for ducking.
+                            let mut edge = ticks(lane.scope.start, hz(rate), Rounding::Ceiling)?;
+                            if let Some(mapped) = mapped_edge {
+                                edge = edge.max(ticks(mapped, hz(rate), Rounding::Ceiling)?);
+                            }
+                            let prior = high.saturating_sub(low).saturating_sub((count / 2) as i64);
+                            let position = first_sample.saturating_sub(prior.max(0));
+                            let history = position.saturating_sub(edge).min(low)
+                                .clamp(0, i64::from(rate.get()) / 4);
+                            let begin = low.checked_sub(history).ok_or(Fault::InvalidInput)?;
+                            let count = high.checked_sub(begin).ok_or(Fault::InvalidInput)?;
+                            pts = Timestamp { ticks: begin, rate: hz(rate) };
+                            format!(
+                                "aresample={rate},atrim=start_pts={begin}:end_pts={high},asetpts=PTS-STARTPTS,aresample=48000,{},aresample={rate},atrim=start_sample={history}:end_sample={count}",
+                                crate::cc_041::TRADE_SHOW_FILTER
+                            )
+                        } else {
+                            format!("aresample={rate},atrim=start_pts={low}:end_pts={high}")
+                        };
                         let rate_arg = rate.to_string();
                         decode(
                             file,
@@ -2392,7 +2418,8 @@ pub fn request_render_buffers<'a>(
                     let begin = start.checked_sub(lead as i64).ok_or(Fault::InvalidInput)?;
                     load_pcm(
                         file,
-                        id,
+                        primary,
+                        picture_start,
                         Timestamp {
                             ticks: begin,
                             rate: hz(rate),
@@ -2452,7 +2479,8 @@ pub fn request_render_buffers<'a>(
                 } else {
                     load_pcm(
                         file,
-                        id,
+                        primary,
+                        picture_start,
                         first,
                         start,
                         end,
@@ -2481,6 +2509,7 @@ pub fn request_render_buffers<'a>(
                     let mut other = second.as_mut_slice();
                     while let Some(lane) = lanes.next() {
                         checkpoint()?;
+                        let mut mapped_edge = picture_start;
                         let (low, high, pts) = if lane.source == source.id && (mapped_picture
                             || lane.scope.start == primary.scope.start)
                         {
@@ -2490,6 +2519,7 @@ pub fn request_render_buffers<'a>(
                             // have its own trimmed occurrence and source map.
                             // Resolve that lane independently; the primary
                             // original's source offset cannot authorize its PCM.
+                            mapped_edge = None;
                             let mut mapping=None;
                             for clip in plan.clips.iter().filter(|clip|clip.source==lane.source) {
                                 if !inside(clip.sequence)? {continue;}
@@ -2517,6 +2547,7 @@ pub fn request_render_buffers<'a>(
                                     ||source_end>ticks(clip.original.end_exclusive,base,Rounding::ExactOnly)? {
                                     return Err(Fault::InvalidInput);
                                 }
+                                mapped_edge = Some(span.start);
                                 mapping=Some((base,source_start.checked_sub(sequence_start).ok_or(Fault::InvalidInput)?));
                             }
                             let (base,offset)=if let Some(mapping)=mapping {mapping}else{
@@ -2551,14 +2582,14 @@ pub fn request_render_buffers<'a>(
                             None
                         };
                         if lane.source == source.id {
-                            load_pcm(file, lane.stream, pts, low, high, block, ready,
+                            load_pcm(file, lane, mapped_edge, pts, low, high, block, ready,
                                 next.map(|stream| (stream, low, high, &mut *other)))?;
                         } else {
                             let (media, input) = audio_grants.iter().find(|(media, _)| media.id == lane.source)
                                 .ok_or(Fault::MissingGrant)?;
                             let mut input_file = input.try_lock().map_err(lock_error)?;
                             let (_, digest, _) = verify(&mut input_file, input, &media.original, &INSET)?;
-                            load_pcm(&mut input_file, lane.stream, pts, low, high, block, false, None)?;
+                            load_pcm(&mut input_file, lane, mapped_edge, pts, low, high, block, false, None)?;
                             if identity(&input_file.metadata().map_err(|_| Fault::MissingGrant)?, &media.original)? != digest {
                                 return Err(Fault::MissingGrant);
                             }
@@ -2734,7 +2765,7 @@ pub fn request_render_buffers<'a>(
                 "settb={}/{},{selection},{transform}{resize}format=rgba",
                 base.denominator, base.numerator
             );
-            let mut paired = proxy.is_none()
+            let mut paired = !cleanup && proxy.is_none()
                 && routes == 1
                 && audio.is_some()
                 && preview

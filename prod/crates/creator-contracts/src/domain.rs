@@ -319,6 +319,8 @@ pub struct AutomationDecision {
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    /// CC-118. Original source and audio stream, absent when bypassed.
+    pub trade_show: std::collections::BTreeMap<[u8; 32], u32>,
     pub delivery: Option<DeliveryProfile>,
     pub working_color: Option<String>,
     pub preferred: Vec<(Stage, Backend)>,
@@ -360,6 +362,8 @@ pub struct ProjectSnapshot {
 /// CC-36.02. Regenerated caches and credentials have no dependency kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependencyKind {
+    /// CC-36 / CC-78. Original streams and timing for a recorded take.
+    Recording,
     Subtitle,
     SourceGraphic,
     Font,
@@ -631,6 +635,8 @@ pub struct AudioTrack {
 }
 /// CC-41 · Sample-domain bus plan.
 pub struct MixPlan {
+    /// CC-39/41/118. Source processing frozen with the timeline revision.
+    pub trade_show: std::collections::BTreeMap<[u8; 32], u32>,
     pub sample_rate: NonZeroU32,
     pub tracks: Vec<AudioTrack>,
     pub delay_samples: u64,

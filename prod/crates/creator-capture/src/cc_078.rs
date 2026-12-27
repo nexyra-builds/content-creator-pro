@@ -24,12 +24,92 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
+/// CC-78.01–03. A live take has no sealed manifest yet. Use the worker's
+/// current packed pictures, never reopen a device. The clean frame goes to
+/// its own encoder before this copy is composited. Recycle the output.
 pub fn compose_live_camera_preview(
     ctx: &TaskContext,
-    take: &TakeManifest,
-    camera: &Inset,
-    at: Timestamp,
+    screen: &VideoFrame,
+    camera: &VideoFrame,
+    corner: creator_ipc::capture::Corner,
+    mut pixels: Vec<u8>,
 ) -> Result<VideoFrame, Failure> {
-    ctx.pending("CC-78")
+    use creator_ipc::capture::Corner::*;
+    use std::sync::atomic::Ordering;
+    for image in [screen, camera] {
+        let [w, h] = image.size;
+        if w == 0
+            || h == 0
+            || w > 16384
+            || h > 16384
+            || image.stride != w as usize * 4
+            || image.pixels.len() != image.stride * h as usize
+            || !matches!(image.format.as_str(), "bgra8" | "rgba8")
+        {
+            return Err(Failure::Invalid("CC-78"));
+        }
+    }
+    let [w, h] = screen.size.map(|v| v as usize);
+    let [cw, ch] = camera.size.map(|v| v as usize);
+    let scale = (w as f64 / (4. * cw as f64)).min(h as f64 / (3. * ch as f64));
+    let width = (cw as f64 * scale).round().max(1.) as usize;
+    let height = (ch as f64 * scale).round().max(1.) as usize;
+    let margin = w.min(h) / 36;
+    let x = if matches!(corner, TopLeft | BottomLeft) {
+        margin
+    } else {
+        w - width - margin
+    };
+    let y = if matches!(corner, TopLeft | TopRight) {
+        margin
+    } else {
+        h - height - margin
+    };
+    pixels.clear();
+    pixels.extend_from_slice(&screen.pixels);
+    let swap = screen.format != camera.format;
+    // Align pixel centers in both axes. Use the same uniform fit above for
+    // every camera shape and blend adjacent pixels instead of snapping fine
+    // hair, text and logo edges to the nearest input pixel.
+    let sample = |index: usize, source: usize, target: usize| {
+        let pos = (((2 * index + 1) * source * 128) / target)
+            .saturating_sub(128)
+            .min((source - 1) * 256);
+        let left = pos / 256;
+        (left, (left + 1).min(source - 1), (pos % 256) as u32)
+    };
+    for row in 0..height {
+        if ctx.cancelled.load(Ordering::Relaxed) {
+            return Err(Failure::Cancelled("CC-78"));
+        }
+        let (top, bottom, wy) = sample(row, ch, height);
+        let upper = &camera.pixels[top * camera.stride..][..camera.stride];
+        let lower = &camera.pixels[bottom * camera.stride..][..camera.stride];
+        let offset = (y + row) * screen.stride + x * 4;
+        for (col, target) in pixels[offset..offset + width * 4]
+            .chunks_exact_mut(4)
+            .enumerate()
+        {
+            let (left, right, wx) = sample(col, cw, width);
+            for (channel, out) in target[..3].iter_mut().enumerate() {
+                let a = left * 4 + channel;
+                let b = right * 4 + channel;
+                let top = u32::from(upper[a]) * (256 - wx) + u32::from(upper[b]) * wx;
+                let bottom = u32::from(lower[a]) * (256 - wx) + u32::from(lower[b]) * wx;
+                *out = ((top * (256 - wy) + bottom * wy + 32_768) >> 16) as u8;
+            }
+            if swap {
+                target.swap(0, 2);
+            }
+            target[3] = 255;
+        }
+    }
+    Ok(VideoFrame {
+        pixels,
+        size: screen.size,
+        stride: screen.stride,
+        pts: screen.pts,
+        format: screen.format.clone(),
+        color_space: screen.color_space.clone(),
+    })
 }

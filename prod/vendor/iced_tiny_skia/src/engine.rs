@@ -55,12 +55,16 @@ impl Engine {
 
         let physical_bounds = quad.bounds * transformation;
 
-        if !clip_bounds.intersects(&physical_bounds) {
+        let shadow_extent = if quad.shadow.color.a > 0.0 {
+            (quad.shadow.blur_radius + quad.shadow.offset.x.abs().max(quad.shadow.offset.y.abs()))
+                * transformation.scale_factor()
+        } else { 0. };
+        if !clip_bounds.intersects(&physical_bounds.expand(shadow_extent)) {
             return;
         }
 
         let scale = transformation.scale_factor();
-        let clip_mask = (!physical_bounds.is_within(&clip_bounds))
+        let clip_mask = (!physical_bounds.expand(shadow_extent).is_within(&clip_bounds))
             .then_some(clip_mask as &_);
 
         let transform = into_transform(transformation);
@@ -93,7 +97,7 @@ impl Engine {
             && clip_bounds.y + clip_bounds.height
                 <= physical_bounds.y + physical_bounds.height - edge
             && quad.shadow.color.a == 0.0;
-        let Some(path) = (if interior {
+        let Some(mut path) = (if interior {
             let offset = transformation.translation();
             rounded_rectangle(
                 Rectangle {
@@ -107,6 +111,84 @@ impl Engine {
         } else {
             rounded_rectangle(quad.bounds, fill_border_radius)
         }) else { return; };
+
+        // CC-49 / CC-58. A masked fill still shades the full panel. Copy
+        // opaque scanlines in the rectangular interior, leaving the border,
+        // rounded corners and antialiasing to the original path renderer.
+        // Anchor the color ramp to the panel, independent of damage bounds.
+        if physical_bounds.area() >= 16384.0 && quad.shadow.color.a == 0.0 {
+            let radius = fill_border_radius.into_iter().fold(0.0, f32::max) * scale;
+            let left = physical_bounds.x.ceil().max(0.) as usize;
+            let top = (physical_bounds.y + radius).ceil().max(0.) as usize;
+            let right = (physical_bounds.x + physical_bounds.width).floor() as usize;
+            let bottom = (physical_bounds.y + physical_bounds.height - radius).floor() as usize;
+            let stride = pixels.width() as usize;
+            let x0 = left.max(clip_bounds.x.floor() as usize);
+            let x1 = right.min((clip_bounds.x + clip_bounds.width).ceil() as usize).min(stride);
+            let y0 = top.max(clip_bounds.y.floor() as usize);
+            let y1 = bottom.min((clip_bounds.y + clip_bounds.height).ceil() as usize)
+                .min(pixels.height() as usize);
+            let mut ramp = Vec::new();
+            let mut slope = 0.0;
+            let solid = match background {
+                Background::Color(color) if color.a == 1.0 => {
+                    Some(into_color(*color).to_color_u8().premultiply())
+                }
+                Background::Gradient(Gradient::Linear(linear)) if x1 > x0 && y1 > y0 => {
+                    if let [Some(a), Some(b), None, None, None, None, None, None] = linear.stops {
+                        let (start, end) = linear.angle.to_distance(&physical_bounds);
+                        let d = end - start;
+                        if a.offset == 0. && b.offset == 1. && a.color.a == 1. && b.color.a == 1.
+                            && d.x.abs() >= 256. && d.y.abs() <= d.x.abs()
+                            && physical_bounds.width + physical_bounds.height < 65536.
+                        {
+                            slope = d.y / d.x;
+                            let step = d.x / (d.x * d.x + d.y * d.y);
+                            let offset = left as f32 - start.x + (top as f32 + 0.5 - start.y) * slope;
+                            let pad = bottom - top;
+                            for i in 0..right - left + 2 * pad + 1 {
+                                let t = ((i as f32 - pad as f32 + offset + 0.5) * step).clamp(0., 1.);
+                                let channel = |u: f32, v: f32| ((u + t * (v - u)) * 255. + 0.5) as u8;
+                                ramp.push(tiny_skia::ColorU8::from_rgba(
+                                    channel(a.color.b, b.color.b), channel(a.color.g, b.color.g),
+                                    channel(a.color.r, b.color.r), 255,
+                                ).premultiply());
+                            }
+                        }
+                    }
+                    None
+                }
+                _ => None,
+            };
+            if x0 + 2 < x1 && y0 + 2 < y1 && (solid.is_some() || !ramp.is_empty()) {
+                let inside = |x: usize, y: usize| clip_mask.is_none_or(|m: &tiny_skia::Mask| m.data()[y * stride + x] == 255);
+                let x0 = x0 + usize::from(!inside(x0, y0 + 1));
+                let x1 = x1 - usize::from(!inside(x1 - 1, y0 + 1));
+                let y0 = y0 + usize::from(!inside(x0, y0));
+                let y1 = y1 - usize::from(!inside(x0, y1 - 1));
+                for y in y0..y1 {
+                    let row = &mut pixels.pixels_mut()[y * stride + x0..y * stride + x1];
+                    if let Some(color) = solid {
+                        row.fill(color);
+                    } else {
+                        let shift = ((y - top) as f32 * slope).round() as isize;
+                        let off = (x0 - left + bottom - top).saturating_add_signed(shift);
+                        row.copy_from_slice(&ramp[off..off + x1 - x0]);
+                    }
+                }
+                if interior { return; }
+                let t = transformation.translation();
+                if let Some(hole) = tiny_skia::Rect::from_xywh(
+                    (left as f32 - t.x) / scale, (top as f32 - t.y) / scale,
+                    (right - left) as f32 / scale, (bottom - top) as f32 / scale,
+                ) {
+                    let mut edges = tiny_skia::PathBuilder::new();
+                    edges.push_path(&path);
+                    edges.push_rect(hole);
+                    if let Some(outline) = edges.finish() { path = outline; }
+                }
+            }
+        }
 
         let shadow = quad.shadow;
 
@@ -183,7 +265,7 @@ impl Engine {
                     pixmap.as_ref(),
                     &tiny_skia::PixmapPaint::default(),
                     tiny_skia::Transform::default(),
-                    None,
+                    clip_mask,
                 );
             }
         }
@@ -853,54 +935,36 @@ pub fn adjust_clip_mask(
 ) {
     let width = clip_mask.width() as usize;
     let height = clip_mask.height() as usize;
-    let span = |rect: Rectangle| {
-        let x = (rect.x.floor() as usize).min(width);
-        let y = (rect.y.floor() as usize).min(height);
-        let right = ((rect.x + rect.width).ceil() as usize).min(width);
-        let bottom = ((rect.y + rect.height).ceil() as usize).min(height);
-        (x, y, right, bottom)
-    };
-    if let Some(previous) = previous {
-        // CC-49 / CC-59. Only the previous clip can have nonzero pixels.
-        // Clear those rows instead of clearing a window-sized mask per child.
-        let (x, y, right, bottom) = span(previous);
-        let pixels = clip_mask.data_mut();
-        for row in y..bottom {
-            pixels[row * width + x..row * width + right].fill(0);
-        }
-    } else {
-        clip_mask.clear();
-    }
-    if [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height]
-        .iter().all(|value| value.fract() == 0.0)
-    {
-        let (x, y, right, bottom) = span(bounds);
-        let pixels = clip_mask.data_mut();
-        for row in y..bottom {
-            pixels[row * width + x..row * width + right].fill(255);
-        }
-        return;
-    }
-
-    let path = {
-        let mut builder = tiny_skia::PathBuilder::new();
-        builder.push_rect(
-            tiny_skia::Rect::from_xywh(
-                bounds.x,
-                bounds.y,
-                bounds.width,
-                bounds.height,
-            )
-            .unwrap(),
-        );
-
-        builder.finish().unwrap()
-    };
-
-    clip_mask.fill_path(
-        &path,
-        tiny_skia::FillRule::EvenOdd,
-        false,
-        tiny_skia::Transform::default(),
+    // These clips are axis-aligned, binary masks. Match the non-AA
+    // scan converter's pixel-center rounding even at fractional DPI.
+    let span = |r: Rectangle| (
+        (r.x.round() as usize).min(width),
+        (r.y.round() as usize).min(height),
+        ((r.x + r.width).round() as usize).min(width),
+        ((r.y + r.height).round() as usize).min(height),
     );
+    let (x, y, right, bottom) = span(bounds);
+    let old = previous.map(span);
+    if old == Some((x, y, right, bottom)) { return; }
+    let pixels = clip_mask.data_mut();
+    // Keep the overlap. A scroller often moves just one boundary.
+    let (ox, oy, or, ob) = old.unwrap_or((0, 0, width, height));
+    for row in oy..ob {
+        let base = row * width;
+        if row < y || row >= bottom {
+            pixels[base + ox..base + or].fill(0);
+        } else {
+            pixels[base + ox..base + x.clamp(ox, or)].fill(0);
+            pixels[base + right.clamp(ox, or)..base + or].fill(0);
+        }
+    }
+    for row in y..bottom {
+        let base = row * width;
+        if old.is_none() || row < oy || row >= ob {
+            pixels[base + x..base + right].fill(255);
+        } else {
+            pixels[base + x..base + ox.clamp(x, right)].fill(255);
+            pixels[base + or.clamp(x, right)..base + right].fill(255);
+        }
+    }
 }

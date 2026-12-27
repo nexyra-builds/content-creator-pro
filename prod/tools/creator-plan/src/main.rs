@@ -127,7 +127,7 @@ fn rows(
 fn load(root: &Path) -> Result<Vec<Task>> {
     let mut tickets: BTreeMap<String, Value> =
         serde_json::from_slice(&fs::read(root.join("planning/trace/tickets.json"))?)?;
-    let mut entries = rows(root, "planning/entrypoints.tsv", 3..=3)?;
+    let mut entries = rows(root, "planning/entrypoints.tsv", 3..=5)?;
     let mut updates = rows(root, "planning/progress.tsv", 4..=5)?;
     if tickets.len() != LAST || (1..=LAST).any(|n| !tickets.contains_key(&format!("CC-{n:02}"))) {
         return Err(format!("Expected the original {LAST} ticket identities").into());
@@ -286,7 +286,7 @@ fn load(root: &Path) -> Result<Vec<Task>> {
         let entry = entries
             .remove(&key)
             .ok_or_else(|| format!("Missing {key} in entrypoints.tsv"))?;
-        let mappings: Vec<(String, String)> = if original {
+        let mut mappings: Vec<(String, String)> = if original {
             vec![(entry[0].clone(), entry[1].clone())]
         } else {
             input["entrypoints"]
@@ -309,6 +309,14 @@ fn load(root: &Path) -> Result<Vec<Task>> {
         };
         if mappings.first() != Some(&(entry[0].clone(), entry[1].clone())) {
             return Err(format!("{key} primary mapping differs from entrypoints.tsv").into());
+        }
+        // CC-214-sub-1 explicitly adds an adapter alongside the fixed primary.
+        match &entry[2..] {
+            [] if key != "CC-214-sub-1" => (),
+            [path, name] if key == "CC-214-sub-1"
+                && path == "crates/creator-delivery/src/cc_214.rs"
+                && name == "encode_accelerated_mp4" => mappings.push((path.clone(), name.clone())),
+            _ => return Err(format!("{key} invalid adapter mapping").into()),
         }
         let mut sources = Vec::with_capacity(mappings.len());
         let mut unique = BTreeSet::new();

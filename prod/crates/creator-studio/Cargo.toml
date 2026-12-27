@@ -7,7 +7,12 @@ license.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+opencv-pip = ["dep:opencv"]
+
 [dependencies]
+# CC-193. Native C++ core, image processing and sparse video tracking only.
+opencv = { version = "=0.102.0", optional = true, default-features = false, features = ["imgproc", "video", "clang-runtime"] }
 creator-contracts = { path = "../creator-contracts" }
 # CC-182.01, .05–06. Library metadata and the existing journaled project writer.
 creator-storage = { path = "../creator-storage" }
@@ -17,3 +22,8 @@ serde = { version = "1", features = ["derive"] }
 # CC-185.01, .05. Reuse the canonical clock and time-map checks.
 creator-core = { path = "../creator-core" }
 rayon = "1.12"
+# CC-193. Offline CPU inference for the presenter mask.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
+image = { version = "=0.24.9", default-features = false, features = ["png", "jpeg"] }
+creator-ipc = { path = "../creator-ipc" }

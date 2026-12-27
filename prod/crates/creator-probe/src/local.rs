@@ -457,6 +457,7 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
                 codec: "svg".into(),
                 time_base_num: 1,
                 time_base_den: 1,
+                duration_ts: None,
                 width,
                 height,
                 frame_rate_num: 0,
@@ -469,7 +470,7 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         });
     }
     let mut probe = command("ffprobe", &mut file)?;
-    probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
+    probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
         "-of", "json", "fd:"]);
     let bytes = output(probe, 65_536, &stopped)?;
     let data: Value = serde_json::from_slice(&bytes).map_err(|_| BAD)?;
@@ -545,6 +546,7 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
             codec: codec.into(),
             time_base_num,
             time_base_den,
+            duration_ts: stream["duration_ts"].as_u64().filter(|n| *n > 0),
             width: width as u32,
             height: height as u32,
             frame_rate_num,

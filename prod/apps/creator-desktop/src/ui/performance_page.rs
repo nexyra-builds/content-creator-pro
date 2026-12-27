@@ -10,9 +10,11 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
     let f = &e.perf;
     let draft = f.draft;
     let action = M::Performance;
-    let dark = e.appearance.active.ultra_dark;
-    let ink = e.appearance.active.ink.color();
-    let tone = |normal| if dark { ink } else { normal };
+    let red = e.appearance.active.red_light;
+    let dark = red || e.appearance.active.ultra_dark;
+    let ink = if red { RED_INK } else { e.appearance.active.ink.color() };
+    let tone = |normal| if red && normal == CYAN { iced::color!(0xef8480) }
+        else if dark { ink } else { normal };
 
     // Use the space left after accessibility zoom. Move whole cards to
     // their own rows before labels or sliders would lose usable width.
@@ -111,6 +113,7 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
             w.to_bits(),
             h.to_bits(),
             dark,
+            red,
             points
                 .iter()
                 .map(|p| (p.settings.cpu_percent, ratio(p).to_bits()))
@@ -120,7 +123,9 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
             let mut chart = format!(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"##
             );
-            let (grid, accent, area, stroke, dot, dot_edge, marker) = if dark {
+            let (grid, accent, area, stroke, dot, dot_edge, marker) = if red {
+                ("#642326", "#ef8480", "#32191c", "#bf4142", "#000000", "#ef8480", "#121518")
+            } else if dark {
                 (
                     "#414141", "#FFFFFF", "#000000", "#CCCCCC", "#101010", "#EDEDED", "#000000",
                 )
@@ -259,7 +264,9 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
         .height(39)
         .style(move |theme, s| {
             let mut a = w::slider::default(theme, s);
-            a.rail.backgrounds = if dark {
+            a.rail.backgrounds = if red {
+                (RED.into(), RED_EDGE.into())
+            } else if dark {
                 (ink.into(), iced::color!(0x444444).into())
             } else {
                 (
@@ -269,7 +276,7 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
             };
             a.rail.width = 6.;
             a.handle.shape = w::slider::HandleShape::Circle { radius: 10. };
-            a.handle.background = Color::WHITE.into();
+            a.handle.background = if red { RED_INK } else { Color::WHITE }.into();
             a.handle.border_color = if dark {
                 Color::BLACK
             } else {
@@ -351,7 +358,11 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
         let budget_style = move |ram: bool| {
             move |theme: &Theme, status| {
                 let mut style = w::slider::default(theme, status);
-                if dark {
+                if red {
+                    style.rail.backgrounds = (RED.into(), RED_EDGE.into());
+                    style.handle.background = RED_INK.into();
+                    style.handle.border_color = RED;
+                } else if dark {
                     style.rail.backgrounds = (ink.into(), iced::color!(0x444444).into());
                     style.handle.background = Color::WHITE.into();
                     style.handle.border_color = Color::BLACK;
@@ -419,46 +430,37 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
             .width(Fill)
         };
         let options = row![choice("Auto", Mode::Auto), choice("CPU only", Mode::Cpu)].spacing(6);
-        let prefer = choice("Prefer device", Mode::Accelerated);
-        let modes: El<'static> = if right_inner < 345. {
-            column![options, prefer].spacing(6).into()
-        } else {
-            options.push(prefer).into()
-        };
-        let nvidia = cfg!(all(
-            target_arch = "x86_64",
-            any(target_os = "linux", target_os = "windows")
-        ));
-        let mlx = cfg!(all(target_arch = "aarch64", target_os = "macos"));
-        let device_line = |name: &'static str, eligible: bool, other: &'static str| {
-            let (status, status_color) = if !eligible {
-                (other, SUB)
-            } else if draft.mode == Mode::Cpu {
-                ("Off", SUB)
-            } else if measuring {
-                ("Checking…", SUB)
-            } else if let Some(r) = route {
-                if r.selected != "CPU" {
-                    ("Active", CYAN)
-                } else if r.device_ns.is_some() {
-                    ("CPU selected", SUB)
-                } else {
-                    ("Unavailable", iced::color!(0xffc96b))
+        // A compiled backend alone cannot establish device availability.
+        // Only a successful numerical and timing probe enables an override.
+        let adapter = route.filter(|r| r.device_ns.is_some() && !measuring)
+            .and_then(|r| r.device.as_deref())
+            .and_then(|name| {
+                if cfg!(all(target_arch="x86_64", any(target_os="linux", windows))) {
+                    if name.starts_with("CUDA · ") { return Some("NVIDIA CUDA"); }
+                    if name.starts_with("ROCm · ") { return Some("AMD ROCm"); }
                 }
+                (cfg!(all(target_arch="aarch64", target_os="macos"))
+                    && name.starts_with("Apple silicon · MLX")).then_some("Apple MLX")
+            });
+        let modes: El<'static> = if adapter.is_none() {
+            options.into()
+        } else {
+            let prefer = choice("Prefer device", Mode::Accelerated);
+            if right_inner < 345. {
+                column![options, prefer].spacing(6).into()
             } else {
-                ("Not measured", SUB)
-            };
-            pair(
-                text(name).size(13).into(),
-                text(status).size(13).color(tone(status_color)).into(),
-                right_inner < 355.,
-            )
+                options.push(prefer).into()
+            }
         };
-        let mut device = column![
-            device_line("NVIDIA GPU  /  CUDA", nvidia, "Linux or Windows x64"),
-            device_line("Apple MLX", mlx, "Apple silicon only")
-        ]
-        .spacing(7);
+        let mut device = column![hint(if measuring {
+            "Checking scene scoring…"
+        } else if draft.mode == Mode::Cpu {
+            "CPU only. Switch to Auto to check compatible devices."
+        } else if let Some(r) = route {
+            r.reason.as_str()
+        } else {
+            "Waiting for device measurements."
+        }.to_owned())].spacing(7);
         if let Some(r) = route {
             if let Some(name) = &r.device {
                 device = device.push(hint(name.clone()));
@@ -470,7 +472,6 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                     ns as f64 / 1e3
                 )));
             }
-            device = device.push(hint(r.reason.clone()));
         }
         // CC-49.03 / .05 / CC-133.05. The first, intrinsic-height card sets
         // the wide row's height. Accelerator details keep a compact, bounded
@@ -502,10 +503,8 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                     horizontal_space(),
                     text(route.map_or("—", |r| if r.selected == "CPU" {
                         "CPU"
-                    } else if mlx {
-                        "Apple MLX"
                     } else {
-                        "NVIDIA GPU"
+                        adapter.unwrap_or("Checking…")
                     }))
                     .size(14)
                     .color(tone(CYAN))
@@ -592,7 +591,9 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                 .width(Fill)
                 .padding([17., pad])
                 .style(move |_| {
-                    if dark {
+                    if red {
+                        face(SLATE, RED_EDGE, 18., 1.).color(ink)
+                    } else if dark {
                         face(iced::color!(0x101010), iced::color!(0x333333), 18., 1.).color(ink)
                     } else {
                         face(iced::color!(0x0d293b), iced::color!(0x245567), 18., 1.)

@@ -88,7 +88,7 @@ card retains its 80%-width/66%-height bounds and scrolls on short windows.
 It closes automatically after three seconds. This is a configured
 display-duration change, not a measured processing-speed improvement. A
 generation-bound, one-shot timer cannot close a subsequently opened dialog.
-The normal status area retains the thank-you message and created issue URL.
+The confirmation stays in the dialog. Submission leaves the timeline status unchanged.
 Failure restores the editable draft and error instead of dismissing it or
 claiming success. Pending labels are invalidated after success, and a new draft
 begins only on the next explicit Open. No report transition sets startup state.
@@ -123,8 +123,7 @@ rounded-path creation instead of causing a startup panic.
 Modal screenshots reuse a compatible known-age software
 buffer and repair changed regions in private memory; incompatible buffers
 retain the full-render fallback. Native buffer history is not changed by a
-screenshot. A shared sharp snapshot covers the workspace during the fade;
-the fully opaque blur replaces it afterward. Covered workspace drawing is
+screenshot. The card opens over an opaque prepared backdrop. Covered workspace drawing is
 omitted while its layout and widget state remain mounted. The
 [native timing record](UI_LATENCY.md) documents these paths and the opt-in
 `CCPRO_UI_TRACE` stages without equating render return with physical display.
@@ -165,9 +164,12 @@ blurs and dims on a blocking worker. When the full-size output fits 64 MiB,
 the worker prepares it at the captured dimensions using bilinear sampling.
 Larger captures retain the low-resolution image. The card and its opaque
 backdrop appear together. If capture or filtering exceeds the 500 ms fallback,
-an opaque navy surface covers the editor until a valid current blur is ready.
-A one-shot wake enforces the fallback. The capture and blur results are
-generation-bound, and only one capture/filter job runs at a time.
+a solid theme surface covers the editor until a valid current blur is ready.
+The timeout releases the card and still accepts a delayed screenshot for
+that dialog. A closed or replaced dialog rejects old results. Only one
+capture/filter job runs at a time. Ultra dark and Red light retain 80% of
+the blurred background brightness so low-contrast panels remain visible.
+See the [Linux replay](measurements/ui-cache-2026-12-27/README.md).
 
 The background becomes inert while a dialog is open. Its widget tree remains
 mounted so scroll positions and text selections are retained even while covered

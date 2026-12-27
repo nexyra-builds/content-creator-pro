@@ -73,6 +73,7 @@ pub fn snapshot_project_v2(
     };
     let mut assets = BTreeSet::new();
     let mut tracks = BTreeMap::new();
+    let mut cleanup_streams = 0;
     let mut media = Vec::with_capacity(project.media.len());
     for source in &project.media {
         check()?;
@@ -86,6 +87,11 @@ pub fn snapshot_project_v2(
         let mut streams = Vec::with_capacity(source.streams.len());
         for stream in &source.streams {
             check()?;
+            if settings.intent.trade_show.get(&source.id.0) == Some(&stream.index)
+                && stream.geometry.is_none()
+            {
+                cleanup_streams += 1;
+            }
             if tracks
                 .insert((source.id.0, stream.index), clock(stream.time_base)?)
                 .is_some()
@@ -319,7 +325,8 @@ pub fn snapshot_project_v2(
     let intent = &settings.intent;
     let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
     let probability = |p: f32| (0.0..=1.0).contains(&p);
-    if intent.working_color.as_ref().is_some_and(|v| !name(v))
+    if cleanup_streams != intent.trade_show.len()
+        || intent.working_color.as_ref().is_some_and(|v| !name(v))
         || intent
             .ducking
             .as_ref()

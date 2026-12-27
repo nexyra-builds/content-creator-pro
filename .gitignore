@@ -3,3 +3,6 @@
 /build/
 /dist/
 /tools/ci/__pycache__/
+
+# Local source-study checkouts and topic snapshots
+/tmp_vendor/

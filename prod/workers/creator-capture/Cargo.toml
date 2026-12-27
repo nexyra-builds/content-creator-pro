@@ -1,4 +1,4 @@
-# CC-08 CC-63 · Diagnostic entry point
+# CC-08 CC-63 · Isolated capture worker
 [package]
 name = "creator-capture"
 version = "0.3.0"
@@ -8,5 +8,32 @@ license = "GPL-3.0-or-later"
 authors = ["Nexyra contributors"]
 publish = false
 
+[features]
+opencv-pip = ["creator-studio/opencv-pip"]
+
 [dependencies]
+creator-studio = { path = "../../crates/creator-studio" }
+creator-audio = { path = "../../crates/creator-audio" }
+cpal = "=0.18.2"
+image = {version="=0.24.9",default-features=false,features=["png","jpeg"]}
 creator-ipc = { path = "../../crates/creator-ipc" }
+creator-capture-api = { path = "../../crates/creator-capture" }
+creator-contracts = { path = "../../crates/creator-contracts" }
+creator-resources = { path = "../../crates/creator-resources" }
+creator-probe = { path = "../../crates/creator-probe" }
+serde_json = "1"
+fs4 = "=1.1.1"
+bytemuck = "1"
+rayon = "1.12"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_UI_WindowsAndMessaging"] }
+windows-future = "=0.3.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "=0.18.2", features = ["pipewire"] }
+x11rb = { version = "0.13.2", features = ["randr"] }
+
+
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit = { version = "=12.0.2", features = ["macos_14_0"] }

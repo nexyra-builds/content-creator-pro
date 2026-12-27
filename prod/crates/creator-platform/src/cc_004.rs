@@ -295,6 +295,7 @@ pub fn supervise_worker(
             {
                 matches!(request.stage, Stage::SceneAnalysis)
             }
+            Service::Capture if line == creator_ipc::capture::HEALTH => matches!(request.stage, Stage::Capture),
             Service::Capture | Service::Animation | Service::Mlx => {
                 // Match the fixed diagnostic produced by creator_ipc::diagnostic_main.
                 let name = service.binary_name();

@@ -4,7 +4,25 @@ This records implementation and remaining work for CC-213, CC-214, CC-216 and
 CC-221. It is not human UAT or complete native-platform qualification. The original ticket requirements and numbered function comments
 remain authoritative.
 
-## Delivered behavior
+## Update for 2026-12-27
+
+CC-213/214/214-sub-1/221. Unchanged compatible SDR H.264 recordings can
+retain their video and source cadence in High Quality. The user can force
+the requested output cadence. For eligible single-source material the
+alternative path streams native YUV through the selected encoder. The
+verified output cache retains one result up to the lesser of 32 MiB and
+1/32 of the admitted memory budget. It binds to the frozen project, inputs,
+settings and device policy. All publication paths recheck originals and
+verify staged media. Compositing and other edits still use the shared CPU
+renderer. [Measured results and scope](measurements/recording-2026-12-27/README.md).
+
+CC-118. Trade show can retain the compatible picture while processing the
+selected audio before AAC encoding. The shared mixer handles voice cleanup
+before gain, ducking and summing. Other audio roles bypass this filter.
+It uses the same 48 kHz preset as selected-source playback. Bounded rendered
+blocks may differ from a continuous pass near edits or seeks.
+
+## Earlier delivered behavior
 
 The Export panel contains six editable starting presets: Maximum Quality (4K),
 High Quality (1080p), Web Optimized, Social Media Optimized, Small File Size and

@@ -31,6 +31,16 @@ try {
 
 On Ubuntu or Debian, install the build and desktop dependencies with the [APT commands](CONTRIBUTORS.md#linux--ubuntu--debian). Media import and playback require FFmpeg and FFprobe 7 or newer with the `fd` protocol. See [media setup](CONTRIBUTORS.md#media-and-optional-accelerators).
 
+## Record and share a video
+
+1. Click **Record** and enter the four digits shown to confirm the listed access for this session. For individual choices, open **Settings → Security**, change any combination of switches and select **Apply access rights**. Enter the new PIN to apply all changes together. Cancel leaves current access unchanged. The OS can also prompt. Record skips the PIN while screen recording is allowed. Quit resets every grant.
+2. In **Settings → Devices**, select the microphone and compare **Speech**, **Trade show** and **Bypass** with a replayable ten-second mic check. Check the left and right speakers. Preview the webcam to adjust framing, brightness and contrast. Choose Blur, a [scene](prod/docs/measurements/recording-2026-12-27/gallery-live.png) or your own JPG or PNG. The background fills the webcam frame with centered cropping. Keep logos away from the edges and check placement in the preview.
+3. Adjustments apply to new recordings in every project. Click **Save defaults** to keep them after restarting. You still choose which inputs to record each time you launch the app.
+4. In **Record**, pick a screen source, enable the audio inputs you want and optionally turn on the webcam and choose its corner. Click **Start recording** directly or use **Preview** first. The preview stays visible. After **Stop and save**, the verified HD take appears in the project. Working files stay in the local profile unless you choose a working folder.
+5. Use **File → Save** or **Save As** for a portable `.ccpro`. Save, Save As and Auto-save keep the current project metadata and the HD MP4 for each new take, including PiP and sound. Older packets may still include raw originals. Use **Export** to create a separate video. The default is 1080p60 H.264 with 48 kHz stereo AAC.
+
+Recording needs an FFmpeg build with libx264, AAC and FLAC. Windows uses the system capture picker, WASAPI, DirectShow and a gdigrab desktop fallback, macOS uses ScreenCaptureKit and AVFoundation, and Linux uses X11 or the Wayland portal plus PipeWire. See [verified platforms and limitations](prod/docs/measurements/recording-2026-12-27/README.md).
+
 ## Check the build
 
 After building, run these from `prod/` to check worker availability and probe the bundled HD clip without opening the desktop window.

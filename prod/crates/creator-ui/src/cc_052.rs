@@ -28,6 +28,7 @@ pub struct ViewerGrant {
 /// the blocking preview owner. Never store handles in a project. The
 /// owner serializes seeks so no two demuxers share a descriptor offset.
 pub struct Preview<'a> {
+    pub trade_show: bool,
     pub source: &'a FileRecord,
     pub metadata: &'a MediaMetadata,
     pub budget: ResourceBudget,
@@ -457,6 +458,7 @@ pub fn apply_viewer_navigation(
             .saturating_sub(fixed)
             .saturating_sub(max_pixels.saturating_mul(48));
         let limit = usize::try_from((spare / 4).min(64 << 20)).unwrap_or(0) / frame_bytes;
+        let limit = limit.min(256);
         cache.truncate(limit);
         let room = budget
             .ram_bytes
@@ -728,8 +730,13 @@ pub fn apply_viewer_navigation(
             } else {
                 let first = samples_at(begin);
                 let last = samples_at(end);
+                let cleanup = if output.trade_show {
+                    format!("aresample=48000,{},aresample={rate},", creator_media::cc_041::TRADE_SHOW_FILTER)
+                } else {
+                    String::new()
+                };
                 let filter = format!(
-                    "aresample={rate}:async=1:first_pts={first},atrim=start_pts={first}:end_pts={last},asetpts=PTS-STARTPTS,apad=whole_len={samples},atrim=end_sample={samples}"
+                    "aresample={rate}:async=1:first_pts={first},atrim=start_pts={first}:end_pts={last},asetpts=PTS-STARTPTS,{cleanup}apad=whole_len={samples},atrim=end_sample={samples}"
                 );
                 cmd.args([
                     "-map",
@@ -915,9 +922,13 @@ pub fn apply_viewer_navigation(
                                     if i != next_frame {
                                         return Err(UNSUPPORTED);
                                     }
-                                    if !playing && limit > 0 {
+                                    // CC-52.05. Keep recent exact seek targets, plus sparse
+                                    // playback samples for reversing on the same source.
+                                    if limit > 0 && (!playing || i % 8 == 0) {
+                                        let tick = begin + (i * 800) as i64;
+                                        cache.retain(|(t, _)| *t != tick);
                                         cache.truncate(limit - 1);
-                                        cache.push_front((begin, pixels.clone()));
+                                        cache.push_front((tick, pixels.clone()));
                                     }
                                     visible = Some(VideoFrame {
                                         pts: stamp(begin + (i * 800) as i64),

@@ -215,9 +215,30 @@ pub fn present<T: AsRef<str>>(
     // covered by a later large panel. Paint their pixels only once.
     damage.sort_unstable_by(|a, b| b.area().total_cmp(&a.area()));
     let mut distinct = Vec::with_capacity(damage.len());
-    for region in damage {
-        if !distinct.iter().any(|cover| region.is_within(cover)) {
-            distinct.push(region);
+    for mut region in damage {
+        // Overlapping child damage can cause the same card, chart and
+        // backdrop to be painted several times. Merge if the union costs
+        // no more pixels than separate passes, including shared edges.
+        let mut i = 0;
+        while i < distinct.len() {
+            let union = region.union(&distinct[i]);
+            if union.area() <= region.area() + distinct[i].area() {
+                region = union;
+                let _ = distinct.swap_remove(i);
+                i = 0;
+            } else {
+                i += 1;
+            }
+        }
+        distinct.push(region);
+    }
+    // An outer scroll can invalidate several strips and a scrollbar.
+    // Collapse the whole set when even the gaps fit its pixel budget.
+    if distinct.len() > 1 {
+        let union = distinct.iter().copied().reduce(|a, b| a.union(&b)).unwrap();
+        if union.area() <= distinct.iter().map(|r| r.area()).sum::<f32>() {
+            distinct.clear();
+            distinct.push(union);
         }
     }
     let damage = distinct;

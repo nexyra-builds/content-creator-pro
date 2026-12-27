@@ -56,6 +56,11 @@ pub struct Session {
     pub workspace: Option<Arc<Workspace>>,
     /// CC-32 / CC-36 / CC-50. Independently recoverable historical packets.
     pub versions: Arc<Vec<Version>>,
+    pub versions_loaded: Option<std::time::Instant>,
+    /// Derived from the same committed snapshot as the media cards. Export
+    /// still checks the live revision and source grants before encoding.
+    pub sequence_seconds: Option<f64>,
+    pub trade_show: Arc<std::collections::BTreeMap<[u8; 32], u32>>,
     pub active_version: Option<u64>,
     /// CC-32 / CC-36. Validated authored-document digest -> portable digest.
     /// This cache owns no paths or read grants and never keys by revision alone.
@@ -225,6 +230,8 @@ fn read_list(path: PathBuf) -> Reply {
 }
 pub enum Job {
     Import(Option<PathBuf>, Session),
+    /// CC-36 / CC-78. Import only the finalized HD composite, even in an unnamed draft.
+    Take(PathBuf, Session),
     /// CC-50 / CC-84. Typed pickers reuse the existing verified import transaction.
     Upload(&'static str, Session),
     New,
@@ -242,6 +249,7 @@ pub enum Job {
     Restore(Session, Version),
     /// CC-32 / CC-36 / CC-50. Publish a named packet without dropping live history.
     SaveAs(Session),
+    TradeShow(Session),
     Undo(Session),
     Redo(Session),
     /// CC-35. Preview first; only an explicit Apply writes the project.
@@ -283,12 +291,16 @@ pub async fn handle(
         }
         job => job,
     };
+    let (job, take) = match job {
+        Job::Take(path, active) => (Job::Import(Some(path), active), true),
+        other => (other, false),
+    };
     let restoring = matches!(job, Job::OpenSnapshot(_));
     let mut draft_directory = None;
     let f = dialog.clone();
     let pick = |h: rfd::FileHandle| h.path().to_owned();
     let target = match &job {
-        Job::Import(Some(path), _) => Some(path.clone()),
+        Job::Import(Some(path), _) | Job::Take(path, ..) => Some(path.clone()),
         Job::Import(None, _) => f
             .set_title("Import Media")
             .add_filter("Media", &["mp4", "mov", "mkv", "avi", "webm", "mpeg", "mpg", "m4v", "mts", "m2ts", "ts", "mp3", "wav", "aac", "flac", "ogg", "m4a", "aif", "aiff", "opus", "png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"])
@@ -349,7 +361,7 @@ pub async fn handle(
             draft_directory = Some(folder);
             Some(path)
         }
-        Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
+        Job::TradeShow(active) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
         Job::Restore(..) => return Err("Invalid nested version restore.".into()),
         Job::Undo(active) | Job::Redo(active) => active.file.clone(),
         Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
@@ -434,9 +446,9 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
-            Job::Import(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
+            Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
-            | Job::Undo(s) | Job::Redo(s)
+            | Job::TradeShow(s) | Job::Undo(s) | Job::Redo(s)
             | Job::Locate(s, _) | Job::RelinkFolder(s) | Job::ApplyRelink(s, _)
             | Job::Consolidate(s, _) => s.clone(),
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
@@ -703,9 +715,10 @@ pub async fn handle(
             Ok(())
         };
         if matches!(job, Job::History(_)) {
-            return history::refresh(ctx, active).map(Change::History);
+            return history::refresh(ctx, active, None).map(Change::History);
         }
-        if let Job::Snapshot(_, operation) = &job {
+        let new_take = (take || matches!(job, Job::TradeShow(_))) && active.project.is_none();
+        if matches!(job, Job::Snapshot(..)) || new_take {
             if active.project.is_none() {
                 // An unnamed project can have independent historical versions
                 // with Auto-save disabled. Initialize only its private store;
@@ -742,7 +755,9 @@ pub async fn handle(
                 active.project = Some((id, 0));
                 active.workspace = Some(directory);
             }
-            return history::snapshot(ctx, active, operation).map(Change::History);
+            if let Job::Snapshot(_, operation) = &job {
+                return history::snapshot(ctx, active, operation).map(Change::History);
+            }
         }
         // CC-32.01–05 / CC-36.01–06 / CC-50.03–06. Save a self-contained
         // current-revision packet. The working store retains its full undo
@@ -1503,7 +1518,11 @@ pub async fn handle(
             }
         }
 
+        if matches!(job, Job::TradeShow(_)) {
+            path = active.file.clone().ok_or("Open the project before editing audio.")?;
+        }
         let mut imported = None;
+
         if matches!(job, Job::Import(..)) {
             if active.file.is_some() && active.project.is_none() {
                 // CC-50.03 / CC-52.04 / CC-84.06. Only an explicit reimport
@@ -1549,9 +1568,42 @@ pub async fn handle(
             // Open the durable head without reconstructing it from UI fields.
             save_transactional_snapshot(&ctx, ProjectCommand::Open, &path)
         } else {
+            let owner;
+            let ctx = if new_take {
+                let (id, rev) = active.project.ok_or("Recording project unavailable.")?;
+                owner = TaskContext {project:Some(id), revision:Some(rev), ..Default::default()};
+                &owner
+            } else {ctx};
             let expected = Revision(ctx.revision.ok_or("Open the project before editing.")?);
             let plan;
+            let mut settings;
             let action = match &job {
+                Job::TradeShow(_) => {
+                    let asset = active.selected.and_then(|i| active.items.get(i))
+                        .ok_or("Select a recording or narration first.")?;
+                    let identity = asset.identity.filter(|id| asset.inspected
+                        && active.approved.get(&asset.path) == Some(id))
+                        .ok_or("Reconnect the selected source before editing.")?;
+                    let id = asset.source_id.unwrap_or(identity.0);
+                    let stream = asset.streams.iter().find(|s| s.kind == "audio")
+                        .ok_or("The selected source has no audio.")?.index;
+                    let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
+                        .map_err(|_| "Cannot read the current audio settings.")?.project;
+                    if snapshot.revision != expected {
+                        return Err("Project changed. Select the recording again.".into());
+                    }
+                    settings = snapshot.settings;
+                    if settings.intent.trade_show.remove(&id).is_none() {
+                        if (!snapshot.clips.is_empty() || !snapshot.audio.is_empty())
+                            && !snapshot.audio.iter().any(|track| track.source.0 == id
+                                && track.stream == stream && matches!(track.role, AudioRole::Voice))
+                        {
+                            return Err("Select a voice source. Music, effects and system lanes bypass Trade show.".into());
+                        }
+                        settings.intent.trade_show.insert(id, stream);
+                    }
+                    EditAction::Settings(&settings)
+                }
                 Job::Undo(_) => EditAction::Undo,
                 Job::Redo(_) => EditAction::Redo,
                 Job::ApplyRelink(..) => EditAction::Relink(&relinked),
@@ -1578,7 +1630,8 @@ pub async fn handle(
                 audio_locked: false,
                 retention: HistoryRetention::KeepAll,
             };
-            save_transactional_snapshot(&ctx, ProjectCommand::Edit(&request), &path)
+            check()?;
+            save_transactional_snapshot(ctx, ProjectCommand::Edit(&request), &path)
         };
         let update = result.map_err(|error| match error {
             Failure::Unavailable("CC-33") if matches!(job, Job::Undo(_) | Job::Redo(_)) => {
@@ -1599,6 +1652,15 @@ pub async fn handle(
             return Err("Unsupported project identity.".into());
         }
         active.project = Some((id, project.revision.0));
+        active.versions_loaded = None;
+        active.trade_show = Arc::new(project.settings.intent.trade_show.clone());
+        active.sequence_seconds = (!project.clips.is_empty()).then(|| {
+            project.clips.iter().map(|clip| clip.sequence.end_exclusive)
+                .chain(project.audio.iter().map(|track| track.scope.end_exclusive))
+                .map(|end| end.ticks as f64 * end.rate.denominator.get() as f64
+                    / end.rate.numerator.get() as f64)
+                .fold(0., f64::max)
+        });
         // A new/opened/edited head must earn its own exact canonical key.
         active.history_fingerprint = None;
         // CC-34.03–04. Only inspect job metadata here. Reclaiming an
@@ -1640,6 +1702,14 @@ pub async fn handle(
             active.history_access = None;
         }
         active.maintenance_pending = update.maintenance_pending;
+        // CC-51 / CC-54. Warm State Manager on the file worker with the
+        // already validated document. An unavailable catalog must never
+        // prevent opening the project. The menu retries a failed read.
+        if !restoring && matches!(job, Job::Open | Job::ResolvePortable(_))
+            && let Ok(warm) = history::refresh(ctx, active.clone(), Some((&project, update.document_digest)))
+        {
+            active = warm;
+        }
         // CC-50.06. Rebuild the view from the committed head only. An
         // imported path must match both the authorized path and digest.
         let selected = imported
@@ -1682,6 +1752,7 @@ pub async fn handle(
                 codec: stream.codec.clone(),
                 time_base_num: stream.time_base.denominator.get(),
                 time_base_den: stream.time_base.numerator.get(),
+                duration_ts: None,
                 width: stream.geometry.as_ref().map_or(0, |rect| rect.width as u32),
                 height: stream.geometry.as_ref().map_or(0, |rect| rect.height as u32),
                 frame_rate_num: 0, frame_rate_den: 0, sample_rate: 0, channels: 0,
@@ -1712,9 +1783,11 @@ pub async fn handle(
         active.items = Arc::new(items);
         match job {
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
+            Job::TradeShow(_) => Ok(Change::Edited(active, "Trade show setting updated. Play to compare or undo to revert.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),
             Job::Redo(_) => Ok(Change::Edited(active, "Edit restored")),
             Job::ApplyRelink(..) => Ok(Change::Edited(active, "Originals relinked. Undo restores the previous references.")),
+            _ if take => Ok(Change::Edited(active, "Recording added. Save the project to include the HD MP4.")),
             _ => Ok(Change::Edited(active, "Project saved")),
         }
     })

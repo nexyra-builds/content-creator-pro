@@ -184,7 +184,7 @@ impl Layer {
             &current.quads,
             |(quad, _)| {
                 quad.bounds
-                    .expand(1.0)
+                    .expand(1.0 + quad.shadow.blur_radius + quad.shadow.offset.x.abs().max(quad.shadow.offset.y.abs()))
                     .intersection(&current.bounds)
                     .into_iter()
                     .collect()
@@ -247,7 +247,9 @@ impl Layer {
         damage.extend(text);
         damage.extend(primitives);
         damage.extend(images);
-        damage
+        // Nested scroll content moves beyond its viewport. No pixels
+        // outside this unchanged layer clip need repainting.
+        damage.into_iter().filter_map(|r| r.intersection(&current.bounds)).collect()
     }
 }
 

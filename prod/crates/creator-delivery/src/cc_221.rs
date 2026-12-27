@@ -31,6 +31,7 @@ pub fn publish_verified_output(
     duration: Duration,
     channels: u16,
     previous: Option<([u8;32], u64)>,
+    threads: usize,
 ) -> Result<PublishedOutput, String> {
     use crate::cc_214::{capture, tool};
     use sha2::{Digest as _,Sha256};
@@ -75,22 +76,22 @@ pub fn publish_verified_output(
     // Independently decode the completed file. Container headers alone do
     // not establish frame count, sound decodability or timeline duration.
     let mut probe=Command::new(tool("ffprobe")?);
-    probe.args(["-v","error","-count_frames","-show_entries","stream=codec_type,codec_name,width,height,avg_frame_rate,nb_read_frames,sample_rate,channels,time_base,duration:format=duration","-of","json","-protocol_whitelist","fd","-i","fd:"])
+    probe.args(["-v","error","-show_entries","stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate,channels,time_base,duration:format=duration","-of","json","-protocol_whitelist","fd","-i","fd:"])
         .stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot inspect the staged output.")?));
     let inspection=capture(ctx,probe,256*1024,Duration::from_secs(3600))?;
-    let json:serde_json::Value=serde_json::from_slice(&inspection).map_err(|_|"The output inspection is unreadable.")?;
+    let mut json:serde_json::Value=serde_json::from_slice(&inspection).map_err(|_|"The output inspection is unreadable.")?;
     let streams=json["streams"].as_array().ok_or("The output has no decodable streams.")?;
     let video=expected.video.as_ref().ok_or("Select a video profile.")?;
     let actual=streams.iter().filter(|s|s["codec_type"]=="video").collect::<Vec<_>>();
     if actual.len()!=1{return Err("The output has an unexpected video-stream inventory.".into());}
     let actual=actual[0];
     let rate=actual["avg_frame_rate"].as_str().and_then(|s|s.split_once('/')).and_then(|(n,d)|Some((n.parse::<u64>().ok()?,d.parse::<u64>().ok()?))).ok_or("The output frame rate is unreadable.")?;
-    let frame_count=actual["nb_read_frames"].as_str().and_then(|s|s.parse::<u64>().ok()).ok_or("The output frame count is unreadable.")?;
+
     let planned_frames=(duration.as_secs_f64()*f64::from(video.fps.numerator.get())/f64::from(video.fps.denominator.get())).ceil() as u64;
     if actual["width"].as_u64()!=Some(u64::from(video.width))||actual["height"].as_u64()!=Some(u64::from(video.height))
         ||rate.0*u64::from(video.fps.denominator.get())!=rate.1*u64::from(video.fps.numerator.get())
-        ||actual["codec_name"]!=video.codec||frame_count.abs_diff(planned_frames)>1
-    {return Err(format!("Output verification mismatch: decoded {}×{}, {}, {}/{} FPS, {} frames; requested {}×{}, {}, {}/{} FPS, {} frames. The previous destination was kept.",actual["width"],actual["height"],actual["codec_name"],rate.0,rate.1,frame_count,video.width,video.height,video.codec,video.fps.numerator,video.fps.denominator,planned_frames));}
+        ||actual["codec_name"]!=video.codec
+    {return Err(format!("Output verification mismatch: decoded {}×{}, {}, {}/{} FPS, requested {}×{}, {}, {}/{} FPS, {} frames. The previous destination was kept.",actual["width"],actual["height"],actual["codec_name"],rate.0,rate.1,video.width,video.height,video.codec,video.fps.numerator,video.fps.denominator,planned_frames));}
     let seconds=json["format"]["duration"].as_str().and_then(|s|s.parse::<f64>().ok()).ok_or("The output duration is unreadable.")?;
     let tolerance=(2.*f64::from(video.fps.denominator.get())/f64::from(video.fps.numerator.get())).max(0.10);
     if !seconds.is_finite()||(seconds-duration.as_secs_f64()).abs()>tolerance{return Err("The encoded duration differs from the approved project interval.".into());}
@@ -103,10 +104,23 @@ pub fn publish_verified_output(
     // CC-221.03–04. Header duration can conceal truncated audio. Decode all
     // selected samples with strict error handling, then measure actual audio
     // frames as a bounded stream instead of trusting the container endpoint.
-    let mut decode=Command::new(tool("ffmpeg")?);
-    decode.args(["-nostdin","-v","error","-xerror","-err_detect","explode","-threads","1","-protocol_whitelist","fd","-i","fd:","-map","0:v:0","-map","0:a:0?","-threads","1","-f","null","-"])
-        .stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot decode the staged output.")?));
-    capture(ctx,decode,0,Duration::from_secs(3600)).map_err(|error|format!("Strict output decoding failed: {error}"))?;
+    // CC-221.03. Count frames from the strict passthrough decode itself.
+    // A separate header count can miss decoder failures and doubles video work.
+    let parallel=threads>=3 && expected.audio_codec.is_some();
+    let video_check=||->Result<u64,String>{
+        let team=threads.saturating_sub(usize::from(parallel)).clamp(1,8).to_string();
+        let mut decode=Command::new(tool("ffmpeg")?);
+        decode.env("OMP_THREAD_LIMIT",&team).env("OMP_NUM_THREADS",&team)
+            .env("OMP_SCHEDULE","static").env("OMP_MAX_ACTIVE_LEVELS","1")
+            .args(["-nostdin","-v","error","-xerror","-err_detect","explode","-threads",&team,
+                "-filter_threads","1","-nostats","-stats_period","3600","-progress","pipe:1",
+                "-protocol_whitelist","fd","-i","fd:","-map","0:v:0","-map","0:a:0?","-threads","1","-fps_mode","passthrough","-f","null","-"])
+            .stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot decode the staged output.")?));
+        let decoded=capture(ctx,decode,65536,Duration::from_secs(3600)).map_err(|error|format!("Strict output decoding failed: {error}"))?;
+        String::from_utf8_lossy(&decoded).lines().rev().find_map(|line|line.strip_prefix("frame=")?.trim().parse().ok())
+            .ok_or_else(||"The decoded frame count is unavailable.".into())
+    };
+    let audio_check=||->Result<(),String>{
     if expected.audio_codec.is_some(){
         let sample_rate=f64::from(expected.audio_rate.ok_or("Missing expected audio rate.")?.get());
         let clock_tick=audio[0]["time_base"].as_str().and_then(|value|value.split_once('/')).and_then(|(n,d)|{
@@ -150,6 +164,23 @@ pub fn publish_verified_output(
             ||(samples as f64/sample_rate-duration.as_secs_f64()).abs()>padding*2.
         {return Err("Decoded audio does not cover the approved project interval. The previous destination was kept.".into());}
     }
+        Ok(())
+    };
+    let frame_count=if parallel {
+        let pool=rayon::ThreadPoolBuilder::new().num_threads(2).build().map_err(|_|"Cannot reserve validation workers.")?;
+        let (video_result,audio_result)=pool.install(||rayon::join(video_check,audio_check));
+        audio_result?;
+        video_result?
+    }else{
+        let count=video_check()?;
+        audio_check()?;
+        count
+    };
+    if frame_count.abs_diff(planned_frames)>1 {
+        return Err(format!("Decoded {frame_count} frames, expected {planned_frames}. The previous destination was kept."));
+    }
+    json["streams"].as_array_mut().unwrap().iter_mut().find(|s|s["codec_type"]=="video").unwrap()["nb_read_frames"]=frame_count.to_string().into();
+    let inspection=serde_json::to_vec_pretty(&json).map_err(|_|"Cannot serialize the independent inspection.")?;
     let final_record=record(&staged.path)?;
     if final_record.sha256!=staged.sha256{return Err("The output changed after independent decoding.".into());}
     check()?;

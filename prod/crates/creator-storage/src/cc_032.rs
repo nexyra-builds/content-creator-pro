@@ -329,6 +329,15 @@ pub fn save_transactional_snapshot(
             let mut value = json!({"working_color":i.working_color,"delivery":i.delivery,
                 "preferred":i.preferred,"ducking":i.ducking,"burn_in":i.burn_in,
                 "caption_style":i.caption_style,"audio_locked":i.audio_locked});
+            // Omit bypassed processing to preserve legacy canonical documents.
+            if !i.trade_show.is_empty() {
+                let mut entries = Vec::with_capacity(i.trade_show.len());
+                for (id, index) in &i.trade_show {
+                    check()?;
+                    entries.push(json!({"source":source(SourceId(*id)), "stream":index}));
+                }
+                value["trade_show_v1"] = Value::Array(entries);
+            }
             let mut words = Vec::with_capacity(i.words.len());
             // CC-30.02. Adjacent transcript words typically share a source.
             // Cache one digest without retaining media or a global identity map.
@@ -406,6 +415,7 @@ pub fn save_transactional_snapshot(
             for dependency in &model.dependencies {
                 check()?;
                 let kind = match dependency.kind {
+                    DependencyKind::Recording => "recording",
                     DependencyKind::Subtitle => "subtitle",
                     DependencyKind::SourceGraphic => "source_graphic",
                     DependencyKind::Font => "font",
@@ -582,6 +592,15 @@ pub fn save_transactional_snapshot(
             intent.burn_in = field!(i, "burn_in");
             intent.caption_style = field!(i, "caption_style");
             intent.audio_locked = field!(i, "audio_locked");
+            if let Some(entries) = i.get("trade_show_v1") {
+                for entry in entries.as_array().ok_or(INVALID)? {
+                    check()?;
+                    let id = source(&entry["source"])?;
+                    if intent.trade_show.insert(id.0, uint(&entry["stream"])?).is_some() {
+                        return Err(INVALID);
+                    }
+                }
+            }
             let words = i["words"].as_array().ok_or(INVALID)?;
             intent.words.reserve(words.len());
             let mut last = None;
@@ -903,6 +922,7 @@ pub fn save_transactional_snapshot(
                 dependencies.push(ProjectDependency {
                     logical_path: PathBuf::from(string(&item["logical_path"])?),
                     kind: match item["kind"].as_str() {
+                        Some("recording") => DependencyKind::Recording,
                         Some("subtitle") => DependencyKind::Subtitle,
                         Some("source_graphic") => DependencyKind::SourceGraphic,
                         Some("font") => DependencyKind::Font,

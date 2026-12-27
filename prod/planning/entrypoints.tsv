@@ -223,7 +223,7 @@ CC-211	crates/creator-automation/src/cc_211.rs	draft_adaptive_montage
 CC-212	crates/creator-quality/src/cc_212.rs	review_animation_replacement
 CC-213	crates/creator-delivery/src/cc_213.rs	estimate_delivery_variants
 CC-214	crates/creator-delivery/src/cc_214.rs	encode_cpu_mp4
-CC-214-sub-1	crates/creator-compute/src/cc_133.rs	choose_stage_routes
+CC-214-sub-1	crates/creator-compute/src/cc_133.rs	choose_stage_routes	crates/creator-delivery/src/cc_214.rs	encode_accelerated_mp4
 CC-214-sub-2	crates/creator-media/src/cc_043.rs	build_indexed_proxy
 CC-215	crates/creator-quality/src/cc_215.rs	review_nine_second_edit
 CC-216	crates/creator-delivery/src/cc_216.rs	review_mov_webm_profiles

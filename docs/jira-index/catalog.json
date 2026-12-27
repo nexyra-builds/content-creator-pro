@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "source_root": "JIRA",
-  "source_fingerprint": "411a46e7b09e31c024f6f807a40b6873f54a9fd24921981c47ca355fd12c3669",
+  "source_fingerprint": "d56015a70e14be877adc0f607535df5f2b66ac212db80a8a5f68564ed93d4128",
   "coverage": {
-    "physical_files": 692,
+    "physical_files": 693,
     "archive_members": 115,
-    "total_records": 807,
-    "physical_bytes": 14969598,
-    "text_records": 789,
+    "total_records": 808,
+    "physical_bytes": 14974582,
+    "text_records": 790,
     "archive_depth_counts": {
       "1": 33,
       "2": 82
@@ -31,6 +31,7 @@
       "JIRA/EPIC2/AGENTS.md",
       "JIRA/EPIC2/DELIVERY_MANIFEST.json",
       "JIRA/EPIC2/DELIVERY_MANIFEST.tsv",
+      "JIRA/EPIC2/HOW_TO.md",
       "JIRA/EPIC2/JIRA/EXECUTION_ORDER.md",
       "JIRA/EPIC2/JIRA/README.md",
       "JIRA/EPIC2/Nexyra_Analytics_Capture_Catalog.csv",
@@ -10339,6 +10340,41 @@
       "text_indexable": true,
       "lines": 344,
       "mentioned_tickets": []
+    },
+    {
+      "path": "JIRA/EPIC2/HOW_TO.md",
+      "kind": "file",
+      "archive_depth": 0,
+      "bytes": 4984,
+      "sha256": "a5a061dbff03dec5f9ff87b5a3b215b292e4d862f408f37b3d4a00e0183d8b9f",
+      "extension": ".md",
+      "purpose": "Original engineering documentation or baseline asset; consult its archive/ticket provenance",
+      "text_indexable": true,
+      "lines": 85,
+      "mentioned_tickets": [],
+      "headings": [
+        {
+          "line": 3,
+          "text": ":chatgpt-content-reference{index=\"0\"}[Nexyra_EPIC2_Engineering_Package.zip](sandbox:/workspace/scratch/512dd63d7d92/outputs/Nexyra_EPIC2_Engineering_Package.zip)"
+        },
+        {
+          "line": 9,
+          "text": "What’s included"
+        },
+        {
+          "line": 25,
+          "text": "The tickets are implementation tutorials"
+        },
+        {
+          "line": 43,
+          "text": "Rust project structure"
+        },
+        {
+          "line": 57,
+          "text": "Verification and current status"
+        }
+      ],
+      "checklist_items": 0
     },
     {
       "path": "JIRA/EPIC2/JIRA/EXECUTION_ORDER.md",

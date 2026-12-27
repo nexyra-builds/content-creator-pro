@@ -92,7 +92,7 @@ identifier must not cause an implicit download.
    disable a working encoder. Identify candidates by actual device/backend,
    including compatible integrated graphics, rather than OS or vendor name.
 3. **Respect policy and overrides.** Preserve saved CPU/RAM percentages and
-   current new-profile defaults of 80%/80% and Prefer device. Auto chooses a
+   current new-profile defaults of 80%/80% and Auto. Auto chooses a
    qualified route with a real end-to-end advantage; CPU only bypasses optional
    processing runtimes; Prefer device still requires correctness and headroom.
    Add Advanced per-stage device preferences, actual selection and a readable

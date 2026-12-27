@@ -119,3 +119,150 @@ pub trait CaptureAdapter {
     /// CC-63 · Release sources and finalize durable take metadata.
     fn stop(&mut self) -> Result<Self::Take, Self::Error>;
 }
+
+/// CC-63/64. One worker per take. IDs come from the current session's
+/// inventory. Opening setup never starts a device or grants a selection.
+pub const HEALTH: &str = "CCP-CAPTURE/1 sources preview record pause resume stop";
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Sources {
+    pub screens: Vec<(String, String)>,
+    pub microphones: Vec<(String, String)>,
+    pub outputs: Vec<(String, String)>,
+    pub cameras: Vec<(String, String)>,
+    pub speakers: Vec<(String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Check {
+    Mic,
+    Replay,
+    Speaker,
+    Camera,
+}
+
+pub const MIC_SECONDS: usize = 10;
+pub const MIC_SAMPLES: usize = MIC_SECONDS * 48_000 * 2;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Backdrop {
+    #[default]
+    Original,
+    Blur,
+    Aurora,
+    Dusk,
+    Slate,
+    Image,
+    Scene(Scene),
+}
+
+/// Stable names in recording-v1.json and timing.jsonl, independent of UI order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Scene {
+    Atrium,
+    Crystal,
+    Earthrise,
+    Lounge,
+    Library,
+    Garden,
+    Executive,
+    Loft,
+    Study,
+    Skyline,
+}
+
+/// CC-64/118/193. All corrections have a neutral zero setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Tuning {
+    pub gain_db: i16,
+    pub low_cut: bool,
+    #[serde(default)]
+    pub level_voice: bool,
+    pub noise_reduction: u8,
+    pub limit: bool,
+    pub mirror: bool,
+    pub grid: bool,
+    pub brightness: i16,
+    pub contrast: i16,
+    pub backdrop: Backdrop,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub check: Option<Check>,
+    pub tuning: Tuning,
+    pub background: Option<std::path::PathBuf>,
+    pub speaker: Option<String>,
+    pub volume: u8,
+    pub generation: u64,
+    pub screen: String,
+    pub microphone: Option<String>,
+    pub output: Option<String>,
+    pub camera: Option<String>,
+    pub corner: Corner,
+    pub fps: u32,
+    pub countdown: u32,
+    pub folder: std::path::PathBuf,
+    pub editor_pid: u32,
+    pub cpu_percent: u8,
+    pub ram_percent: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    #[default]
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum Control {
+    Tune(Tuning),
+    Start,
+    Pause,
+    Resume,
+    Stop,
+    Cancel,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Update {
+    /// Followed by MIC_SAMPLES native f32 samples on the local binary pipe.
+    MicSample {
+        #[serde(skip)]
+        samples: Vec<f32>,
+    },
+    Checking {
+        message: String,
+        clipped: bool,
+        levels: Vec<f32>,
+    },
+    Waiting(String),
+    Preview {
+        width: u32,
+        height: u32,
+        free_mb: u64,
+    },
+    Countdown(u32),
+    Live {
+        millis: u64,
+        paused: bool,
+        camera_gap: bool,
+    },
+    Finalizing,
+    Saved,
+    Cancelled,
+    Error(String),
+}
+
+/// CC-64/78. A small RGBA preview follows the JSON header when size is set.
+/// The full-resolution source stays in the worker.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Report {
+    pub generation: u64,
+    pub update: Update,
+    pub size: Option<[u32; 2]>,
+    pub peaks: [f32; 2],
+}

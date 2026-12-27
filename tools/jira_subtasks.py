@@ -75,15 +75,17 @@ def outputs():
 
     entries = {}
     for line in (work / "planning/entrypoints.tsv").read_text().splitlines():
-        ticket, path, function = line.split("\t")
+        ticket, path, function, *adapter = line.split("\t")
+        if adapter and (ticket != "CC-214-sub-1" or adapter != ["crates/creator-delivery/src/cc_214.rs", "encode_accelerated_mp4"]):
+            raise ValueError(f"Invalid adapter mapping: {ticket}")
         if ticket not in tickets:
             raise ValueError(f"Unknown entrypoint: {ticket}")
         if ticket in entries:
             raise ValueError(f"Duplicate entrypoint: {ticket}")
-        entries[ticket] = (path, function)
+        entries[ticket] = (path, function, *adapter)
     for ticket, item in subtasks.items():
         first = item["entrypoints"][0]
-        entries[ticket] = (first["file"], first["function"])
+        entries[ticket] = (first["file"], first["function"], *entries.get(ticket, ())[2:])
     results[work / "planning/entrypoints.tsv"] = "".join(
         "\t".join((ticket, *entries[ticket])) + "\n" for ticket in tickets)
 

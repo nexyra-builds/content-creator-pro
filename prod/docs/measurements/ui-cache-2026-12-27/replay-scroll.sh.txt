@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+analysis_dir=/tmp/ccpro-gui-review.4YuD46
+prod_dir=/home/linux/Desktop/nexyra/content-creator-pro/prod
+candidate=$1
+geometry=$2
+phase_dir="$analysis_dir/comparison-$candidate-$geometry"
+mkdir -p "$phase_dir/config/nexyra/content-creator-pro"
+cp "$analysis_dir/config/nexyra/content-creator-pro/performance.json" "$phase_dir/config/nexyra/content-creator-pro/"
+bin="$prod_dir/target/preview/creator-desktop"
+if [ "$candidate" = baseline ]; then
+  bin="$analysis_dir/creator-desktop-baseline"
+  for worker in analysis render capture animation mlx; do
+    [ -e "$analysis_dir/creator-$worker" ] ||
+      cp -p "$prod_dir/target/preview/creator-$worker" "$analysis_dir/creator-$worker"
+  done
+fi
+sha256sum "$bin" > "$phase_dir/candidate.sha256"
+export LD_LIBRARY_PATH="$analysis_dir/extracted/usr/lib/x86_64-linux-gnu"
+"$analysis_dir/extracted/usr/bin/Xvfb" -displayfd 3 -screen 0 3840x2160x24 -nolisten tcp 3>"$phase_dir/display" >"$phase_dir/xvfb.log" 2>&1 &
+display_pid=$!
+app_pid=
+trap 'if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; fi; kill "$display_pid" 2>/dev/null || true' EXIT
+for try in $(seq 1 35); do test -s "$phase_dir/display" && break; sleep .1; done
+export DISPLAY=":$(cat "$phase_dir/display")"
+xd() { "$analysis_dir/extracted/usr/bin/xdotool" "$@"; }
+mark() { wc -l < "$phase_dir/trace.jsonl" > "$phase_dir/$1"; }
+mouse() { xd mousemove "$1" "$2"; sleep .4; xd mousedown 1; sleep .25; xd mouseup 1; }
+snap() {
+  ffmpeg -hide_banner -loglevel error -f x11grab -draw_mouse 0 -video_size "$1" -i "$DISPLAY.0" -frames:v 1 -vf "scale=$2" -y "$phase_dir/$3.png"
+}
+scale=1
+if [ "$geometry" = hidpi ]; then scale=2; fi
+cd "$prod_dir"
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET WINIT_X11_SCALE_FACTOR="$scale" GDK_BACKEND=x11 XDG_CONFIG_HOME="$phase_dir/config" XDG_DATA_HOME="$phase_dir/data" XDG_CACHE_HOME="$phase_dir/cache" XDG_STATE_HOME="$phase_dir/state" CCPRO_UI_TRACE="$phase_dir/trace.jsonl" dbus-run-session -- "$bin" >"$phase_dir/app.log" 2>&1 &
+app_pid=$!
+win=$(timeout 25 "$analysis_dir/extracted/usr/bin/xdotool" search --sync --name '^Content Creator Pro by Nexyra$' | head -1)
+xd windowfocus "$win"
+if [ "$geometry" = standard ]; then
+  xd windowsize --sync "$win" 1440 780
+  sleep 5
+  xd key ctrl+comma
+  sleep 3
+  xd mousemove 1100 628
+  sleep .35
+  mark inner-start
+  for try in $(seq 1 22); do xd click 5 click 4; done
+  sleep .5
+  mark inner-end
+  xd mousemove 462 478
+  sleep .35
+  mark outer-start
+  for try in $(seq 1 22); do xd click 5 click 4; done
+  sleep .5
+  mark outer-end
+  xd key Escape
+else
+  xd windowsize --sync "$win" 3636 2036
+  sleep 6
+  mark settings-start
+  xd key ctrl+comma
+  sleep 2.5
+  mark settings-end
+  xd key Escape
+  sleep 1.5
+  mouse 381 30
+  sleep 1
+  mark report-open-start
+  mouse 640 197
+  sleep 2
+  mark report-open-end
+  snap 3636x2036 1091:611 report-open
+  sleep 2.5
+  mouse 665 755
+  sleep 1.5
+  xd mousemove 3245 1085
+  sleep .45
+  mark report-scroll-start
+  for try in $(seq 1 12); do
+    xd click 5
+    sleep .2
+    xd click 4
+    sleep .2
+  done
+  sleep .9
+  mark report-scroll-end
+  snap 3636x2036 1091:611 report-scroll
+  xd key Escape
+fi
+sleep 1
+xd key ctrl+q
+sleep 1

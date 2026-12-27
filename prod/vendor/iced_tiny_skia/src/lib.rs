@@ -128,20 +128,15 @@ impl Renderer {
                 .expect("Create damage rectangle"),
             );
 
-            pixels.fill_path(
-                &path,
-                &tiny_skia::Paint {
-                    shader: tiny_skia::Shader::SolidColor(engine::into_color(
-                        background_color,
-                    )),
-                    anti_alias: false,
-                    blend_mode: tiny_skia::BlendMode::Source,
-                    ..Default::default()
-                },
-                tiny_skia::FillRule::default(),
-                tiny_skia::Transform::identity(),
-                None,
-            );
+            let stride = pixels.width() as usize;
+            let x0 = (region.x.round() as usize).min(stride);
+            let x1 = ((region.x + region.width).round() as usize).min(stride);
+            let y0 = (region.y.round() as usize).min(pixels.height() as usize);
+            let y1 = ((region.y + region.height).round() as usize).min(pixels.height() as usize);
+            let clear = engine::into_color(background_color).to_color_u8().premultiply();
+            for row in y0..y1 {
+                pixels.pixels_mut()[row * stride + x0..row * stride + x1].fill(clear);
+            }
 
             for (index, layer) in self.layers.iter().enumerate() {
                 let Some(clip_bounds) =

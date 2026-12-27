@@ -12,17 +12,18 @@ apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust impleme
 apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-51, CC-213, CC-214, CC-216, CC-221	Shared Rust implementation
 apps/creator-desktop/src/icons.rs	CC-48, CC-51	Shared Rust implementation
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
-apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-59, CC-84, CC-182	Native executable entry point
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-59, CC-63, CC-64, CC-84, CC-182	Native executable entry point
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/performance.rs	CC-04, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-44, CC-45, CC-50, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
-apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-45, CC-50, CC-51, CC-52, CC-54, CC-84	Shared Rust implementation
+apps/creator-desktop/src/recording.rs	CC-51, CC-63	Shared Rust implementation
+apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-84	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
-apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-63, CC-78, CC-81, CC-84, CC-119, CC-142, CC-182	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-84, CC-119, CC-142, CC-182	Shared Rust implementation
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
 apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
-apps/creator-desktop/src/ui/settings.rs	CC-49, CC-56	Shared Rust implementation
+apps/creator-desktop/src/ui/settings.rs	CC-49, CC-56, CC-193	Shared Rust implementation
 apps/creator-desktop/src/versions.rs	CC-32, CC-36, CC-50, CC-51, CC-55	Shared Rust implementation
 assets/brand/cc-pro-v7.png	CC-08, CC-11, CC-48	Revision 7 application icon
 assets/brand/cc-pro-v7.svg	CC-08, CC-11, CC-48	Revision 7 application icon
@@ -57,6 +58,7 @@ crates/creator-animation/src/cc_155.rs	CC-155	verify_scene_output() · Verify re
 crates/creator-animation/src/cc_156.rs	CC-156	plan_animation_placement() · Fit generated clips to the requested edit scope
 crates/creator-animation/src/lib.rs	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Crate API and public module declarations
 crates/creator-audio/Cargo.toml	CC-118, CC-119, CC-120, CC-121, CC-122, CC-123	Cargo package or workspace manifest
+crates/creator-audio/NNNOISELESS-LICENSE.txt	CC-02	Shared project material for requirements review
 crates/creator-audio/src/cc_118.rs	CC-118, CC-145-sub-2	enhance_narration() · Additive scope: Offload bounded offline audio analysis while preserving CPU playback and cleanup; enhance_narration() · Clean and level narration with reversible processing
 crates/creator-audio/src/cc_119.rs	CC-119	place_waveform_clip() · Arrange music and effects using editable waveform lanes
 crates/creator-audio/src/cc_120.rs	CC-120	suggest_beats_and_shots() · Build beat and shot suggestions with dialogue protection
@@ -138,7 +140,7 @@ crates/creator-compute/src/cc_144.rs	CC-144	score_mlx_shot_changes() · Compute 
 crates/creator-compute/src/cc_145.rs	CC-145, CC-145-sub-1	transcribe_mlx_speech() · Additive scope: Qualify independent Apple speech routes from M1 through current Apple silicon; transcribe_mlx_speech() · Offer offline MLX Whisper using verified local models
 crates/creator-compute/src/lib.rs	CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145	Crate API and public module declarations
 crates/creator-contracts/Cargo.toml	CC-04, CC-30, CC-185	Cargo package or workspace manifest
-crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
+crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-118, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
 crates/creator-contracts/src/lib.rs	CC-02, CC-04, CC-29, CC-54	Crate API and public module declarations
 crates/creator-core/Cargo.toml	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Cargo package or workspace manifest
 crates/creator-core/src/cc_026.rs	CC-26	rescale_media_ticks() · Represent source, sequence and sample clocks exactly
@@ -151,7 +153,7 @@ crates/creator-core/src/lib.rs	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Crate AP
 crates/creator-core/src/time.rs	CC-26, CC-27, CC-28	Shared Rust implementation
 crates/creator-delivery/Cargo.toml	CC-213, CC-214, CC-216, CC-217, CC-218, CC-220, CC-221, CC-224, CC-226	Cargo package or workspace manifest
 crates/creator-delivery/src/cc_213.rs	CC-213, CC-214-sub-1	estimate_delivery_variants() · Additive scope: Integrate qualified NVIDIA AMD and Apple encoders into production MP4 delivery; estimate_delivery_variants() · Create editable destination variants with honest estimates
-crates/creator-delivery/src/cc_214.rs	CC-214	encode_cpu_mp4() · Implement CPU-first H.264 and AAC MP4 profiles
+crates/creator-delivery/src/cc_214.rs	CC-214, CC-214-sub-1	encode_accelerated_mp4() · Additive scope: Integrate qualified NVIDIA AMD and Apple encoders into production MP4 delivery; encode_cpu_mp4() · Implement CPU-first H.264 and AAC MP4 profiles
 crates/creator-delivery/src/cc_216.rs	CC-216	review_mov_webm_profiles() · Qualify MOV and WebM container combinations
 crates/creator-delivery/src/cc_217.rs	CC-217	render_gif_or_audio() · Deliver animated GIF and standalone MP3 and WAV
 crates/creator-delivery/src/cc_218.rs	CC-218	package_delivery_sidecars() · Package caption, transcript, chapter and credit sidecars
@@ -183,7 +185,7 @@ crates/creator-interchange/src/cc_201.rs	CC-201	exchange_fcpxml_1_15() · Implem
 crates/creator-interchange/src/cc_202.rs	CC-202	exchange_opentimelineio() · Implement and validate OpenTimelineIO exchange
 crates/creator-interchange/src/lib.rs	CC-201, CC-202	Crate API and public module declarations
 crates/creator-ipc/Cargo.toml	CC-04, CC-08, CC-38, CC-63	Cargo package or workspace manifest
-crates/creator-ipc/src/capture.rs	CC-63	Shared Rust implementation
+crates/creator-ipc/src/capture.rs	CC-63, CC-64	Shared Rust implementation
 crates/creator-ipc/src/lib.rs	CC-04, CC-08, CC-34, CC-38, CC-63, CC-131, CC-135, CC-143	Crate API and public module declarations
 crates/creator-ipc/src/queue.rs	CC-04, CC-38	Shared Rust implementation
 crates/creator-ipc/src/render.rs	CC-38, CC-39, CC-41	Shared Rust implementation
@@ -205,7 +207,7 @@ crates/creator-platform/src/cc_007.rs	CC-07	isolate_delivery_layers() · Keep pu
 crates/creator-platform/src/cc_008.rs	CC-08	launch_native_session() · Create native desktop and worker entry points
 crates/creator-platform/src/lib.rs	CC-04, CC-06, CC-07, CC-08	Crate API and public module declarations
 crates/creator-probe/Cargo.toml	CC-04, CC-08, CC-84	Cargo package or workspace manifest
-crates/creator-probe/src/lib.rs	CC-04, CC-08, CC-84	Crate API and public module declarations
+crates/creator-probe/src/lib.rs	CC-04, CC-08, CC-84, CC-214	Crate API and public module declarations
 crates/creator-probe/src/local.rs	CC-04, CC-08, CC-84	Shared Rust implementation
 crates/creator-quality/Cargo.toml	CC-01, CC-02, CC-03, CC-05, CC-25, CC-46, CC-60, CC-80, CC-181, CC-192, CC-209, CC-210, CC-212, CC-215, CC-219, CC-222, CC-223, CC-225, CC-228, CC-229, CC-230, CC-231, CC-232, CC-233, CC-235, CC-236, CC-237, CC-238, CC-239, CC-240, CC-241, CC-242, CC-243, CC-244, CC-245, CC-246, CC-247, CC-248, CC-249, CC-250, CC-251, CC-252, CC-253, CC-254, CC-255, CC-256, CC-257, CC-258, CC-259, CC-260, CC-261, CC-262, CC-263, CC-264, CC-265, CC-266, CC-267, CC-268, CC-269, CC-270, CC-271, CC-272, CC-273, CC-274, CC-275, CC-276, CC-277, CC-278, CC-279	Cargo package or workspace manifest
 crates/creator-quality/src/cc_001.rs	CC-01	review_baseline_snapshot() · Freeze and reproduce the 0.1.0 development baseline
@@ -333,6 +335,29 @@ crates/creator-streams/src/cache.rs	CC-43, CC-44, CC-45	Shared Rust implementati
 crates/creator-streams/src/decoder.rs	CC-04, CC-11, CC-12, CC-43, CC-44, CC-45, CC-84, CC-131, CC-134, CC-142	Shared Rust implementation
 crates/creator-streams/src/lib.rs	CC-04, CC-43, CC-44, CC-45, CC-84, CC-115, CC-119, CC-131, CC-134, CC-142	Crate API and public module declarations
 crates/creator-studio/Cargo.toml	CC-182, CC-183, CC-184, CC-185, CC-186, CC-187, CC-188, CC-189, CC-190, CC-191, CC-193, CC-194, CC-195, CC-196, CC-197, CC-198, CC-199, CC-200, CC-203, CC-204, CC-205, CC-206, CC-207, CC-208	Cargo package or workspace manifest
+crates/creator-studio/assets/LICENSE-2.0.txt	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/NOTICE.txt	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/atrium.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/atrium.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/crystal.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/crystal.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/earthrise.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/earthrise.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/executive.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/executive.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/garden.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/garden.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/library.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/library.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/loft.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/loft.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/lounge.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/lounge.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/skyline.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/skyline.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/study.jpg	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/scenes/study.rgba	CC-02	Shared project material for requirements review
+crates/creator-studio/assets/selfie-landscape.onnx	CC-02	Shared project material for requirements review
 crates/creator-studio/src/cc_182.rs	CC-182	group_alternate_takes() · Organize libraries and audition alternate takes
 crates/creator-studio/src/cc_183.rs	CC-183	find_spoken_and_visible_terms() · Find spoken phrases and visible controls offline
 crates/creator-studio/src/cc_184.rs	CC-184	review_spoken_language() · Qualify spoken languages independently of the interface
@@ -392,6 +417,7 @@ docs/ARCHITECTURE.md	CC-04, CC-08, CC-38	Architecture and integration boundaries
 docs/BUILD_RECORD.md	CC-01, CC-08, CC-09, CC-13	Observed development builds and limitations
 docs/CCPRO_PROJECTS.md	CC-02	Shared project material for requirements review
 docs/EXPORT_IMPLEMENTATION.md	CC-02	Shared project material for requirements review
+docs/INSTALLER_CI.md	CC-02	Shared project material for requirements review
 docs/MENUS_AND_MODALS.md	CC-02	Shared project material for requirements review
 docs/PERFORMANCE.md	CC-04, CC-44, CC-45, CC-54, CC-61, CC-119, CC-131–CC-135	Resource policy and streaming integration
 docs/PROJECT_VERSIONING_MEDIA_EXPORT.md	CC-02	Shared project material for requirements review
@@ -616,8 +642,97 @@ docs/measurements/export-workflow-2026-12-13/updated-publication-1-submit.time	C
 docs/measurements/export-workflow-2026-12-13/updated-publication.trace	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/export-workflow-2026-12-13/updated-source-and-binary-sha256.txt	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/export-workflow-2026-12-13/updated.trace	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/recording-2026-12-27/README.md	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/SOURCES.md	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/active12.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/after	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/aurora.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/auto11.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/back14.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/batch-allowed.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/before	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/brand-after	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/brand-before	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/bundled15.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/coldCresult.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/devices-final.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/doneExport11.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/empty12guard.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/gallery-executive.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/gallery-live.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/hd-frame.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/hdresult.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/listen.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/mictest.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/native16result.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/pin-final.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/pinpreview.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/playing3.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/plugafter10.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/plugbefore10.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/preview12.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/record-no-prompt.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/record-pin.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/relocated.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/relocated3play.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/result15.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/saved3.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scene-after	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scene-before	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scene-preflight.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scene-replay.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scene-timing.jsonl	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/security-batch.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/security-final.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/seek14.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/speaker10.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/stopped12.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/timing.jsonl	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/trade17played.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/trade17redo.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/trade17reopen.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/trade17undo.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/tuned-timing.jsonl	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/verified9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/verify-devices.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/waycheck9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/waypause9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/results.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/uhd.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/report-open-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/report-open-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/report-scroll-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/report-scroll-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/settings-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/settings-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/trace.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/inner-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/inner-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/outer-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/outer-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-before-cache-standard/trace.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/report-open-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/report-open-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/report-scroll-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/report-scroll-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/settings-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/settings-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-hidpi/trace.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/inner-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/inner-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/outer-end	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/outer-start	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/comparison-final-ui-standard/trace.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/performance.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/red-final.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/replay-scroll.sh.txt	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/report-scroll.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/ui-cache-2026-12-27/ultra-dark.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-latency-2026-12-13/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-latency-2026-12-13/after-isolated.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-latency-2026-12-13/after-modal-open-ranges.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
@@ -998,7 +1113,7 @@ tools/creator-pack/Cargo.toml	CC-11, CC-12, CC-13	Cargo package or workspace man
 tools/creator-pack/src/main.rs	CC-11, CC-12, CC-13	Native executable entry point
 tools/creator-plan/Cargo.toml	CC-02	Cargo package or workspace manifest
 tools/creator-plan/src/inventory.rs	CC-02	Shared Rust implementation
-tools/creator-plan/src/main.rs	CC-02, CC-279	Native executable entry point
+tools/creator-plan/src/main.rs	CC-02, CC-214-sub-1, CC-279	Native executable entry point
 vendor/iced_runtime/Cargo.toml	CC-51, CC-84	Cargo package or workspace manifest
 vendor/iced_runtime/LICENSE	CC-02	Shared project material for requirements review
 vendor/iced_runtime/PATCHES.md	CC-02	Shared project material for requirements review
@@ -1061,7 +1176,9 @@ workers/creator-analysis/src/supervisor.rs	CC-04, CC-44, CC-45, CC-54, CC-131, C
 workers/creator-animation/Cargo.toml	CC-08, CC-146	Cargo package or workspace manifest
 workers/creator-animation/src/main.rs	CC-08, CC-146	Native executable entry point
 workers/creator-capture/Cargo.toml	CC-08, CC-63	Cargo package or workspace manifest
-workers/creator-capture/src/main.rs	CC-08, CC-63	Native executable entry point
+workers/creator-capture/src/main.rs	CC-63	Native executable entry point
+workers/creator-capture/src/sources.rs	CC-63, CC-64, CC-67, CC-69, CC-72	Shared Rust implementation
+workers/creator-capture/src/take.rs	CC-63, CC-64, CC-75	Shared Rust implementation
 workers/creator-mlx/Cargo.toml	CC-08, CC-143	Cargo package or workspace manifest
 workers/creator-mlx/src/main.rs	CC-08, CC-143	Native executable entry point
 workers/creator-render/Cargo.toml	CC-08, CC-38, CC-84	Cargo package or workspace manifest

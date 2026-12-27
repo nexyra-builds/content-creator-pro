@@ -9,6 +9,7 @@ mod icons;
 mod launch;
 mod modal;
 mod performance;
+mod recording;
 #[cfg(not(feature = "gpu-ui"))]
 mod preview;
 mod session;
@@ -147,12 +148,12 @@ enum Message {
     Show(Panel),
     Back,
     Close,
-    Camera(bool),
-    Mic(bool),
+    Record(recording::Action),
     Mode(bool),
     // CC-40 / CC-52. Gesture messages carry no project mutation.
     PlayPause,
     Step(i32),
+    TradeShow,
     Scrub(i64),
     SetIn,
     SetOut,
@@ -274,6 +275,7 @@ struct Editor {
     report_submitted: bool,
     report_status: String,
     report_labels: Vec<GithubLabel>,
+    report_labels_loaded: Option<Instant>,
     report_labels_loading: bool,
     report_labels_generation: u64,
     report_labels_error: String,
@@ -298,12 +300,13 @@ struct Editor {
     library_cards: std::sync::Arc<Vec<LibraryCard>>,
     library_note: String,
     library_epoch: u64,
+    library_loaded: Option<((u128, u64), Instant)>,
+    library_writing: bool,
     library_owner: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     search: String,
     panel: Panel,
     parents: Vec<Panel>,
-    cam: bool,
-    mic: bool,
+    recorder: recording::State,
     pan: bool,
 }
 impl Default for Editor {
@@ -363,6 +366,7 @@ impl Default for Editor {
             report_submitted: false,
             report_status: String::new(),
             report_labels: Vec::new(),
+            report_labels_loaded: None,
             report_labels_loading: false,
             report_labels_generation: 0,
             report_labels_error: String::new(),
@@ -385,12 +389,13 @@ impl Default for Editor {
             library_cards: std::sync::Arc::new(Vec::new()),
             library_note: String::new(),
             library_epoch: 0,
+            library_loaded: None,
+            library_writing: false,
             library_owner: None,
             search: String::new(),
             panel: Panel::Tools,
             parents: vec![],
-            cam: false,
-            mic: true,
+            recorder: Default::default(),
             pan: false,
         }
     }
@@ -422,6 +427,18 @@ impl Editor {
         } else {
             self.appearance.active
         };
+        if prefs.red_light {
+            static RED_LIGHT: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+                Theme::custom("Red light".into(), iced::theme::Palette {
+                    background: iced::Color::BLACK,
+                    text: ui::RED_INK,
+                    primary: ui::RED,
+                    success: ui::RED,
+                    danger: iced::color!(0xe05854),
+                })
+            });
+            return RED_LIGHT.clone();
+        }
         if !prefs.ultra_dark {
             return Theme::Dark;
         }
@@ -443,6 +460,13 @@ impl Editor {
     /// Failed preparation uses its existing error/default path, never a false success.
     fn advance(&mut self, t: Duration) {
         self.elapsed = t;
+        // A returning user's optional Performance chart must never extend
+        // the splash. First-run setup still waits for its measurement.
+        if t >= launch::END && !self.perf.open
+            && let Some((_, probe)) = self.perf.measuring.take()
+        {
+            probe.cancel();
+        }
         let ready = !self.startup_loading
             || (self.perf.ready && self.perf.measuring.is_none()
                 && self.appearance.ready && self.shortcuts_ready && !self.auto_save_pending);
@@ -485,26 +509,33 @@ impl Editor {
             owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
         }
         self.library_cards = std::sync::Arc::new(Vec::new());
+        self.library_loaded = None;
+        self.library_writing = false;
         self.library_note.clear();
         self.panel = Panel::Tools;
         self.media_drawer = false;
         self.tools_drawer = false;
         self.parents.clear();
-        self.cam = false;
-        self.mic = true;
+        self.recorder.enabled = [false; 3];
+        self.recorder.note.clear();
         self.pan = false;
         self.relink = None;
         self.portable = false;
         self.portable_sources.clear();
         self.portable_review = None;
         self.dependency_issues = None;
+        // CC-51 / CC-54. Start the existing revision-bound catalog worker
+        // while the rest of startup finishes. Never wait for it at handoff.
+        let library = if self.session.project.is_some() {
+            self.dispatch(Message::LibraryRefresh(false))
+        } else { Task::none() };
         // CC-45. Unmapping many LRU entries can be slow on a window thread.
-        Task::perform(
+        Task::batch([library, Task::perform(
             async move {
                 let _ = tokio::task::spawn_blocking(move || drop((cache, old, retired))).await;
             },
             |_| Message::Performance(performance::Msg::Poll),
-        )
+        )])
     }
     /// CC-35 / CC-36. Give every async file command its own cancellation and
     /// expected revision. Opening a different project has no inherited owner.
@@ -516,7 +547,7 @@ impl Editor {
                 | Job::Snapshot(..) | Job::History(_));
         self.info.clear();
         self.file_operation = match &job {
-            Job::Import(..) | Job::Upload(..) => Some("media-import"),
+            Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
             Job::Undo(_) => Some("undo-edit"),
             Job::Redo(_) => Some("redo-edit"),
             Job::ApplyRelink(..) => Some("media-relink"),
@@ -640,6 +671,19 @@ impl Editor {
         let next = self.after_save.take();
         self.busy = false;
         self.file_context = None;
+        if let Ok(Change::Edited(session, _) | Change::Saved(session)) = &result
+            && (self.session.file != session.file || self.session.project != session.project)
+        {
+            if let Some(owner) = self.library_owner.take() {
+                owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+            }
+            self.library_epoch = self.library_epoch.wrapping_add(1);
+            self.library_loaded = None;
+            self.library_writing = false;
+            self.library_cards = Default::default();
+            self.library_note.clear();
+            self.library = false;
+        }
         match result {
             Err(reason) => self.info = reason,
             Ok(Change::Cancelled) => (),
@@ -744,8 +788,6 @@ impl Editor {
                     && !self.perf.failed;
                 if self.session.file != session.file {
                     self.perf.invalidate();
-                    if let Some(owner) = self.library_owner.take() { owner.cancelled.store(true, std::sync::atomic::Ordering::Release); }
-                    self.library_epoch = self.library_epoch.wrapping_add(1);
                 }
                 self.session = session;
                 let analysis =
@@ -779,6 +821,14 @@ impl Editor {
                 // CC-34.06. Undo or redo may advance the project revision
                 // while leaving the same original selected. Its in-flight
                 // result belongs to the old revision.
+                if self.session.trade_show != session.trade_show {
+                    if let Some(owner) = self.viewer.owner.take() {
+                        owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    self.viewer.playing = false;
+                    self.viewer.generation = self.viewer.generation.wrapping_add(1);
+                    self.viewer.status = None;
+                }
                 let refresh = previous != selected
                     || (self.perf.active.is_some()
                         && !self.perf.failed
@@ -939,9 +989,13 @@ impl Editor {
     /// CC-54 / CC-58. Reconcile the shared modal after every action, including
     /// early-returning asynchronous routes. Decoration never delays the action.
     fn update(&mut self, message: Message) -> Task<Message> {
+        let pin_waiting = self.recorder.challenge.is_some() && self.modal.waiting;
         let mut task = match message {
             Message::ModalTick(now) => { self.modal.tick(now); Task::none() }
-            Message::ModalCaptured(owner, shot) => self.modal.captured(owner, shot),
+            Message::ModalCaptured(owner, shot) => {
+                let dark = self.theme().palette().background == iced::Color::BLACK;
+                self.modal.captured(owner, shot, dark)
+            }
             Message::ModalBlurred(owner, image) => { self.modal.blurred(owner, image); Task::none() }
             message => {
                 if matches!(&message, Message::TitlebarMinimize | Message::TitlebarRestore | Message::TitlebarQuit) {
@@ -951,10 +1005,23 @@ impl Editor {
                 self.dispatch(message)
             }
         };
+        if pin_waiting && !self.modal.waiting && self.recorder.challenge.is_some() {
+            task = Task::batch([task, iced::widget::text_input::focus(iced::widget::text_input::Id::new("record-pin"))]);
+        }
         task = Task::batch([task, self.background_saves()]);
-        // CC-08 / CC-50. Finder/CLI/drop activation may arrive during startup,
-        // a save, or a modal. Keep it queued until the normal guard can own it.
-        if self.splash.is_none() && !self.busy && self.confirm.is_none()
+        // CC-08 / CC-50 / CC-54. Use the otherwise idle splash interval for
+        // the first explicit document. Bundles need a destination picker.
+        // Later opens retain the normal dirty-project and modal guards.
+        if self.startup_loading && self.start.is_some() && !self.busy
+            && self.session.file.is_none() && !self.session.dirty
+            && self.confirm.is_none() && self.portable_review.is_none()
+            && self.dependency_issues.is_none() && !self.closing
+            && self.pending_documents.front().is_some_and(|path|
+                path.extension().is_some_and(|ext| !ext.eq_ignore_ascii_case("ccpbundle")))
+            && let Some(path) = self.pending_documents.pop_front()
+        {
+            task = Task::batch([task, self.begin(Job::OpenPath(path))]);
+        } else if self.splash.is_none() && !self.busy && self.recorder.commands.is_none() && self.recorder.challenge.is_none() && self.confirm.is_none()
             && self.after_save.is_none() && !self.perf.open && !self.report_open
             && self.relink.is_none() && !self.portable && self.portable_review.is_none()
             && self.dependency_issues.is_none() && self.menu != Some("Shortcuts")
@@ -964,7 +1031,8 @@ impl Editor {
             self.menu = None;
             task = Task::batch([task, self.dispatch(Message::Intent(Intent::OpenPath(path)))]);
         }
-        let open = self.report_open || self.confirm.is_some() || self.relink.is_some()
+        if !self.perf.open { self.recorder.mic_test = None; }
+        let open = self.recorder.challenge.is_some() || self.report_open || self.confirm.is_some() || self.relink.is_some()
             || self.portable || self.portable_review.is_some() || self.dependency_issues.is_some()
             || self.menu == Some("Shortcuts");
         Task::batch([task, self.modal.sync(open)])
@@ -975,6 +1043,33 @@ impl Editor {
         use Message::*;
         use std::sync::atomic::Ordering;
         match message {
+            Back | Cancel if self.recorder.challenge.is_some() => {
+                return self.record_action(recording::Action::Dismiss);
+            }
+            KeyPressed(ref key, _) if self.recorder.challenge.is_some()
+                && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Escape)) => {
+                return self.record_action(recording::Action::Dismiss);
+            }
+            _ if self.recorder.challenge.is_some() && matches!(&message,
+                KeyPressed(..) | MenuCommand(_) | Show(_) | File | Menu(_) | Import(_)
+                | Performance(performance::Msg::Open) | Intent(crate::Intent::Open | crate::Intent::New)) => (),
+            Performance(performance::Msg::Open) if self.recorder.commands.is_some() => {
+                self.perf.open = true;
+                self.recorder.security = true;
+                self.recorder.proposed = self.recorder.allowed;
+                self.appearance.editing = false;
+            }
+            Performance(performance::Msg::Close) | Back | Cancel if (self.recorder.security || self.recorder.devices) && self.perf.open => {
+                if self.recorder.check.is_some() {
+                    return self.record_action(recording::Action::End);
+                }
+                self.recorder.devices=false;
+                self.perf.open = false;
+                self.recorder.security = false;
+                if self.panel == Panel::Record && self.recorder.allowed[3] && self.recorder.commands.is_none() {
+                    return self.record_action(recording::Action::Refresh);
+                }
+            }
             Export(message) => return self.export_action(message),
             History(message) => return self.history_action(message),
             DocumentOpen(path) => {
@@ -982,6 +1077,18 @@ impl Editor {
                     self.pending_documents.push_back(path);
                 }
             }
+            Record(action) => return self.record_action(action),
+            // CC-63/75. Keep one project owner and a reachable Stop control.
+            // Quit during an active take first finishes the take and imports it.
+            Intent(crate::Intent::Quit) | TitlebarQuit | Window(_, window::Event::CloseRequested)
+                if self.recorder.commands.is_some() => {
+                return self.record_action(recording::Action::End);
+            }
+            _ if self.recorder.commands.is_some() && !matches!(&message,
+                Window(..) | WindowSize(_) | Density(_) | TitlebarMinimize | TitlebarRestore
+                | TitlebarMode(_) | KeyPressed(..) | MenuCommand(_) | AutoSaveDue(_)
+                | History(versions::Msg::Due(_)) | LibraryReady(..) | Present(..)
+                | Performance(performance::Msg::Completed(..))) => (),
             // The public update wrapper owns decoration completions.
             ModalTick(_) | ModalCaptured(_, _) | ModalBlurred(_, _) => return Task::none(),
             // CC-55.01–04. Resolve before modal and performance guards so
@@ -1063,12 +1170,14 @@ impl Editor {
                 self.report_submitted = false;
                 self.report_open = true;
                 self.report_status.clear();
-                self.report_labels.clear();
                 self.report_labels_error.clear();
-                self.report_labels_loading = true;
                 self.report_labels_open = false;
                 self.report_label_search.clear();
                 self.report_selected_extra_labels.clear();
+                if self.report_labels_loaded.is_some_and(|at| at.elapsed() < Duration::from_secs(300)) {
+                    return Task::none();
+                }
+                self.report_labels_loading = true;
                 self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
                 return github_load_labels_task(self.report_labels_generation);
             }
@@ -1084,6 +1193,7 @@ impl Editor {
                 self.report_labels_loading = false;
                 match result {
                     Ok(labels) => {
+                        self.report_labels_loaded = Some(Instant::now());
                         self.report_labels = labels;
                         self.report_labels_error.clear();
                         let available: std::collections::BTreeSet<String> = self.report_labels
@@ -1092,6 +1202,7 @@ impl Editor {
                             available.contains(selected));
                     }
                     Err(reason) => {
+                        self.report_labels_loaded = None;
                         self.report_labels_error = reason;
                         self.report_labels.clear();
                         self.report_selected_extra_labels.clear();
@@ -1163,13 +1274,12 @@ impl Editor {
             ReportFinished(result) if self.report_open && self.report_busy => {
                 self.report_busy = false;
                 match result {
-                    Ok(url) => {
+                    Ok(_) => {
                         self.report_status = if self.report_kind == "Bug" {
                             "Thank you for submitting your bug report."
                         } else {
                             "Thank you for submitting your feature request."
                         }.into();
-                        self.info = format!("{} {url}", self.report_status);
                         self.report_submitted = true;
                         self.report_labels_loading = false;
                         self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
@@ -1220,7 +1330,7 @@ impl Editor {
             _ if self.report_open && !matches!(&message,
                 Window(..) | WindowSize(_) | Density(_) | Tick(_) | Present(..)
                 | TitlebarMinimize | TitlebarRestore | TitlebarQuit | TitlebarMode(_)
-                | ViewerMode(..) | Done(_) | LibraryReady(..)
+                | ViewerMode(..) | Done(_) | LibraryReady(..) | LibraryRefresh(false)
                 | ShortcutLoaded(_) | ShortcutSaved(_)
                 | Appearance(accessibility::Action::Loaded(_) | accessibility::Action::Saved(_))
                 | Performance(performance::Msg::Configured(..) | performance::Msg::Checked(..)
@@ -1398,6 +1508,8 @@ impl Editor {
                     self.viewer.playing = false;
                     self.viewer.status = None;
                 }
+                self.recorder.security = false;
+                self.recorder.devices = false;
                 self.appearance.editing = false;
                 self.appearance.draft = self.appearance.active;
                 return self.performance(performance::Msg::Open);
@@ -1424,11 +1536,13 @@ impl Editor {
             }
             _ if self.perf.open && !matches!(&message,
                 File | Menu(_) | MenuHover(_) | MenuCommand(_) | AutoSaveToggle | Documentation | ShortcutLoaded(_) | ShortcutSaved(_)
+                | LibraryReady(..) | LibraryRefresh(false)
             ) => (),
             Intent(crate::Intent::Quit) if self.splash.is_some() => return iced::exit(),
             // CC-08 / CC-55. Startup preference completions must not be
             // discarded by the loading screen's input guard.
-            _ if self.splash.is_some() && !matches!(&message, ShortcutLoaded(_)) => (),
+            _ if self.splash.is_some() && !matches!(&message,
+                ShortcutLoaded(_) | LibraryReady(..) | LibraryRefresh(false)) => (),
             Cancel | Back if self.busy => {
                 if let Some(context) = &self.file_context {
                     context
@@ -1832,6 +1946,12 @@ impl Editor {
             Undo | Redo if self.session.project.is_none() => {
                 self.info = "Open a .ccp project to use edit history.".into()
             }
+            TradeShow => {
+                if self.busy || self.project_processing() {
+                    return Task::none();
+                }
+                return self.begin(Job::TradeShow(self.session.clone()));
+            }
             Undo => return self.begin(Job::Undo(self.session.clone())),
             Redo => return self.begin(Job::Redo(self.session.clone())),
             Select(_) if self.busy && !self.file_navigation => (),
@@ -1879,9 +1999,12 @@ impl Editor {
             Library(b) => {
                 self.library = b;
                 self.search.clear();
-                if b { return self.update(LibraryRefresh(false)); }
-                if let Some(owner) = self.library_owner.take() {
-                    owner.cancelled.store(true, Ordering::Release);
+                if b && !self.library_loaded.is_some_and(|(key, at)|
+                    Some(key) == self.session.project && at.elapsed() < Duration::from_secs(30))
+                    && !self.library_owner.as_ref().is_some_and(|owner|
+                        owner.project.zip(owner.revision) == self.session.project)
+                {
+                    return self.dispatch(LibraryRefresh(false));
                 }
             }
             LibraryRefresh(add) => {
@@ -1913,6 +2036,8 @@ impl Editor {
                     ..Default::default()
                 });
                 self.library_owner = Some(owner.clone());
+                self.library_writing = add;
+                self.library_loaded = None;
                 self.library_epoch = self.library_epoch.wrapping_add(1);
                 let epoch = self.library_epoch;
                 let workspace = self.session.workspace.clone();
@@ -1927,6 +2052,12 @@ impl Editor {
                         if owner.cancelled.load(Ordering::Acquire) {
                             return Err("Library request cancelled.".into());
                         }
+                        let library_path = creator_resources::Settings::path()?
+                            .with_file_name("nexyra-local-library.sqlite");
+                        // An empty library needs no second project read.
+                        if !add && !library_path.try_exists().map_err(|_| "Cannot inspect the local library.")? {
+                            return Ok(Vec::new());
+                        }
                         let stored = creator_storage::cc_032::save_transactional_snapshot(
                             owner.as_ref(), ProjectCommand::Open, &path,
                         ).map_err(|_| "The project is no longer at this revision.")?;
@@ -1934,11 +2065,6 @@ impl Editor {
                             stored.project.project_id != project.0.to_string() {
                             return Err("The project changed. Open its library again.".into());
                         }
-                        let library_path = creator_resources::Settings::path()?
-                            .with_file_name("nexyra-local-library.sqlite");
-                        // An absent catalog is not a missing-media error. Only
-                        // explicit Add creates one; browsing never does.
-                        if !add && !library_path.exists() { return Ok(Vec::new()); }
                         if let Some(id) = selected {
                             let media = stored.project.media.iter()
                                 .find(|media| media.id.0 == id)
@@ -2164,9 +2290,11 @@ impl Editor {
             LibraryReady(epoch, expected, result) => {
                 if epoch != self.library_epoch { return Task::none(); }
                 self.library_owner = None;
-                if self.session.project != expected || !self.library { return Task::none(); }
+                self.library_writing = false;
+                if self.session.project != expected { return Task::none(); }
                 match result {
                     Ok(cards) => {
+                        self.library_loaded = expected.map(|key| (key, Instant::now()));
                         self.library_note = if cards.is_empty() {
                             "No library assets yet. Add an imported project asset to begin.".into()
                         } else { String::new() };
@@ -2175,8 +2303,20 @@ impl Editor {
                     Err(reason) => self.library_note = reason,
                 }
             }
+            Show(Panel::Record) if !self.recorder.allowed[3] => {
+                self.file = false;
+                self.menu = None;
+                if self.recorder.access_configured {
+                    let open = self.dispatch(Performance(performance::Msg::Open));
+                    return Task::batch([open, self.record_action(recording::Action::Security)]);
+                }
+                return self.record_action(recording::Action::Access(3, true));
+            }
             Show(p) => {
                 self.show(p);
+                if p == Panel::Record && self.panel == p {
+                    return Task::batch([ui::show_controls(), self.record_action(recording::Action::Refresh)]);
+                }
                 if p == Panel::Export && self.panel == Panel::Export {
                     return Task::batch([ui::show_controls(), self.export_action(export::Msg::Open)]);
                 }
@@ -2204,8 +2344,6 @@ impl Editor {
                 self.tools_drawer = self.panel != Panel::Hidden;
             }
             Close => self.show(Panel::Hidden),
-            Camera(value) => self.cam = value,
-            Mic(value) => self.mic = value,
             Mode(value) => {
                 self.pan = value;
                 self.viewer.drag = None;
@@ -2330,7 +2468,12 @@ impl Editor {
                     // CC-40.02. The session's 60 Hz project grid has 800
                     // ticks per frame at the 48 kHz viewer time base.
                     Step(delta) => Act::Playback(Cmd::Step(delta.saturating_mul(800))),
-                    Scrub(t) => Act::Playback(Cmd::Seek(at(t))),
+                    Scrub(t) => {
+                        // CC-40 / CC-52. A drag inspects paused frames. Retire live
+                        // sound once instead of launching a device at every move.
+                        view.transport.as_mut().unwrap().playing = false;
+                        Act::Playback(Cmd::Seek(at(t.clamp(lo, hi - 1))))
+                    }
                     SetIn | SetOut | ClearRange => {
                         match message {
                             SetIn if v.position < hi => lo = v.position,
@@ -2420,6 +2563,8 @@ impl Editor {
                 v.status = Some("Buffering…");
                 let play = v.playing;
                 let mute = v.volume.clone();
+                let trade_show = asset.streams.iter().find(|s| s.kind == "audio")
+                    .is_some_and(|s| self.session.trade_show.get(&asset.source_id.unwrap_or(sha256)) == Some(&s.index));
                 let grant = v.grant.clone();
                 let gate = self.preview_gate.clone();
                 let workspace = self.session.workspace.clone();
@@ -2479,6 +2624,7 @@ impl Editor {
                                 }
                             };
                         let preview = Preview {
+                            trade_show,
                             source: &source,
                             metadata: &metadata,
                             budget: ResourceBudget {
@@ -2527,7 +2673,25 @@ impl Editor {
         }
         // CC-58.05–06. The persistent bar needs no hover timer, animation
         // subscription or idle redraws, including in reduced-motion mode.
-        if self.splash.is_none() {
+        // CC-64. Ask the worker only for audio routes while a relevant
+        // chooser is open. Never disturb a running recording or audio check.
+        if !self.closing && self.recorder.challenge.is_none()
+            && (self.recorder.allowed[0] || self.recorder.allowed[1])
+            && (self.recorder.commands.is_none()
+                || self.recorder.check == Some(creator_ipc::capture::Check::Camera))
+            && (if self.perf.open { self.recorder.devices } else { self.panel == Panel::Record })
+        {
+            streams.push(iced::time::every(Duration::from_millis(1500))
+                .map(|_| Message::Record(recording::Action::PollAudio)));
+        }
+        if self.recorder.challenge.is_some() {
+            // A focused PIN field can consume Escape before shortcut dispatch.
+            streams.push(iced::event::listen_with(|event, _, _| {
+                matches!(event, iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape), ..
+                })).then_some(Message::Record(recording::Action::Dismiss))
+            }));
+        } else if self.splash.is_none() {
             // CC-55.01–04. Iced 0.13 requires a non-capturing function
             // pointer here. Resolve current bindings and editing mode in update.
             streams.push(keyboard::on_key_press(|key, modifiers| {
@@ -3051,6 +3215,7 @@ fn health() -> Result<(), String> {
         match session.as_ref().map(|s| s.workers.as_slice()) {
             Ok([report]) => {
                 let status = match report.worker {
+                    Worker::Capture if report.ready => "screen recording · device access checked on request",
                     Worker::Render => "media metadata · images, audio and video",
                     Worker::Analysis if report.ready => {
                         "sampled video and audio · speech unavailable"
@@ -3207,6 +3372,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             e.pending_documents.extend(opening_document.clone());
             e.startup_loading = true;
             let load = e.perf.configure(None, false);
+            // CC-49 / CC-54. Warm immutable local artwork once. No network
+            // activation or extra readiness gate for optional screens.
+            let artwork = Task::perform(async {
+                let _ = tokio::task::spawn_blocking(|| {
+                    std::sync::LazyLock::force(&ui::WORDMARK);
+                    std::sync::LazyLock::force(&ui::REPORT_THANK_YOU);
+                }).await;
+            }, |()| ()).discard();
             let shortcuts = Task::perform(async {
                 tokio::task::spawn_blocking(|| -> Result<std::collections::BTreeMap<String, String>, String> {
                     let path = creator_resources::Settings::path()?.with_file_name("shortcuts.json");
@@ -3257,7 +3430,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or_else(|| "Invalid Auto Save preference.".into())
                 }).await.map_err(|_| "Auto Save preference loading failed.".to_owned())?
             }, Message::AutoSaveLoaded);
-            (e, Task::batch([load, accessibility::State::load(), shortcuts, autosave]))
+            let devices=e.record_action(recording::Action::Load);
+            (e, Task::batch([load, accessibility::State::load(), shortcuts, autosave, artwork, devices]))
         })?;
     Ok(())
 }
