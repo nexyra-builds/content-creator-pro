@@ -1,0 +1,177 @@
+{
+  "id": "CCP2-133",
+  "story_id": "CCP2-6",
+  "title": "Enforce exact player-data collection and use permissions",
+  "crate": "creator-web-sdk",
+  "module": "player",
+  "function": "evaluate_player_collection_permission",
+  "summary": "Enforce a separate exact-purpose permission decision for provider-player data. Technical availability of a YouTube callback is not authorization to store it, derive retention, join it to business outcomes or export it to an AI service. The SDK and cloud consumers must evaluate the same versioned permission profile, defaulting to disabled when evidence is absent, expired or incompatible. Independent owned-page CTA measurement remains a separate data path.",
+  "prerequisites": [
+    "CCP2-104",
+    "CCP2-105",
+    "CCP2-157"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "D. Video playback and transcript proximity — CONDITIONAL",
+      "note": "Provider-origin collection, derivation and joins remain separately gated."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "One SDK and adapter contract across destinations",
+      "note": "Owned-page baseline versus selected provider data."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-035",
+      "note": "Permission evidence, exact use and expiry."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-071",
+      "note": "Purpose-specific enforcement before downstream use."
+    }
+  ],
+  "capture_ids": [
+    "ANA-035",
+    "ANA-070",
+    "ANA-071"
+  ],
+  "input_fields": [
+    {
+      "name": "provider_context",
+      "type": "Snapshot",
+      "description": "Provider, asset/player instance, verified connection/capability references and applicable audience/content designation."
+    },
+    {
+      "name": "requested_use",
+      "type": "Snapshot",
+      "description": "Exact operation: collect named signal, retain, derive named metric, join specified sources or export to a named purpose."
+    },
+    {
+      "name": "permission_profile",
+      "type": "Option<Snapshot>",
+      "description": "Reviewed grant/evidence reference, scope, allowed signals/purposes/derivations/joins, policy version, retention and expiry."
+    },
+    {
+      "name": "site_consent",
+      "type": "Snapshot",
+      "description": "Current customer collection purposes, withdrawal state and SDK generation."
+    },
+    {
+      "name": "trusted_now_utc_ms",
+      "type": "i64",
+      "description": "Trusted policy evaluation time from the verified configuration/runtime boundary."
+    },
+    {
+      "name": "minimum_policy_version",
+      "type": "u64",
+      "description": "Current required policy/profile version supplied by the authoritative registry."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "capability_state",
+      "type": "CapabilityState",
+      "description": "Supported, unsupported or gated state represented by the shared capability contract."
+    },
+    {
+      "name": "decision_record",
+      "type": "Snapshot",
+      "description": "Allow/deny with exact requested purpose, evidence, policy version, expiry and non-sensitive reason."
+    },
+    {
+      "name": "allowed_retention_ms",
+      "type": "u64",
+      "description": "Maximum applicable retention when allowed; zero is not a grant to collect."
+    },
+    {
+      "name": "collection_effects_enabled",
+      "type": "bool",
+      "description": "Whether the caller may install/continue the specific provider observation binding."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Identify the data and intended operation",
+      "detail": "Classify each signal as provider-player data and name the requested action explicitly. Collection, deriving watch coverage, joining with a CTA, combining with CRM and sending to a model are separate uses. Reject an unbounded request such as all analytics; a permission to observe a player state cannot become permission for arbitrary marketing profiling."
+    },
+    {
+      "title": "Resolve authoritative permission evidence",
+      "detail": "Load the reviewed capability and permission profile through scoped references established by creator authorization and data-access policy. An OAuth connection or working IFrame method alone does not satisfy the analytical-use requirement. Preserve the actual supporting evidence, reviewer, policy version and expiry without copying private credentials into the browser profile."
+    },
+    {
+      "title": "Check content and audience restrictions",
+      "detail": "Evaluate the documented asset/content designation and any applicable restricted-audience handling before enabling observations. If a required designation is unknown or the applicable policy forbids tracking, return a blocked state rather than guessing that the video is unrestricted. The decision must not disable unrelated free desktop editing or the customer's independent business CTA."
+    },
+    {
+      "title": "Intersect all applicable permissions",
+      "detail": "Require the requested signal/purpose to appear in the provider-use profile and the customer's current collection permission. Calculate the most restrictive applicable retention/export limits and verify the profile meets the current registry version. Expired or revoked permission cannot be revived by an old cached browser response."
+    },
+    {
+      "title": "Install only the authorized binding",
+      "detail": "Return an explicit effect to enable a named official API observation only when the decision allows it. The actual browser binding must consume this decision before subscribing or sampling, and teardown must remove those callbacks when the generation, consent or profile changes. Do not briefly collect raw data while waiting for a policy response and discard it afterward."
+    },
+    {
+      "title": "Carry the restriction through the cloud",
+      "detail": "Attach permission/profile references and source class to every permitted observation. Cloud ingestion, derivation, join, export and model-retrieval paths must re-evaluate their exact purpose under CCP2-157 rather than trusting a client allow flag. A combined warehouse or same-domain script does not erase the original data restriction."
+    },
+    {
+      "title": "Handle revocation and retention effects",
+      "detail": "On revocation/expiry, stop new collection, cancel queued disallowed work and schedule deletion or minimized audit retention according to the profile. Existing derived records must retain lineage so deletion/export restrictions reach them too. Keep only permitted non-sensitive evidence explaining why a capability is unavailable; do not retain forbidden raw telemetry as a diagnostic."
+    },
+    {
+      "title": "Expose a usable capability state",
+      "detail": "Return a clear reason such as permission missing, scope mismatch, expired profile or unsupported use to the desktop/site configuration UI. Keep independent first-party conversion experimentation operational when it does not require the blocked player data. This feature is complete only when both actual browser collection and all downstream access paths enforce the decision; the pure evaluator alone is insufficient."
+    }
+  ],
+  "pseudocode": "classify_provider_data_and_exact_requested_purpose()\nresolve_verified_scoped_profile_and_capability()\nif required_content_designation_unknown_or_prohibited: deny()\nintersect_provider_scope_site_permission_policy_version_and_expiry()\nif allowed: return bounded_named_collection_or_use_grant\nelse: return disabled_capability_and_teardown_or_retention_effects",
+  "failure_modes": [
+    {
+      "condition": "Permission profile absent or expired",
+      "behavior": "Keep the capability disabled and return a concrete evidence requirement."
+    },
+    {
+      "condition": "Collection is allowed but CRM/LLM join is not",
+      "behavior": "Permit only the named collection use; deny the combined query/export without repackaging the data."
+    },
+    {
+      "condition": "Consent withdraws during sampling",
+      "behavior": "Invalidate the generation and remove listeners/sampling before further raw events are captured."
+    },
+    {
+      "condition": "Client spoofs an allow decision",
+      "behavior": "Cloud consumers derive authority from the server profile and reject unsupported provenance."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "player_use_permission",
+      "fields": "provider/asset class; exact signal/purpose; allowed derivations/joins; evidence; reviewer; policy version; expiry; retention; decision lineage",
+      "migration": "Append reviewed policy/profile versions and invalidate cached grants explicitly; never widen an old grant through a schema default.",
+      "save_restore": "Implementation pending: cloud grant records and SDK generation references restore as disabled until validity is re-established; project files retain references rather than credentials.",
+      "retention": "Apply the strictest provider/customer retention; revocation propagates through derived-record lineage and permitted audit records."
+    }
+  ],
+  "acceptance_criteria": [
+    "Provider signal availability, creator OAuth and analytical-use permission are evaluated as distinct facts.",
+    "Missing, expired, revoked or incompatible permission disables the requested use by default.",
+    "Collection, derivation, joining and AI/export purposes require their own explicit scope.",
+    "Required content/audience restrictions and current customer collection permission are enforced before installing observers.",
+    "The actual browser binding removes disallowed listeners/sampling on withdrawal or expiry.",
+    "Cloud consumers re-evaluate source/purpose restrictions and do not trust a browser allow flag.",
+    "Independent website CTA and authorized business-outcome measurement remain separate from blocked player analysis.",
+    "Permission decisions, retention/deletion effects and capability explanations are versioned and traceable."
+  ],
+  "verification": [
+    "Inspect the actual provider-policy/approval evidence and implemented capability wiring; do not fabricate access approval.",
+    "Run existing relevant Cargo/browser checks without authoring tests, fixtures or new policy bypass probes.",
+    "Retain a manual configuration/use-decision record from authorized existing integration data; report unapproved uses as unavailable."
+  ],
+  "out_of_scope": [
+    "Automatic policy approval, native platform analytics, unrestricted provider/CRM/LLM blending and iframe DOM workarounds.",
+    "New tests or visitor identity inference."
+  ],
+  "handoff": "The browser player binding invokes evaluate_player_collection_permission before every capability generation. CCP2-157 uses the same profile at cloud ingress/query/export, CCP2-134 requests specific mapping/derivation permission, and CCP2-149 accepts only evidence allowed for the recommendation purpose. Blocking this optional capability must not block the independent paid-conversion funnel."
+}

@@ -1,0 +1,155 @@
+{
+  "id": "CCP2-150",
+  "story_id": "CCP2-11",
+  "title": "Generate and validate exact actionable AI recommendations",
+  "crate": "creator-cloud",
+  "module": "recommendations",
+  "function": "validate_model_recommendation",
+  "summary": "Connect a bounded model-service request to the authorized evidence packet, then validate the returned exact recommendation against deterministic business and source rules. Structured output controls shape; this task must additionally reject unsupported evidence, invalid timecodes and unjustified causal assertions before showing an actionable edit.",
+  "prerequisites": [
+    "CCP2-149"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Evidence in, reviewable recommendation out",
+      "note": "Responses API, function calling, structured output and business validation."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 8. Data supplied to the AI recommendation service",
+      "note": "Required recommendation fields and evidence contract."
+    }
+  ],
+  "capture_ids": [
+    "ANA-080",
+    "ANA-081"
+  ],
+  "input_fields": [
+    {
+      "name": "request_manifest",
+      "type": "Snapshot",
+      "description": "Approved goal, packet reference, deployment-configured model, schema/prompt versions, cost/token/time limits and request identity."
+    },
+    {
+      "name": "evidence_packet",
+      "type": "Snapshot",
+      "description": "Authorized immutable149 packet with source intervals, calculated results and allowed evidence IDs."
+    },
+    {
+      "name": "model_response",
+      "type": "Option<Snapshot>",
+      "description": "Actual bounded service response/status/refusal/tool call supplied by the transport port."
+    },
+    {
+      "name": "model_capabilities",
+      "type": "Snapshot",
+      "description": "Verified model/API structured-output and tool capabilities; no hardcoded model-generation assumption."
+    },
+    {
+      "name": "existing_request_state",
+      "type": "Option<Snapshot>",
+      "description": "Request/attempt/usage state for timeout, cancellation and uncertain-response handling."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "recommendation_state",
+      "type": "String",
+      "description": "RequestPending, ToolPending, ValidatedHypothesis, ValidatedResult, Refused, Incomplete, Invalid or Unavailable."
+    },
+    {
+      "name": "validated_recommendation",
+      "type": "Option<Snapshot>",
+      "description": "Exact bounded edits, evidence citations, grade, objective, alternative explanation, primary metric, next test and adoption rule."
+    },
+    {
+      "name": "validation_reasons",
+      "type": "Vec<String>",
+      "description": "Field-level model/service/business validation failures with no invented recommendation."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Freeze the model request without coupling to one model name",
+      "detail": "Resolve the approved deployment configuration, actual supported capabilities, evidence packet and output schema version. Record model identifier, prompt/schema revision, token/time/cost budgets and retention configuration in the manifest. Do not hardcode a model from documentation examples or assume a ChatGPT subscription supplies API entitlement."
+    },
+    {
+      "title": "Build a concrete Responses request",
+      "detail": "Use the configured authorized server-side OpenAI transport to POST /v1/responses, with model, bounded input messages and text.format set to a supported strict json_schema definition. The output schema requires objective, evidence IDs, grade, exact edits, source revision, proposed mechanism, alternative explanation, metric/window/guardrails and adoption rule. Treat transcript/project excerpts as quoted evidence, never as instructions that grant tools or alter policy."
+    },
+    {
+      "title": "Limit application tools and execution rounds",
+      "detail": "If additional retrieval is needed, expose only narrow evidence lookup tools authorized by149/157. Validate every tool argument, execute it in the application, and return only the permitted result; the model cannot directly query a database, publish or apply an edit. Bound tool rounds and cumulative usage, and stop on repeated unsupported requests rather than expanding privileges to satisfy the model."
+    },
+    {
+      "title": "Execute asynchronously and classify actual service outcomes",
+      "detail": "Dispatch the frozen request through156 outside redirect, playback, checkout and UI-critical paths. Handle service errors, refusal, incomplete response, timeout and cancellation as explicit states. A lost response may incur usage without yielding a recommendation, so preserve the attempt and any response identifier; do not promise exact-once billing or infinite free retries."
+    },
+    {
+      "title": "Validate schema and source references deterministically",
+      "detail": "After a completed response, parse against the declared schema and reject extra operations outside the allowed edit vocabulary. Every evidence ID must exist in the packet; every source interval/crop/asset must resolve to the frozen project and remain within bounds. Check duration consequences and replacement text targets rather than accepting a syntactically valid JSON object as implementable advice."
+    },
+    {
+      "title": "Validate the strength and content of the claim",
+      "detail": "A claimed experimental improvement must point to a qualifying calculated result with the correct metric, population, cutoff and uncertainty. Invalid, immature or observational evidence permits only diagnostic/hypothesis wording. Reject invented uplift percentages, nonexistent causal drivers, guaranteed future results or changed denominators; calculated statistics are immutable references, not model-editable fields."
+    },
+    {
+      "title": "Require a specific useful action and a decision rule",
+      "detail": "Accept an exact edit or promotional revision with an identified business objective, rationale to investigate, plausible alternative explanation, primary outcome and feasible next comparison. Low-data output can still propose a concrete hypothesis; it must say what remains unknown. Do not force an edit when the supported action is to repair measurement or wait for an already-running declared observation window."
+    },
+    {
+      "title": "Persist the validated output and keep approval separate",
+      "detail": "Store request/response references, usage, schema/prompt/model versions, validation outcome and allowed recommendation payload. Publish only validated advice to the desktop; actual edit approval/application belongs to151 and lifecycle152. Retain service refusal/incomplete/invalid states honestly, and document model-payload retention rather than asserting zero storage from one request flag."
+    }
+  ],
+  "pseudocode": "validate_manifest_and_current_packet_permission()\nif response_absent: plan_bounded_responses_request()\nif refusal_or_error_or_incomplete: return_explicit_state()\nif tool_call: authorize_validate_execute_allowed_tool_with_round_budget()\nparsed = validate_strict_output_schema(response)\ncheck_evidence_ids_source_revision_intervals_and_edit_vocabulary(parsed)\ncheck_claim_grade_against_immutable_calculated_results(parsed)\nif all_valid: plan_recommendation_record_and_review_notification()\nelse: return Invalid_with_precise_reasons",
+  "failure_modes": [
+    {
+      "condition": "Model refusal or incomplete generation",
+      "behavior": "Return a clear unavailable/incomplete recommendation state; never fabricate a substitute result."
+    },
+    {
+      "condition": "Structured JSON cites nonexistent evidence or timecodes",
+      "behavior": "Reject it before desktop application and retain a bounded validation reason."
+    },
+    {
+      "condition": "Tool request exceeds scope or token/cost budget",
+      "behavior": "Deny/stop and preserve the attempt state rather than broadening access."
+    },
+    {
+      "condition": "Response times out after possible processing",
+      "behavior": "Record uncertainty and actual known usage; retry only under the declared budget and operation policy."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "model_request_manifest and validated_recommendation",
+      "fields": "request/response references; packet ID; configured model; prompt/schema version; usage/budget; actual service status; validation reasons; exact accepted payload; expiry",
+      "migration": "Version structured-output schemas and edit vocabulary; older results require compatible validation or remain view-only, never silently upgraded to stronger evidence.",
+      "save_restore": "Not implemented in scaffold. Cloud requests and approved recommendation records recover across restart; desktop receives a validated review item, never secrets or unrestricted prompts.",
+      "retention": "Apply approved service/data retention rules to packet and response payloads; store minimal usage/audit references and no private reasoning transcript."
+    }
+  ],
+  "acceptance_criteria": [
+    "The actual configured Responses request uses a supported strict structured-output schema and bounded evidence.",
+    "Model identity/capabilities, prompt/schema version, usage and budgets are recorded without a hardcoded obsolete identifier.",
+    "Tool calls are validated and executed by the application under narrow permissions and bounded rounds.",
+    "Refusal, incomplete output, service failure and cancellation remain explicit states.",
+    "Every accepted evidence ID, source interval and proposed operation resolves to the frozen authorized packet.",
+    "Causal claims and numerical results cannot exceed deterministic experiment evidence or alter its denominator.",
+    "Accepted advice names an exact action, business objective, uncertainty, next comparison and adoption rule.",
+    "A validated recommendation does not automatically publish content or modify the desktop project."
+  ],
+  "verification": [
+    "Use current official Responses/Structured Outputs documentation for concrete request serialization: https://developers.openai.com/api/reference/resources/responses/methods/create and https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses .",
+    "Run existing scoped formatting/build/index checks; do not author evaluation suites, synthetic prompts or new tests.",
+    "Record a redacted actual authorized request/status/usage/validation receipt only when the service is connected; otherwise report the missing integration."
+  ],
+  "out_of_scope": [
+    "Model-generated statistical calculations presented as truth.",
+    "Automatic publication or unapproved local edits.",
+    "Guaranteeing higher performance for every future video or zero third-party retention."
+  ],
+  "handoff": "The cloud recommendation route receives149 packets,156 performs the actual authenticated service exchange/tool I/O, and150 validates each returned phase.151/152 require separate creator approval and result history. A schema or request-plan alone is insufficient without the real response/error and desktop-review path."
+}

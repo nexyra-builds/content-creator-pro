@@ -1,0 +1,175 @@
+{
+  "id": "CCP2-155",
+  "story_id": "CCP2-13",
+  "title": "Version project and service state with migration and deletion coverage",
+  "crate": "creator-cloud",
+  "module": "persistence",
+  "function": "plan_state_lifecycle",
+  "summary": "Define and implement versioned persistence, migration, export/deletion and recovery for Phase 2 state without replacing the original editor’s storage format. Track local authored state, cloud durable state, secrets and rebuildable caches separately, including actual Save/Auto-save/history/restore coverage.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-124",
+    "CCP2-126"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Durable module records and revision identities."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Recovery, retention, export/deletion and cancellation boundaries."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Common event envelope",
+      "note": "Schema, source, retention and correction provenance."
+    }
+  ],
+  "capture_ids": [
+    "ANA-001",
+    "ANA-006",
+    "ANA-026",
+    "ANA-031",
+    "ANA-063",
+    "ANA-070",
+    "ANA-071",
+    "ANA-073",
+    "ANA-079",
+    "ANA-083"
+  ],
+  "input_fields": [
+    {
+      "name": "state_catalog",
+      "type": "Snapshot",
+      "description": "Versioned inventory of each local/cloud record, owner, serializer, dependencies and source-use policy."
+    },
+    {
+      "name": "lifecycle_request",
+      "type": "Snapshot",
+      "description": "Save, snapshot, restore, migrate, export, delete or expire intent with authorized scope and expected revision."
+    },
+    {
+      "name": "current_state_manifest",
+      "type": "Snapshot",
+      "description": "Actual persisted object/file/schema versions, asset references and secret-store references."
+    },
+    {
+      "name": "migration_history",
+      "type": "Vec<Snapshot>",
+      "description": "Applied migrations, checkpoints, rollback compatibility and unavailable fields."
+    },
+    {
+      "name": "authorization",
+      "type": "Snapshot",
+      "description": "Current permitted action, scope and retention/deletion decision from the owning authority."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected clock used for expiry and lifecycle scheduling."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "lifecycle_plan",
+      "type": "Snapshot",
+      "description": "Ordered bounded read/write/migration/delete steps with dependency, CAS and recovery boundaries."
+    },
+    {
+      "name": "coverage_report",
+      "type": "Snapshot",
+      "description": "Actual supported and pending Save/Auto-save/history/restore coverage by field/asset class."
+    },
+    {
+      "name": "blocking_reasons",
+      "type": "Vec<String>",
+      "description": "Missing schema, asset, key, permission or incompatible-version requirements."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Inventory state by authority and ownership",
+      "detail": "Enumerate cloud control records, event/outcome ledgers, experiment specifications/assignments, recommendation history, desktop authored manifests, assets and caches. Classify source media as desktop-owned and provider-hosted video as an external reference; do not introduce a Nexyra video store. Treat secret material as a separate credential-store authority rather than serializable project data."
+    },
+    {
+      "title": "Define explicit serialized schemas and identifiers",
+      "detail": "Assign schema versions, required/nullable fields, stable references and owner task for each record class. Specify canonical timestamp units, money representation and immutable versus mutable projection fields. Keep relational constraints/reference integrity in the cloud store and use the existing editor’s supported project serialization extension points locally, rather than replacing its baseline format."
+    },
+    {
+      "title": "Plan migrations with compatibility boundaries",
+      "detail": "For each version change, specify accepted input versions, deterministic transformation, validation, checkpoint and rollback/read-compatibility rule. Unknown major versions or missing required fields stop the affected operation instead of silently dropping authored data. Migrate projections into new versions when immutable historical reports must retain their original interpretation."
+    },
+    {
+      "title": "Make local authored saves complete and atomic",
+      "detail": "Follow the editor’s existing Save/Auto-save/history mechanism, adding recommendation/approval/edit-source references and required new assets to the authored-state manifest. Stage writes, verify required dependencies and atomically commit the new manifest using the actual storage adapter. A partial asset write or missing undo reference cannot be called a complete restore point."
+    },
+    {
+      "title": "Define cloud recovery and outbox consistency",
+      "detail": "Persist commands, assignment uniqueness, source cursors, ledger records and outbox transitions with their transactional boundaries. A restored worker must reconcile potentially completed remote operations before replay; backup recovery does not make expired OAuth grants or old approvals valid again. Restore snapshots and subsequent committed journal/outbox records in a documented order."
+    },
+    {
+      "title": "Implement export and deletion as scoped lifecycle plans",
+      "detail": "Authorize the exact tenant/client/source purpose and enumerate dependent projections/caches before exporting or deleting. Export only permitted fields with schema/provenance metadata, excluding secrets and restricted provider data. Deletion/expiry uses tombstones or supported deletion records so a later connector replay or backup restore does not silently recreate removed identity/content."
+    },
+    {
+      "title": "Keep rebuildable caches and credential recovery distinct",
+      "detail": "A report cache can be invalidated and refetched, whereas authored timeline edits/assets require complete local persistence. Restore credential references only; absent or revoked secrets produce ReconnectRequired rather than embedding a copied token in a snapshot. Cancellation of the premium service must not destroy or block the user’s free local projects and exports."
+    },
+    {
+      "title": "Maintain an accurate persistence coverage register",
+      "detail": "Update docs/PROJECT_STATE_PERSISTENCE.md for every state class with file/table, serializer/schema, migration path, Save/Auto-save/history/restore support and remaining gaps. Mark every delivered-scaffold runtime path Pending until implemented and evidenced. Record actual store/asset/recovery receipts and schema versions instead of claiming successful restoration from a build or planning manifest."
+    }
+  ],
+  "pseudocode": "authorize_lifecycle_request_and_scope()\nresolve_state_catalog_dependency_graph()\nvalidate_supported_schema_versions_and_required_assets()\nif migrate: plan_checkpointed_version_transformations()\nif local_save: plan_stage_then_atomic_manifest_commit()\nif restore: plan_records_then_projections_then_remote_reconciliation()\nif export_or_delete: filter_by_policy_and_propagate_dependents_or_tombstones()\nreturn_plan_and_actual_coverage_gaps_without_claiming_execution()",
+  "failure_modes": [
+    {
+      "condition": "Unknown schema or missing required authored asset",
+      "behavior": "Block complete-save/restore status and report the exact dependency; never drop it silently."
+    },
+    {
+      "condition": "Restored outbox contains an uncertain remote write",
+      "behavior": "Reconcile the owning provider operation before any retry."
+    },
+    {
+      "condition": "Secret store is unavailable after restore",
+      "behavior": "Require reconnect while keeping local editing and permitted cached data available."
+    },
+    {
+      "condition": "Deletion conflicts with a source retention condition",
+      "behavior": "Return the actual policy decision and scoped pending state instead of inventing legal or technical completion."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "state_schema_catalog and lifecycle_operation_manifest",
+      "fields": "record/file owner; schema/migration versions; dependency graph; serializer; operation/approval scope; checkpoint; asset/secret refs; actual coverage; tombstone history",
+      "migration": "This task owns migration registration and ordered compatibility handling; each domain ticket supplies its specific state schema and references.",
+      "save_restore": "Not implemented in scaffold. Every Save/Auto-save/history/restore path remains Pending until wired and supported by actual evidence; planning metadata is not runtime restoration.",
+      "retention": "Apply current scoped policies across source records, projections, caches and exports; retained recovery media must respect deletion/expiry handling on restore."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every Phase 2 state class has an owner, serialized schema/version and authority classification.",
+    "Desktop media/authored projects, cloud records, external video references and credentials remain distinct.",
+    "Unknown schema versions and missing authored dependencies cannot silently produce a successful restore.",
+    "Local Save/Auto-save/history paths include required new metadata/assets using the existing editor’s atomic mechanism.",
+    "Cloud recovery preserves transactional cursor/outbox/assignment consistency and reconciles uncertain external operations.",
+    "Exports filter by actual permission and exclude credentials or disallowed provider data.",
+    "Deletion/expiry invalidates dependents and prevents silent resurrection through replay or restore.",
+    "PROJECT_STATE_PERSISTENCE.md records actual support and omissions rather than claiming implemented coverage from this scaffold."
+  ],
+  "verification": [
+    "Inspect actual baseline persistence adapters and record the chosen schema/serializer/migration contracts.",
+    "Run existing task-relevant build/index/format checks; do not create migration tests, fixture archives or new harnesses.",
+    "Retain actual save/snapshot/restore/export/deletion operation evidence when implemented and report any unsupported path explicitly."
+  ],
+  "out_of_scope": [
+    "Replacing the original project format or cloud-hosting source video.",
+    "Copying OAuth/device secrets into backups or project JSON.",
+    "Inventing jurisdiction-specific retention obligations."
+  ],
+  "handoff": "Domain owners supply schemas and state dependencies;156 executes ordered storage/lifecycle effects and157 decides exact access/retention purposes. The existing editor and cloud store must wire real persistence adapters. A catalog entry documents intent but cannot mark a state path implemented or restored."
+}

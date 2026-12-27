@@ -1,0 +1,186 @@
+{
+  "id": "CCP2-156",
+  "story_id": "CCP2-13",
+  "title": "Execute bounded effects with durable recovery and health evidence",
+  "crate": "creator-cloud",
+  "module": "operations",
+  "function": "advance_effect_execution",
+  "summary": "Implement the real asynchronous execution boundary for the pure task planners: durable transactional writes, authenticated provider/service requests, bounded workers, callback normalization and desktop/browser integration ports. This ticket explicitly authorizes the supporting runtime/port functions required to connect planned effects to real end-to-end behavior, with the same ticket ownership and no new tests.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-103",
+    "CCP2-104",
+    "CCP2-124",
+    "CCP2-155",
+    "CCP2-157"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Bounded concurrency, durable recovery, source health and measured latency."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Module responsibilities and pure transformations separated from I/O."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### J. Measurement health — P0",
+      "note": "Freshness, validation and outage evidence."
+    }
+  ],
+  "capture_ids": [
+    "ANA-009",
+    "ANA-010",
+    "ANA-017",
+    "ANA-065",
+    "ANA-073",
+    "ANA-074",
+    "ANA-075",
+    "ANA-077"
+  ],
+  "input_fields": [
+    {
+      "name": "runtime_snapshot",
+      "type": "Snapshot",
+      "description": "Tenant/account budgets, active leases, cancellation/generation, source health and configured ports; no global mutable singleton."
+    },
+    {
+      "name": "pending_commands",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded durable effect commands with owner ticket, operation/approval ID, input revisions, lease and retry policy."
+    },
+    {
+      "name": "completion_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Actual port results with source verification, response/status, elapsed time and uncertainty."
+    },
+    {
+      "name": "store_revisions",
+      "type": "Vec<Snapshot>",
+      "description": "Current CAS/uniqueness revisions required for transactional writes."
+    },
+    {
+      "name": "execution_policy",
+      "type": "Snapshot",
+      "description": "Per-account concurrency/rate limits, deadlines, payload bounds, recovery policy and allowed destinations."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected scheduler clock; monotonic elapsed time comes from the host runtime."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "dispatch_batch",
+      "type": "Vec<Snapshot>",
+      "description": "Eligible bounded commands leased for actual execution by explicit runtime ports."
+    },
+    {
+      "name": "completion_records",
+      "type": "Vec<Snapshot>",
+      "description": "Durable success/failure/uncertain/cancelled results tied to the original logical operation."
+    },
+    {
+      "name": "health_projection",
+      "type": "Snapshot",
+      "description": "Queue depth, source watermarks, actual lag/errors, in-flight counts and measurement context."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Keep planning pure and introduce explicit effect ports",
+      "detail": "The mapped function decides leases, transactional transitions and next actions from immutable snapshots. Implement supporting runtime functions and traits under this ticket for transactional storage, clock/random input, secret resolution, authenticated HTTP/MCP, desktop editor/files, browser DOM/player and UI dispatch. Use the adopted application async runtime; no global hidden mutable cache or direct external call belongs inside a pure domain reducer."
+    },
+    {
+      "title": "Commit intent and outbox atomically",
+      "detail": "An API handler loads the authorized current snapshot, calls its domain planner, validates the planned transaction and applies inserts/CAS/unique constraints plus outbox records in one store transaction. A CAS conflict reloads and replans with a bounded retry budget. Send a durable-acceptance response only after commit; a successful plan or enqueue attempt is not evidence that the requested provider action finished."
+    },
+    {
+      "title": "Lease bounded work with account fairness",
+      "detail": "Select eligible outbox commands by due time and tenant/account budget, claim them with atomic leases and a fencing generation, then limit concurrent work with runtime permits. Apply separate limits for network I/O and CPU-heavy source/aggregation work so background jobs cannot starve recording or interactive editing. Bound queue capacity, payload/response sizes and batch memory, and reject or backpressure rather than growing memory indefinitely."
+    },
+    {
+      "title": "Execute real provider and model exchanges",
+      "detail": "Resolve secrets only inside the authorized transport port, validate destination/capability and exact approval, and perform the actual supported HTTP or official MCP operation. Persist attempt identity before dispatch and retain redacted response/status/remote IDs afterward. Provider idempotency is used only where documented; ambiguous remote completion moves to reconciliation/uncertainty under the owning adapter instead of claiming distributed exactly-once delivery."
+    },
+    {
+      "title": "Wire server routes and callback receivers",
+      "detail": "Connect new versioned service routes for configuration, assignments, event batches, outcomes, reports and recommendations to their owning task planners and store transactions. Callback receivers enforce provider-specific verification with established libraries and feed canonical receipts back to the adapters/outcome ledger. Public browser collectors remain lower trust and cannot call privileged report, payment or workspace-management operations."
+    },
+    {
+      "title": "Wire actual desktop and browser host boundaries",
+      "detail": "Desktop host adapters perform source-file reads, direct YouTube upload, report fetches and editor preview/commit/undo without routing full video through Nexyra cloud. Browser glue loads the public SDK/Wasm core as adopted, invokes owned-DOM observation and official player APIs, and delivers consent-permitted bounded batches. These explicit host bindings, callback paths and UI updates are required; a Rust library that only returns effect descriptions is not an implemented SDK or desktop service."
+    },
+    {
+      "title": "Recover after cancellation, timeout and process loss",
+      "detail": "Renew leases while appropriate, fence stale workers from committing and expire abandoned claims for reconciliation. Preserve commands that may have completed remotely, recheck current authorization/revision/schedule before any retry, and discard obsolete UI generations. Shutdown drains or durably checkpoints accepted work within a bounded interval; it must not lose recording data, committed edits or accepted business outcomes."
+    },
+    {
+      "title": "Measure and expose actual service health",
+      "detail": "Record accepted/committed/remote-result times, monotonic durations, queue depths, event-time watermarks, retry categories and source outages. Separate Nexyra processing from network, provider processing, consent delays and later business outcomes. Use hardware-aware bounded concurrency/caching first; consider SIMD/BLAS/OpenMP/MMAP only for a measured CPU/data-access bottleneck within an owning ticket, with correct ownership and CPU fallback."
+    },
+    {
+      "title": "Document deployment and recovery integration honestly",
+      "detail": "Register each runtime port, route and worker owner, configuration, credential reference and persistence boundary. Capture actual task-relevant build, connected-operation and recovery evidence using existing mechanisms without authoring tests or fixtures. Keep service deployment authorization separate from the inherited desktop installer workflow; a compiling executor or green metadata planner cannot certify live end-to-end behavior."
+    }
+  ],
+  "pseudocode": "for bounded_completion in actual_port_results:\n    validate_lease_fence_context_and_source_receipt()\n    plan_atomic_completion_and_owner_reconciliation_transition()\neligible = due_commands_with_current_permission_approval_and_budget()\nleases = cas_claim_up_to_capacity(eligible)\nfor lease in leases:\n    runtime_dispatch_to_real_port_under_deadline_and_permit()\n    observe_actual_result_or_possible_remote_success()\n    persist_result_then_call_owner_planner_for_next_phase()\non_restart: reconcile_uncertain_operations_before_replay()\npublish_health_with_real_watermarks_and_measurement_scope()",
+  "failure_modes": [
+    {
+      "condition": "Worker dies after remote success before local acknowledgement",
+      "behavior": "Preserve uncertain operation identity and reconcile actual remote state before resending."
+    },
+    {
+      "condition": "A lease expires while an old worker continues",
+      "behavior": "Fence stale completion commits with lease generation and current revision."
+    },
+    {
+      "condition": "Queue/account budget is exhausted",
+      "behavior": "Apply bounded backpressure/retry scheduling; preserve accepted durable work and interactive priority."
+    },
+    {
+      "condition": "Credential revoked or approval/source revision changed",
+      "behavior": "Stop the affected external effect and return its owning workflow to reconnect/review state."
+    },
+    {
+      "condition": "Browser/desktop host binding is absent",
+      "behavior": "Keep the feature integration incomplete; do not report end-to-end delivery from pure planner output."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "effect_outbox, execution_attempt, lease and health_checkpoint",
+      "fields": "owner ticket; operation/approval/input revisions; transaction group; state; attempt/lease/fence; due/deadline; redacted remote ID/status; uncertainty; watermark; completion evidence",
+      "migration": "Version command/result contracts and route bindings; old unresolved commands require an explicit compatible handler or blocked state before replay.",
+      "save_restore": "Not implemented in scaffold. Real store transactions, lease recovery, host callbacks and worker startup/shutdown must be implemented; restore reconciles uncertain external effects before dispatch.",
+      "retention": "Bound attempt/log retention, redact secrets, preserve minimal audit and apply source-specific policy to stored response evidence; never retain video payloads as an analytics spool."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every accepted domain write/outbox group executes through actual transactional storage with CAS/uniqueness enforcement.",
+    "Bounded fair workers use leases/fencing, explicit deadlines, cancellation and per-account/resource budgets.",
+    "Supported external operations execute through real authenticated HTTP/MCP ports and return actual receipts.",
+    "Ambiguous remote completion is reconciled or exposed without a universal exactly-once claim.",
+    "Server API/callback routes invoke owning planners and enforce source/tenant authority before commit.",
+    "Desktop direct upload/editor/report bindings and browser DOM/player/event bindings perform their actual host operations.",
+    "Restart/shutdown preserves accepted durable work and prevents stale workers or obsolete UI generations from committing.",
+    "Health/performance reporting distinguishes real measured processing from provider/network/business delays.",
+    "Supporting runtime/port functions remain traceable to this ticket, and missing live wiring prevents code-complete claims."
+  ],
+  "verification": [
+    "Use existing formatting/build/index and adopted runtime operational checks; never add tests, cases, fixtures or a new benchmark harness.",
+    "Record actual supported request/commit/provider/host receipts and restart-recovery evidence when authorized environments exist.",
+    "For any performance claim retain revisions, commands, workload, hardware, backend, cache state, samples, aggregation and raw results; otherwise state not measured."
+  ],
+  "out_of_scope": [
+    "Video hosting/proxying or unbounded in-memory job queues.",
+    "Custom cryptographic algorithms or invented provider retry guarantees.",
+    "Using OpenMP/BLAS/MMAP without a measured relevant bottleneck.",
+    "Deploying the new paid service under unrelated installer authorization."
+  ],
+  "handoff": "All producer tickets emit plans to this runtime; adapters consume its actual result receipts and replan. This ticket must supply real cloud handlers/workers plus desktop/browser host adapters in their appropriate binaries/packages, not a circular plan-to-plan simulation. Source-only compilation is a scaffold check, not operational evidence."
+}

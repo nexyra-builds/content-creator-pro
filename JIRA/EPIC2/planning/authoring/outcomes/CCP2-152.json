@@ -1,0 +1,171 @@
+{
+  "id": "CCP2-152",
+  "story_id": "CCP2-11",
+  "title": "Preserve recommendation, experiment and adoption history",
+  "crate": "creator-cloud",
+  "module": "recommendations",
+  "function": "advance_recommendation_lifecycle",
+  "summary": "Preserve the complete recommendation-to-result history so the product learns from applied changes, rejected advice, failed experiments and later replication. Separate creator preference, implementation, experiment evidence and commercial adoption rather than treating an accepted suggestion as a proven improvement.",
+  "prerequisites": [
+    "CCP2-127",
+    "CCP2-150",
+    "CCP2-151"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### K. Recommendation learning loop — P0",
+      "note": "Generated/reviewed/applied/tested/adopted/rolled-back chain."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 7. What should the software recommend?",
+      "note": "Exact changes, evidence grade and future-context limits."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 12. Where Rust and local computation earn their place",
+      "note": "Historical learning and source-revision limits."
+    }
+  ],
+  "capture_ids": [
+    "ANA-081",
+    "ANA-082",
+    "ANA-083",
+    "ANA-084",
+    "ANA-085",
+    "ANA-086"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Tenant/client boundary and actor capability."
+    },
+    {
+      "name": "lifecycle_command",
+      "type": "Snapshot",
+      "description": "Generated/reviewed/applied/experiment-linked/result/adopt/rollback event with stable event ID."
+    },
+    {
+      "name": "recommendation_state",
+      "type": "Snapshot",
+      "description": "Current recommendation, exact edit manifest, source revision and lifecycle revision."
+    },
+    {
+      "name": "evidence_references",
+      "type": "Vec<Snapshot>",
+      "description": "Validated approval, actual edit commit, registered experiment, quality-gated result or explicit human decision evidence."
+    },
+    {
+      "name": "context_snapshot",
+      "type": "Snapshot",
+      "description": "Audience/offer/product/policy context and whether the later campaign changes it."
+    },
+    {
+      "name": "expected_revision",
+      "type": "u64",
+      "description": "Aggregate revision for atomic lifecycle advancement."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "next_lifecycle",
+      "type": "Snapshot",
+      "description": "Append-only event plus current phase, result grade, adoption basis and unresolved dependencies."
+    },
+    {
+      "name": "learning_record",
+      "type": "Option<Snapshot>",
+      "description": "Contextual treatment/result record preserving negative/inconclusive and replicated evidence."
+    },
+    {
+      "name": "required_followup",
+      "type": "Vec<String>",
+      "description": "Missing application, experiment, maturity, quality or replication evidence."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Define distinct lifecycle facts and their evidence",
+      "detail": "Represent generation, review, accepted selection, actual application, experiment linkage, result, adoption and rollback as separate events. A creator clicking Accept records preference/intent; an editor commit receipt records the implemented change. Require each transition to cite the source evidence appropriate to that fact rather than letting one button mark the whole chain complete."
+    },
+    {
+      "title": "Append events and derive the current phase",
+      "detail": "Use a stable tenant/recommendation/event key and retain occurred/received times. Fold accepted events into a current projection without erasing rejected suggestions or failed application attempts. Out-of-order messages can be retained pending missing predecessors; they must not imply an applied project before an actual commit receipt exists."
+    },
+    {
+      "title": "Link the exact edit to its experiment specification",
+      "detail": "Match the registered experiment’s treatment revision to the applied edit/export manifest. Record all additional creator modifications, surrounding page/offer changes and intended factors held constant. If several changes differ, label the treatment as a package and do not credit the entire effect to one recommended sentence or poster element."
+    },
+    {
+      "title": "Attach results without upgrading their evidence",
+      "detail": "Accept immutable calculated results and quality status from the experiment service. Store original denominators, observation window, uncertainty, maturity and guardrail conclusions as references. An invalid, incomplete or observational comparison remains that way even if the creator likes the advice or the raw sales count increased."
+    },
+    {
+      "title": "Record adoption and rollback as explicit decisions",
+      "detail": "An evidence-based adoption references the prespecified decision rule and qualifying result; a separate human business choice can be recorded with its actual basis. Never relabel the latter as proven uplift. A rollback records the affected revision and reason and requires the appropriate editor/publication authorization rather than silently undoing live work."
+    },
+    {
+      "title": "Preserve context and later replication",
+      "detail": "Store audience, offer, product, season/window and relevant delivery context alongside the treatment. A later video can reuse a candidate idea but receives new source and experiment identities. Retain negative and inconclusive results as well as wins, and mark context changes or unsuccessful replication instead of building a success-only recommendation memory."
+    },
+    {
+      "title": "Plan atomic revision and dependent learning updates",
+      "detail": "Compare-and-swap the lifecycle projection while appending the event and outbox update in one transaction. Learning summaries cite committed immutable results and are invalidated by corrections, permission changes or outcome maturation. Bounded reducers operate per recommendation, allowing safe concurrency across independent campaigns without a shared mutable global history."
+    },
+    {
+      "title": "Make the history useful in desktop and recovery",
+      "detail": "Expose why a recommendation was rejected, which exact change was applied, what was measured and why adoption/rollback followed. Persist linkage and input versions so a restart or restored project still points to the same evidence. Update persistence documentation and retain actual reviewer/commit/result receipts; a generated history graph is not proof that an experiment has run."
+    }
+  ],
+  "pseudocode": "authorize_lifecycle_command_and_dedup_event()\nvalidate_transition_evidence_for_actual_fact()\nif prerequisite_evidence_missing: append_pending_event()\nelse: append_event_and_fold_projection()\nif linking_result: preserve_grade_quality_window_and_denominator()\nif adopting: distinguish_experimental_rule_from_human_business_choice()\nif subsequent_campaign: create_contextual_reuse_record_without_guarantee()\nplan_atomic_lifecycle_cas_and_learning_invalidation()",
+  "failure_modes": [
+    {
+      "condition": "Accepted suggestion has no editor commit evidence",
+      "behavior": "Remain accepted/pending application, not applied or code complete."
+    },
+    {
+      "condition": "Experiment treatment differs from the applied manifest",
+      "behavior": "Record the actual package difference and block attribution to the original isolated recommendation."
+    },
+    {
+      "condition": "Result later changes through refunds or corrections",
+      "behavior": "Append a new result reference, invalidate learning/adoption evidence and surface the changed status."
+    },
+    {
+      "condition": "Later campaign lacks an appropriate experiment",
+      "behavior": "Label reuse as a hypothesis/observed outcome, not replicated causal proof."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "recommendation_lifecycle and contextual_learning_record",
+      "fields": "event/aggregate revision; evidence references; applied manifest; experiment/result versions; context; review/adoption/rollback reason; replication status",
+      "migration": "Append new lifecycle vocabulary and compatibility mappings; never coerce historical Accept into Applied or ExperimentalSuccess.",
+      "save_restore": "Not implemented in scaffold. Cloud restore rebuilds phase from events; desktop project restore retains recommendation and edit references without granting fresh publication approval.",
+      "retention": "Enforce source-derived retention and tenant isolation; remove revoked evidence from active learning while retaining allowed minimal history with unavailability labels."
+    }
+  ],
+  "acceptance_criteria": [
+    "Generated, accepted, applied, tested, adopted and rolled-back states require their distinct actual evidence.",
+    "Duplicate/out-of-order events cannot fabricate completed lifecycle stages.",
+    "Experiment linkage identifies the actual applied treatment, including additional creator changes.",
+    "Negative, inconclusive and invalid results remain in the history with their evidence grades.",
+    "Human adoption decisions are distinguishable from experimentally supported adoption.",
+    "Result corrections and permission changes invalidate dependent active learning records.",
+    "Future campaign reuse retains context and never guarantees repeated uplift.",
+    "Saved/restored project and report references remain traceable to the same immutable edit and evidence versions."
+  ],
+  "verification": [
+    "Use the existing task/index reader and scoped build/format checks; do not create synthetic success histories or new tests.",
+    "Inspect actual creator decisions, editor commit receipts and registered result references when available.",
+    "Report missing experiment/maturity/UAT evidence explicitly in progress rather than counting a recommendation graph as delivered optimization."
+  ],
+  "out_of_scope": [
+    "Cross-customer model training without authorized scope.",
+    "Treating acceptance rate as conversion lift.",
+    "Automatic live rollback or publication without relevant approval."
+  ],
+  "handoff": "150 emits validated generation,151 emits actual review/application/undo receipts, and the experiment service emits immutable results.156 commits lifecycle events;148/153 display the history and149 may use currently permitted contextual summaries. Every link needs real callers and durable evidence before end-to-end completion."
+}

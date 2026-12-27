@@ -1,0 +1,172 @@
+{
+  "id": "CCP2-131",
+  "story_id": "CCP2-7",
+  "title": "Estimate declared treatment effects and uncertainty",
+  "crate": "creator-cloud",
+  "module": "experiments",
+  "function": "estimate_treatment_effect",
+  "summary": "Calculate the prespecified two-arm treatment contrast from a frozen original-assignment cohort and an approved quality result. The initial implementation supports registered fixed-horizon methods only. Return effect, uncertainty, denominator, maturity, missingness and method qualification together; a numerical value without those conditions cannot become a winner declaration or an AI causal claim.",
+  "prerequisites": [
+    "CCP2-127",
+    "CCP2-130",
+    "CCP2-132"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "5. KPI dictionary: denominators and interpretation",
+      "note": "Rates/value per original assigned unit and treatment-minus-control effect."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Experiment rules",
+      "note": "Prespecified horizon, multiplicity, guardrails and cost-aware adoption."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Server-assigned video variants and weighted allocation",
+      "note": "Unequal allocation, sample planning and sequential limits."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-033",
+      "note": "Versioned result fields."
+    }
+  ],
+  "capture_ids": [
+    "ANA-033",
+    "ANA-034",
+    "ANA-080"
+  ],
+  "input_fields": [
+    {
+      "name": "frozen_specification",
+      "type": "Snapshot",
+      "description": "Primary metric, estimand, fixed horizon, confidence/sidedness, comparison family, practical threshold and guardrail rules."
+    },
+    {
+      "name": "cohort",
+      "type": "Snapshot",
+      "description": "Versioned original-unit rows/aggregates, maturity and ascertainment from CCP2-130."
+    },
+    {
+      "name": "quality_result",
+      "type": "Snapshot",
+      "description": "Approved or blocking data-quality result with evidence and method version from CCP2-132."
+    },
+    {
+      "name": "method_qualification",
+      "type": "Snapshot",
+      "description": "Pinned implemented estimator/version, allowed domain, numerical qualification evidence and current status."
+    },
+    {
+      "name": "analysis_revision",
+      "type": "u64",
+      "description": "New immutable result revision bound to the input cohort cutoff."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "effect_result",
+      "type": "Snapshot",
+      "description": "Arm rates/means, absolute effect, relative effect when defined, confidence interval and explicit units."
+    },
+    {
+      "name": "decision_state",
+      "type": "String",
+      "description": "Provisional, Inconclusive, SupportedImprovement, Harmful, MeasurementBlocked or QualificationPending."
+    },
+    {
+      "name": "guardrail_results",
+      "type": "Vec<Snapshot>",
+      "description": "Prespecified outcome/failure/value comparisons with maturity and uncertainty."
+    },
+    {
+      "name": "evidence_grade",
+      "type": "EvidenceGrade",
+      "description": "Only a qualified valid randomized result receives Experimental; diagnostics/provisional records retain their proper grade."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the analysis contract before arithmetic",
+      "detail": "Require two compatible original arms, the frozen unit/outcome/window definition and a matching cohort/method version. Reject unsupported adaptive, sequential, network or multi-arm designs rather than treating them as ordinary independent two-arm data. A quality blocker or missing numerical qualification can still allow clearly labeled descriptive counts, but cannot produce a causal adoption state."
+    },
+    {
+      "title": "Compute the primary arm summary",
+      "detail": "For a binary outcome with adequately ascertained mature units, use each arm's confirmed qualifying-unit count divided by its original assigned N. For value outcomes, compute mean per original unit from compatible corrected values, retaining zero-valued known outcomes and distinguishing unknowns. Never compare raw outcome totals from a 30/70 allocation or divide only by people who watched."
+    },
+    {
+      "title": "Implement a registered binary interval method",
+      "detail": "One explicit initial option is the Wilson-score interval per independent arm and the Newcombe difference interval, registered before exposure. With d=pB-pA and Wilson limits (lA,uA),(lB,uB), use lower=d-sqrt((pB-lB)^2+(uA-pA)^2) and upper=d+sqrt((uB-pB)^2+(pA-lA)^2), following the qualified method's boundary/rounding rules. Obtain the declared critical value through the pinned validated numerical library; no model-generated arithmetic is permitted."
+    },
+    {
+      "title": "Handle economic outcomes under their own method",
+      "detail": "Use a separately registered mean-difference method and stable online mean/variance accumulation, such as Welford summaries merged deterministically across bounded partitions. If the chosen qualified method is Welch, calculate standard error and degrees of freedom from the actual per-unit sample variances and use its documented preconditions. Degenerate variance, too few independent units, unsupported clustering or unqualified heavy-tail handling returns a method/qualification blocker instead of a fabricated narrow interval."
+    },
+    {
+      "title": "Handle zero baselines and missingness",
+      "detail": "Always report the absolute effect in the metric's real units. Relative lift is unavailable when the control rate/mean is zero or when the registered economic interpretation makes the ratio misleading; do not display infinity as useful uplift. Preserve the cohort's pending/unknown states and approved sensitivity analysis; a missing-data bound is not a confidence interval and unknowns cannot be silently zero-filled."
+    },
+    {
+      "title": "Respect horizon, multiplicity and guardrails",
+      "detail": "Before the fixed sample/follow-up endpoint, show only the provisional status permitted by the frozen plan; do not repeatedly stop on ordinary significance. Apply the registered comparison-family adjustment rather than adding favorable metrics after observing data. Evaluate prespecified practical threshold, economic costs and harm guardrails at their required maturity; a higher click rate cannot override a failed paid-outcome rule."
+    },
+    {
+      "title": "Choose a reviewable decision state",
+      "detail": "Produce SupportedImprovement only when the planned evidence/adoption conditions, quality gates and numerical qualification are satisfied. Otherwise return Inconclusive, Harmful, MeasurementBlocked or QualificationPending with concrete reasons and the next required action. Attribute the result to the tested rendition/package and population; do not infer a psychological mechanism or guarantee a future campaign gain."
+    },
+    {
+      "title": "Persist reproducible calculation evidence",
+      "detail": "Return a result snapshot with original denominators, method/version, critical values or library references, input cutoff, uncertainty, guardrails and decision rule. Preserve full-precision machine values and separate display rounding. Add actual comparable numerical evidence from existing qualified methods/manual review; if no suitable existing qualification exists, record that blocker without authoring new tests or pretending compilation validates statistical correctness."
+    }
+  ],
+  "pseudocode": "require_matching_frozen_design_cohort_quality_and_qualification()\nsummary = compute_per_original_unit_rates_or_values()\nif horizon_incomplete: return declared_provisional_summary\ninterval = registered_qualified_fixed_horizon_method(summary)\nrelative = defined_ratio_or_unavailable(summary)\napply_declared_multiplicity_missingness_and_guardrail_rules()\nreturn immutable_effect_and_evidence_labeled_decision",
+  "failure_modes": [
+    {
+      "condition": "An arm has zero assigned units",
+      "behavior": "Return insufficient-data status with undefined rate/effect interval."
+    },
+    {
+      "condition": "Control outcome is zero",
+      "behavior": "Report absolute effect and relative effect unavailable; no infinite uplift headline."
+    },
+    {
+      "condition": "Missingness could reverse the decision",
+      "behavior": "Block the winner unless the prespecified qualified sensitivity treatment resolves the issue."
+    },
+    {
+      "condition": "Method has no retained numerical qualification",
+      "behavior": "Return QualificationPending even if a calculation path compiles or returns numbers."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "experiment_effect_result",
+      "fields": "analysis/cohort refs; original N; outcomes/means; interval; full precision; method/library version; qualification; horizon; multiplicity; guardrails; evidence grade",
+      "migration": "Append result versions after input correction; preserve definitions and prior public decisions for reproducibility.",
+      "save_restore": "Implementation pending: result/evidence snapshots restore with their source cohort and method version; desktop caches mark stale revisions.",
+      "retention": "Approved experiment/business retention; include only permitted aggregate evidence in AI exports."
+    }
+  ],
+  "acceptance_criteria": [
+    "Effects use rates or value per original assigned unit, with absolute units and original denominators shown.",
+    "The implemented fixed-horizon method exactly matches the preregistered qualified method/version and supported design.",
+    "Binary difference intervals follow the registered method; economic intervals use a separately justified qualified method and preconditions.",
+    "Zero-control cases leave relative lift unavailable while preserving the absolute result.",
+    "Pending/unknown outcomes and their sensitivity limitations remain visible rather than zero-filled or dropped.",
+    "No supported-improvement decision occurs before the declared horizon, quality clearance, numerical qualification and guardrail evaluation.",
+    "Every result retains reproducible full-precision values, input cutoff, method, multiplicity and evidence references.",
+    "Causal language is limited to the tested assigned experience and never promises future uplift."
+  ],
+  "verification": [
+    "Run existing Cargo checks and inspect the pinned numerical-library/method qualification that actually exists; add no tests, fixtures or numerical harnesses.",
+    "Retain available authorized existing analysis evidence or manual independent-method reconciliation with actual inputs, commands and numerical differences.",
+    "If trustworthy numerical qualification is unavailable, keep QualificationPending and report the limitation rather than recording a production-ready estimator."
+  ],
+  "out_of_scope": [
+    "Unplanned sequential stopping, bandit inference, independent-user analysis of network interference or unsupported multi-arm claims.",
+    "LLM arithmetic, invented confidence values, new tests and guaranteed ROI."
+  ],
+  "handoff": "The analysis worker invokes estimate_treatment_effect only with committed cohort and quality revisions. CCP2-148 renders its status/denominators, CCP2-149 filters evidence for recommendations, and CCP2-152 records actual adoption. The numerical method and production qualification must be explicit in release evidence; a placeholder or compiled formula does not certify it."
+}

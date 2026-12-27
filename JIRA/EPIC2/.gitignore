@@ -1,0 +1,10 @@
+/prod/target/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pending
+

@@ -1,0 +1,168 @@
+{
+  "id": "CCP2-113",
+  "story_id": "CCP2-4",
+  "title": "Implement the X static-image and outbound-link adapter",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "plan_x_publication",
+  "summary": "Implement X promotional publication using the reviewed static-image or link format with an explicit customer-page URL. Preserve the approved poster and concise copy while acknowledging that native-image taps and link clicks are different behaviors and provider URL wrapping is outside Nexyra’s control. The adapter must honor current API access/usage entitlements and map actual media/post schemas rather than copying an obsolete endpoint. It produces command plans for the real executor and normalizes only publication operation results.",
+  "prerequisites": [
+    "CCP2-105",
+    "CCP2-107",
+    "CCP2-110",
+    "CCP2-111",
+    "CCP2-120"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "X static-image/outbound-link route and API entitlements"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### The website is the destination",
+      "note": "Native image versus outbound action"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Placement-specific publication metadata"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-008",
+    "ANA-009",
+    "ANA-010"
+  ],
+  "input_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Approved X account, static poster or verified link format, copy and explicit destination URL."
+    },
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Authorized X user/account reference, granted permissions and secure credential reference."
+    },
+    {
+      "name": "capability",
+      "type": "Snapshot",
+      "description": "Reviewed current media/post schemas, API entitlement, format/length limits and rate budget."
+    },
+    {
+      "name": "adapter_state",
+      "type": "Option<Snapshot>",
+      "description": "Operation stage, media reference/expiry and known post ID."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual media upload, create or operational-read response."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "adapter_state",
+      "type": "Snapshot",
+      "description": "Current media/create/reconciliation stage tied to approval."
+    },
+    {
+      "name": "publication_result",
+      "type": "Option<Snapshot>",
+      "description": "Actual provider post ID, URL and operational status."
+    },
+    {
+      "name": "next_action",
+      "type": "String",
+      "description": "StageImage, CreatePost, ReadPost, Hold, Reauthorize or Complete."
+    },
+    {
+      "name": "preview_limitations",
+      "type": "Vec<String>",
+      "description": "Known card/image-tap or provider link-wrapper limitations that must be shown."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate account access and selected format",
+      "detail": "Resolve the current provider API access tier, application permissions and account grant through capability evidence. Require the exact static-image or verified link route selected in the manifest. If the route is unavailable or incurs an unapproved usage condition, block it visibly rather than routing through a browser automation or unrelated endpoint."
+    },
+    {
+      "title": "Build the explicit outbound message",
+      "detail": "Use approved concise copy and the placement-specific customer URL in the field supported by the actual post schema. Preserve title/description intent through the reviewed format mapping instead of inventing independent fields the route does not expose. If the copy cannot fit, require a revised preview; do not silently remove the CTA or destination."
+    },
+    {
+      "title": "Stage static media when selected",
+      "detail": "Execute the documented current static-image upload sequence under the authorized account and capture the real media reference and expiry. Validate the poster digest against the approved asset. A link-preview-only route may not need that media operation; keep the two formats explicit so a fallback cannot change expected tap behavior unnoticed."
+    },
+    {
+      "title": "Explain preview and link behavior",
+      "detail": "The desktop preview states whether the image opens a native viewer and identifies the explicit outbound link action. Preserve Nexyra placement identity even though X may wrap URLs using its own service. Do not claim universal card rendering or infer a visit from a successful media upload."
+    },
+    {
+      "title": "Persist and execute the post intent",
+      "detail": "Bind final copy, media reference and destination to the approved manifest and durable operation ID. The executor performs the current documented post request only after queue/preflight checks pass. Record the real returned post identity and derive or retrieve a public URL only through the adapter’s supported documented mapping."
+    },
+    {
+      "title": "Recover and limit operation reads",
+      "detail": "Classify access failure, invalid payload, rate limiting and uncertain create outcomes using the shared queue/reconciliation contract. Revalidate expired media before retrying an eligible create. Retrieve only the operational state necessary to confirm publication; exclude native reach, impressions, likes and sharing counters."
+    },
+    {
+      "title": "Wire creator controls and historical identity",
+      "detail": "The Publish view exposes actual success, failure or uncertainty and supports review of one destination without replaying successful peers. Store the original approved creative and post URL as history. A later edited post or replacement receives explicit revision/change evidence rather than rewriting the original acquisition comparison."
+    }
+  ],
+  "pseudocode": "resolve reviewed X access and exact selected format\nvalidate approved copy + explicit customer URL\nif image format and no usable media reference: stage static poster\nfreeze final post payload against approval\ncommit operation intent then execute actual post request\nrecord returned ID/URL or classify uncertainty for reconciliation\nexpose operational status and preview limitations",
+  "failure_modes": [
+    {
+      "condition": "Current API entitlement does not permit the route",
+      "behavior": "Return ApprovalRequired/AccountDependent and show the precise gate."
+    },
+    {
+      "condition": "Copy cannot preserve CTA within current format constraints",
+      "behavior": "Request revised approval instead of truncating the destination."
+    },
+    {
+      "condition": "Media expires before an otherwise eligible retry",
+      "behavior": "Restage the same approved poster or hold; do not use stale IDs."
+    },
+    {
+      "condition": "Create response is lost",
+      "behavior": "Hold/reconcile under supported provider mechanisms without blind reposting."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "x_publication_operation_v1",
+      "fields": "manifest/account/API profile; chosen format; copy/destination reference; media ID/expiry; operation/attempt; actual post ID/URL; status and evidence times",
+      "migration": "Version schema and format mapping; migrations retain original text and account rather than applying current formatting rules to history.",
+      "save_restore": "Implementation pending: cloud restores pending media/post operations and reconciles remote state; desktop Save/history keeps approved manifest and real publication references.",
+      "retention": "Retain allowed post-operation metadata and static assets under configured policy; exclude audience stats and secret headers."
+    }
+  ],
+  "acceptance_criteria": [
+    "Publication uses an actually authorized current X API route and entitlement.",
+    "The approved customer-page URL remains explicit in the supported post format.",
+    "Static-image and link-preview routes are distinct and visible in the preview.",
+    "Actual media identifiers and expiry are recorded when an image is staged.",
+    "The real post exchange records the returned post identity and supported public URL.",
+    "Provider wrapping and native-image tap behavior are not presented as Nexyra-controlled guarantees.",
+    "Invalid, limited or uncertain operations use the shared blocked/recovery states.",
+    "No native video distribution or X audience analytics are added."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-113 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Bypassing API pricing or account access through automation.",
+    "A universal card renderer or native social CTR measurement.",
+    "Automatic rewriting of approved promotional copy."
+  ],
+  "handoff": "Connect the reviewed X media/post transport, capability and connection records, outbox execution and exact desktop preview. Real provider exchange and durable identity/recovery linkage are necessary; unavailable credentials or entitlements remain visible rather than treated as completed publication."
+}

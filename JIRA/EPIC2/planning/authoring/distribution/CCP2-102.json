@@ -1,0 +1,159 @@
+{
+  "id": "CCP2-102",
+  "story_id": "CCP2-2",
+  "title": "Reconcile monthly subscription and premium entitlements",
+  "crate": "creator-cloud",
+  "module": "workspace",
+  "function": "reconcile_subscription",
+  "summary": "Implement the monthly workspace-subscription state machine and its premium capability projection. Billing facts come from the selected payment provider’s authenticated records; the desktop cannot enable a plan by sending a paid flag. Pricing, trial/grace periods and cancellation behavior are explicit versioned product configuration because the research established no price points. Reconcile replayed and delayed billing notifications and preserve unrestricted local features. The pure function computes the next ledger/entitlement state; the integration must actually process provider observations and expose the resulting cloud access decision.",
+  "prerequisites": [
+    "CCP2-101"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 13. Premium economics are hypotheses to test",
+      "note": "Per-workspace subscription, actual costs and paid-flow restrictions"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Billing and entitlement records"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 1. The decision this measurement system must support",
+      "note": "Free desktop workflow remains separate"
+    }
+  ],
+  "capture_ids": [],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized tenant being billed; all billing customer references must map to this tenant."
+    },
+    {
+      "name": "subscription",
+      "type": "Option<Snapshot>",
+      "description": "Current provider/subscription references, period, status, entitlement revision and last reconciliation watermark."
+    },
+    {
+      "name": "billing_observation",
+      "type": "Snapshot",
+      "description": "Verified provider event or authoritative fetched state, event/object version, effective time and verification result."
+    },
+    {
+      "name": "plan_policy",
+      "type": "Snapshot",
+      "description": "Versioned configured monthly plan, capability limits if any, currency, grace/cancellation rules and effective dates."
+    },
+    {
+      "name": "observed_at_utc",
+      "type": "i64",
+      "description": "Trusted processing timestamp; distinguish it from provider event time."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "subscription_status",
+      "type": "String",
+      "description": "Pending, Active, PastDue, CancelAtPeriodEnd, Ended, Unknown or ReconciliationRequired."
+    },
+    {
+      "name": "entitlement_snapshot",
+      "type": "Snapshot",
+      "description": "Versioned cloud capabilities, effective period and explanatory reason; no local-feature locks."
+    },
+    {
+      "name": "billing_reference",
+      "type": "Option<RecordRef>",
+      "description": "Persisted billing ledger relationship."
+    },
+    {
+      "name": "reconciliation_required",
+      "type": "bool",
+      "description": "Signals authoritative provider refresh rather than trusting ambiguous notification order."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Select the provider contract explicitly",
+      "detail": "Record the deployed billing adapter, verification method and configured product/price references before enabling checkout. Do not insert invented prices, default unlimited usage or a hardcoded provider account into the skeleton. If configuration or commercial launch review is incomplete, return a visible pending state rather than an active subscription."
+    },
+    {
+      "title": "Validate the observation and tenant mapping",
+      "detail": "The HTTP boundary verifies the provider callback through its established supported library and supplies the result to this pure core. Resolve the billing customer/subscription mapping under the workspace and reject cross-tenant references. Never accept a browser receipt page, desktop claim or unsigned notification as a paid entitlement."
+    },
+    {
+      "title": "Normalize event and effective-time semantics",
+      "detail": "Preserve provider event ID, object revision, event time and received time. Deduplicate identical delivery and distinguish a correction from a second invoice. When a late event conflicts with more recent authoritative state, schedule a provider read and mark reconciliation required instead of reversing entitlements according to delivery order."
+    },
+    {
+      "title": "Compute the lifecycle transition",
+      "detail": "Use the plan policy to derive period start/end, active access and cancellation timing. Preserve CancelAtPeriodEnd separately from immediately Ended and make any grace period explicit rather than inferred. Refunds or chargebacks alter access only through the declared policy and authoritative state; do not conflate them with a customer’s video campaign revenue."
+    },
+    {
+      "title": "Persist billing and entitlement revisions together",
+      "detail": "Plan an append-only observation record, a current subscription projection and a new entitlement revision in one checked transaction. Cache invalidation follows commit so API enforcement and desktop presentation cannot disagree indefinitely. Replays must not restart a grace period, create another customer or duplicate a checkout session."
+    },
+    {
+      "title": "Connect checkout and account management",
+      "detail": "The paid-upgrade page uses the actual configured provider to create a workspace-scoped checkout or customer-portal session. Return only the allowed navigation target and operation reference to the desktop. After browser completion, refresh authoritative state rather than enabling premium immediately from the redirect query string."
+    },
+    {
+      "title": "Propagate access and cancellation behavior",
+      "detail": "Cloud authorization consumes the committed entitlement snapshot for publishing, reporting and AI work. Explain a billing restriction and preserve a reviewable state for already scheduled jobs according to the declared cancellation rule. Local recording, editing, manual animation and local export continue offline; subscription expiration must not rewrite those entitlements."
+    }
+  ],
+  "pseudocode": "verify observation at request boundary\nresolve provider customer -> workspace\nif duplicate: return current projection\nif event ordering is uncertain: plan provider reconciliation\nnext_subscription = transition(current, authoritative_observation, policy)\nnext_entitlement = project_cloud_capabilities(next_subscription)\nplan atomic ledger + subscription + entitlement writes\nplan post-commit cache refresh",
+  "failure_modes": [
+    {
+      "condition": "Provider verification or workspace mapping fails",
+      "behavior": "Reject the callback and keep existing entitlement unchanged; retain a redacted reason."
+    },
+    {
+      "condition": "Out-of-order notification conflicts with current state",
+      "behavior": "Require an authoritative provider read and show pending reconciliation."
+    },
+    {
+      "condition": "Checkout succeeds but callback delivery is delayed",
+      "behavior": "Show payment verification pending; do not convert a redirect parameter into active access."
+    },
+    {
+      "condition": "The billing provider is unavailable",
+      "behavior": "Preserve persisted entitlement rules and visible freshness; do not block the free local application."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "workspace_subscription_v1",
+      "fields": "workspace_id; provider/customer/subscription references; provider_event_id; object_revision; status; periods; policy_version; entitlement_revision; reconciliation_watermark",
+      "migration": "Version lifecycle and plan policy separately; migrate existing periods without resetting renewal/grace clocks.",
+      "save_restore": "Implementation pending: persist provider observations and current projection; restore cloud decisions from committed state, then reconcile. Desktop caches presentation only and cannot restore authority from an old project snapshot.",
+      "retention": "Apply financial retention policy to billing records; redact payment instrument details and preserve deletion limitations explicitly."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only verified provider state can activate or extend paid workspace capabilities.",
+    "Plan prices and lifecycle/grace rules are versioned configuration rather than invented constants.",
+    "Duplicate and late observations cannot duplicate billing records or restart access periods.",
+    "Cancellation-at-period-end and immediate termination remain distinguishable.",
+    "The real checkout/portal flow binds payment state to the intended workspace.",
+    "Entitlement changes are atomically revisioned and propagated to cloud authorization.",
+    "Free local recording, editing and export remain available during cancellation or billing failure.",
+    "Unresolved billing state is visible with freshness and reconciliation status."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-102 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Collecting card details directly in the desktop.",
+    "Pricing research or a new monetization tier beyond the configured workspace plan.",
+    "Counting Nexyra subscription payments as the customer’s marketing conversions."
+  ],
+  "handoff": "Wire the website checkout/account routes, authenticated billing callback, provider reconciliation worker and cloud entitlement middleware to this state machine. The desktop upgrade/status view reads the same committed projection. Keep deployment-provider setup or Google commercial-use review visibly pending until actual evidence exists."
+}

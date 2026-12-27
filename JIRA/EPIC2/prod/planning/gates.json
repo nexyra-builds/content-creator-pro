@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "gates": [
+    {
+      "gate_id": "G-BASELINE-293",
+      "applies_to": "Global runtime start",
+      "required_evidence": "Original279+14 tickets are code complete, working end to end and accepted against their existing production/HPC requirements.",
+      "status": "ExternalUnverified",
+      "owner_tasks": [
+        "CCP2-158"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-YOUTUBE-UPLOAD",
+      "applies_to": "Enable direct hosting",
+      "required_evidence": "Actual creator grant, approved application/account capability, direct media route and processing reconciliation are verified.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-108",
+        "CCP2-109"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-PROVIDER-PUBLISH",
+      "applies_to": "Enable each destination",
+      "required_evidence": "Its actual scopes, account roles, API/MCP schemas, policy and selected promotional format are verified.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-105",
+        "CCP2-112",
+        "CCP2-113",
+        "CCP2-114",
+        "CCP2-115",
+        "CCP2-116",
+        "CCP2-117"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-REDDIT-APPROVAL",
+      "applies_to": "Enable Reddit automation",
+      "required_evidence": "Written commercial/programmatic route and allowed community behavior are established for this integration.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-116"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-TIKTOK-OUTBOUND",
+      "applies_to": "Advertise TikTok one-click acquisition",
+      "required_evidence": "Actual approved account/format supplies the required outbound behavior; photo-upload capability alone is insufficient.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-115"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-PLAYER-DATA-USE",
+      "applies_to": "Enable conditional player analysis",
+      "required_evidence": "Exact collection, derivation, retention, joins and exports are permitted for the intended use.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-133",
+        "CCP2-134",
+        "CCP2-157"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-OUTCOME-AUTHORITY",
+      "applies_to": "Claim verified paid outcomes",
+      "required_evidence": "Business source authenticity, status semantics, identity/history coverage, correction reconciliation and maturation are established.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-141",
+        "CCP2-142",
+        "CCP2-143",
+        "CCP2-145"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-STATISTICAL-QUALIFICATION",
+      "applies_to": "Declare experimental adoption",
+      "required_evidence": "Prespecified design, estimator qualification, original denominator, missingness, quality and maturity rules have real evidence.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-127",
+        "CCP2-130",
+        "CCP2-131",
+        "CCP2-132"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-UPSTREAM-EXPERIMENT",
+      "applies_to": "Claim causal social acquisition",
+      "required_evidence": "A separately evidenced upstream assignment/exposure design exists. The agreed website-only data does not establish causal feed CTR or poster performance.",
+      "status": "UnavailableInCurrentScope",
+      "owner_tasks": [
+        "CCP2-127",
+        "CCP2-132",
+        "CCP2-158"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-PERSISTENCE",
+      "applies_to": "Claim complete recovery",
+      "required_evidence": "Actual schema migrations, required assets, durable cloud state and applicable desktop Save/Auto-save/snapshot/restore coverage are evidenced.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-155"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-PRODUCTION-DEPLOY",
+      "applies_to": "Deploy new paid service",
+      "required_evidence": "Reviewed environment configuration, secrets, account approvals, operations, rollback and explicit deployment authority are recorded.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-156",
+        "CCP2-157",
+        "CCP2-158"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-PERFORMANCE",
+      "applies_to": "Publish performance claims",
+      "required_evidence": "Comparable actual measurements retain revisions, hardware, commands, workload, cache state, samples and raw results.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-158"
+      ],
+      "evidence_reference": null
+    },
+    {
+      "gate_id": "G-HUMAN-UAT",
+      "applies_to": "Record human acceptance",
+      "required_evidence": "A human acceptance record identifies person, time, scope and supporting evidence.",
+      "status": "Unverified",
+      "owner_tasks": [
+        "CCP2-158"
+      ],
+      "evidence_reference": null
+    }
+  ]
+}

@@ -62,20 +62,19 @@ its complete latency requirements can be considered satisfied.
   only its changed regions in private memory. They neither present that copy
   nor mutate native buffer-age history. Incompatible buffers use full rendering.
   Fixed-size RGBA output avoids repeated vector growth during channel conversion.
-- Modal opening retains a shared sharp screenshot during the fade instead of
-  repeatedly drawing the covered workspace. The existing blocking worker
-  downsamples and blurs at at most 640 pixels, then prepares a smooth image at
-  the captured physical content dimensions when its output fits 64 MiB. That
-  prepared image uses nearest/1:1 display sampling, so interpolation is not
-  repeated on each opacity frame. Opaque images whose nearest sampling selects
-  identical native texels use row copies or premultiplied opacity interpolation;
-  source alpha, endpoint sample phases, outer edges and full mask coverage are
-  checked before any write. Other cases retain the existing sampler. Larger
-  captures keep the low-resolution image and linear sampling. The sharp snapshot is released after the fade settles.
-- The workspace's widget tree, layout, focus and scroll state remain mounted
-  while its drawing is suppressed by the retained snapshot or fully opaque
-  blur. Without either complete backdrop, the existing workspace draw path
-  remains available.
+- The modal worker filters at up to 640 pixels, applies the dimming there, and
+  prepares the backdrop at the captured physical dimensions up to 64 MiB.
+  The opaque backdrop and card appear together. A one-shot fallback covers the
+  live workspace with a solid surface if the capture or filter is late. The
+  covered widget tree stays mounted, and its drawing and input are suppressed.
+  A prepared image uses nearest sampling at matching dimensions. Larger
+  captures keep the low-resolution image and linear sampling.
+- The software renderer intersects each text viewport with the widget layer
+  and current damage before drawing. Rectangular clip changes update the
+  previously touched mask span.
+- Performance reopens using matching calibration results while its hardware
+  observations are fresh. The explicit Detect again action refreshes hardware
+  and invalidates cached curves immediately.
 - Save/history workers no longer discard read-only media selection. Completion
   preserves the latest selection while existing project/revision and mutation
   serialization guards remain in force. Storage digest reuse and bounded

@@ -1,0 +1,176 @@
+{
+  "id": "CCP2-125",
+  "story_id": "CCP2-6",
+  "title": "Ingest bounded event batches with durable deduplication",
+  "crate": "creator-cloud",
+  "module": "events",
+  "function": "admit_event_batch",
+  "summary": "Implement durable, bounded admission of already classified event batches. Return a per-record result only after the database transaction establishes accepted, replayed, conflicted or rejected state. Network delivery is at least once; the unique source/event contract prevents a retry from producing another accepted fact. Keep browser observations distinct from authoritative business events and protect customer page responsiveness when the analytics service is overloaded.",
+  "prerequisites": [
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Common event envelope",
+      "note": "Stable identity and source object versions."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "J. Measurement health — P0",
+      "note": "Duplicates, gaps, late events and quality."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Service responsiveness and resilience",
+      "note": "Bounded queues, durable ingestion and honest freshness."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-073",
+      "note": "Delivery deduplication preserves genuinely distinct events."
+    }
+  ],
+  "capture_ids": [
+    "ANA-001",
+    "ANA-073",
+    "ANA-074",
+    "ANA-075"
+  ],
+  "input_fields": [
+    {
+      "name": "batch_reference",
+      "type": "RecordRef",
+      "description": "Scoped request identity and authenticated collector/connection reference."
+    },
+    {
+      "name": "normalized_records",
+      "type": "Vec<Snapshot>",
+      "description": "Records returned by CCP2-124 with canonical identities, source classes and dispositions."
+    },
+    {
+      "name": "admission_policy",
+      "type": "Snapshot",
+      "description": "Versioned record/byte limits, permitted source budgets, retry behavior and retention classification."
+    },
+    {
+      "name": "existing_receipts",
+      "type": "Vec<Snapshot>",
+      "description": "Scoped persisted deduplication receipts with canonical digests and object revisions."
+    },
+    {
+      "name": "store_revision",
+      "type": "u64",
+      "description": "Expected durable snapshot revision for optimistic concurrency."
+    },
+    {
+      "name": "queue_capacity",
+      "type": "u32",
+      "description": "Available bounded downstream admission capacity from the explicit executor context."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "record_receipts",
+      "type": "Vec<Snapshot>",
+      "description": "Planned accepted/replayed/conflicted/rejected dispositions tied to event IDs; authoritative only after commit."
+    },
+    {
+      "name": "commit_required",
+      "type": "bool",
+      "description": "Whether the caller must atomically persist event, receipt and outbox changes before acknowledging."
+    },
+    {
+      "name": "retry_after_ms",
+      "type": "Option<String>",
+      "description": "Configured bounded retry guidance when admission is unavailable."
+    },
+    {
+      "name": "batch_diagnostics",
+      "type": "Snapshot",
+      "description": "Counts/bytes, source scope, rejection reasons and pending commit identity."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Reject oversized work before allocating it",
+      "detail": "Enforce both transport byte limits and maximum decoded record count at the ingress boundary. Validate the caller's source budget and restrict processing to the authenticated workspace/client scope. The core receives bounded snapshots; it must not accept an unbounded vector merely because the transport already parsed it."
+    },
+    {
+      "title": "Establish the durable deduplication key",
+      "detail": "Use the approved combination of workspace, connection/source and stable source event ID, adding object version where its contract requires it. Different legitimate order payments or partial refunds retain separate source identities even when amounts and timestamps coincide. Do not deduplicate people, orders or commercial outcomes by hashing similar event content; those are separate domain decisions."
+    },
+    {
+      "title": "Distinguish replay from identifier conflict",
+      "detail": "Compare a repeated key against the previously admitted canonical digest and interpretation version. An equivalent retry reuses the existing receipt and creates no second ledger/outbox event. The same key with contradictory payload becomes an explicit conflict requiring reconciliation; never overwrite the first accepted fact to make a retry appear successful."
+    },
+    {
+      "title": "Prepare an atomic admission transaction",
+      "detail": "For newly admissible records, plan canonical ledger insert, deduplication receipt and downstream outbox entry in one transaction. Include preconditions/unique constraints so concurrent collectors cannot both admit the same record. The executor returns committed receipt identities; a rolled-back or uncertain transaction must not be acknowledged as accepted by the API."
+    },
+    {
+      "title": "Define partial batch semantics explicitly",
+      "detail": "Return one stable disposition per submitted record in the original request order, without exposing another tenant's existence. The configured API may commit the valid subset and return rejected/conflicted rows; document this behavior so a client retries only unresolved records using the same IDs. A whole-request transport failure remains retryable and reconciliation relies on receipts rather than a guessed all-or-nothing client assumption."
+    },
+    {
+      "title": "Bound dispatch and support recovery",
+      "detail": "Publish committed outbox entries through bounded workers with per-source concurrency and backoff; downstream delivery may repeat and consumers must retain their own idempotency contract. Queue pressure delays/rejects uncommitted work with explicit retry guidance instead of accumulating unlimited RAM. Already acknowledged records remain durable during restart, and cancellation cannot discard a committed event silently."
+    },
+    {
+      "title": "Record actual freshness and loss boundaries",
+      "detail": "Update admitted/replayed/rejected counts, event-time and receipt-time watermarks, queue depth and backlog age from committed state. Distinguish server backpressure from a browser queue drop, and preserve late events for the declared reconciliation policy. These diagnostics support coverage; they cannot recover a browser event that was never observed or accepted."
+    },
+    {
+      "title": "Integrate the real ingress response",
+      "detail": "Wire the collector and authorized business connector routes to the effect executor and return final acknowledgments only after commit. Persist retry identities across allowed browser reconnects and across connector restarts. Add ledger, receipt and outbox schemas to state documentation, and keep performance figures unpopulated until actual comparable measurements exist."
+    }
+  ],
+  "pseudocode": "enforce_record_and_byte_budgets()\nfor event in normalized_records:\n  prior = receipts.lookup(scoped_source_event_key(event))\n  if prior_equivalent: plan_replay_receipt(prior)\n  elif prior_conflicting: plan_conflict(event)\n  elif event_valid_and_capacity_available: plan_atomic_event_receipt_outbox(event)\n  else: plan_rejection_or_retry(event)\nexecutor.commit_with_unique_constraints()\nreturn only_committed_receipts_to_caller",
+  "failure_modes": [
+    {
+      "condition": "Concurrent duplicate arrives after snapshot read",
+      "behavior": "Database unique constraint selects the existing receipt; executor reloads and resolves equivalence before responding."
+    },
+    {
+      "condition": "Store commit times out",
+      "behavior": "Report uncertain/retryable status; query the stable request/event receipts before replaying effects."
+    },
+    {
+      "condition": "Downstream consumer is unavailable",
+      "behavior": "Retain committed outbox work with bounded dispatch; do not retract durable acknowledgment."
+    },
+    {
+      "condition": "Oversized or over-budget batch",
+      "behavior": "Reject before unbounded allocation with documented request-level guidance."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "event_admission_ledger",
+      "fields": "canonical event; scoped dedup key; digest; receipt; request ID; source version; outbox status; store revision",
+      "migration": "Append schema-versioned events/receipts; migrate indexes without losing uniqueness or source object identity.",
+      "save_restore": "Implementation pending: ledger, receipts and outbox require transaction-consistent cloud backup/restore; restored workers resume from acknowledged state.",
+      "retention": "Apply source-specific retention while retaining sufficient dedup tombstones for the documented replay window; avoid indefinite raw payload retention."
+    }
+  ],
+  "acceptance_criteria": [
+    "Both decoded record count and payload bytes are bounded before processing.",
+    "Exact delivery retries reuse a durable receipt and do not duplicate ledger or outbox facts.",
+    "Conflicting reuse of an event ID is visible and never silently overwrites the accepted record.",
+    "Event, receipt and outbox insertion share an atomic commit with database-enforced uniqueness.",
+    "API responses distinguish committed acceptance, replay, rejection, conflict and unresolved transaction outcomes.",
+    "Partial-batch behavior and retry IDs are explicit and preserve genuinely separate payments or refunds.",
+    "Restart recovery retains acknowledged work and bounds downstream concurrency and memory.",
+    "Actual ingress and connector routes wait for durable commit rather than treating the pure plan as admission success."
+  ],
+  "verification": [
+    "Run existing relevant Rust checks and inspect the actual schema/index definitions after implementation; do not add tests or fixtures.",
+    "Retain authorized existing ingestion/reconciliation logs showing commit IDs, stable event receipts and actual queue/freshness states.",
+    "Record unavailable infrastructure or unmeasured throughput as outstanding qualification."
+  ],
+  "out_of_scope": [
+    "Exactly-once network guarantees, probabilistic customer identity deduplication and new test harnesses.",
+    "A new streaming infrastructure product or speculative distributed storage migration."
+  ],
+  "handoff": "The collector/connector ingress invokes admit_event_batch after normalization and required access decisions. CCP2-156 executes its transactions and outbox work; CCP2-126 processes corrections and CCP2-148 consumes admitted projections. The task is incomplete until real API acknowledgment and restart recovery follow the commit contract."
+}

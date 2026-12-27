@@ -1,0 +1,164 @@
+{
+  "id": "CCP2-107",
+  "story_id": "CCP2-4",
+  "title": "Stage static posters and freeze publication approval manifests",
+  "crate": "creator-cloud",
+  "module": "distribution",
+  "function": "prepare_publication_manifest",
+  "summary": "Prepare a per-destination publication manifest that freezes the exact approved static image, copy, outbound route and account. Stage only static poster assets needed for supported image/link publication; Nexyra does not stage full-video playback media. The manifest binds creative revision, hosted-video availability, capability evidence and destination version to a creator approval. Staging or preflight changes that alter what users will see require a new preview and approval. This ticket joins desktop creative records to the durable publication queue.",
+  "prerequisites": [
+    "CCP2-105",
+    "CCP2-106",
+    "CCP2-119"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### The website is the destination",
+      "note": "Static opening-frame image and per-platform preview"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Cloud static-image storage and approval freezing"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "publication_approved and source linkage"
+    }
+  ],
+  "capture_ids": [
+    "ANA-008",
+    "ANA-003"
+  ],
+  "input_fields": [
+    {
+      "name": "creative_revision",
+      "type": "Snapshot",
+      "description": "Registered immutable four-element promotional package and source/rendition references."
+    },
+    {
+      "name": "destination",
+      "type": "Snapshot",
+      "description": "Verified customer destination or direct-route version and intended outbound behavior."
+    },
+    {
+      "name": "capability",
+      "type": "Snapshot",
+      "description": "Account-specific supported format, schema version, asset and scheduling requirements."
+    },
+    {
+      "name": "staging_observation",
+      "type": "Option<Snapshot>",
+      "description": "Static asset storage/upload observation, URL/ref, content digest, media type and expiry."
+    },
+    {
+      "name": "approval",
+      "type": "Option<Snapshot>",
+      "description": "Creator identity, exact preview/payload revision, action scope and confirmation time."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Immutable account/format/image/copy/destination/capability/approval combination for dispatch."
+    },
+    {
+      "name": "manifest_state",
+      "type": "String",
+      "description": "AwaitingAsset, AwaitingApproval, Approved, Expired or Blocked."
+    },
+    {
+      "name": "static_asset_reference",
+      "type": "Option<RecordRef>",
+      "description": "Approved poster staging record, never full-video media."
+    },
+    {
+      "name": "blocking_reasons",
+      "type": "Vec<String>",
+      "description": "Specific unmet prerequisites or changed preview fields."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Resolve the intended destination format",
+      "detail": "Load the creative, verified route and account capability snapshot. Select only the approved supported format, such as an external article card or image-plus-explicit-link post. Document what clicking the image actually does; a play-icon watermark does not convert a native image viewer into an outbound link."
+    },
+    {
+      "title": "Prepare the static asset",
+      "detail": "Use the creator-approved opening frame, crop and icon treatment from the frozen project revision. Validate the format-specific dimensions, media type and supported size according to the current adapter manifest rather than new universal constants. Preserve an accessible description and the final asset digest so the queued post is tied to the reviewed image."
+    },
+    {
+      "title": "Stage with bounded ownership and expiry",
+      "detail": "Plan a static-image upload to the selected image storage or provider asset route and record tenant, asset owner, content reference and expiry. Reject a full-video object in this staging path. Provider-fetch asset URLs must meet that provider’s direct/public/verified-domain requirements; the marketing shortlink is not a substitute for an image URL."
+    },
+    {
+      "title": "Build the exact preview",
+      "detail": "Render the provider-specific fields that will be submitted and show the actual account, destination, title/description/CTA and timing. Identify unsupported fields rather than silently discarding them. If the provider’s native card appearance cannot be guaranteed, show the verified format and the known preview limitation rather than inventing a pixel-exact remote presentation."
+    },
+    {
+      "title": "Bind approval to an immutable manifest",
+      "detail": "Capture confirmation against the exact normalized payload revision and destination/capability versions. Store one manifest per destination so approving LinkedIn does not silently approve another account or platform. A change to copy, image, link, account, visibility or schedule that exceeds the confirmed intent creates a new pending approval."
+    },
+    {
+      "title": "Revalidate lifetime at dispatch",
+      "detail": "Expose staged-asset expiry and hosted-rendition readiness as queue prerequisites. If an asset expires, refresh the same authorized content under the adapter’s rules and record the new reference; any user-visible change requires reapproval. Do not publish a promised video page before its approved hosted rendition is available."
+    },
+    {
+      "title": "Connect desktop approval to queue admission",
+      "detail": "The desktop Publish view submits the confirmed manifest, and queue admission validates its signature/reference through the existing trusted authorization mechanism. Persist approval and staging state before admitting an operation. Restore displays the recorded preview and actual readiness rather than defaulting all selected destinations to approved."
+    }
+  ],
+  "pseudocode": "resolve immutable creative + verified route + capability\nvalidate poster and selected outbound format\nif asset absent/expired: plan static staging and return AwaitingAsset\nconstruct exact normalized provider preview\nif approval does not match preview revision: return AwaitingApproval\nfreeze per-destination manifest\nreturn Approved only with current asset/access/rendition prerequisites",
+  "failure_modes": [
+    {
+      "condition": "Unsupported preview field would be dropped",
+      "behavior": "Block or request explicit revised approval; do not silently omit the creator’s promised CTA."
+    },
+    {
+      "condition": "Staged poster expires before scheduled publication",
+      "behavior": "Restage the same authorized content or mark waiting; never substitute a different creative."
+    },
+    {
+      "condition": "Approval references a different destination/account revision",
+      "behavior": "Reject queue admission and request confirmation of the actual change."
+    },
+    {
+      "condition": "Full video bytes reach the static staging request",
+      "behavior": "Reject the request and point to the direct desktop hosting path."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "publication_manifest_v1",
+      "fields": "manifest/publication/campaign/creative IDs; provider account; payload fields; static asset digest/ref/expiry; destination/capability versions; approval actor/time; schedule intent",
+      "migration": "New manifest schemas are immutable; migrations retain original payload/approval evidence and require reapproval for semantic changes.",
+      "save_restore": "Implementation pending: cloud staging/approval state survives worker restart; desktop project history records references and local poster source; restore reconciles expiry without rewriting prior approvals.",
+      "retention": "Retain approved manifests and asset lineage for publication history; expire unreferenced staged images according to declared policy, not referenced active assets."
+    }
+  ],
+  "acceptance_criteria": [
+    "Each destination has an immutable manifest matching the approved image, copy, account and customer URL.",
+    "Only static promotional assets pass through Nexyra staging.",
+    "Staging URLs and marketing shortlinks remain separate contracts.",
+    "Changed user-visible fields invalidate the previous approval.",
+    "The preview identifies actual supported image/link behavior and unsupported fields.",
+    "Expired assets or unavailable hosted renditions prevent queue dispatch until resolved.",
+    "The real Publish view records confirmation and queue admission checks the same manifest revision.",
+    "Restored history preserves the original approved package and current readiness separately."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-107 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Native video syndication, media proxying or streaming storage.",
+    "Automatic approval of extra platforms or accounts.",
+    "Randomly changing one shared social preview behind an existing post."
+  ],
+  "handoff": "Connect local poster export, static storage/provider upload effects, the exact Publish preview and durable queue admission. Provider staging returns real asset references to the manifest; an in-memory preview without persisted creator approval and queue linkage is incomplete."
+}

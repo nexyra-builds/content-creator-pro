@@ -1,0 +1,164 @@
+{
+  "id": "CCP2-143",
+  "story_id": "CCP2-9",
+  "title": "Classify first-time paying customers without duplicating buyers",
+  "crate": "creator-cloud",
+  "module": "outcomes",
+  "function": "classify_payer_history",
+  "summary": "Classify a paid outcome as belonging to a verified first-time payer, an existing payer or a customer whose prior history is unknown. The classification must count one acquired customer once while preserving separate orders, payment attempts, renewals and financial corrections.",
+  "prerequisites": [
+    "CCP2-141",
+    "CCP2-142"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### G. Buying and customer lifecycle — P0 for the selected paid path; P1 for additional paths",
+      "note": "New/existing/unknown classification and history coverage."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 5. KPI dictionary: denominators and interpretation",
+      "note": "New-paying-customer metric and original experiment population."
+    }
+  ],
+  "capture_ids": [
+    "ANA-058",
+    "ANA-059",
+    "ANA-060",
+    "ANA-062",
+    "ANA-065"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Tenant boundary for the authoritative payer history."
+    },
+    {
+      "name": "payer_reference",
+      "type": "Option<RecordRef>",
+      "description": "Deterministically established existing business customer/account; absent identity remains unknown."
+    },
+    {
+      "name": "payment_history",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded canonical qualifying payments and correction references for the payer."
+    },
+    {
+      "name": "coverage_snapshot",
+      "type": "Snapshot",
+      "description": "Authoritative history start, completeness, synchronization watermark and outage intervals."
+    },
+    {
+      "name": "classification_rule",
+      "type": "Snapshot",
+      "description": "First paid definition, prior-customer boundary, excluded states and correction handling."
+    },
+    {
+      "name": "current_classification",
+      "type": "Option<Snapshot>",
+      "description": "Existing classification version and original first-paid record if present."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "payer_classification",
+      "type": "String",
+      "description": "VerifiedNew, VerifiedExisting or Unknown with explicit reason."
+    },
+    {
+      "name": "first_paid_outcome",
+      "type": "Option<RecordRef>",
+      "description": "Earliest supported qualifying paid outcome, not a trial/order/renewal event."
+    },
+    {
+      "name": "classification_evidence",
+      "type": "Snapshot",
+      "description": "Rule version, history coverage, known earliest payment, corrections and affected report references."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Freeze the definition of becoming a payer",
+      "detail": "Read the outcome-definition version and define which canonical collected-payment states qualify, including how zero-value, test and free-trial events are treated. Record whether the business defines acquisition at the first collected purchase or another explicitly approved paid state. Never change this definition because one interpretation yields a larger uplift."
+    },
+    {
+      "title": "Require a supported customer identity for unique-customer claims",
+      "detail": "Resolve the authorized payer reference from CCP2-142. Without it, keep payment/order counts available but classify customer novelty as Unknown. Do not combine separate anonymous sessions merely because purchase amount, timestamp or device characteristics appear similar."
+    },
+    {
+      "title": "Evaluate the historical coverage before finding a minimum",
+      "detail": "Read the history-coverage start, outage intervals and authoritative import status. The earliest payment in a recently connected account is not necessarily the customer’s first-ever payment. Require the declared sufficient historical evidence for VerifiedNew; otherwise retain the earliest known payment with an explicit incomplete-history reason."
+    },
+    {
+      "title": "Select the qualifying first event deterministically",
+      "detail": "Filter by the fixed paid definition, compare canonical effective times, and use a stable source/object ordering only to make ties deterministic. Retain all real payment identities while selecting one first-paid outcome per scoped customer. Payment retries, invoice duplicates and recurring renewals do not create another first-payer classification."
+    },
+    {
+      "title": "Interpret later financial corrections without rewriting the past",
+      "detail": "A refund changes business value but should not silently delete the historical fact that a customer paid; apply the configured acquisition/reversal definition explicitly. If an authoritative correction establishes that the original payment never qualified, append a revised classification with its reason and invalidate affected reports. Keep the old cutoff reproducible."
+    },
+    {
+      "title": "Preserve the randomized analysis unit",
+      "detail": "Return a business-customer classification, not a command to merge experiment units or reassign an outcome. Link conflicts remain the responsibility of the predeclared association policy. New-customer reporting must retain the original eligible assigned denominator and disclose the share with unknown customer/history status."
+    },
+    {
+      "title": "Plan bounded aggregation and atomic persistence",
+      "detail": "Query history through a tenant-scoped index on payer and effective time, fetching bounded windows and an authoritative coverage summary. Plan a unique payer/rule-version classification and compare-and-swap update, plus invalidations for dependent metrics. The executor can parallelize different payers while serializing revisions for the same payer."
+    },
+    {
+      "title": "Document recovery and display vocabulary",
+      "detail": "Persist the classification evidence and earliest qualifying payment reference rather than only a boolean is_new. A restore must recover both payment history and coverage metadata before classifications are advertised as verified. Use the three explicit states in reporting and export so an Unknown buyer never becomes a presumed new lead."
+    }
+  ],
+  "pseudocode": "definition = validate_paid_definition(rule)\nif payer_reference_is_missing: return Unknown(\"identity unavailable\")\neligible = qualifying_authoritative_payments(history, definition)\nfirst = stable_earliest(eligible)\nif no_first_and_history_incomplete: return Unknown(\"history incomplete\")\nif prior_qualifying_payment_known: return VerifiedExisting\nif sufficient_history_and_first_is_current_acquisition: return VerifiedNew\nelse: return Unknown_with_earliest_known_reference\nplan_classification_revision_and_report_invalidations()",
+  "failure_modes": [
+    {
+      "condition": "Connector import begins after the customer may have paid",
+      "behavior": "Mark history incomplete and classification Unknown; never equate earliest imported with first-ever."
+    },
+    {
+      "condition": "Multiple account references point to one business customer",
+      "behavior": "Use only the supported canonical mapping; preserve unresolved merges for review instead of summing duplicate acquisitions."
+    },
+    {
+      "condition": "Payment is later corrected or reversed",
+      "behavior": "Apply the frozen rule, append a revised classification where required, and invalidate affected result versions."
+    },
+    {
+      "condition": "Two workers classify the same payer concurrently",
+      "behavior": "Enforce tenant/customer/rule uniqueness and compare-and-swap revision checks."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "payer_classification_history",
+      "fields": "scoped payer; first qualifying payment; new/existing/unknown; reason; rule version; history start/end; watermark; correction and result dependencies",
+      "migration": "Never collapse prior three-state values into a boolean; rebuilding uses the same rule and historical cutoff or creates a separately versioned result.",
+      "save_restore": "Not implemented in scaffold. Restore payment/identity/coverage ledgers before rebuilding classifications; desktop only retains aggregate classification coverage.",
+      "retention": "Retain classification only while the underlying purpose and necessary references remain permitted; propagate identity deletions and resulting uncertainty."
+    }
+  ],
+  "acceptance_criteria": [
+    "New-paying-customer classification has VerifiedNew, VerifiedExisting and Unknown states with reasons.",
+    "VerifiedNew requires sufficient authoritative prior-history coverage under a fixed rule.",
+    "Free trials, order creation, payment retries and renewals cannot create additional new customers.",
+    "A single customer is counted once per declared acquisition definition while separate payments remain separate.",
+    "Refunds and authoritative corrections follow the declared rule and preserve classification history.",
+    "Classifying a customer never changes the original experiment assignment or denominator.",
+    "Reports expose unknown identity/history coverage alongside acquisition results.",
+    "Rebuild and restore require the historical coverage evidence rather than trusting a cached boolean."
+  ],
+  "verification": [
+    "Read the connected business system’s actual paid-state and history coverage contract before mapping it.",
+    "Use existing scoped build/index checks and inspect classification/report references from authorized records.",
+    "Record which acquisition assertions could not be verified; do not invent purchase history or create new tests."
+  ],
+  "out_of_scope": [
+    "Estimating customer identity or lifetime from anonymous browsing.",
+    "Counting renewals as new acquisition.",
+    "Automatic cross-tenant customer merging."
+  ],
+  "handoff": "CCP2-141 supplies corrected payment history and CCP2-142 supplies permitted customer links. CCP2-145 and report/cohort builders consume classification plus coverage. The function is incomplete until imports, correction invalidations and report display are connected."
+}

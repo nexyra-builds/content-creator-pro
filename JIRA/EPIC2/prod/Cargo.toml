@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/creator-contracts",
+    "crates/creator-cloud",
+    "crates/creator-desktop-bridge",
+    "crates/creator-web-sdk",
+    "crates/creator-plan",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+
+[workspace.dependencies]
+creator-contracts = { path = "crates/creator-contracts" }
+

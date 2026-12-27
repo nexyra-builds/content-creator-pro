@@ -1,0 +1,162 @@
+{
+  "id": "CCP2-104",
+  "story_id": "CCP2-2",
+  "title": "Manage separate creator OAuth connection lifecycles",
+  "crate": "creator-cloud",
+  "module": "identity",
+  "function": "plan_creator_connection_change",
+  "summary": "Implement independent authorization lifecycles for each creator-owned publishing or business-system account. The Nexyra workspace key cannot substitute for a provider grant. Store provider account identity, actual granted scopes, capabilities and credential references, and make expiry/revocation visible to queued work. OAuth flows use supported provider libraries/protocol implementations at the effect boundary; the pure core validates intent and advances a durable connection state. Product Hunt’s official MCP OAuth connection is supported as a separate transport profile rather than asking the creator for a nonexistent Product Hunt API key.",
+  "prerequisites": [
+    "CCP2-101"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Separate scopes authorize channel/Page actions"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Connection registry and credentials"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Scope retained from the requirements",
+      "note": "Corrected Product Hunt official MCP route"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-074"
+  ],
+  "input_fields": [
+    {
+      "name": "actor",
+      "type": "Snapshot",
+      "description": "Trusted creator/workspace/client authorization context."
+    },
+    {
+      "name": "connection",
+      "type": "Option<Snapshot>",
+      "description": "Connection ID, provider/account reference, state, scope grant, credential reference and revision."
+    },
+    {
+      "name": "authorization_intent",
+      "type": "Snapshot",
+      "description": "Connect, callback, refresh, disconnect or revoke observation with expected revision and operation ID."
+    },
+    {
+      "name": "provider_profile",
+      "type": "Snapshot",
+      "description": "Reviewed OAuth/API/MCP transport profile, redirect allowlist, required scopes and actual supported refresh/revocation behavior."
+    },
+    {
+      "name": "verified_provider_result",
+      "type": "Option<Snapshot>",
+      "description": "Validated callback/account/refresh observation from effect executor; secrets remain referenced externally."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "connection_state",
+      "type": "String",
+      "description": "Disconnected, AuthorizationPending, Connected, Expired, Revoked, ScopeInsufficient or ReconciliationRequired."
+    },
+    {
+      "name": "connection_reference",
+      "type": "RecordRef",
+      "description": "Stable scoped provider connection reference."
+    },
+    {
+      "name": "granted_scopes",
+      "type": "Vec<String>",
+      "description": "Actual provider-granted scopes, never inferred from the requested list."
+    },
+    {
+      "name": "capability_refresh_required",
+      "type": "bool",
+      "description": "Requests recomputation of usable account actions after a grant or role change."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Bind authorization to creator and client",
+      "detail": "Create a pending connection under the intended workspace/client and capture the reviewed provider profile. Validate the initiating actor can manage that client’s publishing accounts. Store the expected account selection and redirect destination so a completed login cannot silently attach the wrong personal or organization account."
+    },
+    {
+      "title": "Start the supported authorization flow",
+      "detail": "Ask the executor to build the provider authorization request using its maintained OAuth implementation, redirect allowlist and supported anti-forgery/PKCE facilities. Persist only references to sensitive transaction state. Product Hunt uses its official remote MCP OAuth profile; conventional provider APIs use their documented flows. Never infer that every provider supports the same grant or refresh method."
+    },
+    {
+      "title": "Validate callback and account identity",
+      "detail": "The trusted callback handler validates the authorization transaction before this function sees a provider result. Resolve the actual creator/account identity and granted scopes from the authorized provider response. Require confirmation if the returned account differs from the selection; do not silently exchange the association because names look similar."
+    },
+    {
+      "title": "Persist connection state and credential references",
+      "detail": "Write the connection revision, provider subject/account, scope list, expiry metadata and secure credential reference together. Record the operation result before exposing Connected to the desktop. Do not return access or refresh tokens through ordinary analytics events, public SDK configuration, CSV exports or audit text."
+    },
+    {
+      "title": "Compute refresh and expiry actions",
+      "detail": "Use actual provider expiry and refresh support to decide whether an operation may proceed, needs refresh or requires reconnect. Serialize refresh ownership per connection so simultaneous workers cannot overwrite rotated refresh state. If refresh outcome is uncertain, preserve the last authoritative reference and reconcile rather than cycling through uncontrolled retries."
+    },
+    {
+      "title": "Handle disconnect and remote revocation",
+      "detail": "Disconnect prevents future use, records revocation time and invokes remote revocation only where documented and authorized. Queue workers recheck the connection revision before outbound writes. Historical publications retain account references for audit, while future work clearly shows reconnect or authorization required."
+    },
+    {
+      "title": "Expose usable access rather than token success",
+      "detail": "After connection, trigger the capability registry to inspect the actual Page/channel role, account entitlement and tool/schema availability. A successful token exchange alone does not enable publishing. Wire connection settings and per-destination previews to the same status so a queued job cannot present an account as ready while the registry has denied its requested action."
+    }
+  ],
+  "pseudocode": "authorize actor for client connection\nresolve reviewed provider transport profile\nif connect: persist pending transaction and request provider authorization\nif callback: require verified transaction/account and store actual scopes\nif refresh: acquire connection revision ownership and reconcile result\nif disconnect/revoked: disable future effects and record state\nrequest capability refresh after every effective connection change",
+  "failure_modes": [
+    {
+      "condition": "Callback state or redirect validation fails",
+      "behavior": "Reject through the trusted callback boundary and leave the connection unconnected."
+    },
+    {
+      "condition": "Granted scope is narrower than requested",
+      "behavior": "Persist actual grants and display ScopeInsufficient; do not fabricate readiness."
+    },
+    {
+      "condition": "Remote account or Page access is revoked",
+      "behavior": "Disable affected jobs and request reconnect/role correction without deleting historical evidence."
+    },
+    {
+      "condition": "Refresh response is lost or rotated state conflicts",
+      "behavior": "Mark reconciliation required; avoid concurrent refresh loops or blind credential replacement."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "creator_connection_v1",
+      "fields": "workspace/client; provider; transport_profile; provider_account_reference; actual_scopes; credential_reference; expiry; state; revision; pending_transaction_reference; audit",
+      "migration": "Version provider profiles separately from stored grants; on profile migration reevaluate scopes and roles rather than inventing missing permissions.",
+      "save_restore": "Implementation pending: cloud secure storage holds provider secrets; project Save/history stores connection references only. Restore must revalidate live grant state and never reactivate disconnected credentials.",
+      "retention": "Apply provider-specific retention and revocation behavior; remove secret material when required while preserving allowed redacted publication lineage."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every provider account has a separately authorized connection scoped to the correct workspace/client.",
+    "The callback path validates the supported authorization transaction before connection activation.",
+    "Stored granted scopes and account identity come from the actual authorized provider result.",
+    "Secrets are secure references and never appear in embed configuration, analytics exports or logs.",
+    "Refresh ownership is serialized and uncertain results remain visible.",
+    "Disconnect/revocation prevents new outbound provider writes after the committed revision change.",
+    "Successful OAuth alone cannot enable a capability that lacks the required account role or entitlement.",
+    "Product Hunt uses its official OAuth MCP profile without requiring a pasted Product Hunt API key."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-104 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Visitor OAuth, browser-cookie inspection or inferred social identity.",
+    "Invented provider scopes or unsupported refresh/revocation endpoints.",
+    "Granting native social audience analytics outside the selected product scope."
+  ],
+  "handoff": "Connect settings, callback routes, secure token storage, refresh workers, capability evaluation and publication preflight to this lifecycle. Account connection and a real provider-specific authorized read must be observable before reporting the route usable; provider approval and credentials remain explicit deployment gates."
+}

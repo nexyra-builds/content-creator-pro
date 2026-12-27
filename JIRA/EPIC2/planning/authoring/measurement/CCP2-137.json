@@ -1,0 +1,173 @@
+{
+  "id": "CCP2-137",
+  "story_id": "CCP2-8",
+  "title": "Run optional adjacent nonblocking questions with explicit clocks",
+  "crate": "creator-web-sdk",
+  "module": "polls",
+  "function": "advance_optional_question",
+  "summary": "Implement one optional marketer-configured multiple-choice question beside or below the video. It is off by default, never covers the player and never requires an answer to watch or continue. Use an explicit clock and lifecycle state machine so seeking, page time, background intervals and real observed playback cannot be confused. Record the effect of offering the question through the original assigned population rather than treating respondents as a randomized segment.",
+  "prerequisites": [
+    "CCP2-122",
+    "CCP2-123",
+    "CCP2-127"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "8. Optional single-question interaction",
+      "note": "Nonblocking placement, exact clocks, immediate CTA and suppression rules."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "F. Optional question — P1",
+      "note": "Question/choice versions and respondent selection."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-090",
+      "note": "Eligibility and suppression with exact clock purpose gate."
+    }
+  ],
+  "capture_ids": [
+    "ANA-046",
+    "ANA-047",
+    "ANA-048",
+    "ANA-090"
+  ],
+  "input_fields": [
+    {
+      "name": "question_configuration",
+      "type": "Snapshot",
+      "description": "Enabled flag, question/choice IDs and text versions, adjacent placement, trigger clock/threshold and suppression rules."
+    },
+    {
+      "name": "session_experiment_context",
+      "type": "Snapshot",
+      "description": "Permitted session/embed, original assignment and question-versus-none treatment."
+    },
+    {
+      "name": "clock_observation",
+      "type": "Snapshot",
+      "description": "Named clock, current value or unknown, continuity/visibility and any exact provider-use permission reference."
+    },
+    {
+      "name": "prior_question_state",
+      "type": "Snapshot",
+      "description": "Dormant/waiting/shown/answered/skipped/dismissed/suppressed state, prior transitions and display generation."
+    },
+    {
+      "name": "business_action_context",
+      "type": "Snapshot",
+      "description": "Known same-session CTA/verified outcome state used by the configured suppression policy."
+    },
+    {
+      "name": "user_action",
+      "type": "Option<Snapshot>",
+      "description": "Actual configured answer choice, skip or dismissal activation; no free-text identity capture."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "next_question_state",
+      "type": "Snapshot",
+      "description": "Versioned terminal/waiting/display state and reason."
+    },
+    {
+      "name": "adjacent_ui_instruction",
+      "type": "Option<Snapshot>",
+      "description": "Accessible own-DOM presentation/removal/update instruction outside the provider iframe."
+    },
+    {
+      "name": "question_events",
+      "type": "Vec<Snapshot>",
+      "description": "Eligibility, suppression, shown, answer, skip and dismissal events with original assignment."
+    },
+    {
+      "name": "trigger_status",
+      "type": "String",
+      "description": "Waiting, Satisfied, UnknownClock, Suppressed or Disabled without silently substituting clocks."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the immutable question configuration",
+      "detail": "Require one question with stable configured choice IDs, wording version and an approved adjacent placement. Default the feature to disabled and reject configurations that cover the provider player, obscure controls or make playback conditional on answering. Keep the ordinary buying CTA available before the trigger and throughout every question state."
+    },
+    {
+      "title": "Establish eligibility and once-only behavior",
+      "detail": "Resolve the original experiment assignment and current permitted session/embed configuration. Apply disabled, no-question arm, already answered/dismissed, known CTA engagement and known conversion suppression rules as configured. Record the exact reason without treating a suppressed question as a missing video view; one terminal response must not be followed by another automatic prompt in the same declared scope."
+    },
+    {
+      "title": "Use the named clock without substitution",
+      "detail": "Distinguish page elapsed time, an explicitly declared page-visible time if offered, current media position and accumulated observed playback. Define how page backgrounding and seeking affect each implemented clock. Provider-position or playback triggers require their specific current permission and valid observations; if unavailable, return UnknownClock/suppressed rather than silently replacing thirty seconds watched with thirty seconds on the page."
+    },
+    {
+      "title": "Advance a deterministic lifecycle",
+      "detail": "Use explicit states and transition guards, such as Waiting to Shown only after eligibility and a valid threshold crossing. Retain generation and transition IDs so duplicate timers or restored callbacks cannot display the same prompt twice. A late known CTA/conversion may suppress or remove the still-optional question without rewriting whether an earlier exposure occurred."
+    },
+    {
+      "title": "Implement accessible nonblocking browser presentation",
+      "detail": "The real SDK binding renders the approved choices beside/below the player, with keyboard operability and a clear skip/dismiss action. Do not automatically steal focus, overlay the iframe, pause playback until an answer or remove the business CTA. If the page lacks the configured adjacent mount point, record a presentation failure and continue the normal page experience."
+    },
+    {
+      "title": "Record only actual declared responses",
+      "detail": "Accept only a configured option ID or actual skip/dismiss action and bind it to the question version and permitted session. Do not infer an answer from navigation, unanswered timeout or a missing unload callback. Answers may guide editorial hypotheses; they do not create a lead, email subscriber or proven purchasing-intent classification."
+    },
+    {
+      "title": "Preserve experimental interpretation",
+      "detail": "Emit eligibility, shown and response facts separately with original assignment and collection coverage. Question-versus-none analysis uses all assigned eligible units, including visitors who bought before the trigger or never answered. Answer distributions are explicitly among respondents and cannot automatically define a causal personalization segment."
+    },
+    {
+      "title": "Persist state and honor withdrawal",
+      "detail": "Persist only the permitted session-level once-only/question state and immutable configuration; restore terminal states without re-prompting. Withdrawal tears down callbacks and disallowed pending events through the SDK lifecycle, while any allowed audit record retains its actual meaning. Document browser/cloud persistence and connect actual DOM callbacks before claiming the feature implemented end to end."
+    }
+  ],
+  "pseudocode": "validate_adjacent_optional_configuration()\neligibility = evaluate_original_assignment_and_suppression_rules()\nif disabled_or_suppressed: return terminal_or_disabled_state\nclock = resolve_exact_named_clock_or_unknown()\nif valid_threshold_crossed_and_not_shown: plan_adjacent_nonblocking_display_once()\nif actual_configured_answer_skip_or_dismiss: record_transition_once()\nreturn state_and_events_without_changing_playback_or_primary_CTA",
+  "failure_modes": [
+    {
+      "condition": "Required playback clock unavailable or unapproved",
+      "behavior": "Return UnknownClock/suppression with reason; never substitute page elapsed time."
+    },
+    {
+      "condition": "Adjacent mount point missing",
+      "behavior": "Record failure and leave video/CTA operation unaffected."
+    },
+    {
+      "condition": "Duplicate timer or restored event fires",
+      "behavior": "Use generation/transition identity to avoid another presentation or answer."
+    },
+    {
+      "condition": "Invalid option or unobserved exit",
+      "behavior": "Reject invalid input or leave unanswered state; do not infer a response."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "optional_question_state",
+      "fields": "question/choice version; enabled/placement/clock; session/embed; assignment; eligibility; transitions; response; suppression",
+      "migration": "Version wording, choices and trigger semantics; retain response meaning under its original configuration.",
+      "save_restore": "Implementation pending: permitted browser state restores once-only/terminal behavior, cloud events retain exposure separately, desktop project snapshots retain marketer configuration.",
+      "retention": "Session/website purpose retention; no identity creation or unapproved marketing subscription follows an answer."
+    }
+  ],
+  "acceptance_criteria": [
+    "The feature defaults off and supports one versioned multiple-choice question per configured embed scope.",
+    "The question is adjacent and nonblocking, never covers player controls and never requires an answer for playback.",
+    "The primary customer CTA is immediately usable in every question state.",
+    "Each trigger names its clock and unavailable provider timing is not replaced by another clock silently.",
+    "Eligibility, suppression, display, answer, skip and dismissal are separate observable transitions.",
+    "Duplicate callbacks and restoration do not cause repeated prompting or duplicate response events.",
+    "Responses attach only to permitted session context and do not create a subscriber or inferred identity.",
+    "Question-versus-none evaluation preserves original assigned denominators, including early converters and nonrespondents."
+  ],
+  "verification": [
+    "Use existing Rust/browser checks and retain a manual walkthrough of the actual installed adjacent UI; author no tests or fixtures.",
+    "Inspect real configuration/state/event evidence for the named clock and accessible skip/dismiss behavior.",
+    "Report unavailable timing permissions or host DOM integration honestly; a state machine alone is not the installed feature."
+  ],
+  "out_of_scope": [
+    "Mandatory questionnaires, forced pause-to-answer, overlays, contact forms and inferred customer identity.",
+    "Automatic response-based causal personalization or new tests."
+  ],
+  "handoff": "The CCP2-122 browser loader runs advance_optional_question and executes adjacent UI effects; CCP2-123 supplies independent CTA/visibility facts. Optional CCP2-133/134 may supply an approved clock without becoming a prerequisite for a separately configured page-clock question. CCP2-148 reports response distributions and the all-assigned experiment separately."
+}

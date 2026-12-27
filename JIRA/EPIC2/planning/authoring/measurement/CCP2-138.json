@@ -1,0 +1,176 @@
+{
+  "id": "CCP2-138",
+  "story_id": "CCP2-10",
+  "title": "Evaluate customer watch-page discoverability and metadata",
+  "crate": "creator-cloud",
+  "module": "seo",
+  "function": "evaluate_watch_page_health",
+  "summary": "Evaluate the customer-owned watch/product page using actual versioned evidence of discoverability and metadata. Keep configured intent, retrieved HTML, rendered DOM and search indexing status separate. The service may propose actionable repairs, but a valid VideoObject or visible embed does not guarantee indexing or ranking. All retrieval/inspection is an authorized bounded effect against verified customer destinations.",
+  "prerequisites": [
+    "CCP2-106",
+    "CCP2-109",
+    "CCP2-119"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "10. Video SEO should answer a buyer question",
+      "note": "Dedicated watch-page purpose, rendered embed and truthful metadata."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "I. SEO and discovery — P1",
+      "note": "Technical discovery health separate from aggregate search and individual outcomes."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-066",
+      "note": "Versioned watch-page configuration."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-068",
+      "note": "Only actually supplied indexing statuses."
+    }
+  ],
+  "capture_ids": [
+    "ANA-066",
+    "ANA-068"
+  ],
+  "input_fields": [
+    {
+      "name": "approved_page",
+      "type": "Snapshot",
+      "description": "Verified customer URL, canonical/page version, intended page purpose and approved campaign/offer."
+    },
+    {
+      "name": "approved_video_metadata",
+      "type": "Snapshot",
+      "description": "Creator-supplied or otherwise permitted rendition title, description, thumbnail, duration and embed reference with provenance."
+    },
+    {
+      "name": "retrieval_evidence",
+      "type": "Option<Snapshot>",
+      "description": "Bounded actual HTML/response/redirect evidence from the authorized fetch port."
+    },
+    {
+      "name": "render_evidence",
+      "type": "Option<Snapshot>",
+      "description": "Actual permitted rendered DOM/embed/thumbnail observations, distinct from static HTML."
+    },
+    {
+      "name": "indexing_evidence",
+      "type": "Option<Snapshot>",
+      "description": "Authorized source/manual inspection status with source, time and unavailable fields preserved."
+    },
+    {
+      "name": "health_policy",
+      "type": "Snapshot",
+      "description": "Versioned supported metadata, URL safety, freshness and discoverability checks."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "page_health",
+      "type": "Snapshot",
+      "description": "Present/missing/invalid/unknown/stale findings for each evidence layer with timestamps."
+    },
+    {
+      "name": "metadata_plan",
+      "type": "Option<Snapshot>",
+      "description": "Truthful approved structured-data/canonical/sitemap repair proposal, requiring customer application."
+    },
+    {
+      "name": "repair_recommendations",
+      "type": "Vec<Snapshot>",
+      "description": "Specific evidence-linked fixes without ranking promises."
+    },
+    {
+      "name": "inspection_requests",
+      "type": "Vec<Snapshot>",
+      "description": "Scoped bounded fetch/render/indexing requests needed to resolve missing evidence."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Verify page scope before retrieval",
+      "detail": "Resolve the URL through the registered customer domain/destination contract and normalize canonical path without treating arbitrary query parameters as distinct watch pages. Authorize each requested inspection against that scope. Fetch/render ports must enforce allowed protocols, redirect destinations, network restrictions, byte/time limits and browser isolation; a user-supplied URL is not permission for unrestricted internal-network retrieval."
+    },
+    {
+      "title": "Separate declared settings from observed page state",
+      "detail": "Record the creator's intended title, canonical, transcript and embed configuration as a configuration snapshot. Treat retrieved HTML, rendered DOM and actual search inspection as distinct evidence layers with their own time and source. A configured player reference cannot be reported as present in rendered HTML when no rendering evidence exists."
+    },
+    {
+      "title": "Check discoverable embed and page purpose",
+      "detail": "Inspect the actual supported embed/container evidence and whether the page presents a prominent video appropriate to its stated purpose. Report script-rendered or user-action-dependent loading as specific conditions needing review rather than declaring all JavaScript invalid. Keep product pages with supporting video distinct from a dedicated watch page and avoid automatically generating thin pages for every timestamp."
+    },
+    {
+      "title": "Validate truthful metadata and accessible assets",
+      "detail": "Compare title, description, duration, thumbnail and embed URL to the approved rendition metadata and its provenance. Validate structured-data syntax and required fields using the existing approved parser/schema tooling available to the implementation, escaping user text rather than concatenating unsafe HTML. Missing verified values remain missing; do not invent upload dates, reviews or unsupported seek/chapter claims."
+    },
+    {
+      "title": "Check actual canonical and crawl configuration",
+      "detail": "Compare the page's declared canonical, crawl/index directives, sitemap membership and thumbnail URL to the approved customer page. Preserve evidence of redirects or mismatch with inspection time. Do not silently publish metadata repairs or change a customer's canonical URL from a diagnostic job; return reviewable change proposals through the approved site integration."
+    },
+    {
+      "title": "Keep page and video indexing separate",
+      "detail": "Normalize only indexing fields actually supplied by the authorized inspection source. Record page indexed, video indexed, reason and source freshness independently, with Unknown for fields the source does not expose. A page-indexed response cannot be converted into video-indexed success, and an unavailable field is not a negative result."
+    },
+    {
+      "title": "Generate precise repair guidance",
+      "detail": "For each actionable finding, name the affected page/version, evidence, proposed fix and the check that would resolve it. Examples are restoring an inaccessible approved thumbnail, correcting stale rendition metadata or verifying that the real embed appears in rendered HTML. Label the findings as technical discovery diagnostics; no repair promises search rank or a causal conversion increase."
+    },
+    {
+      "title": "Persist inspection lineage and connect operations",
+      "detail": "Write an immutable page-health snapshot with configuration, fetch/render/indexing evidence references and source permissions. Schedule bounded refresh only when configured evidence is stale or the relevant revision changes; avoid unbounded recrawling. Restore inspection history and pending work without relabeling stale observations current, and expose actual missing render/indexing access in desktop reports."
+    }
+  ],
+  "pseudocode": "authorize_verified_customer_page_and_bounded_inspection()\nseparate_configuration_html_render_and_indexing_evidence()\nvalidate_actual_embed_metadata_canonical_and_assets()\nnormalize_only_supported_source_indexing_fields()\nfindings = precise_present_missing_invalid_unknown_stale_states()\nreturn immutable_health_snapshot_and_reviewable_repair_plan",
+  "failure_modes": [
+    {
+      "condition": "Redirect escapes approved destination or reaches disallowed network target",
+      "behavior": "Stop inspection with a scope/safety finding; do not follow unrestricted redirects."
+    },
+    {
+      "condition": "Rendered evidence unavailable",
+      "behavior": "Keep rendered embed status Unknown even if source HTML contains loader code."
+    },
+    {
+      "condition": "Metadata references a different rendition",
+      "behavior": "Report the exact mismatch and require a reviewed repair; do not rewrite creator approval."
+    },
+    {
+      "condition": "Indexing source lacks video status",
+      "behavior": "Preserve Unknown/unavailable rather than inventing page-to-video inference."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "watch_page_health_snapshot",
+      "fields": "page/canonical/version; approved metadata; retrieved/rendered/index evidence refs; source/time; check version; findings; repair approval",
+      "migration": "Append check/schema versions; preserve earlier evidence and only recompute conclusions under an explicit new snapshot.",
+      "save_restore": "Implementation pending: cloud inspection history/pending requests and desktop project page references restore with freshness state; site changes need their own actual integration evidence.",
+      "retention": "Retain only authorized minimized page evidence; avoid storing unrelated page/customer content or private credentials."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only verified authorized customer destinations are inspected through bounded, scope-checked retrieval/render effects.",
+    "Configured metadata, raw HTML, rendered DOM and indexing evidence are separate states.",
+    "Video metadata and thumbnails correspond to the actual approved rendition with provenance; missing facts are not fabricated.",
+    "Page and video indexing statuses are independent, timestamped and Unknown when unavailable.",
+    "Canonical/crawl/metadata repairs are exact reviewable proposals rather than silent customer-site writes.",
+    "The service does not promise ranking or causal uplift from valid markup.",
+    "Inspection history and freshness survive restoration without turning stale evidence into current success.",
+    "Actual fetch/render/inspection callers produce the evidence consumed by this function before end-to-end completion."
+  ],
+  "verification": [
+    "Run existing relevant Rust/schema/build checks and inspect an authorized existing customer page; add no tests or fixtures.",
+    "Retain actual fetch/render/inspection evidence and any approved repair result, with source and timestamp.",
+    "Report missing provider inspection fields, renderer capability and unverified indexing explicitly."
+  ],
+  "out_of_scope": [
+    "Arbitrary web crawling, automatic thin-page generation, unsupported structured-data claims or guaranteed SEO rank.",
+    "Silent customer-site publishing, native social metrics and new tests."
+  ],
+  "handoff": "The authorized page-inspection worker executes requests via CCP2-156 and calls evaluate_watch_page_health with real evidence. CCP2-139 provides separate search aggregates, CCP2-140 proposes topic/repair hypotheses, and CCP2-148 displays health. Any customer CMS write requires the relevant explicit approved integration; diagnosis alone does not change the site."
+}

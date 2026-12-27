@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-109",
+  "story_id": "CCP2-3",
+  "title": "Reconcile hosted rendition processing and availability",
+  "crate": "creator-desktop-bridge",
+  "module": "youtube",
+  "function": "reconcile_youtube_rendition",
+  "summary": "Reconcile the difference between an accepted YouTube upload and a usable hosted rendition on the customer’s page. Processing, availability, visibility, scheduling and later removal are separate states. The pure function interprets authorized provider observations against the exact upload/rendition record and decides when promotion prerequisites are satisfied. It must preserve public/unlisted/private intent, explain limitations and prevent a replacement video from inheriting the old rendition’s measurement identity.",
+  "prerequisites": [
+    "CCP2-108"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Processing and availability before promotion"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Lifecycle and failure handling",
+      "note": "Replacement and removal semantics"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### First end-to-end demonstration",
+      "note": "Verified hosted A/B variants"
+    }
+  ],
+  "capture_ids": [
+    "ANA-004",
+    "ANA-027",
+    "ANA-028"
+  ],
+  "input_fields": [
+    {
+      "name": "upload_record",
+      "type": "Snapshot",
+      "description": "Actual provider video ID, creator account, rendition revision and upload completion evidence."
+    },
+    {
+      "name": "requested_visibility",
+      "type": "Snapshot",
+      "description": "Approved public/unlisted/private intent and any supported publish schedule conditions."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Snapshot",
+      "description": "Authorized processing/status/availability observation, observed time and provider profile version."
+    },
+    {
+      "name": "previous_availability",
+      "type": "Option<Snapshot>",
+      "description": "Last authoritative status, freshness, error and publication prerequisite revision."
+    },
+    {
+      "name": "destination_requirement",
+      "type": "Snapshot",
+      "description": "Required customer-page rendition and accessible embed configuration, without an exit-proof promise."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "rendition_status",
+      "type": "String",
+      "description": "Processing, Ready, Scheduled, Restricted, Failed, Removed, Unknown or ReconciliationRequired."
+    },
+    {
+      "name": "promotion_ready",
+      "type": "bool",
+      "description": "True only when the declared hosted-availability and visibility prerequisites are satisfied."
+    },
+    {
+      "name": "availability_snapshot",
+      "type": "Snapshot",
+      "description": "Actual status, visibility, freshness and associated source/rendition IDs."
+    },
+    {
+      "name": "blocked_reason",
+      "type": "Option<String>",
+      "description": "Actionable reason for waiting, inaccessible content or unsupported scheduling intent."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Bind observations to the uploaded rendition",
+      "detail": "Verify the provider video ID and creator account match the upload record before interpreting status. Record the local source/output revisions beside that remote identity. Reject an observation for another video rather than accepting similar titles or a reused campaign name as sufficient linkage."
+    },
+    {
+      "title": "Separate lifecycle dimensions",
+      "detail": "Normalize upload acceptance, processing state, accessible playback/embed state and visibility separately in the record. Preserve Unknown for fields the permitted provider response does not establish. Compute the displayed summary from these dimensions instead of collapsing every successful request into a published-ready boolean."
+    },
+    {
+      "title": "Apply the approved visibility intent",
+      "detail": "Validate the creator’s chosen public or unlisted configuration and the actual provider state. Explain that unlisted is link-accessible rather than private or website-exclusive. For native scheduling, use the currently documented provider conditions and confirm actual acceptance; otherwise retain a supported waiting/manual choice instead of assuming any publishAt value works."
+    },
+    {
+      "title": "Poll with bounded budgets and freshness",
+      "detail": "The provider effect port performs permitted status reads under the connection’s budget and backoff policy. Stop aggressive polling on processing delay and record the next eligible reconciliation time. Expose observation age so a recently removed or restricted asset is not represented indefinitely as ready from a stale cache."
+    },
+    {
+      "title": "Release or hold promotion prerequisites",
+      "detail": "Mark promotion_ready only when the exact rendition meets the configured customer-page requirements. Emit a durable readiness-change event after committing the availability snapshot, allowing the publication queue to reevaluate dependent jobs. Processing failure, access restriction or unknown readiness holds those jobs with a specific reason."
+    },
+    {
+      "title": "Handle deletion and approved replacement",
+      "detail": "On confirmed removal or loss of access, invalidate current readiness and notify embed configuration/queue projections. An approved replacement obtains its own rendition and provider identity and a new configuration version. Do not rewrite historical experiment assignments or attribute replacement behavior to the removed video’s revision."
+    },
+    {
+      "title": "Connect desktop and website fallback",
+      "detail": "The desktop Publish view shows Processing, Ready, Scheduled or action-required states from this record. The customer-page configuration can expose an honest unavailable state or an explicitly approved replacement while preserving the immediate business CTA. Restore revalidates availability rather than presenting a saved ready flag as current evidence."
+    }
+  ],
+  "pseudocode": "verify observation belongs to upload account/video/rendition\nnormalize processing + access + visibility + freshness\nif observation stale/ambiguous: Unknown or ReconciliationRequired\nvalidate approved visibility/schedule conditions\npromotion_ready = exact rendition meets declared prerequisites\ncommit new availability revision\nemit readiness change for queue/embed consumers after commit",
+  "failure_modes": [
+    {
+      "condition": "Provider processing remains pending",
+      "behavior": "Keep waiting with bounded reconciliation and a visible observation time."
+    },
+    {
+      "condition": "Video becomes private, restricted or removed",
+      "behavior": "Disable readiness and present the appropriate unavailable reason without deleting history."
+    },
+    {
+      "condition": "Provider read fails",
+      "behavior": "Retain last-known state with stale/unknown classification; do not invent new readiness."
+    },
+    {
+      "condition": "A replacement is selected",
+      "behavior": "Require explicit approval and a distinct rendition/configuration identity."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "hosted_rendition_availability_v1",
+      "fields": "upload/rendition/provider/account refs; processing/access/visibility dimensions; observed_at; ready flag; failure reason; next reconciliation; replacement lineage",
+      "migration": "Migrate dimension definitions explicitly and leave unavailable historical fields Unknown; never reinterpret a prior video ID as a replacement.",
+      "save_restore": "Implementation pending: cloud/desktop state preserves observed history and source linkage; restore queries current availability before enabling dependent publication. Website caches use configuration revision and freshness.",
+      "retention": "Retain permitted status data under provider rules and project history; removal must trigger required cleanup while keeping allowed redacted lineage."
+    }
+  ],
+  "acceptance_criteria": [
+    "Upload acceptance, processing, playback availability and visibility are represented separately.",
+    "Only observations for the exact uploaded account/video/rendition can change its readiness.",
+    "Promotion remains blocked until the declared availability prerequisites are actually established.",
+    "Native scheduling is enabled only under documented current conditions and observed provider acceptance.",
+    "Unlisted visibility is not presented as privacy or website exclusivity.",
+    "Stale/failed status reads remain visibly uncertain and use bounded reconciliation.",
+    "Removal invalidates readiness; approved replacements receive new rendition/configuration identities.",
+    "Desktop, queue and customer-page fallback consume the same versioned availability record."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-109 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-desktop-bridge from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "DRM, removal of provider links or an exit-proof YouTube player.",
+    "Native social audience metrics or watch-time collection.",
+    "Silent substitution of another video after publication."
+  ],
+  "handoff": "Wire authorized status effects, desktop progress, publication prerequisite evaluation and website configuration to the availability projection. A simulated Ready value or a successful upload alone cannot close this ticket; preserve the actual provider observation and any deployment approval limits."
+}

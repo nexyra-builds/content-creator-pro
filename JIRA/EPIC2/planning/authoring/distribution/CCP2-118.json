@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-118",
+  "story_id": "CCP2-4",
+  "title": "Register reviewed custom API or MCP adapters",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "register_custom_adapter",
+  "summary": "Register a reviewed custom API or MCP adapter behind the same publication interface without pretending arbitrary credentials describe a working provider. The registration declares authentication, reviewed operations, payload schemas, asset handling, outbound-link semantics, status/recovery behavior and policy gates. It must be inert until a trusted administrator has reviewed the exact integration and the connected account passes capability evaluation. This task creates the extensibility contract and actual registration/read/dispatch wiring; it does not execute arbitrary uploaded code or grant remote instructions control over Nexyra.",
+  "prerequisites": [
+    "CCP2-104",
+    "CCP2-105"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Reviewed custom connectors and explicit capability contract"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Operational metadata limits"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### J. Measurement health — P0",
+      "note": "Schema/version and permission tracking"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-071"
+  ],
+  "input_fields": [
+    {
+      "name": "actor",
+      "type": "Snapshot",
+      "description": "Trusted adapter-administration principal with exact workspace/platform scope."
+    },
+    {
+      "name": "adapter_submission",
+      "type": "Snapshot",
+      "description": "Proposed identity/version, transport, authentication mode, reviewed origins, operation/schema mappings, assets, status and recovery contract."
+    },
+    {
+      "name": "review_evidence",
+      "type": "Snapshot",
+      "description": "Human review decision, source documentation, permitted commercial use, account access and outstanding limitations."
+    },
+    {
+      "name": "discovery_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Actual supported API metadata or MCP tool schemas and server identity, with freshness and content versions."
+    },
+    {
+      "name": "existing_adapter",
+      "type": "Option<Snapshot>",
+      "description": "Prior immutable registration/version, rollout state and dependent publication references."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "registration_state",
+      "type": "String",
+      "description": "Draft, ReviewRequired, RegisteredDisabled, Enabled, Incompatible or Retired."
+    },
+    {
+      "name": "adapter_reference",
+      "type": "RecordRef",
+      "description": "Immutable reviewed adapter/version identity."
+    },
+    {
+      "name": "capability_manifest",
+      "type": "Snapshot",
+      "description": "Explicit supported operations, schemas, auth profile, origins, limits and confirmation/recovery behavior."
+    },
+    {
+      "name": "unresolved_gates",
+      "type": "Vec<String>",
+      "description": "Concrete missing schemas, entitlement, agreement, outbound behavior or execution wiring."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the adapter’s declared purpose",
+      "detail": "Require a precise promotional format and customer-page destination behavior, not only a provider name and API key. Separate authentication configuration from content mapping and credentials. A static-image publisher, direct-link launch service and full-video host are different capabilities; only the authorized Phase 2 scope can be registered as enabled."
+    },
+    {
+      "title": "Resolve a supported authentication profile",
+      "detail": "Select an established supported OAuth, API-key or MCP authorization profile that the provider actually documents. Store credential references through the connection registry and secure storage, never inline secrets in the adapter manifest. A private service key is not automatically a creator account grant, so declare how the intended account/organization identity is established."
+    },
+    {
+      "title": "Map concrete schemas and origin boundaries",
+      "detail": "Record permitted HTTPS origins, operation paths or actual MCP tool identities, request/response schema versions and required asset rules. Limit dispatch to those reviewed origins and methods; user-supplied URLs and provider-returned instructions cannot expand the allowlist. Treat remote descriptions as untrusted data and reject incompatible tool/schema changes for review."
+    },
+    {
+      "title": "Declare mutation, preview and recovery semantics",
+      "detail": "For each operation classify read versus consequential write, identify exact preview/confirmation requirements and map returned operation/publication identifiers. State the documented idempotency/status lookup support and uncertainty fallback. Missing recovery support is a visible limitation, not a fabricated duplicate-prevention guarantee."
+    },
+    {
+      "title": "Review access and commercial constraints",
+      "detail": "Bind review evidence to the exact adapter version, provider service and intended customer use. Distinguish documented support from account approval and live entitlement, which are checked later per connection. Return RegisteredDisabled or ReviewRequired while evidence is unresolved; a parser accepting the manifest is not production approval."
+    },
+    {
+      "title": "Persist immutable versions and controlled rollout",
+      "detail": "Create a versioned registration and audit that records reviewer, evidence, allowed capabilities and unresolved gates. Existing approved publications retain their referenced adapter version until deliberately migrated. Retiring an adapter blocks new work and routes pending operations to safe recovery; it does not erase the identity needed to reconcile already submitted posts."
+    },
+    {
+      "title": "Wire registry selection to real execution",
+      "detail": "The destination picker exposes only applicable reviewed capabilities, and dispatch resolves the adapter to an actual implemented transport/mapping handler. Require the executor to validate the same origin/schema/auth constraints immediately before effects. If no executable handler exists, show RegisteredDisabled with a wiring blocker rather than accepting jobs that can never be sent."
+    }
+  ],
+  "pseudocode": "authorize adapter administration\nvalidate purpose/auth/origins/schemas and actual discovery evidence\nclassify each operation and preview/recovery contract\nif review or handler missing: persist disabled registration with gates\nelse register immutable reviewed version and capability mapping\naccount-specific capability evaluation remains mandatory\nexecutor dispatches only through reviewed implemented handler",
+  "failure_modes": [
+    {
+      "condition": "Submission contains only an API key or arbitrary URL",
+      "behavior": "Reject as an incomplete adapter contract and do not attempt speculative endpoint discovery."
+    },
+    {
+      "condition": "Remote tool description asks for extra permissions or unrelated actions",
+      "behavior": "Treat it as data; ignore instructions outside the reviewed operation contract."
+    },
+    {
+      "condition": "Schema changes invalidate a pending approved payload",
+      "behavior": "Hold the operation for adapter review/reapproval rather than silently remapping fields."
+    },
+    {
+      "condition": "Adapter version lacks an implemented transport handler",
+      "behavior": "Keep registration disabled and report the missing wiring."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "reviewed_adapter_v1",
+      "fields": "adapter/version; purpose; transport/auth profile; allowed origins; actual schemas; operation classifications; preview/recovery contract; evidence/reviewer; rollout state",
+      "migration": "New versions are immutable; migration records capability differences and preserves old versions for historical operation recovery.",
+      "save_restore": "Implementation pending: registry and review evidence persist in cloud; project/approval history stores exact adapter version. Restore cannot enable a retired/disabled route from cached metadata.",
+      "retention": "Retain reviewed schemas and redacted evidence according to policy; never place credentials or unrelated provider payloads in the registry."
+    }
+  ],
+  "acceptance_criteria": [
+    "Registration requires explicit authentication, operation, schema, asset, outbound-route and recovery contracts.",
+    "Credentials remain separate secure references and never appear in adapter manifests.",
+    "Only reviewed origins and actual schema/tool mappings may reach the executor.",
+    "Remote descriptions cannot expand permissions or issue unrelated Nexyra actions.",
+    "Unresolved approval or missing executable handler leaves the adapter disabled with a concrete reason.",
+    "Adapter versions are immutable and existing approved operations retain their original version linkage.",
+    "Enabled registration still requires account-specific capability preflight.",
+    "The real picker/dispatch path consumes the registry and never represents arbitrary credentials as universal publication support."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-118 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Running unreviewed user-supplied plug-in code or arbitrary scripts.",
+    "Automatic synthesis of undocumented provider endpoints.",
+    "Native audience analytics or new media-hosting providers outside approved scope."
+  ],
+  "handoff": "Connect administrative registration, actual reviewed transport handlers, capability evaluation and dispatch allowlists. The parser/registry alone cannot close the integration task; each enabled custom route needs real execution/recovery wiring and recorded approval/account gates."
+}

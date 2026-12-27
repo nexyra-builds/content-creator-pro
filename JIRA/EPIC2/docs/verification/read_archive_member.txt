@@ -1,0 +1,35 @@
+0001: # Nexyra: Analytics and Causal Measurement Specification
+0002: 
+0003: **Product:** Content Creator Pro — optional paid cloud distribution and website optimization service  
+0004: **Date:** December 26, 2026  
+0005: **Status:** Research and product specification; no Jira items or implementation created  
+0006: **Engineering gate:** Phase 2 starts after the original 293 tickets are code complete and accepted end to end  
+0007: **Inputs:** The supplied `Nexyra_Premium_Video_Research_and_Product_Blueprint(1).md`, subsequent user requirements, and the corrected official Product Hunt MCP workflow.
+0008: 
+0009: ## 1. The decision this measurement system must support
+0010: 
+0011: The product should answer: **“What specific change should I make to the next video, promotional creative, or buying experience—and what evidence supports making it?”**
+0012: 
+0013: Capture enough information to connect an immutable creative revision to its randomized assignment, independently observed website actions, and authoritative business outcomes. Track how a recommendation becomes an edit, an experiment, and an adoption decision. Engagement and sharing are useful objectives and intermediate signals; they do not substitute for paid-customer and economic outcomes when sales is the goal.
+0014: 
+0015: No live visitor, experiment, or sales dataset was supplied. This document defines proposed measurements and decision rules. Examples are illustrative, not measured Nexyra results. Event names below describe proposed semantic events; the CSV groups them into canonical capture families. For example, `cta_clicked` belongs to `cta_activated`, and `assignment_created` belongs to `experiment_assignment`. Connectors must map actual provider records into these families; these are not claimed provider event names.
+0016: 
+0017: ### Scope retained from the requirements
+0018: 
+0019: - YouTube hosts full videos and renditions. Nexyra stores configuration, creative metadata, analytics and outcomes; it does not host or proxy the video stream.
+0020: - Supported social destinations receive the approved poster image, title, description, CTA and customer-page destination. Each normal placement has its own tracked shortlink. Social APIs/MCP provide publication operations and status, not audience-performance telemetry.
+0021: - The customer installs the website SDK and embed. The embed receives its experiment assignment and loads the chosen YouTube rendition.
+0022: - Product Hunt uses its official MCP for supported launch operations. Its primary product link is a direct customer URL, following its launch guide. Website measurement still works; no shortlink redirect is invented for that route. [R9, R10]
+0023: - Existing checkout, booking, authenticated product, payment and CRM systems supply authorized business outcomes. Anonymous traffic remains anonymous. No new lead-capture forms or identity inference are required.
+0024: - The marketer's optional single-question poll is off by default and nonblocking in the YouTube experience. It must not cover the player or its controls. Its measurements have their own experiment and response-bias labels.
+0025: - The free desktop recording, editing and local-export workflow remains separate from this paid service.
+0026: 
+0027: ### Priority labels
+0028: 
+0029: | Label | Meaning |
+0030: |---|---|
+0031: | P0 | Required for a credible first release that tests an edit against a verified paid outcome. Includes measurement quality. |
+0032: | P1 | Required when the corresponding sharing, SEO, poll, CRM, nurture or longer-term customer-value feature is enabled. |
+0033: | CONDITIONAL | Technical access and the exact intended provider-data use must both be validated before collection, derivation, joining or AI analysis. |
+0034: 
+0035: The companion `Nexyra_Analytics_Capture_Catalog.csv` provides implementation-oriented record families, required fields, rules, uses and limitations. It is a capture specification, not a list of Jira tasks.

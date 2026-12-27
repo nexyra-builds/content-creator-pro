@@ -72,7 +72,7 @@ Previous-session undo stacks and job queues are not embedded in `.ccpro`.
 | Playback/analysis/proxy caches | Cache files and in-memory state | Intentionally regenerated rather than bundled. Cache presence is not required to reopen authored work. |
 | History fingerprint cache | Session-only pair of validated authored-document and normalized portable SHA-256 digests | Derived optimization, excluded from packets. Exact verified content keys prevent revision-only reuse; edits/open/restore invalidate the mapping. Rebuilt through the existing canonical encoder when absent. |
 | UI timing traces and modal backdrop | Opt-in local JSONL trace; in-memory screenshot/blur and renderer damage history | Diagnostic/derived data, excluded from project packets and version snapshots. Trace stages contain durations/window IDs, not authored content. Modal image retention does not persist workspace state or establish display timing. |
-| Hardware/device/account state | Global settings and current machine/runtime | Device identifiers, detected hardware and credentials are intentionally not embedded in portable project files. Per-stage fallback/qualification is separate from restoring authored intent. |
+| Hardware/device/account state | Global settings and current machine/runtime | Device identifiers and detected hardware are independent of the project. The desktop reporting credential is embedded in the application build. Save, Auto Save, historical snapshots and project restore do not carry it. |
 
 The inventory therefore does **not** currently establish restoration of 100%
 of all application state. New feature work must identify every authored field,

@@ -1,0 +1,177 @@
+{
+  "id": "CCP2-134",
+  "story_id": "CCP2-6",
+  "title": "Map permitted player observations to source intervals with uncertainty",
+  "crate": "creator-web-sdk",
+  "module": "player",
+  "function": "map_permitted_player_observation",
+  "summary": "Translate permitted official player observations into an uncertainty-aware relationship with the exact source rendition. Support interval coverage for a conditional video watch/rewatch/skip visualization only where the exact derivation is authorized. Keep gaps, sampled-time limitations and mapping ambiguity visible, and never infer attention or sentence-level causation. The browser binding must supply verified player-instance callbacks; the delivered skeleton performs none of this at runtime.",
+  "prerequisites": [
+    "CCP2-121",
+    "CCP2-129",
+    "CCP2-133"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "D. Video playback and transcript proximity — CONDITIONAL",
+      "note": "Signal/mapping permission and combined timing budget."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Conditional ±2-second mapping",
+      "note": "Freshness, continuity and exact published revision."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "One SDK and adapter contract across destinations",
+      "note": "Conditional interval maps with missing coverage."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-038",
+      "note": "No causal responsibility from nearby words."
+    }
+  ],
+  "capture_ids": [
+    "ANA-036",
+    "ANA-037",
+    "ANA-038"
+  ],
+  "input_fields": [
+    {
+      "name": "permission_decision",
+      "type": "Snapshot",
+      "description": "Current exact-purpose grant for named observations, derivation and any requested CTA mapping."
+    },
+    {
+      "name": "player_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded official observations with instance/origin, media position, monotonic time, state/rate and sample age."
+    },
+    {
+      "name": "rendition_source_map",
+      "type": "Snapshot",
+      "description": "Immutable occurrence-aware map and transcript uncertainty from CCP2-121."
+    },
+    {
+      "name": "owned_action_context",
+      "type": "Option<Snapshot>",
+      "description": "Independent CTA/action time and reference only when its join purpose is explicitly permitted."
+    },
+    {
+      "name": "timing_policy",
+      "type": "Snapshot",
+      "description": "Versioned continuity/gap limits, observation precision, error-budget definition and retention."
+    },
+    {
+      "name": "prior_interval_state",
+      "type": "Snapshot",
+      "description": "Last valid sample, known gaps and bounded interval/coverage accumulator for the same player generation."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "mapped_intervals",
+      "type": "Vec<Snapshot>",
+      "description": "Allowed media/source intervals with occurrence identity, uncertainty and validity reason."
+    },
+    {
+      "name": "action_timecode",
+      "type": "Option<Snapshot>",
+      "description": "Source interval near the owned action only when exact use and timing budget permit it."
+    },
+    {
+      "name": "interval_map_projection",
+      "type": "Snapshot",
+      "description": "Conditional coverage/repeat/discontinuity bins with denominators, missingness and source attribution."
+    },
+    {
+      "name": "next_interval_state",
+      "type": "Snapshot",
+      "description": "Versioned continuation state without extrapolation across invalid gaps."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Check exact use and player identity first",
+      "detail": "Require current permission for each raw signal, derived interval and requested action-to-media association. Verify official callback origin and the expected player instance/configuration generation at the actual browser binding; do not listen indiscriminately to all window messages. A valid observation from another embed or stale rendition cannot be merged into this sequence."
+    },
+    {
+      "title": "Normalize clocks and sample fields",
+      "detail": "Retain media position and browser monotonic observation time as separate values, plus rate/state where allowed. Use checked integer time arithmetic with documented unit conversion, and preserve sample age/receipt lag without pretending server receipt equals viewing time. Reject impossible ranges, reversed monotonic sequences and out-of-duration positions with a classified diagnostic."
+    },
+    {
+      "title": "Classify continuous versus discontinuous movement",
+      "detail": "Between consecutive valid observations, compare media-position change with elapsed monotonic time times the observed rate under the declared tolerance. Pauses, buffering, hidden-tab gaps, changed rate without known transition, seeks and stale samples break or qualify continuity. A position jump is an observed/inferred discontinuity, not a documented generic seek-completed API event or proof that skipped content was watched."
+    },
+    {
+      "title": "Build coverage intervals conservatively",
+      "detail": "Only add an interval whose playing-state continuity and error policy permit it. Keep unique content coverage, repeated coverage and wall-clock playback as different quantities, and leave missing bins explicit. For the conditional map, label discontinuities/possible skips with their actual certainty and denominator; an ended event alone does not fill all prior bins or establish complete viewing."
+    },
+    {
+      "title": "Map the exact rendition back to source",
+      "detail": "Intersect accepted output intervals with CCP2-121's occurrence-aware map and return every valid source occurrence with its uncertainty. Reordered/repeated content and speed changes require their actual mapping; transitions or replacement audio marked ambiguous remain unavailable. Do not apply the current project transcript to a previously published export after the creator changes the timeline."
+    },
+    {
+      "title": "Enforce the combined action-timing budget",
+      "detail": "For a permitted CTA association, combine the conservative observation freshness/rate contribution, clock uncertainty, continuity error and transcript/render alignment error. Offer the requested plus-or-minus two-second resolution only if the resulting bound is at most 2000 milliseconds and the required state continuity holds. Otherwise return a wider allowed interval or unavailable with reason; zero is never a missing timecode."
+    },
+    {
+      "title": "Preserve diagnostic meaning and source restrictions",
+      "detail": "Attach provider-data class, permission ID, original action reference and derivation version to every output. A nearby transcript interval remains diagnostic proximity, not a causal sentence label or revenue-per-word score. Reports and model retrieval must apply their own permitted-use checks before combining these outputs with business records."
+    },
+    {
+      "title": "Bound sampling and durable state",
+      "detail": "Use the configured sampling/observation cadence and bounded interval batches rather than continuous unbounded polling. The host binding must stop on teardown/withdrawal and discard obsolete player generations; persistence retains only approved state and derivations for the allowed interval. A restarted observer begins a new gap instead of bridging unknown time as watched content."
+    }
+  ],
+  "pseudocode": "require_exact_permission_and_verified_player_generation()\nnormalize_positions_clocks_rates_and_uncertainty()\nfor consecutive_valid_observations:\n  if continuity_supported: append_observed_interval_with_error_bound()\n  else: append_gap_or_classified_discontinuity()\nmap_intervals_through_frozen_occurrence_map()\nif permitted_action_join_and_combined_bound <= 2000ms: attach_bounded_source_interval\nelse: attach_wider_interval_or_explicit_unavailable\nreturn restricted_diagnostic_projection",
+  "failure_modes": [
+    {
+      "condition": "Sample crosses seeking/buffering/background gap",
+      "behavior": "Break continuity and keep missing coverage; never extrapolate through it."
+    },
+    {
+      "condition": "Rendition or transcript version mismatch",
+      "behavior": "Return mapping unavailable until the exact frozen map is supplied."
+    },
+    {
+      "condition": "Combined timing uncertainty exceeds requested precision",
+      "behavior": "Suppress the two-second claim and preserve the actual wider/unknown interval."
+    },
+    {
+      "condition": "Permission revokes before persistence or export",
+      "behavior": "Stop collection/use and apply lineage-aware retention/deletion instead of retaining unrestricted derivatives."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "permitted_player_interval",
+      "fields": "permission/profile; player/rendition instance; observation times; media/source intervals; occurrence; error bound; gaps; derivation version",
+      "migration": "Append derivation versions; old maps retain the exact rendition and timing policy instead of being silently recomputed.",
+      "save_restore": "Implementation pending: permitted browser continuation state restores with an explicit gap; cloud interval records remain separate from unrestricted website/business datasets.",
+      "retention": "Use exact provider-use retention and deletion propagation; no default export to CRM or AI."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every observation and derivation has a valid exact-purpose grant and verified player/configuration identity.",
+    "Media position, monotonic observation time and server receipt time remain distinct.",
+    "Seek/buffer/rate/background gaps prevent unsupported continuous-watch inference.",
+    "Coverage, repeat coverage and discontinuity maps expose missingness and do not claim attention or complete viewing from an ended event.",
+    "Source mapping uses the exact rendition/transcript occurrence map and preserves ambiguous transitions.",
+    "A two-second action association appears only when the combined validated error bound is at most 2000 milliseconds.",
+    "Missing timecodes are explicit and proximity never becomes a causal sentence or sale claim.",
+    "Actual browser sampling, teardown, storage and downstream query permissions enforce these boundaries."
+  ],
+  "verification": [
+    "Run existing relevant build checks; add no tests, timing fixtures or new harnesses.",
+    "Retain actual authorized browser/player timing observations and independent existing timing qualification evidence where available.",
+    "If the exact use permission or measured error-budget qualification is unavailable, leave the capability blocked and state that limitation explicitly."
+  ],
+  "out_of_scope": [
+    "Iframe DOM inspection, forced player controls, native viewer analytics or reconstruction of unobserved viewing.",
+    "Causal word attribution, default CRM/LLM export and new tests."
+  ],
+  "handoff": "The official player binding supplies permitted observations to map_permitted_player_observation after CCP2-133. CCP2-121 supplies source maps, CCP2-148 renders distinct provider-labeled interval coverage, and CCP2-149 may consume only specifically allowed derived evidence. The independent website conversion experiment does not depend on this optional capability."
+}

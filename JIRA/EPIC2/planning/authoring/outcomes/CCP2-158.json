@@ -1,0 +1,200 @@
+{
+  "id": "CCP2-158",
+  "story_id": "CCP2-13",
+  "title": "Evaluate Phase 2 release gates, deployment and pilot evidence",
+  "crate": "creator-cloud",
+  "module": "operations",
+  "function": "evaluate_release_readiness",
+  "summary": "Evaluate whether the separately scoped Phase 2 service is ready for a declared supported release using actual implementation, external baseline acceptance, provider access, recovery, performance and pilot evidence. Preserve the original 293-ticket gate and treat installer authorization, new-service deployment and business-effect claims as separate decisions.",
+  "prerequisites": [
+    "CCP2-148",
+    "CCP2-151",
+    "CCP2-152",
+    "CCP2-153",
+    "CCP2-154",
+    "CCP2-155",
+    "CCP2-156",
+    "CCP2-157"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 15. Existing work boundaries and next decision",
+      "note": "Original ticket boundaries and no established baseline completion."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 16. Delivery plan after the original release gate",
+      "note": "Separate Phase2 gate, staged capabilities and end-to-end demonstration."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Proposed latency targets and actual measurement requirements."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 14. Customer validation before a backlog",
+      "note": "Pilot usefulness and business commitment evidence."
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-033",
+    "ANA-065",
+    "ANA-074",
+    "ANA-075",
+    "ANA-077",
+    "ANA-080",
+    "ANA-085",
+    "ANA-086",
+    "ANA-088"
+  ],
+  "input_fields": [
+    {
+      "name": "release_manifest",
+      "type": "Snapshot",
+      "description": "Candidate revision/build, declared supported feature/platform set, environment and release scope."
+    },
+    {
+      "name": "baseline_acceptance",
+      "type": "Option<Snapshot>",
+      "description": "External original293 completion/end-to-end acceptance evidence with revision and human sign-off reference."
+    },
+    {
+      "name": "implementation_evidence",
+      "type": "Vec<Snapshot>",
+      "description": "Per-task actual behavior, integration, unresolved work, source revision and permitted existing-check evidence."
+    },
+    {
+      "name": "capability_evidence",
+      "type": "Vec<Snapshot>",
+      "description": "Provider/account/paid-flow permissions, actual supported behavior and unexpired capability gates."
+    },
+    {
+      "name": "operational_evidence",
+      "type": "Vec<Snapshot>",
+      "description": "Deployment/rollback/recovery, persistence, observability, security and measured workload evidence."
+    },
+    {
+      "name": "pilot_evidence",
+      "type": "Vec<Snapshot>",
+      "description": "Authorized user workflow/decision/usefulness/cost/paid-commitment evidence with actual dates and limitations."
+    },
+    {
+      "name": "deployment_authorization",
+      "type": "Option<Snapshot>",
+      "description": "Explicit new-service environment/action authorization; inherited installer approval is not a substitute."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "readiness_state",
+      "type": "String",
+      "description": "Blocked, ScopeLimited, ReadyForAuthorizedDeployment or ReleasedWithRecordedEvidence; never inferred from compilation."
+    },
+    {
+      "name": "gate_report",
+      "type": "Snapshot",
+      "description": "Gate-by-gate evidence references, supported scope, limitations, actual performance and unresolved approvals."
+    },
+    {
+      "name": "blocking_items",
+      "type": "Vec<String>",
+      "description": "Specific implementation, baseline, provider, operational or authorization gaps."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Freeze the candidate and declared supported scope",
+      "detail": "Identify the code/build/configuration revision and features/platforms the candidate will actually expose. Bind every enabled route and UI promise to owning tasks and current capability evidence. Unsupported TikTok outbound behavior, unapproved Reddit access or conditional player analytics can remain visibly unavailable; they cannot be marketed as working because a generic adapter interface exists."
+    },
+    {
+      "title": "Require external evidence for the original293 gate",
+      "detail": "Read the supplied original-baseline completion and acceptance records with their actual repository revision and human authority. The documentation ZIP and this Phase2 planner do not establish those facts. Missing or ambiguous baseline evidence keeps engineering/release progression blocked under the user’s gate; never count these new tasks inside the existing 293 total or fabricate human UAT."
+    },
+    {
+      "title": "Check actual end-to-end implementation against tutorial criteria",
+      "detail": "Resolve each required task’s progress evidence, mapped functions, callers, persistent state and full numbered acceptance criteria. A pending stub, plan-returning function, successful build or isolated helper cannot close the task. Confirm the declared first funnel connects approved creative, actual publication/direct route, stable assignment, immediate CTA, authoritative payment and correction/report/recommendation paths."
+    },
+    {
+      "title": "Resolve provider and paid-use feasibility for the exact release",
+      "detail": "Require actual account scopes, supported formats/outbound behavior and the relevant commercial/analytics permissions for enabled features. YouTube hosting, controls and data-use limitations remain explicit; Product Hunt uses its official preview/confirmation and direct-link rules. A successful token exchange or research citation is not account approval, and independent conversion experiments may remain available while conditional telemetry is disabled."
+    },
+    {
+      "title": "Document deployment, migration and rollback execution",
+      "detail": "Prepare the new service’s environment configuration, secret references, migrations, health checks, source/backlog drain rules and rollback compatibility for the frozen candidate. Require explicit authorization before executing a new paid-cloud deployment. The inherited Windows EXE/Debian DEB/Apple-silicon DMG installer authorization belongs to the original app workflow and does not authorize this new service, credentials, domain or production data migration."
+    },
+    {
+      "title": "Use measured performance with declared boundaries",
+      "detail": "Evaluate the proposed Nexyra redirect-processing p95 under100ms and accepted-independent-event-to-report p95 under10s only against an actual declared workload/region/configuration. Retain revisions, exact existing command/harness, hardware/backend, cache state, sample count/aggregation and raw results. Exclude and separately report DNS/network, customer-page load, consent, provider processing and later business-source lag; no new benchmark harness or fabricated number is required."
+    },
+    {
+      "title": "Review resilience, persistence and operational ownership",
+      "detail": "Require actual store/outbox/lease recovery, uncertain-provider reconciliation, revocation, data-policy and Save/restore evidence appropriate to enabled paths. Establish monitored queue/source lag and a responsible operational owner for failure/reconnect handling. Confirm analytics/model failure leaves customer routing/CTA and free local creation usable; recovery plans without executed evidence remain an explicit qualification gap."
+    },
+    {
+      "title": "Evaluate pilot usefulness and economic evidence honestly",
+      "detail": "Record actual representative users completing the intended workflow, accepting/applying useful edits, understanding evidence labels and returning to use it. Capture measured cost per useful result, manual repair and real paid commitment where available. Enthusiasm, a high engagement count or the mechanics demonstration alone does not establish willingness to pay, superiority to incumbents or causal revenue improvement."
+    },
+    {
+      "title": "Issue a scoped readiness decision and preserve remaining work",
+      "detail": "Return a gate report with evidence IDs, blocked items, enabled/unavailable features and separate code-complete/human-UAT/performance/deployment states. Only a properly authorized actual deployment can become Released; readiness itself is not a publish command. Update the independent Phase2 progress/qualification record and retain the original baseline as external evidence without changing its historical totals."
+    }
+  ],
+  "pseudocode": "freeze_candidate_scope_and_required_task_set()\nif original293_acceptance_missing: add_blocker()\nfor enabled_feature: require_full_implementation_and_actual_integration_evidence()\nfor provider_capability: require_current_exact_access_and_supported_behavior()\ncheck_persistence_recovery_policy_and_actual_performance_evidence()\nseparate_pilot_usefulness_from_proven_business_effect()\nif no_explicit_new_service_authorization: do_not_deploy()\nreturn_gate_report_and_scoped_readiness_without_fabricated_completion()",
+  "failure_modes": [
+    {
+      "condition": "Original293 completion/acceptance evidence is missing",
+      "behavior": "Keep the baseline gate unresolved; do not infer it from supplied instructions or project naming."
+    },
+    {
+      "condition": "One provider lacks approved required behavior",
+      "behavior": "Disable/limit that declared feature or block the promised scope; do not silently substitute unsupported auto-publishing."
+    },
+    {
+      "condition": "Only a build or skeleton/index check succeeded",
+      "behavior": "Record scaffold verification only and leave runtime implementation/UAT incomplete."
+    },
+    {
+      "condition": "No comparable performance or pilot measurement exists",
+      "behavior": "Report NotMeasured/NotEstablished with the required evidence gap, not a numeric improvement."
+    },
+    {
+      "condition": "New-service deployment approval or credentials are absent",
+      "behavior": "Return readiness/blocked state without executing deployment; original installer authorization does not fill the gap."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "release_readiness_manifest and qualification_evidence_index",
+      "fields": "candidate/build/config revision; declared feature scope; original293 evidence; per-task implementation/UAT; provider capability versions; performance/raw evidence; pilot/cost evidence; deployment approval; rollback/actual release state",
+      "migration": "Append each candidate review and retain superseded evidence; changed scope/configuration invalidates affected gates rather than mutating a previously approved manifest.",
+      "save_restore": "Not implemented in scaffold. Persist release/rollback evidence outside ephemeral worker memory; restore cannot recreate missing approval, sign-off or measured results.",
+      "retention": "Retain necessary redacted audit/evidence under the approved project policy; never package production secrets, customer payloads or invented personal sign-offs."
+    }
+  ],
+  "acceptance_criteria": [
+    "Original293 code-complete/end-to-end acceptance is an external required gate with explicit unresolved state when absent.",
+    "Phase2 tasks, status totals and UAT records remain separate from the original293 baseline.",
+    "Enabled features require actual full acceptance/integration evidence rather than stub/build/planner success.",
+    "Provider permissions, supported outbound behavior and exact conditional data-use gates match the declared released scope.",
+    "Deployment, migration, rollback and operational ownership evidence is tied to the frozen candidate.",
+    "New paid-service deployment requires its own explicit authorization and is not inferred from desktop installer approval.",
+    "Performance reports contain only comparable actual measurements with boundaries and raw evidence, or explicitly state NotMeasured.",
+    "Pilot usefulness, paid commitment and business-effect claims retain their actual distinct evidence levels.",
+    "Readiness, deployed state, code completion and human UAT remain separate and cannot be fabricated by the planner."
+  ],
+  "verification": [
+    "Run only existing task-relevant package/build/index and authorized operational checks; do not author tests, fixtures or new benchmark harnesses.",
+    "Review the actual external original293 register/sign-off, provider approvals and candidate deployment/rollback evidence.",
+    "Populate the required per-task status-delta and measured-performance reports from real records; use zero change and NotMeasured where appropriate."
+  ],
+  "out_of_scope": [
+    "Claiming the original293 are complete from this archive.",
+    "Automatic deployment under unrelated installer authorization.",
+    "Promising guaranteed virality/ROI or operational performance from source inspection.",
+    "Using generated tests or fabricated pilot customers to satisfy release gates."
+  ],
+  "handoff": "This evaluator consumes actual planner, human acceptance, operational and provider evidence from the enabled release.156 and deployment owners execute separately authorized operations; the desktop and provider adapters demonstrate real supported behavior. The delivered package remains a scaffold with these gates pending until implementation and evidence exist."
+}

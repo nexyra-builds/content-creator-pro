@@ -1,0 +1,172 @@
+{
+  "id": "CCP2-128",
+  "story_id": "CCP2-7",
+  "title": "Create transactional sticky weighted experiment assignments",
+  "crate": "creator-cloud",
+  "module": "experiments",
+  "function": "assign_experiment_unit",
+  "summary": "Assign a newly eligible website unit to one approved variant using the frozen weights, then durably reuse that assignment. This task owns the race-safe relationship between eligibility, random selection and the configuration returned to the embed. The pure core receives an approved random draw and storage snapshot; randomness generation and transactional persistence belong to established runtime ports. It must never return a treatment-dependent success before assignment is committed.",
+  "prerequisites": [
+    "CCP2-127",
+    "CCP2-122"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Server-assigned video variants and weighted allocation",
+      "note": "Persist before rendering, stable units, exact configured probabilities and fallback semantics."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "C. Experiment records — P0",
+      "note": "Eligibility and assignment ledger."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-025",
+      "note": "Sticky weighted assignment."
+    }
+  ],
+  "capture_ids": [
+    "ANA-024",
+    "ANA-025",
+    "ANA-026",
+    "ANA-027"
+  ],
+  "input_fields": [
+    {
+      "name": "frozen_specification",
+      "type": "Snapshot",
+      "description": "Committed ReadyForAssignment configuration with basis-point weights and eligible population."
+    },
+    {
+      "name": "eligibility_context",
+      "type": "Snapshot",
+      "description": "Common initialization/consent status, permitted unit reference and pre-treatment strata."
+    },
+    {
+      "name": "existing_assignment",
+      "type": "Option<Snapshot>",
+      "description": "Scoped persisted assignment for experiment/unit or the current transaction snapshot."
+    },
+    {
+      "name": "uniform_draw",
+      "type": "u32",
+      "description": "One unbiased integer in 0..10000 supplied by the approved randomness port only when a new eligible assignment is needed."
+    },
+    {
+      "name": "request_reference",
+      "type": "RecordRef",
+      "description": "Stable scoped assignment request identity."
+    },
+    {
+      "name": "expected_store_revision",
+      "type": "u64",
+      "description": "Optimistic version/transaction precondition used by the executor."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "assignment_record",
+      "type": "Option<Snapshot>",
+      "description": "Original unit/arm/probability/configuration/epoch/time record; effective only after commit."
+    },
+    {
+      "name": "selected_public_configuration",
+      "type": "Option<Snapshot>",
+      "description": "Approved rendition/page/CTA configuration and opaque assignment ID without private credentials."
+    },
+    {
+      "name": "assignment_disposition",
+      "type": "String",
+      "description": "Reuse, CreatePendingCommit, Ineligible or UnassignedFallback with explicit reason."
+    },
+    {
+      "name": "response_cache_policy",
+      "type": "String",
+      "description": "Private/no-shared-cache assignment response policy distinct from immutable public asset caching."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Evaluate eligibility before selecting a version",
+      "detail": "Require completion of the common initializer and required consent from CCP2-122, plus the frozen pre-treatment rules. Resolve the permitted visitor/session/account unit without fingerprinting or new login prompts. Record a stable eligibility reason for ineligible requests; do not manufacture an assignment just to make denominators look complete."
+    },
+    {
+      "title": "Look up the original assignment first",
+      "detail": "Use a database uniqueness key consisting of workspace/client, experiment identity and declared unit identity/persistence scope. If an assignment already exists, reuse its arm, original probability and original configuration even if the newest allocation epoch differs. Known account/device conflicts follow the predeclared crossover policy and are recorded separately rather than selecting the most recently converting arm."
+    },
+    {
+      "title": "Make a weighted draw only for a new unit",
+      "detail": "Validate the supplied draw is in the exclusive range 0..10000 and originates from the approved unbiased randomness boundary. Compare it with cumulative basis-point weights; for 3000/7000, draws below 3000 select A and the remainder select B. Persist the actual configured probability with the chosen arm; do not implement an ad hoc random generator or biased modulo reduction in the core."
+    },
+    {
+      "title": "Plan the assignment transaction",
+      "detail": "Create eligibility/assignment records and the minimum configuration association atomically, using a unique experiment/unit constraint and request idempotency reference. If another request wins the race, the executor reloads and returns that existing assignment; it does not emit a second draw as another exposure. The pure output is a pending plan until the storage boundary confirms commit."
+    },
+    {
+      "title": "Return the correct configuration after commit",
+      "detail": "Build the public response from the committed assignment and its immutable approved rendition/page/CTA metadata. Include opaque assignment/configuration IDs and the intended video reference, without leaking account identifiers or private workspace keys. Mark assignment responses private and unsuitable for shared CDN caching; cache immutable public rendition settings separately."
+    },
+    {
+      "title": "Preserve failure semantics",
+      "detail": "If assignment cannot be committed, return an explicitly unassigned fallback allowed by the page configuration while keeping the ordinary CTA usable. Do not call that visitor control A, and do not count the fallback as an assigned unit. If assignment commits but later rendering fails, CCP2-129 retains that original arm and records the delivery failure."
+    },
+    {
+      "title": "Respect return visits and permission changes",
+      "detail": "Reuse permissible assignment storage only within the declared unit/window and current consent rules. Withdrawal cancels further collection/storage as required but does not rewrite previous assignments into zero outcomes. If a later visit cannot be linked legitimately, record the resulting coverage/contamination limit instead of reconstructing a person from browser traits."
+    },
+    {
+      "title": "Connect the service and actual embed",
+      "detail": "The configuration endpoint must execute the transaction and send the committed response to the browser bootstrap. The binding creates the selected provider player once; it must not display A while waiting and then replace it with B. Record request and configuration-delivery facts independently of player observations, and document assignment ledger restoration and private-cache behavior."
+    }
+  ],
+  "pseudocode": "if not pre_treatment_eligible(context, frozen_rules): return Ineligible\nif original_assignment_exists: return Reuse(original)\nvalidate_uniform_draw_range()\narm = cumulative_weight_lookup(draw, frozen_weights)\nplan_unique_assignment_insert(unit, arm, probability, config, request)\nexecutor_commit_or_reload_winning_assignment()\nreturn committed_public_configuration_or_explicit_unassigned_fallback",
+  "failure_modes": [
+    {
+      "condition": "Concurrent refreshes assign the same unit",
+      "behavior": "Unique storage constraint chooses one original record; all successful responses reuse it."
+    },
+    {
+      "condition": "Randomness port unavailable or draw invalid",
+      "behavior": "Do not select a default treatment; return unassigned fallback with a diagnostic."
+    },
+    {
+      "condition": "Storage commit uncertain",
+      "behavior": "Resolve the request/unit record before returning treatment; never acknowledge a guessed assignment."
+    },
+    {
+      "condition": "Existing assignment references a removed/unavailable rendition",
+      "behavior": "Preserve the original arm and invoke the declared delivery fallback/failure policy; do not silently rerandomize."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "experiment_assignment_ledger",
+      "fields": "experiment/unit key; request ID; eligibility; arm; exact probability; configuration/epoch; assigned time; commit revision",
+      "migration": "Preserve original rows through allocation changes; migrations retain uniqueness and probabilities without rehashing/reassigning units.",
+      "save_restore": "Implementation pending: durable assignment restore and permitted browser references reproduce the original response; no shared cache may substitute another unit's record.",
+      "retention": "Apply declared unit lifetime and permitted retention; keep deletion/withdrawal limits visible in later ascertainment."
+    }
+  ],
+  "acceptance_criteria": [
+    "Eligibility completes before any new random selection or treatment-dependent rendering.",
+    "The 30/70 configuration uses stored exact weights and probabilities, with an unbiased draw from the approved runtime port.",
+    "Repeated and concurrent requests for the same declared unit resolve to one durable original assignment.",
+    "Changing allocation does not reassign existing units or overwrite their original probabilities.",
+    "No treatment-success response is returned before commit or reconciliation of an uncertain commit.",
+    "Pre-assignment fallback remains explicitly unassigned; post-assignment delivery failures retain their original arm.",
+    "Private assignment responses cannot be shared across visitors by public caching.",
+    "The actual embed loads the committed selected rendition without first displaying an unassigned control."
+  ],
+  "verification": [
+    "Run existing task-relevant Cargo/service checks; author no tests, test cases or fixtures.",
+    "Retain actual authorized assignment receipts and repeated-request reconciliation evidence, including configured probabilities and response cache headers.",
+    "Report any missing database uniqueness, randomness qualification or browser integration as incomplete."
+  ],
+  "out_of_scope": [
+    "Device fingerprinting, identity inference, forced exact sample counts, adaptive bandits and homemade randomness algorithms.",
+    "Provider playback analysis and new tests."
+  ],
+  "handoff": "The live embed configuration endpoint invokes assign_experiment_unit, CCP2-156 executes its atomic storage plan and the browser binding consumes only committed configuration. CCP2-129 records later rendering/fallback independently; CCP2-132 checks population allocation health without changing assignments."
+}

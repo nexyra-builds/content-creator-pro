@@ -1,0 +1,178 @@
+{
+  "id": "CCP2-127",
+  "story_id": "CCP2-7",
+  "title": "Freeze experiment eligibility, treatment and analysis specifications",
+  "crate": "creator-cloud",
+  "module": "experiments",
+  "function": "register_experiment_specification",
+  "summary": "Register an immutable experiment contract before anyone sees treatment-dependent content. The first supported causal path uses two approved website variants, stable allocation and a prespecified fixed-horizon analysis. Registration freezes the population, unit, outcome, maturity, practical threshold and guardrails; it does not declare the experiment numerically qualified or suitable for every traffic level.",
+  "prerequisites": [
+    "CCP2-106",
+    "CCP2-109",
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "C. Experiment records — P0",
+      "note": "Frozen experiment specification and allocation."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Experiment rules",
+      "note": "Population, unit, outcomes, stopping and guardrails."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Server-assigned video variants and weighted allocation",
+      "note": "Stable assignment and immutable rendition configuration."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-023",
+      "note": "Analysis specification fields."
+    }
+  ],
+  "capture_ids": [
+    "ANA-023",
+    "ANA-024",
+    "ANA-026",
+    "ANA-050"
+  ],
+  "input_fields": [
+    {
+      "name": "draft_specification",
+      "type": "Snapshot",
+      "description": "Hypothesis, exact treatment diff, population/unit, two variants, allocation basis points, primary outcome, horizon and stopping plan."
+    },
+    {
+      "name": "approved_revisions",
+      "type": "Vec<Snapshot>",
+      "description": "Scoped immutable creative/rendition/page/CTA versions and required host availability states."
+    },
+    {
+      "name": "outcome_definitions",
+      "type": "Vec<Snapshot>",
+      "description": "Versioned qualifying event, authority, identity scope, currency/value rules and observation window."
+    },
+    {
+      "name": "method_registry",
+      "type": "Snapshot",
+      "description": "Supported fixed-horizon binary/value estimators, prerequisites, multiplicity and qualification status."
+    },
+    {
+      "name": "existing_specification",
+      "type": "Option<Snapshot>",
+      "description": "Prior experiment version and whether any unit has already been assigned."
+    },
+    {
+      "name": "approval_reference",
+      "type": "RecordRef",
+      "description": "Creator approval of the exact experiment and business objective."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "frozen_specification",
+      "type": "Snapshot",
+      "description": "Immutable configuration including allocation, policy/method versions and deterministic digest."
+    },
+    {
+      "name": "registration_state",
+      "type": "String",
+      "description": "Draft, ReadyForAssignment or Blocked with explicit unmet gates."
+    },
+    {
+      "name": "blocking_reasons",
+      "type": "Vec<String>",
+      "description": "Concrete missing rendition, outcome, authority, power or analysis-contract requirements."
+    },
+    {
+      "name": "configuration_reference",
+      "type": "RecordRef",
+      "description": "New immutable experiment configuration identity."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Define the question and estimand",
+      "detail": "Require a plain-language business question and identify whether the treatment changes the video, owned poster, CTA, poll or a combined page package. Name the target population and unit explicitly; a visitor unit and a business account unit are not interchangeable. A social promotional image seen before arrival is outside a destination experiment's causal treatment."
+    },
+    {
+      "title": "Freeze the exact treatments",
+      "detail": "Resolve each approved variant to immutable source/export, host asset, page, offer and CTA versions. Enumerate changed and held-constant elements from the treatment manifest. Unavailable host renditions or missing required configuration block assignment readiness; they may remain in Draft without pretending the treatment is deliverable."
+    },
+    {
+      "title": "Validate allocation using exact weights",
+      "detail": "Store two positive integer basis-point weights summing to 10000, so 30/70 is 3000/7000 with an unambiguous interpretation. Record randomization algorithm/version, persistence window and permitted unit-identification mode. Existing assignments are never recalculated after a weight change; a changed allocation creates a new version/epoch and requires an analysis plan that supports it."
+    },
+    {
+      "title": "Declare outcomes and ascertainment",
+      "detail": "Bind one primary metric to a versioned authoritative outcome definition, qualifying statuses, observation window and refund/retention maturation rules. Define whether the estimand is verified payments, first-time customers, qualified bookings or economic value. Specify what constitutes known no outcome versus pending/unknown observation, and require source/linkage coverage sufficient for the intended claim."
+    },
+    {
+      "title": "Select a supported analysis and stopping plan",
+      "detail": "Choose a registered two-arm fixed-horizon method and store its confidence level, sidedness, practical improvement threshold, comparison family and guardrail rules. Store baseline/MDE/power assumptions and planned independent sample needs as qualified inputs, with the 30/70 allocation reflected. Unsupported sequential, adaptive or cluster estimators remain Blocked rather than inheriting ordinary independent-user analysis."
+    },
+    {
+      "title": "Prespecify exclusions and interactions",
+      "detail": "Record only eligibility rules available before treatment, such as declared scope, allowed measurement and preknown customer status. Preserve known crossover handling, concurrent experiment policy, referral/cluster boundaries and late-event behavior. Do not permit watchers, clickers or poll respondents to become a retroactive primary inclusion rule."
+    },
+    {
+      "title": "Commit the reviewed configuration immutably",
+      "detail": "Return planned writes for specification, approval association and configuration digest in one transaction with a uniqueness/version precondition. If any assignment exists, edits to a treatment or analysis definition create a new experiment version with explicit cohort handling; they do not rewrite history. The effect executor may expose ReadyForAssignment only after durable registration succeeds."
+    },
+    {
+      "title": "Expose feasibility and qualification honestly",
+      "detail": "Return clear blockers for unavailable outcomes, unsupported designs or unqualified numerical methods without manufacturing sample-size or uplift promises. Low-traffic users can retain a precise hypothesis while the experiment remains infeasible or inconclusive. Persist the frozen configuration in cloud state and desktop project references so restore retrieves the same intended comparison and does not launch an altered draft."
+    }
+  ],
+  "pseudocode": "validate_target_population_unit_and_pre_treatment_rules()\nresolve_two_frozen_treatment_revisions()\nrequire_positive_weights_with_sum_10000()\nbind_versioned_primary_outcome_and_maturity_rules()\nvalidate_registered_fixed_horizon_method_and_power_plan()\nfreeze_exclusions_guardrails_overlap_and_followup()\nreturn immutable_registration_plan_or_explicit_blockers",
+  "failure_modes": [
+    {
+      "condition": "Active experiment content or analysis definition changes",
+      "behavior": "Require a new configuration/experiment version and explicit cohort transition; preserve original assignments."
+    },
+    {
+      "condition": "Unsupported adaptive/sequential/network analysis requested",
+      "behavior": "Return an unsupported-method blocker, not a mislabeled ordinary A/B result."
+    },
+    {
+      "condition": "Unknown baseline or insufficient traffic plan",
+      "behavior": "Keep the uncertainty/feasibility state visible; do not invent a baseline or promised completion date."
+    },
+    {
+      "condition": "Primary outcome cannot be authoritatively observed",
+      "behavior": "Block the desired causal claim and name the missing source/linkage contract."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "experiment_specification",
+      "fields": "immutable treatments; population/unit; allocation; outcome/window; method/qualification; power assumptions; stopping; guardrails; exclusions; approval",
+      "migration": "Append configuration versions and preserve assignment references; never reinterpret old cohorts under an edited definition.",
+      "save_restore": "Implementation pending: cloud registration and desktop project references survive Save/Auto-save/snapshot/restore with exact digest and readiness state.",
+      "retention": "Retain experiment configuration/evidence under approved project/business retention without embedding raw customer or provider credentials."
+    }
+  ],
+  "acceptance_criteria": [
+    "The experiment freezes a business question, target population, randomization unit and exact treatment difference before assignment.",
+    "Two positive allocation weights sum to 10000 and retain their configuration/epoch identity.",
+    "One primary outcome, its authoritative source, maturity window and missingness semantics are explicitly bound.",
+    "A supported fixed-horizon method, practical threshold, guardrails and power assumptions are recorded before exposure.",
+    "Post-treatment behavior cannot define primary eligibility.",
+    "An assigned configuration cannot be edited in place; changed treatment/analysis produces an explicit new version.",
+    "Unsupported statistical designs and unqualified numerical methods remain visible blockers.",
+    "Assignment readiness is published only after durable reviewed configuration and required rendition availability."
+  ],
+  "verification": [
+    "Use existing Cargo/planner checks and inspect the actual registered configuration and approvals; do not author tests or fixtures.",
+    "Retain the method/power qualification evidence actually available; identify missing numerical qualification as a blocker.",
+    "Review the exact creator-facing experiment preview against stored revisions and outcome definitions."
+  ],
+  "out_of_scope": [
+    "Automatic bandits, arbitrary sequential stopping, causal social-feed claims or guaranteed sample sufficiency.",
+    "Production numerical qualification by source inspection alone and new tests."
+  ],
+  "handoff": "The desktop experiment editor submits the reviewed specification and displays readiness/blockers. CCP2-128 reads only committed configurations, CCP2-130 assembles the declared outcome population, and CCP2-132/131 apply the frozen quality/analysis contracts. Optional referral/player/SEO capabilities are not prerequisites for the ordinary independent website paid-outcome path."
+}

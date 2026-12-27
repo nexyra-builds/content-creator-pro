@@ -2173,6 +2173,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         .width(w)
         .height(height)
         .max_height(room)
+        .clip(modal)
         .style(move |theme| {
             let mut appearance = panel(theme);
             if flyout { appearance.border = appearance.border.rounded(7.); }
@@ -2182,7 +2183,6 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         container(modal_card::card(card.into(), 0.98 + 0.02 * e.modal.progress))
             .center_x(Fill)
             .center_y(Fill)
-            .style(move |_| face(Color::from_rgba(0., 0., 0., 0.30 + 0.25 * e.modal.progress), LINE, 0., 0.))
             .into()
     } else if flyout {
         // Consume the dismissing click so it cannot also edit the workspace.
@@ -2493,31 +2493,27 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     // Keep the stack and its background child mounted across open/close so
     // scroll positions, text selections and cached media widgets survive.
     let background = if e.report_open || project_dialog {
-        modal_card::inert(content, e.modal.snapshot.is_none()
-            && (e.modal.blur.is_none() || e.modal.blur_opacity < 1.))
+        modal_card::inert(content, e.modal.waiting)
     } else { content };
     let mut layers = stack![background];
     if e.report_open || project_dialog {
-        // CC-54 / CC-58. Keep one background tree mounted but inert. A cached
-        // low-resolution blur fades above it; controls and labels remain crisp.
-        // Suppress the card only during capture, preventing recursive snapshots.
-        // CC-55 / CC-58. Keep the backdrop slot present before its asynchronous
-        // image arrives. Inserting it later shifted the dialog's widget-tree
-        // index and discarded focus/scroll state during an open report.
-        let sharp: El<'_> = if let Some(snapshot) = &e.modal.snapshot {
-            w::image(snapshot.clone()).width(Fill).height(Fill)
-                .content_fit(iced::ContentFit::Fill)
-                .filter_method(w::image::FilterMethod::Nearest).into()
-        } else { Space::new(Fill, Fill).into() };
-        let blurred: El<'_> = if let Some(blur) = &e.modal.blur {
+        // CC-55 / CC-58. Publish the prepared backdrop and card together.
+        // If capture times out, an opaque surface keeps live content behind
+        // the card and preserves the same widget slot when a blur arrives.
+        let backdrop: El<'_> = if let Some(blur) = &e.modal.blur {
             w::image(blur.clone()).width(Fill).height(Fill)
                 .content_fit(iced::ContentFit::Fill)
                 .filter_method(if e.modal.blur_prepared {
                     w::image::FilterMethod::Nearest
                 } else { w::image::FilterMethod::Linear })
-                .opacity(e.modal.blur_opacity).into()
-        } else { Space::new(Fill, Fill).into() };
-        layers = layers.push(stack![sharp, blurred]);
+                .into()
+        } else if e.modal.waiting {
+            Space::new(Fill, Fill).into()
+        } else {
+            container(Space::new(Fill, Fill)).width(Fill).height(Fill)
+                .style(|_| container::Style::default().background(DEEP)).into()
+        };
+        layers = layers.push(backdrop);
         if !e.modal.waiting {
             layers = layers.push(opaque(prompt(e, content_size, size, 4., 0.)));
         }

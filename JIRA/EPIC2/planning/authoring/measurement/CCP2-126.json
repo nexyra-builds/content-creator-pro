@@ -1,0 +1,170 @@
+{
+  "id": "CCP2-126",
+  "story_id": "CCP2-6",
+  "title": "Enforce schema evolution, correction lineage and quarantine",
+  "crate": "creator-cloud",
+  "module": "events",
+  "function": "reconcile_event_schema",
+  "summary": "Implement explicit schema evolution and correction lineage for the event ledger. A changed interpretation must remain traceable to the original source record and schema; invalid or unknown inputs enter a scoped quarantine with bounded retention. Reprocessing is an authorized, versioned operation, not an opportunity to change experimental denominators or overwrite inconvenient outcomes.",
+  "prerequisites": [
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Common event envelope",
+      "note": "Schema/source object versions and correction history."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "G. Buying and customer lifecycle — P0 for the selected paid path; P1 for additional paths",
+      "note": "Corrections and multiple financial adjustments remain distinct."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-073",
+      "note": "Replay and correction identities."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-075",
+      "note": "Schema and referential integrity diagnostics."
+    }
+  ],
+  "capture_ids": [
+    "ANA-001",
+    "ANA-073",
+    "ANA-075"
+  ],
+  "input_fields": [
+    {
+      "name": "incoming_record",
+      "type": "Snapshot",
+      "description": "Source record and its validated/quarantine disposition with minimal retained payload."
+    },
+    {
+      "name": "schema_registry",
+      "type": "Snapshot",
+      "description": "Reviewed version transitions, explicit migrations and compatibility rules."
+    },
+    {
+      "name": "prior_lineage",
+      "type": "Vec<Snapshot>",
+      "description": "Existing immutable event/object revisions and correction references in the same scope."
+    },
+    {
+      "name": "reprocess_authorization",
+      "type": "Option<Snapshot>",
+      "description": "Authorized migration/reconciliation request and permitted purpose; absent for ordinary admission."
+    },
+    {
+      "name": "projection_versions",
+      "type": "Vec<Snapshot>",
+      "description": "Affected materialized result revisions and their input event references."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "evolved_record",
+      "type": "Option<Snapshot>",
+      "description": "Canonical next-version representation retaining original source identity and interpretation lineage."
+    },
+    {
+      "name": "quarantine_decision",
+      "type": "Snapshot",
+      "description": "Reason, minimal retained evidence, access class and expiry or resolved state."
+    },
+    {
+      "name": "correction_links",
+      "type": "Vec<Snapshot>",
+      "description": "Append-only supersession/correction relationships without erasing accepted history."
+    },
+    {
+      "name": "projection_invalidations",
+      "type": "Vec<Snapshot>",
+      "description": "Scoped recomputation requests tied to affected event/object revisions."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Identify the type of change",
+      "detail": "Distinguish an exact delivery retry, a newer source-object revision, a schema migration and a contradictory same-ID payload. They have different keys and cannot share a generic overwrite operation. Use source object version plus explicit correction references where available; receipt time alone is insufficient to decide which commercial state is authoritative."
+    },
+    {
+      "title": "Apply only reviewed version transitions",
+      "detail": "Resolve a declared source/target schema pair in the registry and require a deterministic field transformation. Preserve units, timezone, financial scale and unknown-state semantics; a missing old field does not become a fabricated default. Unsupported future versions remain quarantined until an owning requirement introduces a reviewed contract."
+    },
+    {
+      "title": "Minimize and isolate quarantine evidence",
+      "detail": "Retain the schema identifier, scoped source/object reference, failure code and only the allowed bounded evidence needed to repair the record. Do not create a raw-payload dumping ground that bypasses credential redaction, tenant permissions or provider retention limits. Quarantine access uses the original source class and purpose restrictions."
+    },
+    {
+      "title": "Append correction lineage atomically",
+      "detail": "Represent a financial or business-state correction as a new immutable event/object revision linked to its predecessor. Validate that referenced predecessors belong to the same scope and reject lineage cycles. Plan the new record, correction edge and affected-state pointer in a transaction; retain older revisions for audit and reproducible past reports."
+    },
+    {
+      "title": "Separate business time from arrival order",
+      "detail": "A later-arriving record can describe an earlier effective event, such as a delayed refund. Preserve both times and apply the source-defined state/version ordering instead of sorting solely by receipt timestamp. Conflicting incomparable revisions become unresolved authority disputes and must not silently switch a paid outcome to no outcome or vice versa."
+    },
+    {
+      "title": "Invalidate derived projections precisely",
+      "detail": "Find projections whose declared input lineage includes the corrected object/event and issue versioned invalidation/recompute commands. Preserve the previously published result and explain why a new version exists; do not mutate an experiment result in place without a new data cutoff. Limit recomputation by affected tenant/window/revision, with bounded batches and cancellation of obsolete generations."
+    },
+    {
+      "title": "Control reprocessing and acknowledgment",
+      "detail": "Require explicit authorization for a quarantined item to re-enter normalization under a newly reviewed registry version. Reuse source identities so reprocessing cannot duplicate payments or assigned units; admit the result through the normal durable path. Mark quarantine resolved only after that commit succeeds, retaining the migration/reprocess actor and decision reference."
+    },
+    {
+      "title": "Document restoration and operational limits",
+      "detail": "Persist lineage, quarantine status, registry version and invalidation checkpoints together with ledger backups. On restore, resume unresolved recomputation with stable operation IDs and never assume a projection is current merely because its file exists. This task supplies migration mechanics; each owning domain still declares its actual field semantics and source authority."
+    }
+  ],
+  "pseudocode": "kind = classify_retry_revision_migration_or_conflict(incoming, lineage)\nif unsupported_schema_or_authority: return scoped_quarantine_plan\ntransform = reviewed_registry_transition(kind)\nvalidate_scope_units_unknowns_and_acyclic_lineage()\nplan_append_record_and_correction_edges_atomically()\nplan_versioned_invalidations_for_affected_projections()\nresolve_quarantine_only_after_normal_admission_commit()",
+  "failure_modes": [
+    {
+      "condition": "Unknown migration path",
+      "behavior": "Keep the record quarantined; never infer compatible field meanings."
+    },
+    {
+      "condition": "Correction points across tenant/client or creates a cycle",
+      "behavior": "Reject the correction edge and retain a scoped diagnostic."
+    },
+    {
+      "condition": "Recompute is interrupted",
+      "behavior": "Keep checkpoint and previous result marked stale; resume with the same operation identity."
+    },
+    {
+      "condition": "Payload retention is no longer permitted",
+      "behavior": "Apply deletion/minimization policy and record only allowable resolution metadata; do not resurrect expired raw data."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "schema_correction_quarantine",
+      "fields": "registry version; migration ID; source/object revisions; correction edges; quarantine reason/expiry; invalidation checkpoints",
+      "migration": "Every migration is versioned and append-only in lineage; incompatible fields remain unknown until explicitly supplied.",
+      "save_restore": "Implementation pending: transaction-consistent restore includes correction graph, active registry and projection invalidations; stale projections are labeled until rebuilt.",
+      "retention": "Retain only source-permitted quarantine material and audit references; deletion propagates without restoring prohibited payloads."
+    }
+  ],
+  "acceptance_criteria": [
+    "Retry, source revision, schema migration and contradictory payload are treated as distinct cases.",
+    "Only reviewed deterministic migrations transform field meanings, units or unknown states.",
+    "Quarantine retains bounded minimized data and preserves source/tenant/use restrictions.",
+    "Corrections append scoped acyclic lineage rather than overwriting accepted historical facts.",
+    "Effective source time and receipt order remain separate when applying delayed changes.",
+    "Affected report/experiment projections receive versioned invalidations with reproducible input references.",
+    "Reprocessing uses ordinary durable admission and cannot create a duplicate business outcome.",
+    "Restore resumes unresolved migration/recompute work and exposes stale projections honestly."
+  ],
+  "verification": [
+    "Use existing schema/planner/Cargo checks that apply to the implemented records; author no tests or fixtures.",
+    "Retain actual authorized correction or migration evidence with before/after record references and the resulting projection version.",
+    "List source versions or correction cases still unsupported; a successful compile does not qualify restoration."
+  ],
+  "out_of_scope": [
+    "Guessing missing source facts, changing experiment success definitions after results or bypassing provider retention.",
+    "A general-purpose ETL platform or new tests."
+  ],
+  "handoff": "CCP2-125 routes unresolved schemas/conflicts into this reconciliation plan and executes accepted corrected records through the same admission transaction. Domain outcome handlers define authoritative state semantics, CCP2-148 refreshes affected projections, and CCP2-155 records actual migration/restore coverage."
+}

@@ -1,0 +1,175 @@
+{
+  "id": "CCP2-117",
+  "story_id": "CCP2-4",
+  "title": "Implement the official Product Hunt MCP launch workflow",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "advance_product_hunt_launch",
+  "summary": "Implement Product Hunt as an official MCP launch adapter, superseding the older blueprint’s manual-only assumption. The provider supports drafting, images, completeness checks, exact previews, submission and later edits/rescheduling through its official OAuth service. Discover and validate the actual tool schemas instead of inventing names or confirmation fields. Bind every consequential action to the exact provider preview and creator confirmation. The primary product link is the real customer destination rather than a Nexyra shortener, so the SDK experiment works without fabricating a redirect observation.",
+  "prerequisites": [
+    "CCP2-104",
+    "CCP2-105",
+    "CCP2-107",
+    "CCP2-110",
+    "CCP2-111",
+    "CCP2-119"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Scope retained from the requirements",
+      "note": "Official Product Hunt MCP and direct product link override"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Direct-route measurement and operational state"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Original Product Hunt row retained as superseded historical research"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-008",
+    "ANA-009",
+    "ANA-010",
+    "ANA-014"
+  ],
+  "input_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Approved product name/tagline/description/images, direct product URL, account and intended launch/change."
+    },
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Official MCP OAuth connection and actual creator/manageable-product identity."
+    },
+    {
+      "name": "discovered_schema",
+      "type": "Snapshot",
+      "description": "Actual server tool schemas/capabilities, observed version/digest and supported operation mapping."
+    },
+    {
+      "name": "launch_state",
+      "type": "Option<Snapshot>",
+      "description": "Draft/launch references, last preview revision, missing details and operation history."
+    },
+    {
+      "name": "creator_confirmation",
+      "type": "Option<Snapshot>",
+      "description": "Explicit confirmation linked to the exact provider preview, actor and requested submit/edit/reschedule action."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual MCP draft/image/check/preview/action/read result, with provenance and redacted payload."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "launch_state",
+      "type": "Snapshot",
+      "description": "Current draft/readiness/preview/confirmation/submission/reconciliation state."
+    },
+    {
+      "name": "next_action",
+      "type": "String",
+      "description": "Discover, Draft, AttachImages, CheckReadiness, Preview, AwaitConfirmation, Submit, Edit, Reschedule, Reconcile or Complete."
+    },
+    {
+      "name": "launch_reference",
+      "type": "Option<RecordRef>",
+      "description": "Actual provider draft/launch ID and URL, not an assumed schema field."
+    },
+    {
+      "name": "direct_route_reference",
+      "type": "RecordRef",
+      "description": "Customer product destination mapping with no invented shortlink request."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Apply the documented source correction",
+      "detail": "Record this ticket’s use of the official MCP route in the project conflict/decision register and leave the archived blueprint unchanged. Configure the official server at https://mcp.producthunt.com/mcp with its documented remote transport/OAuth profile. Reuse the reviewed OAuth implementation for supported PKCE and client-registration metadata rather than asking for a Product Hunt API key."
+    },
+    {
+      "title": "Discover and bind actual tool contracts",
+      "detail": "Initialize the authorized MCP client and inspect the tools/capabilities actually returned by the server. Map draft, image, completeness, preview, consequential change and read/reconciliation operations to their real schemas. Reject missing or changed required semantics as a capability gate; do not guess tool names, undocumented confirmation tokens or universal idempotency parameters."
+    },
+    {
+      "title": "Prepare the product destination and draft",
+      "detail": "Use the customer’s actual product/homepage/download destination accepted by the provider guidance, with approved images and product wording. Register the direct-route campaign mapping separately from ordinary placement shortlinks. Create or resume the actual draft using supported fields and persist its returned identity before attaching further assets or preparing a submission."
+    },
+    {
+      "title": "Check completeness and produce the provider preview",
+      "detail": "Run the supported readiness/completeness operation and report missing fields without fabricating values. Request the actual preview for the exact intended submission, edit or schedule change. Preserve the preview’s returned representation/reference and a local normalized intent revision so the creator can review the concrete change."
+    },
+    {
+      "title": "Require matching creator confirmation",
+      "detail": "Present the exact preview in the desktop interface and store the creator’s confirmation for that preview and action. A changed image, text, URL, account or launch date invalidates prior confirmation. Do not treat a generic campaign approval, earlier submission approval or an AI model’s recommendation as authorization for a later edit/reschedule."
+    },
+    {
+      "title": "Submit through a durable operation boundary",
+      "detail": "After confirmation and a fresh capability/connection check, commit the operation intent and invoke the actual supported consequential tool. Persist the returned launch ID, URL and status when established. A transport timeout or unknown tool result enters reconciliation; read remote state through supported tools before any retry, and hold for manual review if certainty cannot be recovered."
+    },
+    {
+      "title": "Integrate subsequent changes and website reporting",
+      "detail": "Edits and rescheduling repeat preview/confirmation for the exact change while retaining original launch history. The desktop displays real draft/submitted/scheduled/uncertain state and direct customer destination. Website configuration and experiments remain usable on arrivals, but unknown Product Hunt placement/referrer information stays unknown and no redirect event is invented."
+    }
+  ],
+  "pseudocode": "connect official OAuth MCP and discover actual tool schemas\nvalidate direct product URL and immutable launch intent\ncreate/resume draft -> attach approved images -> check missing fields\nrequest exact provider preview\nif confirmation does not match preview/action: AwaitConfirmation\ncommit intent -> invoke supported submit/edit/reschedule tool\npersist actual launch result or reconcile remote state before retry",
+  "failure_modes": [
+    {
+      "condition": "Required MCP schema/operation is absent or changed",
+      "behavior": "Block that action and request adapter revalidation; do not guess a replacement tool."
+    },
+    {
+      "condition": "Preview changes after confirmation",
+      "behavior": "Invalidate confirmation and show the new exact preview."
+    },
+    {
+      "condition": "Submission result is uncertain",
+      "behavior": "Read actual launch state; hold for manual review if a safe retry cannot be established."
+    },
+    {
+      "condition": "A shortlink is supplied as primary product URL",
+      "behavior": "Reject this route and require the actual approved product destination."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "product_hunt_launch_v1",
+      "fields": "connection/server/schema digest; manifest/direct product URL; draft/launch refs; readiness findings; preview revision; confirmation actor/action/time; operation/result/reconciliation history",
+      "migration": "Preserve the old manual-route evidence as historical; migrate only with explicit new MCP profile and actual grant. Schema changes invalidate incompatible pending actions, not history.",
+      "save_restore": "Implementation pending: drafts, preview/confirmation state and results survive restart; restore rechecks server state and cannot auto-resubmit a stale confirmed operation.",
+      "retention": "Retain allowed launch metadata and confirmation evidence; keep OAuth secrets in secure storage and exclude unrelated public product analytics."
+    }
+  ],
+  "acceptance_criteria": [
+    "Product Hunt uses the official OAuth MCP service rather than the superseded manual-only/GraphQL assumption.",
+    "Actual discovered tool schemas define every supported launch operation.",
+    "The primary product link is a direct approved customer URL.",
+    "Draft, image and readiness operations persist actual returned provider references.",
+    "Submission, editing and rescheduling each require confirmation of the exact current preview.",
+    "Changed intent invalidates prior confirmation and cannot proceed silently.",
+    "Ambiguous results are reconciled before retry and never receive invented idempotency guarantees.",
+    "Actual launch IDs/URLs/status feed the desktop while direct-route website analytics preserve missing attribution honestly."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-117 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Invented MCP tool names, confirmation-token formats or retry guarantees.",
+    "Using public Product Hunt search/ratings/leaderboards as native campaign analytics.",
+    "Bypassing exact-change confirmation because a campaign was previously approved."
+  ],
+  "handoff": "Wire the official MCP transport and OAuth profile, actual schema discovery, durable operation executor and desktop exact-preview/confirmation view. The direct-route registry feeds website setup. A static mocked launch preview or callable tool name without the real authorized workflow does not satisfy completion."
+}

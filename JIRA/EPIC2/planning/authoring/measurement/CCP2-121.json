@@ -1,0 +1,178 @@
+{
+  "id": "CCP2-121",
+  "story_id": "CCP2-3",
+  "title": "Map creator transcripts and measured features to frozen renditions",
+  "crate": "creator-desktop-bridge",
+  "module": "creative",
+  "function": "map_source_features",
+  "summary": "Build the reproducible bridge between creator-owned source material and an approved exported rendition. The mapped pure function validates transcript timings, edit spans and measured content descriptors, then returns an immutable mapping and planned persistence changes. It does not transcribe platform content, infer viewer behavior or claim that a semantic feature caused an outcome. Completion requires the desktop export-registration caller to supply the actual frozen project revision and to persist the resulting manifest with that rendition.",
+  "prerequisites": [
+    "CCP2-106"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Creative and business-context registry — P0",
+      "note": "Source timing, content structure and treatment provenance."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Conditional ±2-second mapping",
+      "note": "Mapping must bind to the exact rendition and preserve uncertainty."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-005",
+      "note": "Original transcript timing and corrections."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-006",
+      "note": "Source-to-output edit manifest."
+    }
+  ],
+  "capture_ids": [
+    "ANA-002",
+    "ANA-003",
+    "ANA-004",
+    "ANA-005",
+    "ANA-006"
+  ],
+  "input_fields": [
+    {
+      "name": "approved_creative",
+      "type": "RecordRef",
+      "description": "Immutable workspace/client creative revision approved under CCP2-106."
+    },
+    {
+      "name": "source_manifest",
+      "type": "Snapshot",
+      "description": "Versioned original asset IDs, durations, track clocks, language and retained ownership provenance."
+    },
+    {
+      "name": "transcript_segments",
+      "type": "Vec<Snapshot>",
+      "description": "Segment ID, original revision, source start/end milliseconds, text, alignment uncertainty and human correction version."
+    },
+    {
+      "name": "edit_spans",
+      "type": "Vec<Snapshot>",
+      "description": "Ordered spans with occurrence ID, source interval, output interval, rational playback rate and replacement/transition flags."
+    },
+    {
+      "name": "rendition_reference",
+      "type": "RecordRef",
+      "description": "Frozen render/export revision and content digest supplied by the actual desktop export path."
+    },
+    {
+      "name": "annotations",
+      "type": "Vec<Snapshot>",
+      "description": "Human or model content-role annotations with provenance, confidence and reviewed status."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "mapping_manifest",
+      "type": "Snapshot",
+      "description": "Versioned validated piecewise source-to-output mapping, with ambiguity and unmapped intervals explicit."
+    },
+    {
+      "name": "feature_records",
+      "type": "Vec<Snapshot>",
+      "description": "Measured timing features and separately labeled reviewed/unreviewed semantic annotations."
+    },
+    {
+      "name": "unmapped_regions",
+      "type": "Vec<Snapshot>",
+      "description": "Output intervals that cannot safely inherit original transcript timing."
+    },
+    {
+      "name": "revision_reference",
+      "type": "RecordRef",
+      "description": "Identity of the exact immutable manifest to attach to the rendition."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Bind all inputs to one frozen revision",
+      "detail": "Resolve the approved creative, original asset manifests and exported rendition through workspace-scoped references. Require the export digest and revision to match the desktop result; do not accept a mutable project name as identity. The core receives resolved snapshots, while file access and digest calculation remain explicit desktop effects. A mismatched input produces no mapping writes."
+    },
+    {
+      "title": "Validate time domains before computing features",
+      "detail": "Use integer milliseconds and rational speed ratios, retaining track offsets and their declared clock origin. Check nonnegative starts, strictly increasing ends, source-duration bounds and nonzero speed denominators. Validate arithmetic with checked operations and retain a diagnostic for overflow or an output interval that conflicts with the declared duration; do not clip invalid input silently."
+    },
+    {
+      "title": "Construct an occurrence-aware piecewise map",
+      "detail": "Walk the ordered edit spans and intersect each source transcript interval with every retained source occurrence. For a constant-speed span, map source offset into output time using the span's rational rate and documented rounding; a repeated source segment yields multiple output occurrences. Store both interval endpoints and the occurrence ID so a later source edit cannot accidentally target the wrong repetition."
+    },
+    {
+      "title": "Represent transitions and replacements honestly",
+      "detail": "A crossfade, reordered audio, dubbing, text replacement or unsupported speed curve can make a simple source-word mapping ambiguous. Mark the affected interval and retain the original span references rather than inventing a single exact word position. Preserve available output-specific corrected transcripts as their own versioned source, and require explicit provenance before replacing uncertain original timing."
+    },
+    {
+      "title": "Compute useful original-content descriptors",
+      "detail": "Calculate duration, introduction length and time to the first reviewed demonstration, proof or CTA from source annotations and the validated output map. Keep measured numbers separate from labels such as trust, objection or hook type. Missing annotations yield unavailable features, not a zero-second demonstration, and model-generated labels retain model/version/confidence information for creator review."
+    },
+    {
+      "title": "Freeze the treatment difference",
+      "detail": "Compare immutable control/candidate edit manifests to enumerate moved, removed, shortened and replaced intervals, changed copy and retained elements. The output must identify whether one feature or a package changed; it must not attribute a package effect to a single sentence. Return the exact lineage needed by experiment registration and recommendation application without mutating either source project."
+    },
+    {
+      "title": "Plan durable save and restoration",
+      "detail": "Return an append-only manifest write keyed by workspace, source revision, export revision and mapping version. The effect executor writes the manifest and rendition association atomically; cache invalidation uses revision identity rather than overwriting existing mappings. Add the actual serialized records and referenced local assets to project persistence documentation; implementation remains incomplete until Save, Auto-save, historical snapshot and restore coverage are evidenced."
+    },
+    {
+      "title": "Keep local computation bounded and cancellable",
+      "detail": "Process independent assets or spans in bounded batches after validating the global ordering contract. Cache results only against immutable input digests plus algorithm version, and reject obsolete completions using the desktop revision/generation token. Do not add BLAS, OpenMP or memory mapping merely for this small metadata transform; reserve them for measured bottlenecks explicitly within the caller's media workflow."
+    }
+  ],
+  "pseudocode": "validate_scoped_revision_inputs()\nvalidate_integer_time_ranges_and_rates()\nfor span in ordered_spans:\n  for segment in intersecting_original_segments(span):\n    append_occurrence_mapping_or_explicit_ambiguity(span, segment)\nfeatures = derive_original_content_features(mapped_annotations)\ndiff = compare_frozen_revision_manifests()\nreturn mapping_snapshot + planned_atomic_manifest_writes + revision_guard",
+  "failure_modes": [
+    {
+      "condition": "Source/export revision disagreement",
+      "behavior": "Return RevisionMismatch and no planned writes; require the caller to reload the frozen export."
+    },
+    {
+      "condition": "Unsupported transition or timing curve",
+      "behavior": "Preserve the interval as unmapped/ambiguous while allowing valid neighboring spans to remain identified."
+    },
+    {
+      "condition": "Late background result for an obsolete project revision",
+      "behavior": "Caller rejects application using the returned generation guard and retains the current project unchanged."
+    },
+    {
+      "condition": "Missing transcript or annotation",
+      "behavior": "Return explicit unavailable features; do not download protected platform material to fill the gap."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "rendition_source_map",
+      "fields": "workspace/client; source/export revisions; occurrence spans; rational rates; uncertainty; algorithm version; digest; annotations",
+      "migration": "Create version 1 with explicit time units; later changes append a new manifest and retain prior rendition references.",
+      "save_restore": "Implementation pending: project metadata, Auto-save and historical snapshots must reference the manifest and required source assets; restore verifies digests and reports missing assets.",
+      "retention": "Creator-project retention and deletion rules; never copy private source media into the analytics service solely to retain metadata."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every output occurrence names the exact source and export revisions and preserves its own occurrence identifier.",
+    "Invalid ranges, zero rate denominators and arithmetic overflow return explicit errors before planned writes.",
+    "Repeated source content maps to separate output occurrences; unsupported transitions retain ambiguity.",
+    "Missing features remain unavailable and semantic annotations retain origin and review status.",
+    "The treatment difference enumerates changed and held-constant elements without a causal sentence claim.",
+    "Background application is guarded by the current desktop revision and cancellation state.",
+    "The export-registration caller persists the manifest and association atomically and restores them through documented project-state paths.",
+    "No viewer observation, platform transcript retrieval or network upload is performed by this function."
+  ],
+  "verification": [
+    "Run the existing task-relevant Cargo formatting/check commands after implementation; do not author tests or fixtures.",
+    "Inspect an authorized existing project/export manifest and retain its actual mapping, revision references and save/restore evidence, with no claimed timing accuracy beyond available source evidence.",
+    "Record unverified transition families or missing host-export integration as outstanding work rather than marking the manifest helper end to end."
+  ],
+  "out_of_scope": [
+    "New transcription models or provider transcript downloads.",
+    "Viewer retention, psychological causality or automatic application of edits.",
+    "Speculative acceleration libraries and new tests."
+  ],
+  "handoff": "The existing desktop export-registration path calls map_source_features only after export revision freeze. CCP2-127 consumes the immutable treatment manifest; CCP2-134 consumes its uncertainty-aware timing map when permitted; CCP2-151 applies a later approved edit through the real project mutation/save paths. A pure returned map alone does not complete those integrations."
+}

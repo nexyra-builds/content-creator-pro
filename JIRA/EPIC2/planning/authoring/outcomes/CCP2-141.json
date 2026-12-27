@@ -1,0 +1,167 @@
+{
+  "id": "CCP2-141",
+  "story_id": "CCP2-9",
+  "title": "Normalize authoritative business outcomes and financial corrections",
+  "crate": "creator-cloud",
+  "module": "outcomes",
+  "function": "reconcile_business_outcome",
+  "summary": "Turn authenticated provider business records into an append-only canonical outcome ledger and a corrected current projection. Preserve payment, booked-deal and lifecycle meanings so repeated delivery, late updates and financial reversals cannot manufacture sales. This function plans transactional writes; actual provider authentication, reads and commits must be wired through the effect executor before the feature is complete.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-104",
+    "CCP2-124",
+    "CCP2-126"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### G. Buying and customer lifecycle — P0 for the selected paid path; P1 for additional paths",
+      "note": "Authoritative outcome states, corrections, monetary identity and deduplication."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 11. Existing CRM and nurture, without new capture forms",
+      "note": "Connector verification and authoritative reconciliation."
+    }
+  ],
+  "capture_ids": [
+    "ANA-050",
+    "ANA-057",
+    "ANA-058",
+    "ANA-059",
+    "ANA-065",
+    "ANA-073"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized workspace/client boundary; must match every input record."
+    },
+    {
+      "name": "verified_message",
+      "type": "Snapshot",
+      "description": "Authenticated source envelope: connection, source event/object IDs, revision, source status, effective/received times and production flag; no raw secret."
+    },
+    {
+      "name": "outcome_definition",
+      "type": "Snapshot",
+      "description": "Versioned qualifying status, authoritative source, reversal rules and allowed fields."
+    },
+    {
+      "name": "existing_ledger",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded records for this source object and adjustment references, already tenant filtered."
+    },
+    {
+      "name": "expected_revision",
+      "type": "u64",
+      "description": "Current projection revision used for compare-and-swap."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected processing time for deterministic planning."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "normalized_outcome",
+      "type": "Snapshot",
+      "description": "Canonical object/event, status, amount/currency, effective time and provenance; no browser claim upgraded to payment."
+    },
+    {
+      "name": "disposition",
+      "type": "String",
+      "description": "Accepted, Duplicate, ReconcileRequired, Quarantined or Conflict."
+    },
+    {
+      "name": "reconciliation_required",
+      "type": "bool",
+      "description": "Requests authoritative object retrieval when webhook evidence is incomplete."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Authenticate the source contract before normalization",
+      "detail": "Receive a verification receipt from the callback/connector port, including connection identity, permitted account and the exact payload digest it authenticated. Reject a missing or mismatched receipt; a public browser collector cannot create this receipt. Inspect the declared source class and production flag before choosing any financial mapping."
+    },
+    {
+      "title": "Define separate event and economic identities",
+      "detail": "Construct a delivery identity from workspace, provider connection and provider event ID; construct the economic identity from provider object/payment/adjustment ID. A delivery replay is different from a second legitimate payment or partial refund. Retain both identities so event-level deduplication never accidentally collapses distinct business transactions."
+    },
+    {
+      "title": "Normalize only documented source states",
+      "detail": "Map actual provider states through the outcome-definition version, retaining the original status beside the canonical status. A checkout, authorization, invoice, won deal and collected payment remain distinct records. Treat an unrecognized or incomplete provider state as unresolved and request authoritative reconciliation instead of guessing that it means paid."
+    },
+    {
+      "title": "Handle ordering and corrections explicitly",
+      "detail": "Use provider object revisions when available; otherwise compare the source effective timestamp and reconciliation snapshot, retaining ambiguities. Append late events even when they do not change the current projection. Corrections reference the replaced assertion, while refund/chargeback adjustments reference their parent payment; never erase the earlier historical record."
+    },
+    {
+      "title": "Prevent double reversal and orphan adjustments",
+      "detail": "Match every financial adjustment to an economic parent and retain its own identity and status. A pending dispute does not automatically become a settled loss; a reversal of a chargeback changes the same economic chain. If the parent is missing, persist an unresolved adjustment and request the parent instead of subtracting it from an unrelated purchase."
+    },
+    {
+      "title": "Plan an atomic acceptance transaction",
+      "detail": "Produce insert-if-absent ledger writes, a compare-and-swap current projection update and an outbox notification in one transaction group. The executor commits those writes before acknowledging durable acceptance. A uniqueness conflict with the same digest is a duplicate; the same event ID with different content is quarantined and cannot silently overwrite the original."
+    },
+    {
+      "title": "Preserve coverage and bounded processing",
+      "detail": "Return source-watermark and affected-outcome references so the coverage ledger can describe the observed period accurately. Bound input records and process one economic object per plan; larger synchronization jobs page through the connector instead of loading an entire tenant history. Retain cancellation between batches without losing already committed records."
+    },
+    {
+      "title": "Connect downstream consumers without inflating success",
+      "detail": "Emit a canonical outcome change only after the transaction commits. Payer classification, business-value aggregation and cohort assembly consume the committed revision, not an optimistic response. Update PROJECT_STATE_PERSISTENCE.md with the ledger, projection and outbox schemas, migration path and actual backup/restore coverage when implementation is delivered."
+    }
+  ],
+  "pseudocode": "require_verified_source_and_tenant()\nkey = delivery_identity(message)\nif same_key_and_digest_exists: return Duplicate\nif same_key_different_digest_exists: return Quarantined\ncanonical = map_actual_status(definition, message)\nchain = resolve_economic_parent(existing_ledger, canonical)\nif incomplete_or_ambiguous: append_unresolved_and_request_reconciliation()\nelse: plan_atomic(append_event, cas_projection, outbox_change)\nreturn disposition_and_committed_revision_expectation",
+  "failure_modes": [
+    {
+      "condition": "Provider event repeats after acknowledgement loss",
+      "behavior": "Return the existing accepted identity and schedule no second financial effect."
+    },
+    {
+      "condition": "Refund arrives before its payment",
+      "behavior": "Retain it unresolved and request the parent; do not fabricate the original receipt."
+    },
+    {
+      "condition": "Current projection changed concurrently",
+      "behavior": "Return a revision conflict; executor reloads and replans rather than overwriting."
+    },
+    {
+      "condition": "Currency/amount or provider status is invalid",
+      "behavior": "Quarantine with a field-level reason; do not publish a financial aggregate."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "business_outcome_event and business_outcome_projection",
+      "fields": "tenant; connection; event/object/parent IDs; source revision/status; canonical status; monetary value; effective/received time; production flag; correction reference; definition version",
+      "migration": "Version each normalization mapping; retain raw permitted evidence and replay into a new projection without mutating prior reported cutoffs.",
+      "save_restore": "Not implemented in scaffold. Cloud transaction, durable outbox, backup and authoritative reconciliation are required; desktop stores only references/report snapshots.",
+      "retention": "Apply source and customer retention policy; deletion tombstones prevent re-import while retained monetary/audit records follow the approved policy."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only a verified authorized business-source message can create a canonical collected-payment outcome.",
+    "Repeated delivery of one event cannot add a second payment, adjustment or downstream outbox effect.",
+    "Distinct payments and distinct partial refunds retain separate economic identities.",
+    "Booked deals, order creation, payment collection and pending disputes retain distinct canonical meanings.",
+    "Out-of-order corrections preserve append-only history and cannot regress the current authoritative projection.",
+    "A ledger update, projection revision and outbox notification commit atomically or remain unaccepted.",
+    "Unknown states, missing parents and conflicting payloads remain explicit unresolved/quarantined records.",
+    "Stored schema, recovery and retention coverage are documented with actual evidence before code completion."
+  ],
+  "verification": [
+    "Use the package index task command to read CCP2-141 and its callers before implementation.",
+    "Run existing formatting/build/index checks relevant to creator-cloud; do not add tests or fixtures.",
+    "Record actual authorized connector deliveries and committed ledger/projection/outbox references when integration exists; report missing live access honestly."
+  ],
+  "out_of_scope": [
+    "Browser thank-you pages as payment authority.",
+    "Inferring buyers from watch time or anonymous activity.",
+    "Inventing provider statuses or universal webhook guarantees."
+  ],
+  "handoff": "Authorized callback and reconciliation workers call this planner after source verification. CCP2-156 must execute its atomic transaction and source reads; CCP2-143/145/130 consume committed outcomes. A returned plan or successful compilation alone is not a completed payment integration."
+}

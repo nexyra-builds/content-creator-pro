@@ -1,0 +1,170 @@
+{
+  "id": "CCP2-123",
+  "story_id": "CCP2-5",
+  "title": "Capture owned-page exposures, CTAs and meaningful interactions",
+  "crate": "creator-web-sdk",
+  "module": "engagement",
+  "function": "observe_owned_page_action",
+  "summary": "Implement the owned-page observation vocabulary for meaningful engagement and logical-element heatmaps. Capture what the business controls: its poster, CTA, offer, transcript and optional supporting content. Keep rendering, opportunity to interact, requested action and actual downstream business outcome separate. The Rust state core must be connected to real browser visibility, intersection, activation and lifecycle callbacks; it must not inspect the YouTube iframe or create session replay.",
+  "prerequisites": [
+    "CCP2-122",
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "B. Independent website experience — P0",
+      "note": "Own-DOM exposure/action definitions and interpretation."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "One SDK and adapter contract across destinations",
+      "note": "Owned-page heatmaps with explicit coverage."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-087",
+      "note": "Meaningful interactions remain requested actions."
+    }
+  ],
+  "capture_ids": [
+    "ANA-018",
+    "ANA-019",
+    "ANA-020",
+    "ANA-021",
+    "ANA-022",
+    "ANA-087"
+  ],
+  "input_fields": [
+    {
+      "name": "runtime_context",
+      "type": "Snapshot",
+      "description": "Current permitted site/embed/session/assignment context from bootstrap."
+    },
+    {
+      "name": "element_registry",
+      "type": "Snapshot",
+      "description": "Approved logical element IDs, types, content/layout versions, action targets and exposure definitions."
+    },
+    {
+      "name": "observation",
+      "type": "Snapshot",
+      "description": "Browser callback kind, element ID, sequence, monotonic time, visibility ratio or activation metadata."
+    },
+    {
+      "name": "prior_observer_state",
+      "type": "Snapshot",
+      "description": "Exposure timers, current document visibility, deduplication references and bounded pending observations."
+    },
+    {
+      "name": "queue_limit",
+      "type": "u32",
+      "description": "Configured maximum pending observation count with separately enforced byte budget."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "next_observer_state",
+      "type": "Snapshot",
+      "description": "Updated versioned own-element observation state."
+    },
+    {
+      "name": "canonical_events",
+      "type": "Vec<Snapshot>",
+      "description": "Permitted rendering, exposure, visibility, action and observed-navigation events."
+    },
+    {
+      "name": "interaction_map_updates",
+      "type": "Vec<Snapshot>",
+      "description": "Logical-element/layout buckets with event kind, observed coverage and permitted coarse interaction location."
+    },
+    {
+      "name": "coverage_diagnostics",
+      "type": "Vec<Snapshot>",
+      "description": "Dropped/gapped/unsupported observations that prevent complete-coverage claims."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Register only business-owned elements",
+      "detail": "Resolve logical IDs from the approved embed/page configuration rather than arbitrary CSS selectors or all-page text. Bind poster, title, CTA, offer, transcript and proof controls to their actual content and responsive-layout versions. Explicitly reject iframe descendants and unrestricted key/value capture; the registry defines which actions may be observed."
+    },
+    {
+      "title": "Implement the browser callback bridge",
+      "detail": "Connect IntersectionObserver, document visibility and supported activation/lifecycle events to immutable observation inputs through the actual loader/WASM binding. Use the callback's monotonic time and sequence, while receipt time is added at ingestion. Bind listeners once per SDK generation and remove them on teardown or withdrawal; duplicated registration must not double-count a button activation."
+    },
+    {
+      "title": "Apply an exact exposure definition",
+      "detail": "Read the threshold and continuous duration from the versioned element policy, such as the specified visible fraction and duration chosen by the product. Start a timer only when the document and element meet that policy; reset or explicitly suspend it according to the declared continuous-exposure rule when visibility breaks. A background gap cannot silently satisfy a foreground exposure requirement, and reaching the threshold emits one exposure for its defined counting interval."
+    },
+    {
+      "title": "Capture intent without claiming completion",
+      "detail": "Record the normalized click/tap/keyboard activation once with its logical control, destination and content version. Poster play and chapter actions are requests, not proof that playback started or reached a position. The ordinary CTA dispatch must continue even if analytics enqueueing fails, and the observer must not delay checkout on an event acknowledgment."
+    },
+    {
+      "title": "Build privacy-minimal page-map facts",
+      "detail": "Emit layout-versioned logical-element exposure and activation buckets for the owned-page interaction map. Where an approved click-location visualization needs it, quantize only the interaction within that owned element and retain its bounding/layout context; do not stream mouse movement, keystrokes or page screenshots. Keep total actions and unique permitted units as distinct aggregation inputs, and annotate missing exposure or collection gaps rather than inferring attention."
+    },
+    {
+      "title": "Handle observation endings conservatively",
+      "detail": "Record observed navigation, hidden-state changes and the last valid callback without declaring an exact exit time when the browser supplies none. A lost unload signal cannot prove abandonment or absence of later conversion. Gaps remain explicit in interval records, and page-visible duration is labeled page activity rather than video watch time."
+    },
+    {
+      "title": "Bound delivery work and protect interaction",
+      "detail": "Accumulate compact events in a bounded queue, flush on configured size/time/lifecycle opportunities and retain stable event IDs across allowed retries. A full queue follows the approved drop/backpressure policy without blocking UI actions; publish measurable permitted loss counters so reports show reduced coverage. Do not poll every DOM node or perform heavy aggregation on the browser interaction thread."
+    },
+    {
+      "title": "Persist definitions and integrate projections",
+      "detail": "Persist the immutable element/exposure/layout definitions with the embed configuration and store allowed observation records through CCP2-125. Browser restore must not replay already acknowledged events as new activations. CCP2-148 builds maps from the same versioned buckets and must show coverage; this feature remains incomplete until actual customer-page callbacks and desktop/report projections are connected."
+    }
+  ],
+  "pseudocode": "if collection_not_permitted: return unchanged_or_cleared_state\nvalidate_registered_owned_element_and_generation()\napply_visibility_or_activation_transition()\nif exposure_rule_crossed: append_exposure_once()\nif intentional_owned_action: append_action_once()\nupdate_layout_bucket_and_gap_metadata()\nreturn bounded_events + state + flush_effect_when_due",
+  "failure_modes": [
+    {
+      "condition": "Unknown element or content/layout revision",
+      "behavior": "Reject the observation with a bounded diagnostic; never assign it to a convenient current element."
+    },
+    {
+      "condition": "Hidden document or missing callbacks",
+      "behavior": "Break the exposure interval according to policy and preserve an observation gap."
+    },
+    {
+      "condition": "Duplicate activation callbacks",
+      "behavior": "Reuse the action correlation/deduplication identity; retain one logical activation."
+    },
+    {
+      "condition": "Queue limit reached",
+      "behavior": "Keep the customer action responsive, apply configured loss handling and expose coverage loss."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "owned_element_observation",
+      "fields": "element/content/layout versions; definition version; event ID; monotonic/UTC times; assignment ref; exposure/action/gap payload",
+      "migration": "New definitions append versions; do not recompute older exposure events under changed thresholds.",
+      "save_restore": "Implementation pending: embed settings persist in cloud/project references; permitted browser retry state restores event IDs and acknowledgment state without replaying completed actions.",
+      "retention": "Apply event retention and purpose permissions; retain aggregate maps only under the corresponding allowed profile."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only registered business-owned DOM elements contribute observations; iframe contents and arbitrary typing are never inspected.",
+    "Exposure events identify the exact threshold/duration definition and respect continuous visibility and document state.",
+    "Mouse/touch/keyboard handling yields one logical CTA activation without delaying the customer action.",
+    "Poster and chapter activations are labeled requests rather than completed playback.",
+    "Owned-element map records preserve logical element, layout/content version and coverage; they do not claim attention or video retention.",
+    "Missing lifecycle callbacks leave unknown endings rather than fabricated abandonment times.",
+    "Queue limits, retry IDs and permitted loss accounting are enforced without blocking UI interaction.",
+    "Real browser bindings, event ingestion and the report projection consume these records end to end."
+  ],
+  "verification": [
+    "Use existing Rust/browser lint and build checks relevant to the actual integration; add no tests or fixtures.",
+    "Retain a manual evidence trace from authorized existing page controls showing element/version, exposure definition, activation and collection gaps.",
+    "Compare the actual report labels against the raw event meaning; leave unsupported browser observation coverage explicit."
+  ],
+  "out_of_scope": [
+    "Session replay, form values, keystrokes, full-page cursor tracking or iframe DOM access.",
+    "A video-retention heatmap or inferred emotional attention.",
+    "Native platform metrics and new tests."
+  ],
+  "handoff": "The browser loader from CCP2-122 executes real callback subscriptions and feeds observe_owned_page_action. CCP2-124/125 normalize and persist observations, while CCP2-148 renders logical-element interaction maps and the independent engagement funnel. This ticket authorizes only the supporting bindings required for those owned-page events."
+}

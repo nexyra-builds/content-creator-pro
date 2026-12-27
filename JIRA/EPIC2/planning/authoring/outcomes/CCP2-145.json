@@ -1,0 +1,171 @@
+{
+  "id": "CCP2-145",
+  "story_id": "CCP2-9",
+  "title": "Compute receipts, contribution and explicit campaign costs",
+  "crate": "creator-cloud",
+  "module": "outcomes",
+  "function": "calculate_business_value",
+  "summary": "Compute reproducible net receipts, contribution and explicit campaign cost from canonical financial records. Keep observed accounting values separate from estimated incremental business effects, and preserve unknown cost, currency and observation coverage instead of presenting an invented ROI.",
+  "prerequisites": [
+    "CCP2-141",
+    "CCP2-143",
+    "CCP2-144"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 5. KPI dictionary: denominators and interpretation",
+      "note": "Value per original assigned unit, acquisition cost and causal effect boundaries."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### G. Buying and customer lifecycle — P0 for the selected paid path; P1 for additional paths",
+      "note": "Currency, adjustments, cost allocation and first-payer evidence."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 13. Premium economics are hypotheses to test",
+      "note": "Measured cost/value, actual versus forecast economics."
+    }
+  ],
+  "capture_ids": [
+    "ANA-058",
+    "ANA-059",
+    "ANA-061",
+    "ANA-062",
+    "ANA-079",
+    "ANA-088"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized scope for all money and source records."
+    },
+    {
+      "name": "financial_records",
+      "type": "Vec<Snapshot>",
+      "description": "Canonical payment/adjustment/cost records bounded to the declared cohort and cutoff."
+    },
+    {
+      "name": "reporting_policy",
+      "type": "Snapshot",
+      "description": "Currency, minor-unit scale, tax/fees rules, adjustment maturity and cost allocation version."
+    },
+    {
+      "name": "exchange_rates",
+      "type": "Vec<Snapshot>",
+      "description": "Approved FX source, effective date, reporting currency and exact rate representation."
+    },
+    {
+      "name": "cohort_denominator",
+      "type": "u64",
+      "description": "Original assigned units supplied by cohort service; not number of purchasers."
+    },
+    {
+      "name": "coverage_snapshot",
+      "type": "Snapshot",
+      "description": "Outcome/cost/currency completeness, maturity and source watermarks."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "original_currency_totals",
+      "type": "Vec<Money>",
+      "description": "Amounts retained separately by currency and economic category."
+    },
+    {
+      "name": "value_projection",
+      "type": "Snapshot",
+      "description": "Booked amount, collected receipts, applicable reversals, net receipts, variable cost, contribution and campaign cost with completeness."
+    },
+    {
+      "name": "completeness_reasons",
+      "type": "Vec<String>",
+      "description": "Unresolved adjustment, cost, conversion, FX or follow-up gaps that limit interpretation."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Freeze the financial reporting policy",
+      "detail": "Load the policy version attached to the report request, including tax inclusion, fee treatment, refund/chargeback treatment and cost allocation. Keep money in currency-aware minor units and use checked arithmetic. Do not assume all currencies have two decimal places or silently round each intermediate calculation to display precision."
+    },
+    {
+      "title": "Resolve economic chains before aggregation",
+      "detail": "Group payments and their adjustments by original economic identity and apply the accepted canonical state at the report cutoff. Preserve partial refunds and chargeback reversals while avoiding subtraction of the same loss twice. Pending disputes remain a separately labeled exposure unless the frozen reporting policy explicitly defines another treatment."
+    },
+    {
+      "title": "Produce separate receipt and booked-business measures",
+      "detail": "Aggregate collected payments independently of won-deal amounts, orders and invoices. Net receipts are the defined receipts less applicable settled adjustments, with the exact cutoff and maturation period retained. Never add booked revenue to its later collected payment or present forecast lifetime value as realized cash."
+    },
+    {
+      "title": "Resolve currency conversion explicitly",
+      "detail": "Keep original-currency totals available and convert only when a permitted rate source/date and rounding policy exist. Apply one declared conversion basis consistently to payment and adjustment chains. If the required FX evidence is absent, return separate currency totals and incomplete reporting-currency value rather than adding unlike amounts."
+    },
+    {
+      "title": "Apply variable and campaign costs without double counting",
+      "detail": "Separate fulfillment/service/payment variable costs from production, distribution, software and labor campaign costs. Each cost has an actual/estimated flag, period, association and allocation version; shared costs cannot be charged fully to every campaign. Record incremental deployment cost separately from total campaign spend so an adoption decision can compare the gain with the cost of changing the experience."
+    },
+    {
+      "title": "Calculate per-assigned-unit values with explicit missingness",
+      "detail": "Use the original randomized denominator supplied by cohort assembly. A zero denominator produces an unavailable rate, not infinity; missing receipts or costs produce completeness flags and partial observed values. New-customer acquisition cost uses verified unique new payers with history coverage, while incremental acquisition cost requires a separately supported incremental-customer estimate."
+    },
+    {
+      "title": "Return a reproducible projection and invalidate revisions",
+      "detail": "Persist report cutoff, input revision set, policy/FX versions and category totals. A correction generates a new projection and invalidates dependent experiment or recommendation versions instead of changing an already cited result in place. Bound aggregation memory through ordered per-account/currency reductions and cache only by complete input/policy versions."
+    },
+    {
+      "title": "Connect presentation and economic decisions",
+      "detail": "Expose all relevant components beside contribution and ROI claims so the desktop can label missing cost and immature refunds. Effect estimation receives value per original unit and its coverage, not an AI-generated percentage. Document persistence, restoration and any unavailable cost source before reporting this task as delivered."
+    }
+  ],
+  "pseudocode": "policy = validate_currency_and_cost_rules()\nchains = group_canonical_payment_adjustments_at_cutoff()\nfor chain: totals_by_currency += checked_economic_value(chain, policy)\ncosts = allocate_each_cost_once(policy)\nconverted = convert_only_with_declared_fx_evidence(totals, costs)\nnet_receipts = receipts - applicable_reversals\ncontribution = net_receipts - defined_variable_costs\nper_unit = defined_division(contribution, original_assigned_units)\nreturn values_plus_unknowns_and_immutable_input_versions",
+  "failure_modes": [
+    {
+      "condition": "FX rate or currency scale is unavailable",
+      "behavior": "Keep native-currency totals and mark the converted measure incomplete."
+    },
+    {
+      "condition": "A refund is represented by multiple connector messages",
+      "behavior": "Count the economic adjustment once while retaining delivery/revision history."
+    },
+    {
+      "condition": "Variable cost has not been supplied",
+      "behavior": "Report net receipts and missing cost; never default missing cost to zero profit. "
+    },
+    {
+      "condition": "Arithmetic overflows or allocation is inconsistent",
+      "behavior": "Reject the projection with a precise data/policy reason before committing misleading totals."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "financial_reporting_policy, cost_ledger and value_projection",
+      "fields": "policy/rate versions; currency/scale; payment/adjustment/cost references; category totals; allocation; actual/estimated flag; cutoff; denominator; coverage",
+      "migration": "Append policy changes and recalculate into a new projection revision; old cited report values keep their input snapshot.",
+      "save_restore": "Not implemented in scaffold. Save and restore cost records, policy versions and FX evidence before regenerating contribution; local cache remains a labeled snapshot.",
+      "retention": "Retain the minimum financial evidence for the authorized purpose; separate operational usage costs from customer transaction details and honor source retention limits."
+    }
+  ],
+  "acceptance_criteria": [
+    "Different currencies and minor-unit scales cannot be summed without explicit conversion evidence.",
+    "Payment, booked-deal, net-receipt, contribution and forecast values remain separate.",
+    "Each economic refund/chargeback adjustment and cost allocation affects totals once under the frozen policy.",
+    "Missing costs, FX and source coverage remain visible and cannot become assumed zero.",
+    "Per-unit values use the original assigned denominator and handle zero denominators explicitly.",
+    "New-customer cost uses verified unique first payers; incremental cost claims require a causal increment estimate.",
+    "Actual and estimated costs, total and incremental costs, and policy/rate versions are exposed in the result.",
+    "Corrections create a reproducible new projection and invalidate dependent reports rather than rewriting cited history."
+  ],
+  "verification": [
+    "Inspect actual payment/cost source mappings and approved reporting policies; record unavailable cost sources.",
+    "Run existing creator-cloud formatting/build/index checks without authoring financial tests or fixtures.",
+    "Retain source IDs, cutoff, policy/FX revisions and actual comparable calculation evidence when integrations exist."
+  ],
+  "out_of_scope": [
+    "Forecast LTV labeled as collected cash.",
+    "A universal ROI score despite unknown costs.",
+    "Using last-click credited revenue as experimentally incremental value."
+  ],
+  "handoff": "CCP2-141/143/144 provide verified economic and customer states, while CCP2-130 supplies original cohort counts. CCP2-156 persists cost and projection writes; CCP2-131/148 use the resulting values and coverage. Source authority and full connector wiring are required for completion."
+}

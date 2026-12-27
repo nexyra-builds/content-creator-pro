@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-111",
+  "story_id": "CCP2-4",
+  "title": "Reconcile uncertain publication outcomes and safe retries",
+  "crate": "creator-cloud",
+  "module": "distribution",
+  "function": "reconcile_publication_attempt",
+  "summary": "Implement reconciliation for publication attempts whose remote outcome is uncertain or whose retry eligibility changed. Timeouts and worker crashes can occur after a provider accepted a post, so failure to receive a response is not proof that no post exists. Use the recorded operation, approved payload and provider-specific supported lookup/status mechanisms to recover known results. If the provider offers no reliable way to resolve uncertainty, keep a visible manual reconciliation state instead of blindly creating another post.",
+  "prerequisites": [
+    "CCP2-110"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Timed-out calls may have succeeded"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Lifecycle and failure handling",
+      "note": "Separate status/freshness and repeated event handling"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Publication IDs/status and uncertainty"
+    }
+  ],
+  "capture_ids": [
+    "ANA-009",
+    "ANA-010",
+    "ANA-073"
+  ],
+  "input_fields": [
+    {
+      "name": "operation",
+      "type": "Snapshot",
+      "description": "Durable operation ID, manifest/account/adapter version, attempt history and any returned remote reference."
+    },
+    {
+      "name": "job_state",
+      "type": "Snapshot",
+      "description": "Current queue state/revision, lease ownership and original approval."
+    },
+    {
+      "name": "reconciliation_observation",
+      "type": "Option<Snapshot>",
+      "description": "Provider-specific authorized read/status observation with provenance and time."
+    },
+    {
+      "name": "retry_policy",
+      "type": "Snapshot",
+      "description": "Reviewed operation idempotency/lookup support, retry classifications, backoff and manual-review rule."
+    },
+    {
+      "name": "now_utc",
+      "type": "i64",
+      "description": "Trusted time for lease/response freshness and bounded backoff."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "resolution",
+      "type": "String",
+      "description": "ConfirmedPublished, ConfirmedScheduled, ConfirmedAbsent, RetryAllowed, StillUncertain, ManualReview or TerminalFailure."
+    },
+    {
+      "name": "remote_publication",
+      "type": "Option<RecordRef>",
+      "description": "Verified remote publication identity and URL linkage where available."
+    },
+    {
+      "name": "next_action",
+      "type": "String",
+      "description": "ReadRemoteState, RetryExistingOperation, Hold, Reauthorize or AwaitHumanReview."
+    },
+    {
+      "name": "evidence_snapshot",
+      "type": "Snapshot",
+      "description": "Source of resolution, uncertainty, attempt lineage and original payload association."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Classify what is actually known",
+      "detail": "Load the committed intent, request stage and last observation. Distinguish a failure before any request left the executor from a lost response after submission. Preserve provider IDs or upload/operation handles returned before failure; an ambiguous transport result must enter reconciliation rather than the ordinary transient retry branch."
+    },
+    {
+      "title": "Choose the reviewed recovery mechanism",
+      "detail": "Read the adapter’s actual documented idempotency and status capabilities. Prefer a provider operation/status handle or known publication ID; use supported account-scoped lookup only when it can establish the required match. Do not invent a universal idempotency header or treat a similar title/timestamp search hit as conclusive identity."
+    },
+    {
+      "title": "Perform bounded authorized reconciliation",
+      "detail": "Emit a read command for the exact account and operation context and record its intended evidence source. The executor uses current credentials and rate budgets, then returns the verified response. Repeated reads use bounded backoff and a declared freshness window; loss of access becomes Reauthorize rather than unlimited polling."
+    },
+    {
+      "title": "Match results without duplicating history",
+      "detail": "When the provider establishes publication, attach the real remote ID/URL and actual state to the original operation. Deduplicate the same observation while preserving materially newer status changes. A different payload or account is a conflict requiring review, not a reason to overwrite the original approved record."
+    },
+    {
+      "title": "Authorize retries only with sufficient evidence",
+      "detail": "A confirmed pre-dispatch failure or reliable confirmed absence can make a new attempt eligible under the same approved intent. Where supported, retry with the documented provider operation semantics. When absence cannot be established, keep StillUncertain or ManualReview and explicitly withhold an automatic create command."
+    },
+    {
+      "title": "Apply terminal and cancellation outcomes",
+      "detail": "If the provider reports rejection or permanent policy/permission failure, retain the reason and prevent unchanged retries. Cancellation while uncertain stops further mutations but still allows an authorized status read needed to tell the creator what happened. A remote post that already exists remains visible; deletion requires a separate approved supported action."
+    },
+    {
+      "title": "Connect per-destination recovery controls",
+      "detail": "The desktop offers refresh/reconnect/review for the affected destination and shows the remote evidence behind a recovered result. Store a human-confirmed remote mapping with actor/time when the approved workflow permits it. Preserve other destinations’ success and never reset the entire campaign merely to recover one ambiguous request."
+    }
+  ],
+  "pseudocode": "classify operation stage and available remote evidence\nif known remote ID: query documented state\nelse if supported reliable lookup: request bounded lookup\nif confirmed result: bind original operation to remote state\nif confirmed safe retry condition: emit retry intent with same approval\nif uncertainty cannot be resolved: hold without create effect\ncommit resolution/evidence and update only affected job",
+  "failure_modes": [
+    {
+      "condition": "Provider has no reliable lookup for a timed-out create",
+      "behavior": "Hold for manual reconciliation and prohibit automatic duplicate creation."
+    },
+    {
+      "condition": "Observed post differs from approved account/payload",
+      "behavior": "Flag conflict and keep original intent unchanged."
+    },
+    {
+      "condition": "Credentials are revoked during reconciliation",
+      "behavior": "Show reauthorization required and retain the unresolved operation."
+    },
+    {
+      "condition": "Repeated callbacks/status reads arrive",
+      "behavior": "Deduplicate observations without dropping a newer authoritative state."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "publication_reconciliation_v1",
+      "fields": "operation/attempt/job refs; known remote ID; request stage; provider evidence; resolution; retry eligibility; approval reference; human review audit",
+      "migration": "Preserve old uncertainty classifications and evidence; migrations must not convert Unknown into Failed or Absent.",
+      "save_restore": "Implementation pending: reconciliation survives restart and project restore through operation references; terminal results never restart from stale desktop state.",
+      "retention": "Retain redacted resolution history and provider data within its allowed retention; no token/request-secret payloads."
+    }
+  ],
+  "acceptance_criteria": [
+    "Transport timeout after possible submission is represented as uncertainty rather than confirmed failure.",
+    "Recovery uses the exact adapter’s documented status/idempotency capabilities.",
+    "A verified remote result attaches to the original operation without duplicating publication records.",
+    "Automatic retry is withheld when absence or safe provider retry semantics cannot be established.",
+    "Permanent rejection and revoked authorization produce actionable blocked states.",
+    "Cancellation does not hide a post that may already have been published.",
+    "Only the affected destination is reconciled or retried.",
+    "The real desktop recovery controls and executor persist the evidence supporting each resolution."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-111 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Blind reposting to improve apparent completion rates.",
+    "Fabricated universal idempotency guarantees.",
+    "Scraping native audience data during publication lookup."
+  ],
+  "handoff": "The outbox executor feeds request-stage observations into this function; each provider adapter supplies its supported read/retry mapping; the Publish view exposes the resulting evidence and manual state. Closure requires real recovery wiring and explicit remaining account/API limitations."
+}

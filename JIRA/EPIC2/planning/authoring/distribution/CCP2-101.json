@@ -1,0 +1,154 @@
+{
+  "id": "CCP2-101",
+  "story_id": "CCP2-2",
+  "title": "Register workspaces, client boundaries and role decisions",
+  "crate": "creator-cloud",
+  "module": "workspace",
+  "function": "plan_workspace_change",
+  "summary": "Implement the tenant and client boundary used by every paid-cloud operation. The pure entrypoint evaluates one requested workspace or membership change against an authenticated actor and the current persisted revision; it returns a denial or an atomic write/effect plan. A workspace may contain several agency clients, so workspace membership alone must not imply access to every client. This ticket does not implement a new identity provider. Connect the existing authentication boundary and durable executor so an accepted decision actually persists and subsequent requests see it.",
+  "prerequisites": [],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Workspace, tenant/client and role-scoped responsibilities"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Common event envelope",
+      "note": "Tenant and site references must remain distinct"
+    }
+  ],
+  "capture_ids": [
+    "ANA-001"
+  ],
+  "input_fields": [
+    {
+      "name": "actor",
+      "type": "Snapshot",
+      "description": "Authenticated principal, workspace/client grants, action scope and authorization revision supplied by the trusted request boundary."
+    },
+    {
+      "name": "current_workspace",
+      "type": "Option<Snapshot>",
+      "description": "Existing workspace ID, state, client registry, owner references and monotonic revision; absent only for creation."
+    },
+    {
+      "name": "requested_change",
+      "type": "Snapshot",
+      "description": "Create/update workspace, add client, grant/revoke membership or deactivate; contains explicit target IDs and expected revision."
+    },
+    {
+      "name": "operation_id",
+      "type": "String",
+      "description": "Stable caller operation identifier for replay detection; scoped to actor and workspace."
+    },
+    {
+      "name": "observed_at_utc",
+      "type": "i64",
+      "description": "Trusted server observation time for the audit and effective transition, not a client clock."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "decision",
+      "type": "String",
+      "description": "Allowed, Denied, Conflict or AlreadyApplied with a stable machine-readable reason."
+    },
+    {
+      "name": "workspace_reference",
+      "type": "Option<RecordRef>",
+      "description": "Created or existing tenant record reference after the proposed transaction."
+    },
+    {
+      "name": "result_revision",
+      "type": "Option<String>",
+      "description": "Canonical decimal next monotonic revision, parsed with checked u64 conversion at serialization; absent on denial."
+    },
+    {
+      "name": "effective_grants",
+      "type": "Vec<Snapshot>",
+      "description": "Explicit scoped grants to expose after commit; never raw identity credentials."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Normalize the requested operation",
+      "detail": "Define a versioned operation shape for workspace creation, client registration and membership changes. Validate identifier presence, target scope and expected revision before reading a role decision. Treat a client ID supplied by the browser as untrusted until it is resolved inside the authenticated workspace."
+    },
+    {
+      "title": "Resolve authorization from trusted context",
+      "detail": "Evaluate the actor’s current grants for the precise action and target client. Require a suitable owner/administration capability for membership changes and an explicit client scope for client data operations. Return a structured denial without scheduling writes when the actor lacks a grant; do not silently fall back to a broader workspace-wide permission."
+    },
+    {
+      "title": "Calculate the state transition",
+      "detail": "Apply the change to a copied immutable state snapshot. Preserve stable workspace and client identifiers and prevent accidental reparenting of a client containing existing campaign or outcome references. Treat deactivation as a state transition with documented downstream effects rather than deleting all records in this function."
+    },
+    {
+      "title": "Enforce revision and replay semantics",
+      "detail": "Look up the scoped operation record before accepting a repeated request. The same operation ID and same normalized intent return the prior result; the same ID with different intent is a conflict. Require compare-and-swap on the persisted workspace revision so two simultaneous membership edits cannot silently overwrite one another."
+    },
+    {
+      "title": "Emit a transaction and audit plan",
+      "detail": "Produce the workspace/membership writes together with an audit record containing actor, action, target, prior/new revision and reason. Order any post-commit notification or cache invalidation effect after that transaction. Audit content must contain references and decisions, not login tokens, API keys or copied identity-provider responses."
+    },
+    {
+      "title": "Integrate request and read paths",
+      "detail": "Wire the cloud workspace endpoint to load the trusted context, invoke this function and execute its plan through the shared executor. Update the workspace/client selector to consume committed references only. Apply the same scoped authorization to list/read paths so a correct write guard cannot be bypassed by browsing another client’s campaigns."
+    },
+    {
+      "title": "Handle lifecycle and resumption",
+      "detail": "On revocation, invalidate authorization caches by revision and prevent future scoped requests while retaining the historical audit. On restart, rebuild visible membership from persisted records rather than a remembered UI selection. Keep local recording/editing/export independent of workspace existence or subscription, and document the exact administrative recovery path for an inactive workspace."
+    }
+  ],
+  "pseudocode": "normalize(change)\nif scoped_operation_exists: compare intent and return recorded result\nauthorize(actor, action, workspace, client)\nrequire expected_revision == current_revision\nnext = pure_apply(current, change)\nplan atomic workspace + grant + operation + audit writes\nplan revision-cache invalidation after commit\nreturn decision and committed-reference intent",
+  "failure_modes": [
+    {
+      "condition": "Actor selects a client outside the allowed workspace",
+      "behavior": "Deny without leaking that client’s existence or scheduling any writes."
+    },
+    {
+      "condition": "Expected revision is stale",
+      "behavior": "Return Conflict with a refresh instruction and retain the current authoritative state."
+    },
+    {
+      "condition": "A replay reuses an operation ID for a different action",
+      "behavior": "Reject as a replay conflict; do not apply the second intent."
+    },
+    {
+      "condition": "Audit or membership persistence fails",
+      "behavior": "The transaction remains unapplied and no invalidation/notification is presented as committed."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "workspace_membership_v1",
+      "fields": "workspace_id; client_id; principal_reference; role/capabilities; lifecycle_state; revision; operation_id; audit_reference",
+      "migration": "Introduce an explicit schema version and migrate grants without broadening their scope; unknown legacy roles remain blocked for review.",
+      "save_restore": "Implementation pending: cloud commit is the authoritative Save; audit provides history; desktop restores selected references only after checking current access. No desktop project autosave stores membership secrets.",
+      "retention": "Retain required audit according to the workspace policy; removal of a grant does not silently erase historical attribution."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every mutation evaluates the authenticated actor against the exact workspace, client and action scope.",
+    "A denied operation emits no membership or client-data mutation.",
+    "Successful changes use an atomic revision-checked transaction with an associated audit and operation record.",
+    "Repeated identical operation IDs return the original result; conflicting reuse is rejected.",
+    "Client identities cannot be silently moved across tenant boundaries.",
+    "Grant revocation affects subsequent reads and writes after committed cache invalidation.",
+    "The real workspace endpoint and selector use committed state and expose conflict/recovery outcomes.",
+    "Workspace or subscription failure does not disable free local recording, editing or export."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-101 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Creating a new authentication provider or visitor login flow.",
+    "Using historical membership labels as proof of authorization.",
+    "Changing the original 293-ticket implementation or completion register."
+  ],
+  "handoff": "The cloud workspace controller supplies authenticated actor context; the durable executor commits the write plan and invalidates revision-keyed caches. Desktop workspace/client selection must consume this committed state. Completion requires an observed authorized administrative workflow and documented denied/conflict paths, not merely a function returning an Allowed plan."
+}

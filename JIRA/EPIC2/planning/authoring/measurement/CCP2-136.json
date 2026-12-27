@@ -1,0 +1,179 @@
+{
+  "id": "CCP2-136",
+  "story_id": "CCP2-8",
+  "title": "Aggregate referred outcomes using declared interference rules",
+  "crate": "creator-cloud",
+  "module": "referrals",
+  "function": "evaluate_referral_cohort",
+  "summary": "Evaluate measured referral outcomes with explicit lineage coverage, business deduplication and a declared experimental design. Produce useful observational referral yield even when network causality cannot be established, but do not analyze dependent recipients as independent original randomized units. The function keeps seed-level effects, recipient-page experiments and accounting credit separate.",
+  "prerequisites": [
+    "CCP2-130",
+    "CCP2-135",
+    "CCP2-141",
+    "CCP2-142"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "E. Sharing and measured referrals — P1",
+      "note": "Measured lineage and interference-aware causal scope."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "5. KPI dictionary: denominators and interpretation",
+      "note": "Referral yields use original assigned seed population."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-045",
+      "note": "Recipient assignment and overlap rules."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-089",
+      "note": "Unique business-outcome credit and maturity."
+    }
+  ],
+  "capture_ids": [
+    "ANA-043",
+    "ANA-044",
+    "ANA-045",
+    "ANA-089"
+  ],
+  "input_fields": [
+    {
+      "name": "referral_design",
+      "type": "Snapshot",
+      "description": "Frozen seed unit/cluster definition, generation/window scope, recipient policy, credit rule and allowed inference method."
+    },
+    {
+      "name": "original_seed_cohort",
+      "type": "Snapshot",
+      "description": "All original assigned seed units including those with no observed share."
+    },
+    {
+      "name": "lineage_records",
+      "type": "Vec<Snapshot>",
+      "description": "Observed scoped edges, arrival references, repeat/overlap/unknown indicators and independent recipient assignments."
+    },
+    {
+      "name": "verified_business_outcomes",
+      "type": "Vec<Snapshot>",
+      "description": "Authorized deduplicated customer/payment records with effective time and maturity."
+    },
+    {
+      "name": "observation_coverage",
+      "type": "Snapshot",
+      "description": "Linkage/source gaps and event-time watermarks across the declared referral horizon."
+    },
+    {
+      "name": "inference_qualification",
+      "type": "Option<Snapshot>",
+      "description": "Specific qualified interference-aware design/estimator evidence; absent means descriptive output only."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "referral_projection",
+      "type": "Snapshot",
+      "description": "Observed attempts/arrivals/outcomes/value and yields per original seed with coverage and windows."
+    },
+    {
+      "name": "credit_ledger",
+      "type": "Vec<Snapshot>",
+      "description": "Unique business-object credits across roots under the frozen rule."
+    },
+    {
+      "name": "dependency_diagnostics",
+      "type": "Snapshot",
+      "description": "Overlap, known self/repeat referral, cluster/recipient contamination and incomplete network coverage."
+    },
+    {
+      "name": "causal_readiness",
+      "type": "String",
+      "description": "DescriptiveOnly, DesignBlocked, PendingMaturity or QualifiedDesignReady; no implicit independence grant."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Freeze the referral question and denominator",
+      "detail": "Resolve whether the product is reporting observed lineage attribution or estimating an experimental seed-level referral effect. Start from every original assigned seed/cluster, including units that never clicked Share. Do not divide the main referral effect only by sharers or arrivals selected after treatment; preserve the declared generation and business follow-up window."
+    },
+    {
+      "title": "Validate the observed graph",
+      "detail": "Check tenant/client scope, token validity, parent/root relationships and acyclic generation ordering. Classify reused links, known self-referrals, repeated arrivals and unavailable ancestry without inventing person-level identities. A missing edge stays missing, and a valid token does not prove the recipient was a new unique person."
+    },
+    {
+      "title": "Separate seed and recipient assignments",
+      "detail": "Keep the origin seed treatment and the recipient's independently assigned landing-page treatment as different fields. Do not overwrite the recipient's experiment assignment when awarding referral credit to an origin. Recognize that independent recipient assignment does not itself remove the dependence created by sharing or overlapping audiences."
+    },
+    {
+      "title": "Join only authorized business outcomes",
+      "detail": "Resolve payments/customers through the existing deterministic business links and preserve unknown linkage. Deduplicate each payment and verified new customer under their own definitions before assigning lineage credit. An outcome with several observed ancestors or roots must not contribute its full amount to every ancestor as if those were additional sales."
+    },
+    {
+      "title": "Apply the prespecified credit rule",
+      "detail": "Use the declared root/ancestor allocation rule and record every allocated weight with its version and supporting edges. Enforce conservation: total credited weight for one economic outcome cannot exceed the rule's single-outcome total, while unassigned/unknown credit remains visible. Keep direct-recipient experimental value and attributed referral value as different estimands so a dashboard cannot add them as distinct revenue."
+    },
+    {
+      "title": "Apply windows and maturation",
+      "detail": "Filter arrival and business effective times by the frozen seed-relative generation/horizon rules, retaining late receipt and connector gaps. Report pending outcome maturity separately from missing ancestry or payment linkage. Compute measured arrivals, uniquely credited new customers and net value per original seed/cluster with compatible currencies and explicit known-zero versus unknown observations."
+    },
+    {
+      "title": "Gate causal interpretation on actual design",
+      "detail": "Require the declared interference/cluster design, cluster membership/overlap assumptions, power plan and a specifically qualified estimator before emitting a causal result. If these are missing, inconsistent or not supported by observed data, return DescriptiveOnly or DesignBlocked with concrete reasons. Do not reuse CCP2-131's independent-unit interval merely because a numeric column can be supplied to it."
+    },
+    {
+      "title": "Persist lineage, credit and evidence versions",
+      "detail": "Return immutable projection/credit snapshots referencing the seed cohort, graph cutoff, business corrections and design version. A new refund, corrected identity or lineage edge creates a new version with an explained change. Use bounded graph traversal with depth/edge limits and expose truncation as incomplete coverage, rather than claiming an exhaustive network calculation."
+    }
+  ],
+  "pseudocode": "seeds = all_original_seed_units(frozen_design)\ngraph = validate_scoped_acyclic_observed_lineage()\noutcomes = deduplicate_authorized_business_objects()\ncredits = allocate_under_frozen_rule_with_conservation(outcomes, graph)\napply_seed_relative_windows_and_source_maturity()\nprojection = yields_per_original_seed_with_unknowns()\ncausal_readiness = validate_specific_interference_design_and_qualification()\nreturn versioned_projection_credits_and_dependency_diagnostics",
+  "failure_modes": [
+    {
+      "condition": "One outcome appears under several roots",
+      "behavior": "Apply the frozen allocation/conservation rule and preserve ambiguity; never award the full sale repeatedly."
+    },
+    {
+      "condition": "Recipient identities or graph edges are missing",
+      "behavior": "Keep incomplete coverage and descriptive yield; do not infer a complete network."
+    },
+    {
+      "condition": "Cluster/interference estimator is unavailable",
+      "behavior": "Return descriptive or blocked causal status rather than an independent-user significance result."
+    },
+    {
+      "condition": "Graph traversal reaches configured limits",
+      "behavior": "Return an explicit truncated/partial coverage flag and no exhaustive causal claim."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "referral_outcome_credit",
+      "fields": "seed cohort/design; lineage cutoff; generation/window; business-object dedup refs; root/ancestor weights; recipient assignments; maturity; uncertainty/coverage",
+      "migration": "Append projections and credit revisions after source correction; retain prior rule and graph references.",
+      "save_restore": "Implementation pending: backup/restore includes graph edges, credit ledger and source outcome references; resumed aggregation preserves conservation and cutoff.",
+      "retention": "Use approved referral/business retention and deletion lineage; no attempt to recreate deleted identity or missing private sharing."
+    }
+  ],
+  "acceptance_criteria": [
+    "Referral yields retain every original seed unit, including units without observed share activity.",
+    "Observed lineage is scope-checked, acyclic and explicitly incomplete where evidence is absent.",
+    "Seed and recipient experiment assignments remain distinct and unchanged by referral credit.",
+    "Business outcomes are deduplicated and total credit per economic outcome obeys the frozen conservation rule.",
+    "Generation, follow-up and maturity use declared effective-time rules and source coverage.",
+    "Direct and referral accounting are not added as independent revenue for the same sale.",
+    "Causal referral claims require a specific supported interference-aware design and numerical qualification.",
+    "Unsupported design, missing coverage or traversal truncation produces explicit descriptive/blocked status."
+  ],
+  "verification": [
+    "Run existing task-relevant checks and inspect actual authorized lineage/credit/outcome records; author no tests or fixtures.",
+    "Retain the real design/estimator qualification evidence when available; otherwise leave causal referral capability blocked.",
+    "Review actual credit totals and evidence references for existing outcomes without claiming unobserved network coverage."
+  ],
+  "out_of_scope": [
+    "A complete social graph, global virality coefficient, recipient identity inference or independent-user treatment of network outcomes.",
+    "New experimental research, invented numerical qualification and new tests."
+  ],
+  "handoff": "CCP2-135 supplies observed routes/edges and the business tasks supply authoritative outcomes. evaluate_referral_cohort returns source-labeled projections to CCP2-148 and permission-filtered evidence to CCP2-149; a separately supported referral inference worker is required before any causal-referral result can be released."
+}

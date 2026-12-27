@@ -1,0 +1,182 @@
+{
+  "id": "CCP2-120",
+  "story_id": "CCP2-5",
+  "title": "Resolve placement shortlinks and preserve direct-route attribution",
+  "crate": "creator-cloud",
+  "module": "links",
+  "function": "resolve_campaign_route",
+  "summary": "Implement placement-specific shortlink creation/resolution and preserve the alternative direct-route path. One video can have many campaigns, posts and creative variants, so the public token maps to a placement/destination version rather than serving as a universal video identity. Resolution emits a redirect decision and independent acquisition observations without delaying the prospect for an interstitial or AI call. The actual HTTP resolver must execute that decision and retain explicit gaps if analytics delivery fails. Product Hunt direct links bypass this redirect path.",
+  "prerequisites": [
+    "CCP2-106",
+    "CCP2-119"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### What a short URL can do",
+      "note": "Opaque placement/click tokens and customer-page redirection"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Lifecycle and failure handling",
+      "note": "Redirect, arrival and playback are different observations"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Acquisition records and direct-link exception"
+    }
+  ],
+  "capture_ids": [
+    "ANA-011",
+    "ANA-012",
+    "ANA-013",
+    "ANA-014",
+    "ANA-015",
+    "ANA-072"
+  ],
+  "input_fields": [
+    {
+      "name": "route_request",
+      "type": "Snapshot",
+      "description": "Create, resolve or revoke intent with placement/campaign/creative references or incoming opaque token; no private customer identity."
+    },
+    {
+      "name": "actor_context",
+      "type": "Option<Snapshot>",
+      "description": "Trusted workspace/client authority required for creation or revocation; ordinary public resolution has no privileged actor."
+    },
+    {
+      "name": "route_snapshot",
+      "type": "Option<Snapshot>",
+      "description": "Current token mapping, approved destination version, lifecycle, routing policy and expiry."
+    },
+    {
+      "name": "destination_snapshot",
+      "type": "Snapshot",
+      "description": "Verified customer site/origin/path/query policy and current allowed-use state."
+    },
+    {
+      "name": "request_observation",
+      "type": "Snapshot",
+      "description": "Method, occurrence time, coarse allowed context, request classification and schema version; not a claimed human identity."
+    },
+    {
+      "name": "allocated_click_reference",
+      "type": "Option<RecordRef>",
+      "description": "Opaque per-resolution click reference from the established ID facility when collection is permitted."
+    },
+    {
+      "name": "collection_policy",
+      "type": "Snapshot",
+      "description": "Allowed acquisition fields, consent/collection mode, event delivery budget and retention requirements."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "http_status",
+      "type": "u32",
+      "description": "Selected valid redirect or explicit not-found/unavailable status; no successful redirect for invalid targets."
+    },
+    {
+      "name": "location",
+      "type": "Option<String>",
+      "description": "Validated customer destination with only allowed opaque attribution parameters."
+    },
+    {
+      "name": "route_state",
+      "type": "String",
+      "description": "Created, Resolved, DirectRoute, Revoked, Unknown or Unavailable."
+    },
+    {
+      "name": "acquisition_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Separate request/response observations with classification and delivery status, not website-arrival claims."
+    },
+    {
+      "name": "route_reference",
+      "type": "Option<RecordRef>",
+      "description": "Stable placement/direct mapping reference for publication approval/history."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Create a placement mapping before final approval",
+      "detail": "Allocate an opaque token for the known campaign, creative and draft origin placement under the verified customer destination. A repeated route-creation operation returns the same mapping rather than another untracked URL. Freeze its destination version for publication approval; separate posts receive separate origin-placement mappings even when they share a video."
+    },
+    {
+      "title": "Resolve without accepting a new target",
+      "detail": "For incoming shortlinks, resolve only the persisted opaque token and approved destination policy. Never accept a request query parameter as a replacement destination. Normalize the stored destination through the reviewed URL policy and return an explicit unavailable/not-found result for revoked, missing or unsafe mappings."
+    },
+    {
+      "title": "Record raw request meaning accurately",
+      "detail": "Capture the allowed request observation and classification as raw, likely preview/scanner, known automated or unknown according to the versioned rule. Do not label every request a human click or attempt to fingerprint a visitor. The classification policy must not be tuned retrospectively to make one campaign’s outcome look better."
+    },
+    {
+      "title": "Attach bounded opaque attribution",
+      "detail": "When permitted, create a separate click reference and append only allowlisted attribution fields to the customer destination. No email, account identifier, profile URL or private token is encoded. A copied placement URL retains its link provenance, not proof of which social feed the recipient actually saw."
+    },
+    {
+      "title": "Serve the redirect independently of analysis",
+      "detail": "Return the immediate validated redirect decision without an interstitial, model call or synchronous business-system query. The HTTP handler uses a bounded event-delivery path and records any known telemetry gap; an analytics outage should not unnecessarily prevent routing to a safely known approved customer page. Do not fabricate a stored click record if delivery failed."
+    },
+    {
+      "title": "Preserve direct-route semantics",
+      "detail": "For providers requiring a direct product URL, register campaign/page mapping and return DirectRoute without a Nexyra shortlink or redirect event. The installed SDK may later resolve source through permitted tags/referrer, otherwise Unknown. Do not infer a Product Hunt placement merely because a visit lands on a page used by that launch."
+    },
+    {
+      "title": "Connect arrival correlation and lifecycle",
+      "detail": "The website SDK receives permitted attribution references and records its own actual arrival through the ingestion contract. Keep served redirect, page arrival and playback as different observations with matching-window/coverage rules. Route revocation/update invalidates serving caches by version; restored campaigns retain historical mappings while current request handling honors current approved lifecycle."
+    }
+  ],
+  "pseudocode": "if create: authorize placement and persist opaque token -> destination version\nif direct-required: register DirectRoute and return actual customer URL\nif resolve: lookup persisted token and current allowed-use policy\nreject unknown/revoked/unsafe target\nclassify allowed request context without identity inference\nattach permitted opaque click reference and plan bounded telemetry\nreturn immediate redirect; SDK arrival is a later independent event",
+  "failure_modes": [
+    {
+      "condition": "Token is unknown, revoked or points to an invalid destination",
+      "behavior": "Return the explicit configured unavailable result; never redirect to a requester-supplied fallback."
+    },
+    {
+      "condition": "Analytics persistence is unavailable",
+      "behavior": "Serve a safely resolved approved route where policy permits and expose telemetry loss; do not invent recorded events."
+    },
+    {
+      "condition": "A preview crawler follows the shortlink",
+      "behavior": "Preserve request classification and do not count it as a verified human arrival."
+    },
+    {
+      "condition": "A direct product URL yields no reliable source identifier",
+      "behavior": "Keep source/placement Unknown while allowing independent website measurement."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "placement_route_observation_v1",
+      "fields": "token/placement/campaign/creative refs; destination version; lifecycle; creation operation; click reference; raw/served observation; classification; collection/delivery status",
+      "migration": "Route schemas preserve original placement/destination linkage; new attribution fields require allowlist/version updates and cannot reinterpret old requests as people.",
+      "save_restore": "Implementation pending: routes persist before being approved for publication; restart rebuilds versioned serving cache. Project history retains mapping references; restore does not recreate revoked routes.",
+      "retention": "Retain minimal request context under collection policy; expire click identifiers and raw network details as configured while keeping permitted aggregate/route lineage."
+    }
+  ],
+  "acceptance_criteria": [
+    "Each origin placement has its own immutable route identity distinct from video and embed-placement IDs.",
+    "Resolution uses only persisted approved destinations and rejects arbitrary target replacement.",
+    "Public URLs contain only allowed opaque attribution references and no private credentials or customer identity.",
+    "Raw request, served redirect and actual website arrival remain separate records.",
+    "Preview/scanner classification is versioned and never establishes a human identity.",
+    "Direct-link destinations produce no fabricated Nexyra redirect observation.",
+    "The actual HTTP resolver routes immediately without AI/interstitial dependencies and exposes telemetry gaps honestly.",
+    "SDK correlation and route-cache lifecycle preserve known/unknown source coverage and historical destination versions."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-120 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Injecting JavaScript through a redirect.",
+    "Identifying visitors through other websites’ cookies or local storage.",
+    "Claiming social-feed impressions, CTR or a human visit from every shortlink request."
+  ],
+  "handoff": "Wire the real resolver HTTP route, persisted destination/token store, bounded telemetry delivery, publication approval and SDK arrival correlation. Observe the actual Location/status and independent arrival evidence in an authorized workflow. A constructed URL string or queued event alone does not establish successful routing or a measured prospect visit."
+}

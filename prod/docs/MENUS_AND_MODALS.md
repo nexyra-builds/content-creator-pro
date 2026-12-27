@@ -147,27 +147,34 @@ still apply. The flag accepts `--reduced-motion` in either order. Updated
 build, CLI help and documented Bash command syntax passed; no live issue was
 submitted to exercise the bypass.
 
+For direct GitHub reporting, place the raw reporting credential in the local
+`yoken` file at the repository root and run
+`python3 tools/encode_github_report_token.py` from that root. The encoder
+updates `GITHUB_REPORT_GROUPS` in `apps/creator-desktop/src/main.rs`. Build the
+normal desktop binary and package it for distribution. The reporting worker
+decodes the embedded five-letter groups in memory for label retrieval and
+issue creation. `yoken` is only an encoder input and can be removed after
+regenerating the source constant. Installations require no token setup. The
+grouped credential is reversible from the binary.
+
 The shared in-app layer covers reports, save confirmations, relinking, portable
 project dialogs, dependency notices and shortcut editing. It captures the
 window once before revealing the card, removes the persistent top bar from the
 background crop, downsamples to at most 640 pixels on the longest axis and
-blurs on a blocking worker. When the full-size output fits 64 MiB, the same
-worker upsamples the smooth result once to the captured content dimensions;
-fade frames use that prepared image without repeated bilinear interpolation.
-Larger captures retain the low-resolution/linear-sampling fallback. Pixel
-buffers are shared rather than duplicated before downsampling. Nothing is
-saved or transmitted. A generation check rejects
-late results, only one capture/filter job is owned at a time, and a 500 ms
-capture fallback prevents a missing window response from hiding the modal
-indefinitely. Capture failure uses the existing dimmed background.
+blurs and dims on a blocking worker. When the full-size output fits 64 MiB,
+the worker prepares it at the captured dimensions using bilinear sampling.
+Larger captures retain the low-resolution image. The card and its opaque
+backdrop appear together. If capture or filtering exceeds the 500 ms fallback,
+an opaque navy surface covers the editor until a valid current blur is ready.
+A one-shot wake enforces the fallback. The capture and blur results are
+generation-bound, and only one capture/filter job runs at a time.
 
 The background becomes inert while a dialog is open. Its widget tree remains
 mounted so scroll positions and text selections are retained even while covered
 drawing is skipped. A damped opening
 scale from 0.98 to 1 changes drawing only; layout, hit regions, edit coordinates
-and exported effects are unchanged. The cached blur fades in over 160 ms.
-Animation subscriptions stop when settled. `--reduced-motion` shows the final
-card and blur without those animations. Window screenshot acquisition itself
+and exported effects are unchanged. Animation subscriptions stop when settled.
+`--reduced-motion` shows the final card without scaling. Window screenshot acquisition itself
 belongs to Iced's renderer and can still cost time on a large display; this
 change does not establish a measured input-to-present latency guarantee.
 

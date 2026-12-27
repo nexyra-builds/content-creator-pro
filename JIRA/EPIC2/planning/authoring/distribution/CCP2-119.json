@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-119",
+  "story_id": "CCP2-5",
+  "title": "Register verified domains and versioned customer destinations",
+  "crate": "creator-cloud",
+  "module": "links",
+  "function": "plan_destination_registration",
+  "summary": "Register customer-controlled domains and versioned destinations used by promotional links and website embeds. A shortlink must resolve to an approved customer page, not an arbitrary redirect supplied by a requester. Domain ownership/control evidence, allowed scheme/host/path behavior, site identity and lifecycle are distinct from publication approval. The pure function evaluates the registration intent and verification observations; the real executor performs supported ownership checks and the settings UI exposes unresolved state. Preserve a direct-destination route for providers such as Product Hunt.",
+  "prerequisites": [
+    "CCP2-101"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### What a short URL can do",
+      "note": "Approved customer destinations and opaque routing"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### GA-style website installation",
+      "note": "Public site identifier and installed customer integration"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Domain verification and destination-version history"
+    }
+  ],
+  "capture_ids": [
+    "ANA-011",
+    "ANA-014",
+    "ANA-015"
+  ],
+  "input_fields": [
+    {
+      "name": "actor",
+      "type": "Snapshot",
+      "description": "Authorized workspace/client administrator for the customer site."
+    },
+    {
+      "name": "destination_intent",
+      "type": "Snapshot",
+      "description": "Register/update/revoke site/domain/path, canonical URL, intended embed locations and direct-route requirements."
+    },
+    {
+      "name": "current_registration",
+      "type": "Option<Snapshot>",
+      "description": "Existing site/public ID, verified domain, allowed destination rules, lifecycle and revision."
+    },
+    {
+      "name": "verification_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual supported domain-control verification result and evidence time from the trusted executor."
+    },
+    {
+      "name": "routing_policy",
+      "type": "Snapshot",
+      "description": "Allowed URL schemes/origins/ports, path/tag policy, verification freshness and disabled-route behavior."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "registration_state",
+      "type": "String",
+      "description": "PendingVerification, Verified, Conflict, Rejected, Expired or Revoked."
+    },
+    {
+      "name": "site_reference",
+      "type": "RecordRef",
+      "description": "Stable workspace/client site identity; public site ID is nonprivileged."
+    },
+    {
+      "name": "destination_version",
+      "type": "Snapshot",
+      "description": "Normalized canonical target and explicit route constraints with verification provenance."
+    },
+    {
+      "name": "allowed_embed_origins",
+      "type": "Vec<String>",
+      "description": "Exact reviewed customer origins for SDK/player configuration, not a universal wildcard."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Normalize the destination with a URL parser",
+      "detail": "Parse scheme, host, port and path using an established URL implementation and reject credentials-in-URL or unsupported schemes. Canonicalize host representation consistently and compare exact approved origins/subdomain rules rather than string suffixes. Preserve the original submitted value for an actionable validation message without logging sensitive query contents."
+    },
+    {
+      "title": "Bind the site to the correct tenant/client",
+      "detail": "Require the actor’s permission to register that customer site and check whether an existing registration belongs to the same scope. Do not transfer a site across agencies/clients merely because someone submits the same hostname. Allocate a public site identifier distinct from private Nexyra device or provider credentials."
+    },
+    {
+      "title": "Perform supported control verification",
+      "detail": "Create an explicit verification challenge using the established secure facility and the chosen documented ownership method. The executor records actual DNS or customer-hosted proof observations under bounded networking rules. Verification remains pending until evidence establishes the configured domain; a successful HTTP response or possession of a destination URL alone does not establish control."
+    },
+    {
+      "title": "Define allowed routing and query behavior",
+      "detail": "Store the canonical customer page and explicit allowed paths/parameters for campaign attribution. Reject arbitrary nested target parameters that could turn the service into an open redirect. Separate the static image-fetch domain from the customer destination and keep a provider’s direct-product URL as a direct route rather than automatically wrapping it."
+    },
+    {
+      "title": "Bind embed configuration to allowed origins",
+      "detail": "Associate the public site ID and embed placement configuration with the verified customer origin. Produce the correct supported provider-origin setting for later SDK configuration, without claiming parent-page access to the YouTube iframe DOM. The installed snippet remains a customer-site action; registering a domain does not inject code into a page."
+    },
+    {
+      "title": "Version updates and revocations",
+      "detail": "A destination change creates a new immutable version with actor, reason and effective time. Existing approved publications/experiments keep their original version references unless a separately approved route change is made. Revocation or failed revalidation blocks new routing/configuration use according to the recorded lifecycle policy while keeping historical evidence readable."
+    },
+    {
+      "title": "Wire settings, resolver and restore",
+      "detail": "The website/desktop settings flow shows verification instructions and actual observed results, then supplies committed destination versions to manifest approval and the link resolver. Restore checks current domain state before authorizing new work. Document how existing links behave during deactivation and how a creator corrects an unavailable destination without silently rewriting attribution."
+    }
+  ],
+  "pseudocode": "authorize actor for workspace/client site\nparse and normalize submitted destination\nvalidate exact origin/path/query policy and existing ownership\nif no current control evidence: persist challenge and request verification\nif verified: create immutable destination/site revision\nif revoke: mark lifecycle and invalidate new-use caches\nreturn public site/origin configuration without any private credential",
+  "failure_modes": [
+    {
+      "condition": "URL has unsupported scheme, credentials or disallowed target behavior",
+      "behavior": "Reject with a sanitized field-specific reason and emit no route."
+    },
+    {
+      "condition": "Domain verification is missing or stale",
+      "behavior": "Keep pending/expired state and block new approved routing until resolved."
+    },
+    {
+      "condition": "Site is already registered under another client",
+      "behavior": "Return an ownership conflict without exposing that client’s private records."
+    },
+    {
+      "condition": "Destination is later unavailable or revoked",
+      "behavior": "Expose the configured unavailable behavior and preserve original route history."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "customer_site_destination_v1",
+      "fields": "workspace/client/site; public site ID; canonical origin/path; allowed params; verification method/evidence/expiry; destination revision; lifecycle; audit",
+      "migration": "Normalize new URL representations through an explicit migration; do not broaden old host/path allowlists or silently change historical targets.",
+      "save_restore": "Implementation pending: cloud registry is authoritative; project Save/history retains site/destination refs; restore revalidates current lifecycle. Verification material is not a private device key.",
+      "retention": "Expire verification challenges and unnecessary observations; retain versioned routing/audit history needed to explain existing campaigns."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only authorized workspace/client actors can register or change a customer destination.",
+    "URL validation uses exact normalized origin/path rules and prevents arbitrary requester-selected redirects.",
+    "Domain control is established by actual supported verification evidence, not URL possession alone.",
+    "Public site IDs are separate from private device/provider credentials.",
+    "Destination changes create immutable versions with explicit historical linkage.",
+    "Direct-product destinations remain available without forced shortening.",
+    "SDK/embed configuration uses the verified origin and never claims automatic page injection or iframe DOM control.",
+    "Settings, resolver and restore consume committed verification/lifecycle state and expose unresolved gates."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-119 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Automatic injection of scripts into arbitrary websites.",
+    "Cross-origin cookie/storage access or visitor identity inference.",
+    "Claiming domain registration alone proves the customer installed the SDK."
+  ],
+  "handoff": "Connect ownership verification effects, customer settings, approved manifest creation, link resolution and SDK configuration. Completion requires actual verification-state wiring and honest install/readiness states; a URL allowlist DTO is not a verified customer-site integration."
+}

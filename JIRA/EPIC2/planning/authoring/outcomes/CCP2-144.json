@@ -1,0 +1,166 @@
+{
+  "id": "CCP2-144",
+  "story_id": "CCP2-9",
+  "title": "Track booking, trial, activation and subscription lifecycles",
+  "crate": "creator-cloud",
+  "module": "outcomes",
+  "function": "advance_customer_lifecycle",
+  "summary": "Normalize the customer’s existing booking, trial, activation, qualification and subscription lifecycle into versioned states. Preserve the distinction between intermediate progress and paid value, and permit direct paths that skip watching or other funnel stages.",
+  "prerequisites": [
+    "CCP2-141",
+    "CCP2-142"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### G. Buying and customer lifecycle — P0 for the selected paid path; P1 for additional paths",
+      "note": "Business-specific lifecycle states and evidence."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 2. Whose work should improve?",
+      "note": "Different service, software and product customer jobs."
+    }
+  ],
+  "capture_ids": [
+    "ANA-051",
+    "ANA-052",
+    "ANA-053",
+    "ANA-054",
+    "ANA-055",
+    "ANA-056",
+    "ANA-060"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized business/client boundary."
+    },
+    {
+      "name": "lifecycle_event",
+      "type": "Snapshot",
+      "description": "Verified source object, original state, effective time, revision and permitted account reference."
+    },
+    {
+      "name": "lifecycle_definition",
+      "type": "Snapshot",
+      "description": "Enabled business path, allowed transitions, qualification/activation definition and event-authority mapping."
+    },
+    {
+      "name": "existing_state",
+      "type": "Option<Snapshot>",
+      "description": "Current source-object projection and complete revision reference."
+    },
+    {
+      "name": "associated_outcomes",
+      "type": "Vec<RecordRef>",
+      "description": "Existing authoritative payment/deal/booking references; associations alone do not imply cash."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected time used for due/pending calculations."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "lifecycle_state",
+      "type": "Snapshot",
+      "description": "Versioned path-specific current state with source provenance and observation completeness."
+    },
+    {
+      "name": "business_milestones",
+      "type": "Vec<Snapshot>",
+      "description": "Qualified attendance, activation or paid-active milestones under explicit definitions."
+    },
+    {
+      "name": "reconciliation_requests",
+      "type": "Vec<RecordRef>",
+      "description": "Objects whose authoritative state is needed before reporting a milestone."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Enable only the relevant business paths",
+      "detail": "Load the selected product/service workflow rather than requiring every customer to use bookings, trials and subscriptions. Each path declares its own authoritative source and state dictionary. Missing integrations produce Unavailable or Unknown states, not an empty stage that makes the customer’s funnel appear broken."
+    },
+    {
+      "title": "Normalize booking and qualification separately",
+      "detail": "Keep booking created, rescheduled, attended, cancelled and no-show as distinct assertions with scheduled and effective timestamps. Qualification uses the customer’s existing rule/version and source, not watch duration or a poll answer. Emit qualified-attended only when the required independent assertions are present under the fixed definition."
+    },
+    {
+      "title": "Define trial activation as a product action",
+      "detail": "Read the activation definition supplied by the customer’s product backend, such as a named verified account milestone; do not invent a generic event as proof of product value. Store trial start/end separately from activation and paid conversion. If the definition changes, new observations use a new version while prior reports retain their original semantics."
+    },
+    {
+      "title": "Track opportunity states without claiming payment",
+      "detail": "Preserve source deal/account/contact associations, pipeline and stage IDs, effective times and booked amounts. Deal-won changes pipeline status; payment collection remains a separate authoritative outcome. A deal associated with several contacts is still one deal, and competing marketing touches do not multiply its value."
+    },
+    {
+      "title": "Model subscription dates and monetary links",
+      "detail": "Record subscription ID, plan, billing interval, paid/free/trial status, cancellation requested time and effective end. A cancellation request does not necessarily end current paid access immediately. Renewals refer to actual invoices/payments and do not create another acquired customer or overwrite the original experiment assignment."
+    },
+    {
+      "title": "Handle asynchronous ordering through revisioned projections",
+      "detail": "Append source assertions with effective and received times, then compute the projection from authoritative revision precedence. If events conflict or required associations have not arrived, keep the state unresolved and request the current object. Preserve correction lineage so a later reconciliation can change a report without pretending the earlier report had complete information."
+    },
+    {
+      "title": "Emit milestones with fixed windows and original units",
+      "detail": "Milestones identify when the business definition was achieved and which authoritative records support it. Cohort assembly decides whether the milestone falls in the predeclared outcome window; this function must not select only trial starters or attendees as the primary randomized denominator. Direct payment without prior trial or playback remains a valid path."
+    },
+    {
+      "title": "Persist and surface lifecycle coverage",
+      "detail": "Plan state and milestone revisions atomically with an invalidation/outbox record. Register every enabled lifecycle schema, connector watermark and migration in persistence documentation, and expose collection gaps in the desktop report. Use bounded per-object processing and cancel between independent objects without dropping a committed milestone."
+    }
+  ],
+  "pseudocode": "path = validate_enabled_lifecycle_and_source()\nassertion = normalize_source_state_with_effective_time()\nappend_assertion_with_revision()\nif contradictory_or_missing_required_fact: plan_authoritative_reconciliation()\nprojection = fold_supported_assertions_by_rule_version()\nmilestones = derive_only_defined_business_milestones(projection)\nplan_atomic(projection_cas, milestone_revisions, report_invalidation)\nreturn state_and_coverage_without_changing_experiment_units",
+  "failure_modes": [
+    {
+      "condition": "Attended event lacks qualification evidence",
+      "behavior": "Report attended and qualification unknown; do not invent a qualified meeting."
+    },
+    {
+      "condition": "Cancellation is requested for a future date",
+      "behavior": "Preserve requested and effective states separately and derive paid-active only from the declared rule."
+    },
+    {
+      "condition": "A source modifies activation semantics",
+      "behavior": "Require a new definition version and keep historical analysis reproducible."
+    },
+    {
+      "condition": "Late source revision conflicts with cached state",
+      "behavior": "Reconcile against source authority and retain prior assertions rather than last-arrival wins."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "lifecycle_assertion, lifecycle_projection and milestone_history",
+      "fields": "source object/path; old/new state; source revision; effective/received time; rule version; associations; milestone evidence; source watermark",
+      "migration": "Version state dictionaries and activation/qualification definitions; retain unknown legacy states for reconciliation rather than silently mapping success.",
+      "save_restore": "Not implemented in scaffold. Cloud save/recovery restores source assertions and rules before derived milestones; desktop snapshots retain report version and freshness.",
+      "retention": "Follow authorized business-source retention and scoped identity policies; delete unsupported private details while maintaining permitted aggregate status."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only configured business paths are required for a customer workspace.",
+    "Booking creation, attendance, qualification, trial activation, booked business and payment remain distinct.",
+    "Qualified-attended and activation milestones cite the applicable definition version and authoritative records.",
+    "Subscription request/end dates, free/trial/paid status and renewals preserve their actual meanings.",
+    "Multiple contact associations do not duplicate a deal or milestone.",
+    "Late or conflicting events preserve history and trigger explicit reconciliation.",
+    "Direct purchase paths remain valid without prerequisite playback, trial or poll events.",
+    "Primary experiment units and denominators are not changed by lifecycle-stage membership."
+  ],
+  "verification": [
+    "Inspect the customer’s actual lifecycle definitions and authorized source capabilities before implementation.",
+    "Use existing task-relevant formatting/build/index checks; retain real source-object and milestone evidence when available.",
+    "Report unavailable source paths and manual UAT status without adding tests or generated fixtures."
+  ],
+  "out_of_scope": [
+    "Inferring qualification or intent from anonymous engagement.",
+    "Requiring a CRM/trial/subscription product for every customer.",
+    "Treating booked pipeline as collected revenue."
+  ],
+  "handoff": "Business connectors and customer-backend ports deliver source assertions; CCP2-156 commits projections and reconciliation requests. CCP2-130 evaluates fixed outcome windows and CCP2-148 renders the applicable branched journey. An isolated state reducer is insufficient without those callers."
+}

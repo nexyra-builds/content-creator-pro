@@ -1,0 +1,180 @@
+{
+  "id": "CCP2-132",
+  "story_id": "CCP2-7",
+  "title": "Gate experiment decisions on allocation and observation quality",
+  "crate": "creator-cloud",
+  "module": "experiments",
+  "function": "evaluate_experiment_quality",
+  "summary": "Evaluate whether the experiment data can support the declared interpretation before computing or announcing a winner. Allocation balance, original-unit membership, delivery integrity, ascertainment, source freshness and definition consistency are separate checks with versioned outcomes. The task produces an evidence-backed quality decision, not a statement that statistical nonsignificance proves the experiment valid.",
+  "prerequisites": [
+    "CCP2-127",
+    "CCP2-128",
+    "CCP2-129",
+    "CCP2-130"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "J. Measurement health — P0",
+      "note": "Coverage, telemetry balance and source freshness."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Experiment rules",
+      "note": "Allocation, missingness and invalid-result handling."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-076",
+      "note": "Sample-ratio mismatch against configured probabilities."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-077",
+      "note": "Instrumentation balance distinct from behavioral equality."
+    }
+  ],
+  "capture_ids": [
+    "ANA-074",
+    "ANA-075",
+    "ANA-076",
+    "ANA-077",
+    "ANA-078"
+  ],
+  "input_fields": [
+    {
+      "name": "frozen_specification",
+      "type": "Snapshot",
+      "description": "Unit, allocation epochs, expected probabilities, quality thresholds and permitted diagnostic methods."
+    },
+    {
+      "name": "assignment_summary",
+      "type": "Snapshot",
+      "description": "Unique original-unit counts by arm/epoch/declared stratum with duplicate/conflict indicators."
+    },
+    {
+      "name": "delivery_summary",
+      "type": "Snapshot",
+      "description": "Configuration mismatch, fallback, render failure and crossover records by original arm."
+    },
+    {
+      "name": "cohort_summary",
+      "type": "Snapshot",
+      "description": "Original N, ascertainment, maturity, linkage coverage and missingness from CCP2-130."
+    },
+    {
+      "name": "pipeline_health",
+      "type": "Vec<Snapshot>",
+      "description": "Schema, consent, event loss, connector watermark and reconciliation facts."
+    },
+    {
+      "name": "quality_method_registry",
+      "type": "Snapshot",
+      "description": "Qualified imbalance procedures, scope/preconditions and retained diagnosis/waiver policy."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "quality_result",
+      "type": "Snapshot",
+      "description": "Versioned per-check pass/alert/blocked/unavailable status, evidence and overall readiness."
+    },
+    {
+      "name": "allocation_diagnostics",
+      "type": "Vec<Snapshot>",
+      "description": "Expected/observed unit counts, configured probabilities and approved mismatch evaluation."
+    },
+    {
+      "name": "observation_diagnostics",
+      "type": "Vec<Snapshot>",
+      "description": "By-arm missingness/delivery/freshness and known instrumentation differences."
+    },
+    {
+      "name": "decision_allowed",
+      "type": "bool",
+      "description": "True only when all prespecified required quality conditions are satisfied; not proof of absence of all bias."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the unit population before comparing arms",
+      "detail": "Count unique original randomization units from the assignment ledger rather than sessions, page views, watchers or payments. Check experiment/configuration membership and separately enumerate known duplicate identities or crossovers. Do not repair the count by deleting low-performing units; any exclusion must follow the frozen pre-treatment rule and retain evidence."
+    },
+    {
+      "title": "Compare against the actual configured allocation",
+      "detail": "For each declared allocation epoch/stratum, compute expected counts as original N times the recorded probabilities. A 30/70 experiment is checked against 0.30/0.70, never 0.50/0.50. Do not naively merge changing probabilities into one fixed-ratio check; combine only under the registered method and preserve each epoch's raw counts."
+    },
+    {
+      "title": "Use the registered mismatch procedure",
+      "detail": "For two-arm independent assignments, call the pinned qualified exact-binomial or justified approximation procedure declared by the quality registry, with the stored alpha and alternative. Log the statistic/p-value or method-specific result plus sample/precondition metadata; when the routine or qualification is unavailable, return Unavailable rather than a pass. An alert is a reason to investigate assignment, logging and eligibility, not permission to force equal counts."
+    },
+    {
+      "title": "Inspect treatment delivery and instrumentation",
+      "detail": "Compare original-arm rates of configuration mismatch, failed mounting, missing callbacks and source/SDK revisions. Separate true treatment effects on user behavior from changes in whether the behavior is observed. Do not demand equal engagement or conversion rates; the purpose is to detect unequal collection/operational coverage that would make the primary outcome misleading."
+    },
+    {
+      "title": "Inspect ascertainment and maturity",
+      "detail": "Use the cohort's known/pending/unknown statuses and source watermarks to identify differential outcome linkage or outages. A connector delay can produce apparent conversion differences without any creative effect. Apply the prespecified missingness/sensitivity gate and block a winner when plausible unresolved outcomes can change the conclusion."
+    },
+    {
+      "title": "Track diagnosis without erasing the alert",
+      "detail": "Record each alert's evidence, diagnosis state and authorized resolution reference. A documented benign explanation can resolve a check only under the predeclared quality policy; it does not rewrite raw counts or remove affected observations after seeing results. Preserve unresolved reasons and any necessary new cohort/result version after correcting instrumentation."
+    },
+    {
+      "title": "Produce a composable readiness result",
+      "detail": "Return per-check Pass, Alert, Blocked or Unavailable with the overall decision-ready flag calculated from required checks. Absence of sample-ratio mismatch alone is insufficient; schema integrity, source authority, maturity and required numerical qualification also matter. The quality function can run before estimation and must not depend on a favorable treatment-effect result."
+    },
+    {
+      "title": "Persist diagnostics and connect operational remediation",
+      "detail": "Write a versioned quality snapshot linked to the assignment/cohort cutoff and actual health sources. Route repairable delivery/sync issues to operational diagnostics and leave customer-facing reports honest about blocked measurement. Restore previous alerts and resolution evidence; never reset quality state to passed just because a worker restarted."
+    }
+  ],
+  "pseudocode": "validate_original_unit_population()\nfor declared_allocation_group:\n  expected = original_N * configured_probability\n  result = qualified_registered_mismatch_method(observed, expected)\ncheck_delivery_schema_source_and_observation_balance()\ncheck_maturity_and_missingness_sensitivity()\nresolve_only_documented_predeclared_diagnoses()\nreturn versioned_quality_snapshot_and_readiness",
+  "failure_modes": [
+    {
+      "condition": "Expected probability or allocation epoch is missing",
+      "behavior": "Block allocation interpretation; do not infer the intended ratio from observed counts."
+    },
+    {
+      "condition": "Mismatch procedure lacks numerical qualification",
+      "behavior": "Return Unavailable/qualification blocker rather than treating absence of a computed alert as a pass."
+    },
+    {
+      "condition": "Missingness differs between arms",
+      "behavior": "Expose per-arm coverage and apply the declared gate; do not force equal behavioral outcomes."
+    },
+    {
+      "condition": "A diagnosed defect changes accepted records",
+      "behavior": "Create corrected cohort/quality versions and retain earlier evidence rather than silently rewriting history."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "experiment_quality_snapshot",
+      "fields": "cohort/assignment refs; expected/observed counts; method/alpha; per-check status; SDK/source versions; missingness; diagnosis/resolution",
+      "migration": "Append snapshots by cutoff and method version; preserve past alert evidence and resolutions.",
+      "save_restore": "Implementation pending: restored workers retain unresolved checks and replay actual health inputs without resetting readiness.",
+      "retention": "Retain scoped aggregate/evidence references under the experiment policy and source-specific restrictions."
+    }
+  ],
+  "acceptance_criteria": [
+    "Allocation checks count original randomization units and use the actual configured probabilities and epochs.",
+    "Missing or unsupported mismatch-method evidence yields Unavailable/Blocked rather than a fabricated pass.",
+    "Original counts are never forced to equal the intended ratio or repaired using post-outcome exclusions.",
+    "Delivery/instrumentation imbalance is distinguished from legitimate differences in engagement or conversion.",
+    "Outcome maturity, source freshness and missingness are evaluated by original arm.",
+    "Unresolved quality defects prevent winner interpretation, with concrete visible reasons.",
+    "Quality decisions retain the cohort cutoff, method and diagnosis/resolution evidence.",
+    "Quality can be evaluated before effect estimation and does not depend on which arm appears favorable."
+  ],
+  "verification": [
+    "Run existing checks and inspect the actual allocation/health records and qualification references; author no tests or fixtures.",
+    "Retain an authorized existing experiment's per-arm counts, declared probabilities and quality output with any unresolved diagnosis.",
+    "Report gaps in numerical qualification or production instrumentation as release blockers without claiming statistical validity from compilation."
+  ],
+  "out_of_scope": [
+    "Retrospective outcome-driven exclusions, guaranteed bias detection or automatic balancing of behavior.",
+    "Unqualified statistical routines and new tests."
+  ],
+  "handoff": "The quality worker consumes assignment/delivery/cohort and connector-health projections, then supplies a committed quality snapshot to CCP2-131. CCP2-148 displays blocked or stale measurement alongside operational remedies; CCP2-156 provides actual health evidence. This dependency direction avoids a quality/estimation cycle."
+}

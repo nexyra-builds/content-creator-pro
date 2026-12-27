@@ -1,0 +1,167 @@
+{
+  "id": "CCP2-129",
+  "story_id": "CCP2-7",
+  "title": "Record actual treatment delivery, fallback and crossover",
+  "crate": "creator-cloud",
+  "module": "experiments",
+  "function": "record_treatment_delivery",
+  "summary": "Maintain the distinction between original assignment, the configuration actually delivered and any later observed failure or crossover. The ledger is an append-only account of the assigned experience, not a mechanism for moving failed treatments into control. Its records are independent of conditional provider playback observations and must be connected to the real configuration endpoint and owned browser lifecycle.",
+  "prerequisites": [
+    "CCP2-128",
+    "CCP2-123"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "C. Experiment records — P0",
+      "note": "Assignment, delivery, fallback and conflicts are separate records."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "Server-assigned video variants and weighted allocation",
+      "note": "Unassigned fallback and post-assignment failure have different denominator treatment."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-028",
+      "note": "Rendered configuration is not playback proof."
+    }
+  ],
+  "capture_ids": [
+    "ANA-027",
+    "ANA-028",
+    "ANA-029",
+    "ANA-030"
+  ],
+  "input_fields": [
+    {
+      "name": "original_assignment",
+      "type": "Option<Snapshot>",
+      "description": "Committed assignment or absent for an explicitly unassigned fallback."
+    },
+    {
+      "name": "delivery_observation",
+      "type": "Snapshot",
+      "description": "Request/mount/failure/recovery action with actual content/configuration, occurrence/receipt times and SDK generation."
+    },
+    {
+      "name": "prior_delivery_ledger",
+      "type": "Vec<Snapshot>",
+      "description": "Append-only scoped delivery facts and event identities."
+    },
+    {
+      "name": "authorized_identity_context",
+      "type": "Option<Snapshot>",
+      "description": "Existing supported identity associations used only to identify known conflicts."
+    },
+    {
+      "name": "fallback_policy",
+      "type": "Snapshot",
+      "description": "Approved fallback behavior and availability/CTA rules attached to the frozen configuration."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "delivery_record",
+      "type": "Snapshot",
+      "description": "New normalized delivery fact without modification of original assignment."
+    },
+    {
+      "name": "current_delivery_projection",
+      "type": "Snapshot",
+      "description": "Requested/mounted/failed/recovered/unknown state with versioned evidence references."
+    },
+    {
+      "name": "conflict_records",
+      "type": "Vec<Snapshot>",
+      "description": "Known configuration mismatches or crossovers with declared handling status."
+    },
+    {
+      "name": "denominator_membership",
+      "type": "String",
+      "description": "OriginalAssigned or ExplicitlyUnassigned; never inferred from playback."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Resolve assignment before interpreting delivery",
+      "detail": "Validate the supplied assignment against the server ledger and its immutable configuration. An absent assignment can be legitimate only for the approved pre-assignment fallback, which remains outside the assigned cohort. A client cannot assert a new arm or choose another experiment simply by supplying a different video identifier."
+    },
+    {
+      "title": "Normalize distinct delivery facts",
+      "detail": "Recognize configuration requested/returned, owned container mounted, render failed, fallback used and recovery observed as separate transitions. A mounted container proves only that the customer-owned configuration was rendered; it does not establish provider readiness, playback or watching. Retain each fact's content/configuration identity and the browser generation that observed it."
+    },
+    {
+      "title": "Compare actual with assigned configuration",
+      "detail": "Compare the actual rendition/page/CTA references to the frozen assigned package. On mismatch, record the observed package and the mismatch reason instead of overwriting the assignment to fit it. Preserve a failed original configuration even when a usable fallback appears, so the treatment's actual operational cost remains represented."
+    },
+    {
+      "title": "Handle repeats and out-of-order reports",
+      "detail": "Use stable event IDs and source sequence when available to reconcile repeated callbacks. Preserve occurrence and receipt times; do not require the network to deliver mounted/failure/recovery facts in chronological order. Build a current-state projection using declared transition rules while retaining the full append-only history and marking unresolved ordering rather than guessing."
+    },
+    {
+      "title": "Record known crossover without inventing identity",
+      "detail": "When an existing authorized account link reveals multiple assignments or a unit receives another treatment, attach a conflict record with its source and time. Apply the experiment's predeclared handling rule; do not infer cross-device identity from browser characteristics. The original experiment-unit records remain available even if later reconciliation shows they are not independent people."
+    },
+    {
+      "title": "Keep the buying action usable",
+      "detail": "Return explicit fallback or recovery effects through the approved page policy without suppressing the adjacent CTA. A server-assigned failure remains in the original arm, while a failure before any assignment produces an unassigned fallback. The effect executor/browser binding must preserve these distinctions in both what is displayed and what is reported."
+    },
+    {
+      "title": "Persist projections transactionally with evidence",
+      "detail": "Plan one immutable delivery record plus a version-checked projection update and any conflict edges. Reject cross-tenant references and use the normal durable event admission contract so callback retries cannot multiply failures. Emit an invalidation for affected quality/funnel projections without changing the frozen assignment record."
+    },
+    {
+      "title": "Restore and expose the operational history",
+      "detail": "Restore the append-only history and derive current state from its declared projection version. Desktop diagnostics must show fallback/failure coverage and configuration mismatches separately from behavioral outcomes. Mark unresolved client or provider visibility as unknown rather than declaring the selected rendition successfully watched."
+    }
+  ],
+  "pseudocode": "assignment = resolve_original_or_explicit_unassigned()\nvalidate_scoped_observation_and_sdk_generation()\nfact = normalize_delivery_transition_without_playback_claim()\nconflicts = compare_actual_package_and_authorized_identity(assignment, fact)\nplan_append_fact_and_update_projection_with_version_guard()\nretain_original_assignment_and_CTA_access()",
+  "failure_modes": [
+    {
+      "condition": "Client reports content different from assigned revision",
+      "behavior": "Record mismatch and actual observed configuration; keep the original arm."
+    },
+    {
+      "condition": "Late or repeated failure callback",
+      "behavior": "Deduplicate the event and apply versioned projection rules without losing historical evidence."
+    },
+    {
+      "condition": "Unknown identity across devices",
+      "behavior": "Retain unknown linkage; do not manufacture a crossover association."
+    },
+    {
+      "condition": "Assignment lookup unavailable",
+      "behavior": "Do not guess the assigned arm; keep the observation unresolved until reconciliation."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "treatment_delivery_ledger",
+      "fields": "assignment ref or unassigned marker; configuration/content refs; transition; occurrence/receipt time; source sequence; fallback; conflict edges",
+      "migration": "Append transition schema versions; reconstruct projections without rewriting original treatment assignments.",
+      "save_restore": "Implementation pending: cloud backup includes history and projection checkpoint; browser recovery reports current generation without replaying completed facts as new experiences.",
+      "retention": "Use experiment/website retention profiles and delete only through documented scoped policy; no provider watch data is added implicitly."
+    }
+  ],
+  "acceptance_criteria": [
+    "Assignment and actual delivery are separate records with immutable original-arm identity.",
+    "Pre-assignment fallback is unassigned and post-assignment failure remains in its original arm.",
+    "Container mounting is never labeled provider playback or a completed video view.",
+    "Actual-versus-assigned configuration mismatches and authorized crossovers are explicit.",
+    "Repeated and out-of-order callbacks do not duplicate ledger facts or erase prior failure history.",
+    "The ordinary customer CTA remains available through the configured fallback path.",
+    "Projection updates and evidence references are durable and version-guarded.",
+    "The live endpoint/browser binding supplies actual delivery events and desktop diagnostics expose their limits."
+  ],
+  "verification": [
+    "Run existing relevant Cargo checks and inspect actual assignment/delivery receipts without authoring tests or fixtures.",
+    "Retain an authorized existing deployment's actual fallback/configuration evidence and describe any unobserved browser state.",
+    "Confirm the original arm and projection histories remain visible in the implemented reporting path; report missing integration honestly."
+  ],
+  "out_of_scope": [
+    "Rerandomizing failures, guessing cross-device identity or using video-watch status for cohort inclusion.",
+    "Provider player metrics, iframe access and new tests."
+  ],
+  "handoff": "The assignment endpoint and owned browser callback binding supply delivery facts to record_treatment_delivery through durable ingestion. CCP2-130 preserves the original population, CCP2-132 evaluates operational imbalance and CCP2-148 displays delivery diagnostics independently of conversion results."
+}

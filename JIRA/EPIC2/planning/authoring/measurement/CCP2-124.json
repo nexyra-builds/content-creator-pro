@@ -1,0 +1,165 @@
+{
+  "id": "CCP2-124",
+  "story_id": "CCP2-6",
+  "title": "Normalize canonical event envelopes and source classifications",
+  "crate": "creator-cloud",
+  "module": "events",
+  "function": "normalize_event_envelope",
+  "summary": "Create the canonical admission contract shared by independent website events, publication records, authorized business outcomes and separately restricted provider observations. The core validates one source record against a versioned schema and authenticated source context, minimizes its data and returns a typed normalized envelope or explicit rejection. It establishes provenance and scope but does not substitute for downstream permission decisions, durable batch admission or provider verification.",
+  "prerequisites": [
+    "CCP2-101"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "Common event envelope",
+      "note": "Identity, time, scope, provenance, quality and unknown references."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-001",
+      "note": "Canonical record contract for all capture families."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "J. Measurement health — P0",
+      "note": "Schema and relationship validation."
+    }
+  ],
+  "capture_ids": [
+    "ANA-001",
+    "ANA-075"
+  ],
+  "input_fields": [
+    {
+      "name": "source_context",
+      "type": "Snapshot",
+      "description": "Trusted tenant/client/site/connection identity and source authority supplied by the authenticated ingress route."
+    },
+    {
+      "name": "raw_record",
+      "type": "Snapshot",
+      "description": "One bounded parsed source record with event and schema identifiers; parsing limits are enforced by caller."
+    },
+    {
+      "name": "schema_registry",
+      "type": "Snapshot",
+      "description": "Versioned allowed fields, field types, event-family aliases, source classes and required relationships."
+    },
+    {
+      "name": "received_at_utc_ms",
+      "type": "i64",
+      "description": "Trusted ingress receipt timestamp from the effect boundary."
+    },
+    {
+      "name": "known_references",
+      "type": "Vec<Snapshot>",
+      "description": "Resolved scoped references needed to validate site, creative, publication, assignment and business-object relationships."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "normalized_event",
+      "type": "Option<Snapshot>",
+      "description": "Validated canonical envelope/payload with minimized fields and explicit unknown-reference reasons."
+    },
+    {
+      "name": "source_class",
+      "type": "SourceClass",
+      "description": "Class established by the ingress authority, never solely by a browser claim."
+    },
+    {
+      "name": "validation_disposition",
+      "type": "String",
+      "description": "AcceptedForAdmission, Rejected or QuarantineRequired with a stable reason code."
+    },
+    {
+      "name": "validation_details",
+      "type": "Vec<String>",
+      "description": "Bounded non-sensitive field/schema/reference diagnostics."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Choose the schema by declared identity",
+      "detail": "Read event family and schema version before interpreting payload fields. Resolve documented semantic aliases into the canonical capture family without merging different meanings, such as a requested play and a confirmed provider observation. Unknown versions/families receive an explicit quarantine disposition; do not heuristically deserialize them into the closest known record."
+    },
+    {
+      "title": "Establish scope from the trusted ingress",
+      "detail": "Use the authenticated route/connection context to establish workspace, client and allowed site or business source. Check every supplied reference against that scope and reject cross-client relationships even when identifiers exist. A public website event cannot set its source to PaymentProvider or claim an authoritative customer outcome by naming those fields."
+    },
+    {
+      "title": "Validate envelope identity and timestamps",
+      "detail": "Require a stable event ID, schema version and source object/event identity where the family needs them. Preserve occurrence time separately from trusted receipt time, plus browser sequence/monotonic values when supplied; flag clock skew or unknown occurrence time without replacing it invisibly. Enforce type/range/size limits with checked integer conversions before any record is admitted."
+    },
+    {
+      "title": "Apply field-level minimization",
+      "detail": "Keep the allowlisted canonical URL/path, campaign fields and opaque references needed by the specific family. Remove or reject arbitrary query strings, tokens, email values, raw storage content and unsupported sensitive fields according to the schema's explicit rule. Error diagnostics name the field and reason without echoing rejected secrets or complete raw payloads."
+    },
+    {
+      "title": "Preserve provenance and use restrictions",
+      "detail": "Stamp source class, source-system version, production/test flag, retention/use-profile reference and consent-policy reference from their authoritative inputs. Provider-player records remain classified as provider data even when delivered from a customer-owned page. This function does not grant collection or export rights; CCP2-157 consumes these labels before later access and joins."
+    },
+    {
+      "title": "Resolve relationships without guessing",
+      "detail": "Verify known campaign, creative, publication, embed and assignment references against the event family's cardinality rules. A direct arrival can legitimately lack publication/click references, while a claimed assignment must resolve to its original experiment/unit. Use null plus a reason for unknown optional context and reject contradictory required context; do not attach a recent campaign merely because timestamps are close."
+    },
+    {
+      "title": "Return a deterministic admission decision",
+      "detail": "Produce a normalized immutable snapshot and structured validation details without generating clock values or performing I/O inside the core. Preserve a canonical digest input for the admission layer to distinguish an exact replay from conflicting reuse of an event ID. No success acknowledgment should be sent here: CCP2-125 owns durable commit and returns the eventual per-record admission result."
+    },
+    {
+      "title": "Version the contract as a shared boundary",
+      "detail": "Persist the registry and alias definitions as reviewed schema versions. Map every supported ANA record to a concrete payload contract as its owning task is implemented, keeping unimplemented families explicit rather than accepting arbitrary snapshots. Document which fields are retained/restored and hand schema evolution to CCP2-126; this foundational task must not acquire a circular dependency on every producer."
+    }
+  ],
+  "pseudocode": "schema = registry.resolve(raw.family, raw.version) or quarantine(UnknownSchema)\nscope = source_context.authoritative_scope\nvalidate_field_types_sizes_times_and_scoped_references(schema, raw, scope)\nminimized = apply_declared_minimization_rules(raw)\nclassify_from_ingress_authority(minimized)\nreturn canonical_snapshot_with_unknown_reasons_and_provenance",
+  "failure_modes": [
+    {
+      "condition": "Browser claims a collected payment or privileged source class",
+      "behavior": "Reject the authority mismatch; retain only a non-sensitive admission diagnostic."
+    },
+    {
+      "condition": "Unknown or future schema",
+      "behavior": "Return QuarantineRequired with registry/version references and no guessed normalization."
+    },
+    {
+      "condition": "Optional acquisition identity absent",
+      "behavior": "Keep null with a documented reason; allow otherwise valid direct arrival."
+    },
+    {
+      "condition": "Required reference resolves to another tenant/client",
+      "behavior": "Reject before any event or quarantine payload is exposed across boundaries."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "canonical_schema_registry",
+      "fields": "schema/family version; allowlisted fields; types; alias mapping; source authority; required relationships; minimization rules",
+      "migration": "Append reviewed schema versions and preserve original interpretation; incompatible changes require explicit migration under CCP2-126.",
+      "save_restore": "Implementation pending: registry version and normalized event identity are durable cloud records included in backup/restore; desktop stores only relevant configuration references.",
+      "retention": "Follow data-class retention; minimized diagnostics must not preserve rejected personal or credential values indefinitely."
+    }
+  ],
+  "acceptance_criteria": [
+    "Source class and tenant/client scope come from authenticated ingress context and are checked against supplied references.",
+    "Unknown event families or schema versions are explicitly quarantined/rejected rather than guessed.",
+    "Occurrence and receipt times remain separate with visible skew/unknown status.",
+    "Private credentials, arbitrary browser storage and unsupported raw query fields do not enter canonical records or error logs.",
+    "Optional missing attribution remains unknown while contradictory required references are rejected.",
+    "Semantic aliases preserve distinctions among requests, owned-DOM observations, provider signals and authoritative business outcomes.",
+    "The function is deterministic for immutable inputs and returns no durable-success acknowledgment before batch commit.",
+    "Schema/provenance versions remain available to downstream policy, evolution and metric-definition consumers."
+  ],
+  "verification": [
+    "Run existing Cargo formatting/check commands on the implementing crate without authoring tests.",
+    "Inspect actual authorized source records and their redacted admission evidence; retain the chosen schema and source-authority decision.",
+    "Report unsupported producer families and unresolved provider verification separately from the canonical contract."
+  ],
+  "out_of_scope": [
+    "Provider-specific authentication implementation, arbitrary identity inference or permission grants.",
+    "Durable batch acknowledgment, outcome arithmetic and statistical winner decisions.",
+    "New tests or undocumented event schema expansion."
+  ],
+  "handoff": "Authenticated ingress routes establish source context and call normalize_event_envelope before CCP2-125 durable admission. Producer tasks supply schema-specific records; CCP2-126 owns evolution/correction, and CCP2-157 enforces subsequent data-use permissions. All supporting parsers/transport limits must be attached to the real ingress path before this contract is considered operational."
+}

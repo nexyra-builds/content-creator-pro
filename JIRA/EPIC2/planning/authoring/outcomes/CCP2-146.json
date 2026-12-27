@@ -1,0 +1,173 @@
+{
+  "id": "CCP2-146",
+  "story_id": "CCP2-9",
+  "title": "Synchronize HubSpot objects, associations and approved changes",
+  "crate": "creator-cloud",
+  "module": "connectors",
+  "function": "reconcile_hubspot_records",
+  "summary": "Connect authorized existing HubSpot objects and associations to Nexyra’s canonical business ledger, with bounded synchronization, source reconciliation and narrowly approved property writes. Maintain customer-owned lifecycle fields and deduplicate deals across contacts rather than using CRM presence as proof of revenue.",
+  "prerequisites": [
+    "CCP2-104",
+    "CCP2-105",
+    "CCP2-141",
+    "CCP2-142"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### HubSpot",
+      "note": "Ordinary objects, stages, associations and approved property mapping."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 11. Existing CRM and nurture, without new capture forms",
+      "note": "Queues, provider-specific callback validation, deduplication and scope checks."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### H. CRM and existing nurture — P1",
+      "note": "Authorized records and capability-dependent canonical mapping."
+    }
+  ],
+  "capture_ids": [
+    "ANA-049",
+    "ANA-054",
+    "ANA-055",
+    "ANA-056",
+    "ANA-063",
+    "ANA-065",
+    "ANA-074"
+  ],
+  "input_fields": [
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Creator-authorized HubSpot account, capability/scopes, secret reference and connection revision."
+    },
+    {
+      "name": "sync_request",
+      "type": "Snapshot",
+      "description": "Object/property allowlist, cursor, requested interval, mode and approved write manifest if any."
+    },
+    {
+      "name": "provider_response",
+      "type": "Option<Snapshot>",
+      "description": "Bounded actual page/object/callback result plus transport verification receipt."
+    },
+    {
+      "name": "existing_objects",
+      "type": "Vec<Snapshot>",
+      "description": "Tenant-scoped provider-object revisions and associations needed for reconciliation."
+    },
+    {
+      "name": "sync_checkpoint",
+      "type": "Option<Snapshot>",
+      "description": "Last durably applied cursor/watermark and in-flight operation identity."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected time for freshness, expiry and bounded retry scheduling."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "sync_state",
+      "type": "String",
+      "description": "Ready, FetchPending, Applied, ReconcileRequired, ReconnectRequired, CapabilityBlocked or UncertainWrite."
+    },
+    {
+      "name": "canonical_records",
+      "type": "Vec<Snapshot>",
+      "description": "Normalized existing contact/account/deal/stage/association observations for CCP2-141/142."
+    },
+    {
+      "name": "next_checkpoint",
+      "type": "Option<Snapshot>",
+      "description": "Advances only after corresponding canonical writes are durable."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Discover account capabilities and select a minimal mapping",
+      "detail": "Use the connection registry’s actual scopes and approved account capabilities; successful OAuth alone does not establish access to every object or workflow. Start with existing contacts, companies, deals, stages and associations plus a small allowlist of required properties. Custom objects/events remain capability-gated rather than a hidden baseline entitlement."
+    },
+    {
+      "title": "Use supported object reads and page through results",
+      "detail": "The adapter maps current official HubSpot object APIs into effect commands, such as reading the authorized deals collection under /crm/v3/objects/deals and resolving the actual required associations. Keep provider field names/version and pagination tokens in the adapter contract. Bound page size, concurrent account work and response bytes; never load the entire CRM into a request snapshot."
+    },
+    {
+      "title": "Separate webhook intake from authoritative object truth",
+      "detail": "Validate callbacks through the provider’s documented verification scheme using an established implementation, then enqueue the affected object reference. A callback is a signal to reconcile when its payload is insufficient for the mapped state. Fetch the current permitted object/associations before asserting a changed deal stage or customer relationship."
+    },
+    {
+      "title": "Preserve object identity and associations",
+      "detail": "Use workspace, connection, provider object type and object ID as the canonical external key. Store association edges separately so one deal linked to multiple contacts remains one deal. Map pipeline stages through the customer-approved dictionary, preserve unknown stages and never infer collected payment from a closed-won amount."
+    },
+    {
+      "title": "Apply pages atomically before moving the cursor",
+      "detail": "Plan normalization/dedup writes and the sync checkpoint in a transaction group; a crash before commit leaves the cursor reusable. Handle updates and archived/deleted objects through source revisions and tombstones. Record both event-time watermark and last successful receipt time so the report can distinguish business delay from connector delay."
+    },
+    {
+      "title": "Limit outbound changes to an approved property manifest",
+      "detail": "For any campaign/offer/creative reference write, require the exact object, property, value and approval version. Validate that the property is in Nexyra’s approved mapping and that no customer ownership/lifecycle field is overwritten. An uncertain write response triggers supported object reconciliation before retry; do not assume every endpoint offers an idempotency key."
+    },
+    {
+      "title": "Handle limits, revocation and schema drift visibly",
+      "detail": "Honor actual rate-limit/retry information and pause the account queue on reconnect or missing-scope conditions. A deleted property, unknown association label or unsupported plan becomes CapabilityBlocked or ReconcileRequired with the affected mapping. Preserve successfully applied earlier pages and expose the coverage gap rather than resetting the full sync or reporting zero outcomes."
+    },
+    {
+      "title": "Complete the actual integration path",
+      "detail": "Wire callback and scheduled-sync entrypoints to the executor’s HTTP/secret/store ports and feed committed records into outcome and identity planners. Retain redacted operation receipts, approved mapping and checkpoints in persistence documentation. The desktop displays connection state and source lag; no contact creation or outreach occurs because an anonymous visitor watched a video."
+    }
+  ],
+  "pseudocode": "validate_connection_scope_and_property_allowlist()\nif callback: verify_receipt_and_enqueue_object_reconciliation()\nif response_missing: return FetchEffect_with_bounded_cursor()\nnormalized = map_existing_objects_and_associations(response)\nplan_atomic(canonical_records, association_revisions, next_cursor)\nif approved_write: check_manifest_and_plan_supported_update()\nif uncertain_update: reconcile_object_before_retry()\nreturn sync_state_and_source_coverage",
+  "failure_modes": [
+    {
+      "condition": "Required scope/property/plan capability is unavailable",
+      "behavior": "Mark the affected mapping blocked, retain completed coverage and ask the creator to reconnect or choose supported scope."
+    },
+    {
+      "condition": "Write response is lost after possible success",
+      "behavior": "Reconcile the actual object before resending; surface uncertainty when remote state cannot be determined."
+    },
+    {
+      "condition": "A deal is attached to multiple contacts",
+      "behavior": "Preserve association edges but count the unique deal once."
+    },
+    {
+      "condition": "Webhook signature or account binding fails",
+      "behavior": "Reject and log a redacted verification failure without updating business state."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "hubspot_connection_mapping, sync_checkpoint and object_revision",
+      "fields": "connection/account; property allowlist; stage map; provider object/revision; associations; cursor; watermark; approved-write digest; uncertain-operation state",
+      "migration": "Version mappings and provider schemas; replay permitted objects into new projections without altering old accepted records or advancing an uncommitted cursor.",
+      "save_restore": "Not implemented in scaffold. Cloud restore recovers cursor plus applied objects consistently; secrets remain in the credential store, never desktop project files.",
+      "retention": "Respect provider and customer retention, deletion/archive state and approved CRM purposes; only keep necessary mapped properties."
+    }
+  ],
+  "acceptance_criteria": [
+    "Actual authorized account capabilities and property mappings determine available HubSpot behavior.",
+    "Object synchronization is bounded and advances its checkpoint only with durable canonical writes.",
+    "Callbacks use provider-specific verification and authoritative reconciliation where needed.",
+    "A deal associated with multiple contacts remains one economic opportunity.",
+    "Closed-won amounts remain booked business, independent of payment collection.",
+    "Outbound property changes require the exact approved allowlisted manifest and preserve customer-owned lifecycle fields.",
+    "Uncertain writes are reconciled before retry and revocation/schema drift remain visible.",
+    "The desktop reports actual sync freshness and unsupported mappings without fabricated contacts or outcome zeros."
+  ],
+  "verification": [
+    "Consult the current official HubSpot Deals/Associations and callback documentation referenced by the blueprint before selecting concrete endpoints/scopes.",
+    "Use existing task-relevant build/index checks and record actual authorized account mapping/response receipts when available.",
+    "Do not add tests, test cases, synthetic CRM contacts or automated outreach; report live-access limits."
+  ],
+  "out_of_scope": [
+    "Assuming Enterprise/custom-object access for every customer.",
+    "Creating a CRM lead from anonymous playback or a poll answer.",
+    "Broad automatic writes to ownership or lifecycle fields."
+  ],
+  "handoff": "CCP2-104 owns OAuth and secrets; the approved API/callback routes must run through CCP2-156. Canonical records feed141/142/144, source health feeds148/153, and any write requires a separately approved manifest. This tutorial does not claim a connected HubSpot account is already available."
+}

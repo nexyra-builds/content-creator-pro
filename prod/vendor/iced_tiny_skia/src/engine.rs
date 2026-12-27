@@ -59,6 +59,7 @@ impl Engine {
             return;
         }
 
+        let scale = transformation.scale_factor();
         let clip_mask = (!physical_bounds.is_within(&clip_bounds))
             .then_some(clip_mask as &_);
 
@@ -83,7 +84,6 @@ impl Engine {
         // button hover. Inside the straight, border-free part of a panel,
         // bound rasterization to the dirty pixels. The original quad still
         // defines the gradient, and the mask retains the exact clip edges.
-        let scale = transformation.scale_factor();
         let edge = fill_border_radius.into_iter().fold(border_width, f32::max)
             * scale + 2.0;
         let interior = clip_bounds.x >= physical_bounds.x + edge
@@ -367,6 +367,7 @@ impl Engine {
         clip_mask: &mut tiny_skia::Mask,
         clip_bounds: Rectangle,
     ) {
+        let clip_mask = Some(clip_mask as &_);
         match text {
             Text::Paragraph {
                 paragraph,
@@ -384,9 +385,6 @@ impl Engine {
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
                 }
-
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
 
                 self.text_pipeline.draw_paragraph(
                     paragraph,
@@ -412,9 +410,6 @@ impl Engine {
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
                 }
-
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
 
                 self.text_pipeline.draw_editor(
                     editor,
@@ -442,9 +437,6 @@ impl Engine {
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
                 }
-
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
 
                 self.text_pipeline.draw_cached(
                     content,
@@ -483,9 +475,6 @@ impl Engine {
                 if !clip_bounds.intersects(&physical_bounds) {
                     return;
                 }
-
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
 
                 self.text_pipeline.draw_raw(
                     &buffer,
@@ -857,8 +846,41 @@ fn rounded_box_sdf(
     (x.powf(2.0) + y.powf(2.0)).sqrt() - radius
 }
 
-pub fn adjust_clip_mask(clip_mask: &mut tiny_skia::Mask, bounds: Rectangle) {
-    clip_mask.clear();
+pub fn adjust_clip_mask(
+    clip_mask: &mut tiny_skia::Mask,
+    previous: Option<Rectangle>,
+    bounds: Rectangle,
+) {
+    let width = clip_mask.width() as usize;
+    let height = clip_mask.height() as usize;
+    let span = |rect: Rectangle| {
+        let x = (rect.x.floor() as usize).min(width);
+        let y = (rect.y.floor() as usize).min(height);
+        let right = ((rect.x + rect.width).ceil() as usize).min(width);
+        let bottom = ((rect.y + rect.height).ceil() as usize).min(height);
+        (x, y, right, bottom)
+    };
+    if let Some(previous) = previous {
+        // CC-49 / CC-59. Only the previous clip can have nonzero pixels.
+        // Clear those rows instead of clearing a window-sized mask per child.
+        let (x, y, right, bottom) = span(previous);
+        let pixels = clip_mask.data_mut();
+        for row in y..bottom {
+            pixels[row * width + x..row * width + right].fill(0);
+        }
+    } else {
+        clip_mask.clear();
+    }
+    if [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height]
+        .iter().all(|value| value.fract() == 0.0)
+    {
+        let (x, y, right, bottom) = span(bounds);
+        let pixels = clip_mask.data_mut();
+        for row in y..bottom {
+            pixels[row * width + x..row * width + right].fill(255);
+        }
+        return;
+    }
 
     let path = {
         let mut builder = tiny_skia::PathBuilder::new();

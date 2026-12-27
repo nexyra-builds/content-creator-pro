@@ -1,0 +1,160 @@
+{
+  "id": "CCP2-103",
+  "story_id": "CCP2-2",
+  "title": "Issue and revoke scoped desktop device credentials",
+  "crate": "creator-cloud",
+  "module": "identity",
+  "function": "plan_device_credential_change",
+  "summary": "Implement issuance, rotation and revocation of the Nexyra credential used by an installed desktop to access paid cloud capabilities. This is a workspace/device credential, not a social platform credential and not the public website site identifier. Issuance uses an established secure token facility outside the pure function; persistent records retain a verifier or secret-manager reference rather than a reusable plaintext key. A revoked key must stop authorizing future cloud operations while leaving local work intact. Completion includes the actual website issuance and desktop connection flow.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-102"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### GA-style website installation",
+      "note": "Public site ID must not expose paid API credentials"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Revocable role-scoped device keys"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Credential redaction, key rotation and tenant isolation"
+    }
+  ],
+  "capture_ids": [],
+  "input_fields": [
+    {
+      "name": "actor",
+      "type": "Snapshot",
+      "description": "Authenticated workspace administrator/owner with allowed issuance or revocation capability."
+    },
+    {
+      "name": "device_record",
+      "type": "Option<Snapshot>",
+      "description": "Device reference, credential revision, scopes, state and last-used metadata."
+    },
+    {
+      "name": "credential_intent",
+      "type": "Snapshot",
+      "description": "Issue, rotate or revoke intent, expected revision, requested workspace/client scopes and operation ID."
+    },
+    {
+      "name": "entitlement",
+      "type": "Snapshot",
+      "description": "Current cloud subscription capability snapshot, not local editing entitlement."
+    },
+    {
+      "name": "secure_material_reference",
+      "type": "Option<RecordRef>",
+      "description": "Opaque result/reference from the established credential service; plaintext is not an ordinary serialized field."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "credential_state",
+      "type": "String",
+      "description": "PendingIssuance, Active, Revoked, RotationPending, Denied or Conflict."
+    },
+    {
+      "name": "device_reference",
+      "type": "RecordRef",
+      "description": "Stable device/workspace relation."
+    },
+    {
+      "name": "credential_revision",
+      "type": "u64",
+      "description": "Revision used to invalidate cached authorization."
+    },
+    {
+      "name": "one_time_delivery_reference",
+      "type": "Option<RecordRef>",
+      "description": "Single-use delivery handle when issuance succeeds; never a secret in logs or project snapshots."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Define least-privilege credential intent",
+      "detail": "Require an explicit device label, workspace and optional client scopes plus the requested cloud actions. Intersect those requests with the actor’s grants and current entitlement. A request for another tenant, broader scopes or a local-feature unlock is denied before any secret-generation effect is emitted."
+    },
+    {
+      "title": "Separate secure material from decisions",
+      "detail": "Have the pure core produce a credential-generation request to an established library or managed credential component. The effect executor returns an opaque verifier/secret reference and one-time delivery handle. Do not implement custom cryptography, serialize plaintext into the task output or place the key in a URL, diagnostics buffer or browser analytics event."
+    },
+    {
+      "title": "Make issuance replay-safe",
+      "detail": "Persist a pending operation keyed by workspace, actor and operation ID before generation/delivery. Repeated identical intent must resolve to the same logical device revision, not an unlimited series of active keys. If one-time delivery is lost, use the documented revoke-and-reissue flow rather than reading plaintext back from the ledger."
+    },
+    {
+      "title": "Implement rotation and revocation transitions",
+      "detail": "Rotation creates a new revision under an explicit overlap rule; if overlap is not configured, retire the old revision at activation. Revocation records effective time and reason, invalidates authentication caches and prevents future authorization. Preserve prior audit references without preserving reusable secret material."
+    },
+    {
+      "title": "Wire request authorization",
+      "detail": "The cloud request boundary resolves the supplied credential using the supported verification mechanism and checks state, scope, client ownership and current cloud entitlement. Pass only the resulting trusted actor/device context to downstream pure functions. A valid credential identifies permitted service access; it does not authorize a creator’s YouTube or LinkedIn account."
+    },
+    {
+      "title": "Connect desktop storage and status",
+      "detail": "Use the existing platform credential facility for local secret storage and store only a device reference in ordinary project data. The settings flow accepts the one-time value, confirms a real cloud identity request and displays workspace, scopes and revocation state. Never synchronize the credential through an edit manifest, historical project snapshot or public embed code."
+    },
+    {
+      "title": "Handle disconnected and compromised-device states",
+      "detail": "Cloud failure should preserve local recording/edit/export and show that paid operations are pending or unavailable. A revoked device may inspect locally cached reports according to cache policy but must not refresh or publish using stale authorization. Document how the administrator identifies and revokes a lost device without deleting campaign history."
+    }
+  ],
+  "pseudocode": "authorize credential_intent against actor and cloud entitlement\nrequire expected device revision\nif revoke: plan revoked revision + audit + cache invalidation\nif issue/rotate: persist pending operation then request secure material\non secure result: plan active verifier reference and one-time delivery\nnever include plaintext credential in ordinary output\nreturn explicit credential state",
+  "failure_modes": [
+    {
+      "condition": "Requested scopes exceed actor or client access",
+      "behavior": "Deny and emit no generation effect."
+    },
+    {
+      "condition": "Secret delivery is interrupted",
+      "behavior": "Keep the operation visible and require safe reissue; never reveal stored plaintext."
+    },
+    {
+      "condition": "Revocation races an in-flight request",
+      "behavior": "Enforce the documented authorization/revision boundary and record whether an external action had already been committed."
+    },
+    {
+      "condition": "Device secure storage is unavailable",
+      "behavior": "Do not silently fall back to plaintext project storage; leave cloud connection incomplete."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "desktop_credential_v1",
+      "fields": "workspace_id; device_id; credential_revision; verifier_or_secret_reference; scopes; state; issued/revoked timestamps; operation/audit references",
+      "migration": "Migrate metadata and verification identifiers without exporting secret values; unsupported legacy formats require explicit replacement.",
+      "save_restore": "Implementation pending: secure store owns local key material; normal Save/Auto-save/history contain device references only. Restore revalidates cloud state and cannot resurrect a revoked key.",
+      "retention": "Erase retired reusable material under credential policy while retaining redacted issuance/revocation evidence."
+    }
+  ],
+  "acceptance_criteria": [
+    "Nexyra device credentials are separate from provider OAuth grants and public website site IDs.",
+    "Issuance and scope changes require explicit authorized workspace/client permissions.",
+    "Secret generation and verification use established facilities with no plaintext in ordinary records, URLs or logs.",
+    "Repeated issuance intent cannot create duplicate active device revisions.",
+    "Revocation invalidates future cloud authorization and remains effective after restart/restore.",
+    "The real website-to-desktop connection flow uses one-time delivery and platform secure storage.",
+    "Rotation has an explicit old-key retirement/overlap rule.",
+    "Cloud credential failure preserves free offline creation and local export."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-103 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Visitor login or credential harvesting.",
+    "A new password manager or custom cryptographic primitive.",
+    "Embedding the paid key in customer webpages."
+  ],
+  "handoff": "The website credential-management controller, secure-material executor, cloud authentication middleware and desktop settings/secure-store adapter must all use this lifecycle. The pure plan is insufficient until issuance, authorization and revocation reach those real boundaries; missing secure storage or administrative access remains an implementation blocker."
+}

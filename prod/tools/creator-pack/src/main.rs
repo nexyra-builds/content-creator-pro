@@ -288,7 +288,7 @@ Architecture: amd64
 Section: video
 Priority: optional
 Maintainer: Nexyra contributors <noreply@nexyra.invalid>
-Depends: libc6 (>= {minimum}), libgcc-s1, libasound2t64 | libasound2, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0, libfontconfig1, xdg-desktop-portal{media_dependency}
+Depends: libc6 (>= {minimum}), libgcc-s1, libasound2t64 | libasound2, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libwayland-client0, libwayland-cursor0, libfontconfig1, xdg-desktop-portal, curl, ca-certificates{media_dependency}
 Recommends: xdg-desktop-portal-gtk, libgomp1, libpipewire-0.3-0t64 | libpipewire-0.3-0
 Description: Content Creator Pro by Nexyra (development preview)
  Native desktop, streaming scene and waveform analysis.

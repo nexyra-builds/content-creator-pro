@@ -1,0 +1,582 @@
+[
+  {
+    "id": "CCP2-101",
+    "story_id": "CCP2-2",
+    "title": "Register workspaces, client boundaries and role decisions",
+    "crate": "creator-cloud",
+    "module": "workspace",
+    "function": "plan_workspace_change",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/workspace/ccp2_101.rs"
+  },
+  {
+    "id": "CCP2-102",
+    "story_id": "CCP2-2",
+    "title": "Reconcile monthly subscription and premium entitlements",
+    "crate": "creator-cloud",
+    "module": "workspace",
+    "function": "reconcile_subscription",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/workspace/ccp2_102.rs"
+  },
+  {
+    "id": "CCP2-103",
+    "story_id": "CCP2-2",
+    "title": "Issue and revoke scoped desktop device credentials",
+    "crate": "creator-cloud",
+    "module": "identity",
+    "function": "plan_device_credential_change",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/identity/ccp2_103.rs"
+  },
+  {
+    "id": "CCP2-104",
+    "story_id": "CCP2-2",
+    "title": "Manage separate creator OAuth connection lifecycles",
+    "crate": "creator-cloud",
+    "module": "identity",
+    "function": "plan_creator_connection_change",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/identity/ccp2_104.rs"
+  },
+  {
+    "id": "CCP2-105",
+    "story_id": "CCP2-4",
+    "title": "Validate adapter capabilities, provider schemas and access gates",
+    "crate": "creator-cloud",
+    "module": "distribution",
+    "function": "evaluate_destination_capability",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/distribution/ccp2_105.rs"
+  },
+  {
+    "id": "CCP2-106",
+    "story_id": "CCP2-3",
+    "title": "Register immutable approved creative and campaign revisions",
+    "crate": "creator-desktop-bridge",
+    "module": "creative",
+    "function": "prepare_creative_registration",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-desktop-bridge/src/creative/ccp2_106.rs"
+  },
+  {
+    "id": "CCP2-107",
+    "story_id": "CCP2-4",
+    "title": "Stage static posters and freeze publication approval manifests",
+    "crate": "creator-cloud",
+    "module": "distribution",
+    "function": "prepare_publication_manifest",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/distribution/ccp2_107.rs"
+  },
+  {
+    "id": "CCP2-108",
+    "story_id": "CCP2-3",
+    "title": "Plan direct resumable desktop uploads to YouTube",
+    "crate": "creator-desktop-bridge",
+    "module": "youtube",
+    "function": "advance_youtube_upload",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-desktop-bridge/src/youtube/ccp2_108.rs"
+  },
+  {
+    "id": "CCP2-109",
+    "story_id": "CCP2-3",
+    "title": "Reconcile hosted rendition processing and availability",
+    "crate": "creator-desktop-bridge",
+    "module": "youtube",
+    "function": "reconcile_youtube_rendition",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-desktop-bridge/src/youtube/ccp2_109.rs"
+  },
+  {
+    "id": "CCP2-110",
+    "story_id": "CCP2-4",
+    "title": "Schedule bounded publication jobs through a durable outbox",
+    "crate": "creator-cloud",
+    "module": "distribution",
+    "function": "advance_publication_queue",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/distribution/ccp2_110.rs"
+  },
+  {
+    "id": "CCP2-111",
+    "story_id": "CCP2-4",
+    "title": "Reconcile uncertain publication outcomes and safe retries",
+    "crate": "creator-cloud",
+    "module": "distribution",
+    "function": "reconcile_publication_attempt",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/distribution/ccp2_111.rs"
+  },
+  {
+    "id": "CCP2-112",
+    "story_id": "CCP2-4",
+    "title": "Implement the LinkedIn organization article-link adapter",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "plan_linkedin_publication",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_112.rs"
+  },
+  {
+    "id": "CCP2-113",
+    "story_id": "CCP2-4",
+    "title": "Implement the X static-image and outbound-link adapter",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "plan_x_publication",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_113.rs"
+  },
+  {
+    "id": "CCP2-114",
+    "story_id": "CCP2-4",
+    "title": "Implement the Facebook Page outbound-link adapter",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "plan_facebook_publication",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_114.rs"
+  },
+  {
+    "id": "CCP2-115",
+    "story_id": "CCP2-4",
+    "title": "Gate TikTok photo publication on supported outbound behavior",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "plan_tiktok_photo_publication",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_115.rs"
+  },
+  {
+    "id": "CCP2-116",
+    "story_id": "CCP2-4",
+    "title": "Implement the approved Reddit publishing route and handoff",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "plan_reddit_publication",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_116.rs"
+  },
+  {
+    "id": "CCP2-117",
+    "story_id": "CCP2-4",
+    "title": "Implement the official Product Hunt MCP launch workflow",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "advance_product_hunt_launch",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_117.rs"
+  },
+  {
+    "id": "CCP2-118",
+    "story_id": "CCP2-4",
+    "title": "Register reviewed custom API or MCP adapters",
+    "crate": "creator-cloud",
+    "module": "adapters",
+    "function": "register_custom_adapter",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/adapters/ccp2_118.rs"
+  },
+  {
+    "id": "CCP2-119",
+    "story_id": "CCP2-5",
+    "title": "Register verified domains and versioned customer destinations",
+    "crate": "creator-cloud",
+    "module": "links",
+    "function": "plan_destination_registration",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/links/ccp2_119.rs"
+  },
+  {
+    "id": "CCP2-120",
+    "story_id": "CCP2-5",
+    "title": "Resolve placement shortlinks and preserve direct-route attribution",
+    "crate": "creator-cloud",
+    "module": "links",
+    "function": "resolve_campaign_route",
+    "owner": "distribution",
+    "source_path": "prod/crates/creator-cloud/src/links/ccp2_120.rs"
+  },
+  {
+    "id": "CCP2-121",
+    "story_id": "CCP2-3",
+    "title": "Map creator transcripts and measured features to frozen renditions",
+    "crate": "creator-desktop-bridge",
+    "module": "creative",
+    "function": "map_source_features",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-desktop-bridge/src/creative/ccp2_121.rs"
+  },
+  {
+    "id": "CCP2-122",
+    "story_id": "CCP2-5",
+    "title": "Initialize the public website SDK and consent-aware configuration",
+    "crate": "creator-web-sdk",
+    "module": "bootstrap",
+    "function": "initialize_website_session",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/bootstrap/ccp2_122.rs"
+  },
+  {
+    "id": "CCP2-123",
+    "story_id": "CCP2-5",
+    "title": "Capture owned-page exposures, CTAs and meaningful interactions",
+    "crate": "creator-web-sdk",
+    "module": "engagement",
+    "function": "observe_owned_page_action",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/engagement/ccp2_123.rs"
+  },
+  {
+    "id": "CCP2-124",
+    "story_id": "CCP2-6",
+    "title": "Normalize canonical event envelopes and source classifications",
+    "crate": "creator-cloud",
+    "module": "events",
+    "function": "normalize_event_envelope",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/events/ccp2_124.rs"
+  },
+  {
+    "id": "CCP2-125",
+    "story_id": "CCP2-6",
+    "title": "Ingest bounded event batches with durable deduplication",
+    "crate": "creator-cloud",
+    "module": "events",
+    "function": "admit_event_batch",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/events/ccp2_125.rs"
+  },
+  {
+    "id": "CCP2-126",
+    "story_id": "CCP2-6",
+    "title": "Enforce schema evolution, correction lineage and quarantine",
+    "crate": "creator-cloud",
+    "module": "events",
+    "function": "reconcile_event_schema",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/events/ccp2_126.rs"
+  },
+  {
+    "id": "CCP2-127",
+    "story_id": "CCP2-7",
+    "title": "Freeze experiment eligibility, treatment and analysis specifications",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "register_experiment_specification",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_127.rs"
+  },
+  {
+    "id": "CCP2-128",
+    "story_id": "CCP2-7",
+    "title": "Create transactional sticky weighted experiment assignments",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "assign_experiment_unit",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_128.rs"
+  },
+  {
+    "id": "CCP2-129",
+    "story_id": "CCP2-7",
+    "title": "Record actual treatment delivery, fallback and crossover",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "record_treatment_delivery",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_129.rs"
+  },
+  {
+    "id": "CCP2-130",
+    "story_id": "CCP2-7",
+    "title": "Assemble original-assignment cohorts and outcome maturity",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "assemble_outcome_cohort",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_130.rs"
+  },
+  {
+    "id": "CCP2-131",
+    "story_id": "CCP2-7",
+    "title": "Estimate declared treatment effects and uncertainty",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "estimate_treatment_effect",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_131.rs"
+  },
+  {
+    "id": "CCP2-132",
+    "story_id": "CCP2-7",
+    "title": "Gate experiment decisions on allocation and observation quality",
+    "crate": "creator-cloud",
+    "module": "experiments",
+    "function": "evaluate_experiment_quality",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/experiments/ccp2_132.rs"
+  },
+  {
+    "id": "CCP2-133",
+    "story_id": "CCP2-6",
+    "title": "Enforce exact player-data collection and use permissions",
+    "crate": "creator-web-sdk",
+    "module": "player",
+    "function": "evaluate_player_collection_permission",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/player/ccp2_133.rs"
+  },
+  {
+    "id": "CCP2-134",
+    "story_id": "CCP2-6",
+    "title": "Map permitted player observations to source intervals with uncertainty",
+    "crate": "creator-web-sdk",
+    "module": "player",
+    "function": "map_permitted_player_observation",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/player/ccp2_134.rs"
+  },
+  {
+    "id": "CCP2-135",
+    "story_id": "CCP2-8",
+    "title": "Create share links and record incomplete referral lineage",
+    "crate": "creator-web-sdk",
+    "module": "sharing",
+    "function": "plan_share_observation",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/sharing/ccp2_135.rs"
+  },
+  {
+    "id": "CCP2-136",
+    "story_id": "CCP2-8",
+    "title": "Aggregate referred outcomes using declared interference rules",
+    "crate": "creator-cloud",
+    "module": "referrals",
+    "function": "evaluate_referral_cohort",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/referrals/ccp2_136.rs"
+  },
+  {
+    "id": "CCP2-137",
+    "story_id": "CCP2-8",
+    "title": "Run optional adjacent nonblocking questions with explicit clocks",
+    "crate": "creator-web-sdk",
+    "module": "polls",
+    "function": "advance_optional_question",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-web-sdk/src/polls/ccp2_137.rs"
+  },
+  {
+    "id": "CCP2-138",
+    "story_id": "CCP2-10",
+    "title": "Evaluate customer watch-page discoverability and metadata",
+    "crate": "creator-cloud",
+    "module": "seo",
+    "function": "evaluate_watch_page_health",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/seo/ccp2_138.rs"
+  },
+  {
+    "id": "CCP2-139",
+    "story_id": "CCP2-10",
+    "title": "Ingest Search Console aggregates with correct scope and intervals",
+    "crate": "creator-cloud",
+    "module": "seo",
+    "function": "normalize_search_aggregates",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/seo/ccp2_139.rs"
+  },
+  {
+    "id": "CCP2-140",
+    "story_id": "CCP2-10",
+    "title": "Produce evidence-labeled search demand and topic candidates",
+    "crate": "creator-cloud",
+    "module": "seo",
+    "function": "propose_search_topics",
+    "owner": "measurement",
+    "source_path": "prod/crates/creator-cloud/src/seo/ccp2_140.rs"
+  },
+  {
+    "id": "CCP2-141",
+    "story_id": "CCP2-9",
+    "title": "Normalize authoritative business outcomes and financial corrections",
+    "crate": "creator-cloud",
+    "module": "outcomes",
+    "function": "reconcile_business_outcome",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/outcomes/ccp2_141.rs"
+  },
+  {
+    "id": "CCP2-142",
+    "story_id": "CCP2-9",
+    "title": "Link existing authorized identities to original assignments",
+    "crate": "creator-cloud",
+    "module": "outcomes",
+    "function": "link_authorized_business_identity",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/outcomes/ccp2_142.rs"
+  },
+  {
+    "id": "CCP2-143",
+    "story_id": "CCP2-9",
+    "title": "Classify first-time paying customers without duplicating buyers",
+    "crate": "creator-cloud",
+    "module": "outcomes",
+    "function": "classify_payer_history",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/outcomes/ccp2_143.rs"
+  },
+  {
+    "id": "CCP2-144",
+    "story_id": "CCP2-9",
+    "title": "Track booking, trial, activation and subscription lifecycles",
+    "crate": "creator-cloud",
+    "module": "outcomes",
+    "function": "advance_customer_lifecycle",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/outcomes/ccp2_144.rs"
+  },
+  {
+    "id": "CCP2-145",
+    "story_id": "CCP2-9",
+    "title": "Compute receipts, contribution and explicit campaign costs",
+    "crate": "creator-cloud",
+    "module": "outcomes",
+    "function": "calculate_business_value",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/outcomes/ccp2_145.rs"
+  },
+  {
+    "id": "CCP2-146",
+    "story_id": "CCP2-9",
+    "title": "Synchronize HubSpot objects, associations and approved changes",
+    "crate": "creator-cloud",
+    "module": "connectors",
+    "function": "reconcile_hubspot_records",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/connectors/ccp2_146.rs"
+  },
+  {
+    "id": "CCP2-147",
+    "story_id": "CCP2-9",
+    "title": "Deliver Mailchimp events for existing eligible audience members",
+    "crate": "creator-cloud",
+    "module": "connectors",
+    "function": "advance_mailchimp_member_event",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/connectors/ccp2_147.rs"
+  },
+  {
+    "id": "CCP2-148",
+    "story_id": "CCP2-12",
+    "title": "Build versioned KPI and branched-funnel report projections",
+    "crate": "creator-cloud",
+    "module": "reporting",
+    "function": "build_outcome_report",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/reporting/ccp2_148.rs"
+  },
+  {
+    "id": "CCP2-149",
+    "story_id": "CCP2-11",
+    "title": "Assemble permission-filtered evidence for recommendations",
+    "crate": "creator-cloud",
+    "module": "recommendations",
+    "function": "assemble_recommendation_evidence",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/recommendations/ccp2_149.rs"
+  },
+  {
+    "id": "CCP2-150",
+    "story_id": "CCP2-11",
+    "title": "Generate and validate exact actionable AI recommendations",
+    "crate": "creator-cloud",
+    "module": "recommendations",
+    "function": "validate_model_recommendation",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/recommendations/ccp2_150.rs"
+  },
+  {
+    "id": "CCP2-151",
+    "story_id": "CCP2-11",
+    "title": "Preview and apply reversible source-mapped desktop edits",
+    "crate": "creator-desktop-bridge",
+    "module": "editing",
+    "function": "plan_recommendation_edit",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-desktop-bridge/src/editing/ccp2_151.rs"
+  },
+  {
+    "id": "CCP2-152",
+    "story_id": "CCP2-11",
+    "title": "Preserve recommendation, experiment and adoption history",
+    "crate": "creator-cloud",
+    "module": "recommendations",
+    "function": "advance_recommendation_lifecycle",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/recommendations/ccp2_152.rs"
+  },
+  {
+    "id": "CCP2-153",
+    "story_id": "CCP2-12",
+    "title": "Synchronize desktop report caches and evidence views",
+    "crate": "creator-desktop-bridge",
+    "module": "reporting",
+    "function": "synchronize_report_cache",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-desktop-bridge/src/reporting/ccp2_153.rs"
+  },
+  {
+    "id": "CCP2-154",
+    "story_id": "CCP2-12",
+    "title": "Integrate revocable desktop service access and offline behavior",
+    "crate": "creator-desktop-bridge",
+    "module": "client",
+    "function": "plan_cloud_request",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-desktop-bridge/src/client/ccp2_154.rs"
+  },
+  {
+    "id": "CCP2-155",
+    "story_id": "CCP2-13",
+    "title": "Version project and service state with migration and deletion coverage",
+    "crate": "creator-cloud",
+    "module": "persistence",
+    "function": "plan_state_lifecycle",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/persistence/ccp2_155.rs"
+  },
+  {
+    "id": "CCP2-156",
+    "story_id": "CCP2-13",
+    "title": "Execute bounded effects with durable recovery and health evidence",
+    "crate": "creator-cloud",
+    "module": "operations",
+    "function": "advance_effect_execution",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/operations/ccp2_156.rs"
+  },
+  {
+    "id": "CCP2-157",
+    "story_id": "CCP2-13",
+    "title": "Enforce tenant, retention and export permissions across data paths",
+    "crate": "creator-cloud",
+    "module": "governance",
+    "function": "evaluate_data_access",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/governance/ccp2_157.rs"
+  },
+  {
+    "id": "CCP2-158",
+    "story_id": "CCP2-13",
+    "title": "Evaluate Phase 2 release gates, deployment and pilot evidence",
+    "crate": "creator-cloud",
+    "module": "operations",
+    "function": "evaluate_release_readiness",
+    "owner": "outcomes",
+    "source_path": "prod/crates/creator-cloud/src/operations/ccp2_158.rs"
+  }
+]

@@ -1,0 +1,165 @@
+{
+  "id": "CCP2-147",
+  "story_id": "CCP2-9",
+  "title": "Deliver Mailchimp events for existing eligible audience members",
+  "crate": "creator-cloud",
+  "module": "connectors",
+  "function": "advance_mailchimp_member_event",
+  "summary": "Send narrowly approved business events to existing eligible Mailchimp audience members through a durable outbox. Preserve unsubscribe/suppression and real automation behavior; an anonymous website session, poll answer or missing member cannot create a contact or trigger acquisition outreach.",
+  "prerequisites": [
+    "CCP2-104",
+    "CCP2-105",
+    "CCP2-141",
+    "CCP2-142",
+    "CCP2-144"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Mailchimp",
+      "note": "Existing eligible audience members, actual automation entitlements and suppression."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### H. CRM and existing nurture — P1",
+      "note": "Authorized nurture-state mapping and separate follow-up experiments."
+    }
+  ],
+  "capture_ids": [
+    "ANA-049",
+    "ANA-064",
+    "ANA-074"
+  ],
+  "input_fields": [
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Authorized Mailchimp account, provider region, capability snapshot and secret reference."
+    },
+    {
+      "name": "member_snapshot",
+      "type": "Option<Snapshot>",
+      "description": "Existing provider member identifier and current subscribed/suppressed/archived state obtained through the supported connection."
+    },
+    {
+      "name": "approved_event",
+      "type": "Snapshot",
+      "description": "Customer-approved canonical business event, mapped name/properties, purpose and stable business-event identity."
+    },
+    {
+      "name": "automation_policy",
+      "type": "Snapshot",
+      "description": "Active flow/event mapping, eligibility, replay mode and actual purchase/exit conditions."
+    },
+    {
+      "name": "outbox_state",
+      "type": "Option<Snapshot>",
+      "description": "Operation identity, delivery state, response reference and retry history."
+    },
+    {
+      "name": "provider_result",
+      "type": "Option<Snapshot>",
+      "description": "Actual response/reconciliation receipt supplied by the transport port."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "delivery_state",
+      "type": "String",
+      "description": "Ineligible, Pending, Sent, ReconcileRequired, UncertainDelivery, ReconnectRequired or Blocked."
+    },
+    {
+      "name": "member_event_record",
+      "type": "Option<Snapshot>",
+      "description": "Bounded mapped event and provider response evidence for the existing member."
+    },
+    {
+      "name": "nurture_state",
+      "type": "Snapshot",
+      "description": "Known eligibility/suppression/exit facts, with unavailable state explicitly retained."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Require an existing supported member association",
+      "detail": "Resolve the authorized opaque customer mapping into an existing Mailchimp list/member reference. If the association is absent or the member cannot be found, return Ineligible or Pending without creating or subscribing anyone. Keep member identity in the connector boundary; the browser, public shortlink and default model packet do not receive it."
+    },
+    {
+      "title": "Check eligibility immediately before planning delivery",
+      "detail": "Load current unsubscribe, suppression, archive and applicable communication-permission state through the connector. Recheck that the approved business event belongs to the same member, tenant and purpose. A cached historical subscribed value cannot override a later suppression, and a successful OAuth grant does not establish recipient eligibility."
+    },
+    {
+      "title": "Map to the actual supported event contract",
+      "detail": "Use the documented member-event route POST /3.0/lists/{list_id}/members/{member_identifier}/events through the authorized regional API endpoint. Map a reviewed event name, occurred_at and allowlisted string properties; keep canonical Nexyra events independent from provider naming limits. Require the adapter capability version to validate field restrictions before sending."
+    },
+    {
+      "title": "Choose replay and automation behavior explicitly",
+      "detail": "The customer’s approved configuration distinguishes a live eligible event from historical synchronization. Where supported, is_syncing=true prevents a historical import from triggering automations; do not silently apply this flag to a live event intended for an approved flow. Record the chosen behavior in the frozen operation manifest so retries cannot change its meaning."
+    },
+    {
+      "title": "Build a durable member-event outbox",
+      "detail": "Use tenant, connection, member, canonical business-event ID and mapping version as the logical operation key. Commit the operation once before dispatch; retain payload digest and authorized state reference. Bounded workers execute it through the effect executor, with per-account limits and redacted receipts rather than logs containing member addresses or credentials."
+    },
+    {
+      "title": "Treat uncertain responses honestly",
+      "detail": "A documented successful response can move the operation to Sent, while retryable pre-send failures can be scheduled under bounded backoff. If the request may have reached the provider and success is unknown, use supported event/object reconciliation where it establishes the result. If no reliable reconciliation exists, retain UncertainDelivery instead of blindly replaying an automation-triggering event or claiming exactly-once remote delivery."
+    },
+    {
+      "title": "Confirm actual nurture state instead of assuming tag effects",
+      "detail": "Purchase or customer-state events may inform a configured acquisition flow, but the existence of a purchased tag does not prove that an active sequence stopped. Read the actual supported flow/exit-state evidence where available and preserve Unknown otherwise. A separate randomized nurture comparison requires its own eligible population and assignment, not an observational attribution claim."
+    },
+    {
+      "title": "Integrate revocation, persistence and visibility",
+      "detail": "On account revocation or scope loss, pause queued work without discarding committed operation identities. Record schema/mapping versions, member-state freshness and retention in persistence documentation; the desktop shows sent, suppressed and uncertain outcomes separately. The task is complete only when real supported account operations, suppression checks and outbox recovery are connected."
+    }
+  ],
+  "pseudocode": "member = resolve_existing_authorized_member()\nif missing_or_suppressed: return Ineligible\nmanifest = validate_approved_event_and_mapping()\noperation = get_or_insert_logical_outbox_key(manifest)\nif operation.sent: return Sent\nif possible_remote_success_without_receipt: plan_supported_reconciliation_or_uncertain()\nelse: plan_member_event_request_with_explicit_sync_mode()\nrecord_actual_result_and_known_nurture_state_without_inventing_exit()",
+  "failure_modes": [
+    {
+      "condition": "Member is unknown, unsubscribed or suppressed",
+      "behavior": "Do not create/subscribe/send; retain a scoped ineligible reason."
+    },
+    {
+      "condition": "Connection expires before dispatch",
+      "behavior": "Pause and request supported reconnection without dropping the logical operation record."
+    },
+    {
+      "condition": "Provider response is lost after possible acceptance",
+      "behavior": "Reconcile if supported; otherwise remain UncertainDelivery and do not automatically retrigger automation."
+    },
+    {
+      "condition": "Automation/exit capability is unavailable on the account",
+      "behavior": "Report that limitation; do not assert the flow stopped because a tag was written."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "mailchimp_member_event_outbox and nurture_state",
+      "fields": "connection/list/member reference; business event ID; mapping and approval version; sync mode; digest; eligibility freshness; attempt/response; known exit state",
+      "migration": "Version event mappings and automation-policy semantics; retries retain the original manifest while a changed intent gets a new approved operation.",
+      "save_restore": "Not implemented in scaffold. Cloud save/restore keeps outbox state and suppression watermark together; restored unknown operations reconcile before dispatch.",
+      "retention": "Retain only necessary member references and operation evidence under customer/provider policy; propagate unsubscribe/deletion and avoid raw email in reports."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only existing authorized eligible audience members can receive mapped events.",
+    "Anonymous views, shortlink requests and poll answers cannot create or subscribe a member.",
+    "Unsubscribe/suppression is checked against current supported state before delivery.",
+    "Live versus historical synchronization behavior is explicit and immutable per operation.",
+    "Logical duplicate delivery does not create a second local event operation.",
+    "Uncertain remote acceptance is reconciled or exposed without blindly retriggering an automation.",
+    "Nurture exit claims require actual supported state evidence rather than a tag assumption.",
+    "Connection health, capability limits and delivery uncertainty are visible in reports and recoverable after restart."
+  ],
+  "verification": [
+    "Read the current member-event and automation documentation for the connected account before enabling writes.",
+    "Use existing task-relevant build/index checks; retain real authorized member-state and operation receipts when available.",
+    "Do not create subscribers, synthetic audience data, new tests or outreach while validating this scaffold."
+  ],
+  "out_of_scope": [
+    "Lead capture or inferred email collection.",
+    "Universal automation entitlements or guaranteed sequence exit.",
+    "Unapproved email sending or changing subscriber permissions."
+  ],
+  "handoff": "CCP2-104 supplies the separate creator connection;141/142/144 supply authorized business events and member links. CCP2-156 performs supported requests and durable acknowledgement/recovery. Reports must expose incomplete automation state rather than making a client-side tag look like a completed nurture workflow."
+}

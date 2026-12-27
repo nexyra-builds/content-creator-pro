@@ -1,5 +1,5 @@
 {
-  "source_fingerprint": "ee6261a390661663ba592a2799c327cec6df14b997646ec5850746243568311c",
+  "source_fingerprint": "411a46e7b09e31c024f6f807a40b6873f54a9fd24921981c47ca355fd12c3669",
   "tickets": {
     "CC-01": {
       "title": "Freeze and reproduce the 0.1.0 development baseline",

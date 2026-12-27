@@ -1,0 +1,168 @@
+{
+  "id": "CCP2-112",
+  "story_id": "CCP2-4",
+  "title": "Implement the LinkedIn organization article-link adapter",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "plan_linkedin_publication",
+  "summary": "Implement the initial LinkedIn organization distribution route as an external article/link post. The approved opening-frame poster, title, description, commentary/CTA and customer-page URL must map to the actual Posts/Images API contract and connected organization role. This is promotional distribution to the customer’s website, not native video upload. The pure adapter prepares validated provider commands and interprets provider observations; the executor must perform the actual image and post exchanges and persist the returned remote identity.",
+  "prerequisites": [
+    "CCP2-105",
+    "CCP2-107",
+    "CCP2-110",
+    "CCP2-111",
+    "CCP2-120"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "LinkedIn article/link format and Image URN requirement"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### The website is the destination",
+      "note": "Exact preview and outbound route"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Publication approval, IDs and status"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-008",
+    "ANA-009",
+    "ANA-010"
+  ],
+  "input_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Approved LinkedIn organization article creative, commentary, destination and static poster revision."
+    },
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Organization-authorized member connection, actual granted scopes/roles and credential reference."
+    },
+    {
+      "name": "capability",
+      "type": "Snapshot",
+      "description": "Reviewed Posts/Images API version, role/access evidence and applicable limits."
+    },
+    {
+      "name": "adapter_state",
+      "type": "Option<Snapshot>",
+      "description": "Static upload/Image URN, operation stage and known post reference."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual authorized Images or Posts response with status, headers and redacted error details."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "adapter_state",
+      "type": "Snapshot",
+      "description": "Versioned image/article operation state and approved payload binding."
+    },
+    {
+      "name": "publication_result",
+      "type": "Option<Snapshot>",
+      "description": "Verified remote post identity, URL if available and operational state."
+    },
+    {
+      "name": "next_action",
+      "type": "String",
+      "description": "UploadImage, CreateArticle, ReadPost, Reauthorize, Hold or Complete."
+    },
+    {
+      "name": "blocking_reasons",
+      "type": "Vec<String>",
+      "description": "Specific organization role, image, schema or approval mismatch."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Resolve organization access and version",
+      "detail": "Validate the selected organization reference, actual member role and required publishing scope against the capability snapshot. Pin the supported LinkedIn API version and required request headers in the reviewed adapter profile. Do not use a personal-member route as an unapproved fallback when company-page access is missing."
+    },
+    {
+      "title": "Prepare the article payload explicitly",
+      "detail": "Map approved commentary/CTA plus the article source URL, title, description and thumbnail intent to the actual current schema. LinkedIn’s documented article route expects explicit metadata rather than relying on URL scraping. Keep the website destination and exact creative combination bound to the operation; reject unsupported fields instead of silently changing the promotion."
+    },
+    {
+      "title": "Upload the approved static thumbnail",
+      "detail": "Use the documented Images API sequence to stage the approved poster for the correct owner and obtain the actual Image URN. Persist that returned reference and readiness evidence before article creation. A static asset URL, local file path or guessed URN is not a valid substitute, and full-video bytes never enter this adapter."
+    },
+    {
+      "title": "Recheck approval before create",
+      "detail": "Build the final provider payload after the real image reference is available. Confirm that visible content, organization, destination and schedule intent still match the approved manifest; internal asset references may be attached without altering the content. If an API constraint requires a visible change, return AwaitingApproval rather than trimming or rewriting silently."
+    },
+    {
+      "title": "Execute through the publication operation ledger",
+      "detail": "Persist the create intent before the executor invokes the documented Posts operation. Record the actual success status, returned post identifier and any supported permalink retrieval observation. A lost response moves to the shared uncertain-outcome reconciliation path; do not issue another create just because the HTTP client timed out."
+    },
+    {
+      "title": "Normalize errors and operational reads",
+      "detail": "Map missing role/scope to reauthorization or account correction, invalid payload to creator revision, rate limiting to bounded retry and ambiguous submission to reconciliation. Read only the operational post state needed to confirm publication and recover its URL. Do not expand the granted integration into impression, engagement or audience collection."
+    },
+    {
+      "title": "Connect preview and first-funnel demonstration",
+      "detail": "Show the external article/link preview and explicit customer-page action in the desktop Publish view. After actual publication, retain the real post URL and open the approved destination through the placement link in an authorized existing workflow. Verify the website SDK receives its own arrival separately; LinkedIn publication success does not prove that visitors clicked."
+    }
+  ],
+  "pseudocode": "validate organization grant + pinned Posts/Images schema\nvalidate exact approved article metadata and destination\nif no actual thumbnail Image URN: plan Images upload\nwhen image ready: freeze final approved payload reference\npersist create intent -> executor posts article\nobserve returned post ID/status -> record or reconcile uncertainty\nreturn operational result, never native performance metrics",
+  "failure_modes": [
+    {
+      "condition": "Member lacks the required organization role",
+      "behavior": "Block with account-specific instructions; do not switch authors."
+    },
+    {
+      "condition": "Image upload is pending or rejected",
+      "behavior": "Hold article creation and preserve the approved static asset lineage."
+    },
+    {
+      "condition": "Article create times out after submission",
+      "behavior": "Delegate to shared reconciliation without blind duplicate posting."
+    },
+    {
+      "condition": "The provider rejects approved metadata length/format",
+      "behavior": "Return the exact field problem for revised preview/approval."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "linkedin_article_operation_v1",
+      "fields": "manifest/connection/API version; organization; static asset/Image URN; normalized article payload reference; operation/attempt; returned post ID/URL; status/error/freshness",
+      "migration": "Keep provider schema version with original payload; incompatible version changes require adapter review and possible new approval.",
+      "save_restore": "Implementation pending: cloud operation history restores image/create stages and reconciles outstanding attempts; desktop project retains manifest/post references.",
+      "retention": "Store only permitted publication metadata and static assets; expire unused staging and redact tokens/raw secret-bearing headers."
+    }
+  ],
+  "acceptance_criteria": [
+    "Only the selected authorized organization and reviewed article/link format can be used.",
+    "Title, description, destination and thumbnail are supplied through the documented current article schema.",
+    "The actual approved image is uploaded and its real Image URN is persisted before create.",
+    "Final user-visible payload matches the frozen approval.",
+    "Actual Posts execution records the returned provider identity and available URL/status.",
+    "Ambiguous create outcomes use shared reconciliation rather than automatic duplicate posting.",
+    "Account/schema/rate failures remain explicit per-destination states.",
+    "No native video or LinkedIn audience-performance collection is introduced."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-112 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Personal-profile fallback, native video publishing or sponsored campaign management.",
+    "Assuming the image alone is always an outbound click.",
+    "Inventing account access or provider API approval."
+  ],
+  "handoff": "Wire the Images/Posts HTTP transport, creator connection, capability registry, queue/outbox and desktop article preview. A successful payload-building function alone does not close the ticket; the actual authorized provider exchange and customer-destination linkage must be evidenced or remain explicitly unqualified."
+}

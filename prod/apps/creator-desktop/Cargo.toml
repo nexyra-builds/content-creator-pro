@@ -26,8 +26,6 @@ serde_json = "1"
 chrono = { version = "=0.4.46", default-features = false, features = ["clock", "std"] }
 # CC-84. Bounded PNG/JPEG still preview off the UI thread.
 image = { version = "=0.24.9", default-features = false, features = ["png", "jpeg"] }
-# CC-55. Embedded GitHub issue token is Base64-decoded only for API requests.
-base64 = "=0.22.1"
 # CC-55. Per-user submission history and atomic 2-per-60-minute eligibility checks.
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
 creator-probe = {path = "../../crates/creator-probe"}

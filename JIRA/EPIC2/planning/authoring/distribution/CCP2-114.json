@@ -1,0 +1,168 @@
+{
+  "id": "CCP2-114",
+  "story_id": "CCP2-4",
+  "title": "Implement the Facebook Page outbound-link adapter",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "plan_facebook_publication",
+  "summary": "Implement Facebook Page promotional link publication with the creator’s approved message and customer URL. Page link posts, photo posts, personal profiles and Groups are distinct routes; this ticket enables the reviewed Page route and does not infer broader access. Provider-native scheduling may be used only when actual capability evidence and accepted responses establish it. The adapter prepares commands for the real Pages transport, stores returned operation identity and preserves preview limitations rather than promising arbitrary thumbnail replacement.",
+  "prerequisites": [
+    "CCP2-105",
+    "CCP2-107",
+    "CCP2-110",
+    "CCP2-111",
+    "CCP2-120"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Facebook Pages link posts, permissions and scheduling"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### The website is the destination",
+      "note": "Preview metadata and frozen creative"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Publication operational records"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-008",
+    "ANA-009",
+    "ANA-010"
+  ],
+  "input_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Approved Page identity, message, customer URL, poster/preview version and intended schedule."
+    },
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Actual Page-authorized connection, granted permissions/roles and credential reference."
+    },
+    {
+      "name": "capability",
+      "type": "Snapshot",
+      "description": "Reviewed Pages route/schema, scheduling and preview customization evidence."
+    },
+    {
+      "name": "adapter_state",
+      "type": "Option<Snapshot>",
+      "description": "Current create/native-schedule/read operation and known remote reference."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual authorized Pages operation response and operational status evidence."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "adapter_state",
+      "type": "Snapshot",
+      "description": "Per-Page operation state tied to the approved route and schema version."
+    },
+    {
+      "name": "publication_result",
+      "type": "Option<Snapshot>",
+      "description": "Actual post identity, URL and published/native-scheduled state."
+    },
+    {
+      "name": "next_action",
+      "type": "String",
+      "description": "CreateLinkPost, ScheduleNative, ReadPost, Hold or Reauthorize."
+    },
+    {
+      "name": "preview_limitations",
+      "type": "Vec<String>",
+      "description": "Known unavailable metadata overrides or client rendering limitations."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Resolve the correct Page context",
+      "detail": "Validate the selected Page identity and actual posting permissions under the creator connection. Pin the reviewed API version and documented Page endpoint/schema in the adapter manifest. Do not fall back to the creator’s personal profile or a Group when Page access is insufficient."
+    },
+    {
+      "title": "Map approved message and destination",
+      "detail": "Build the link-post payload using supported fields for message and customer URL. Use the approved static destination metadata/thumbnail route where the provider actually permits it. If an arbitrary thumbnail/title override is unavailable, expose that limitation and request an appropriate preview rather than silently claiming the approved image will always render."
+    },
+    {
+      "title": "Choose cloud versus native scheduling",
+      "detail": "Evaluate the actual account/route scheduling capability and the approved time. A cloud due time remains StagedAwaitingCloudAction until dispatch; a native schedule becomes ScheduledOnPlatform only from the provider’s accepted response and identifier. Preserve the creator’s timezone and missed-schedule rule from the shared queue."
+    },
+    {
+      "title": "Validate final approval and asset lifetime",
+      "detail": "Confirm Page identity, message, destination, preview metadata version and schedule still match the manifest. Ensure the linked customer page and required thumbnail are reachable under the verified destination rules. If the visible preview or route changes, require a new approval instead of publishing a photo post as an unnoticed fallback."
+    },
+    {
+      "title": "Execute the real Page operation",
+      "detail": "Persist the operation intent and invoke the documented Pages create/schedule request through the shared executor. Bind returned IDs and observed state to that intent and record an actual public URL using supported provider information. The planner must not label an operation successful merely because a valid payload was assembled."
+    },
+    {
+      "title": "Handle provider status and uncertainty",
+      "detail": "Use authorized operational reads to confirm publication or native scheduling and reconcile ambiguous responses. Permission loss blocks further writes; transient pre-submission failures use bounded retry; uncertain submission uses the shared recovery path. Do not fetch Page audience metrics as part of this operational check."
+    },
+    {
+      "title": "Expose lifecycle changes accurately",
+      "detail": "The desktop shows whether work is staged locally, scheduled remotely, published, rejected or awaiting review. Canceling a cloud job does not automatically cancel a native scheduled post; perform such a remote change only under its supported approved action. Preserve the original creative/post relationship when a later change is approved."
+    }
+  ],
+  "pseudocode": "validate Page grant and reviewed route/schema\nmap approved message + customer URL and actual preview capabilities\nselect cloud scheduling or supported native scheduling\nrecheck approval and destination/asset readiness\ncommit operation intent -> execute Pages request\nrecord provider ID and actual state\nread/reconcile uncertainty without audience-stat collection",
+  "failure_modes": [
+    {
+      "condition": "Page permissions are missing or expired",
+      "behavior": "Block with reconnect/role guidance and do not switch destination type."
+    },
+    {
+      "condition": "Requested thumbnail override is unsupported",
+      "behavior": "Expose the limitation and require a revised supported preview."
+    },
+    {
+      "condition": "Native scheduling is rejected",
+      "behavior": "Keep the operation unresolved/failed; switch to cloud scheduling only within approved intent or renewed approval."
+    },
+    {
+      "condition": "Create/schedule response times out",
+      "behavior": "Reconcile before issuing a second remote mutation."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "facebook_page_operation_v1",
+      "fields": "manifest/Page/connection/API refs; route; message/destination/preview versions; schedule intent; actual native schedule/post ID; status; attempts; reconciliation evidence",
+      "migration": "Maintain explicit route/version fields; migrations cannot reinterpret a photo/profile/Group operation as a Page link post.",
+      "save_restore": "Implementation pending: cloud restores staged versus native-scheduled states distinctly; desktop history preserves original approval and actual remote references.",
+      "retention": "Keep allowed operational metadata and preview lineage; remove expired unreferenced assets and secret-bearing response data."
+    }
+  ],
+  "acceptance_criteria": [
+    "The adapter publishes only to the selected authorized Facebook Page route.",
+    "Message, customer URL and supported preview behavior match the approved manifest.",
+    "Unavailable thumbnail or metadata customization is shown honestly.",
+    "Native scheduling is labeled only after actual provider acceptance.",
+    "Actual Page create/schedule execution records remote IDs and operational status.",
+    "Timeouts and ambiguous outcomes use shared reconciliation without blind duplication.",
+    "Cloud cancellation and remote scheduled-post cancellation remain distinct authorized actions.",
+    "Personal profiles, Groups, native video and audience analytics remain outside this implementation."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-114 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Personal-profile or Group publication.",
+    "Assuming photo posts and link cards have identical outbound behavior.",
+    "Guaranteed Facebook preview cache refresh or arbitrary thumbnail overrides."
+  ],
+  "handoff": "Wire the actual Pages transport, account capability checks, durable queue/reconciliation and desktop Page preview/status controls. Retain live exchange evidence and unapproved-access blockers; a mocked response or local scheduling row cannot count as completed provider publication."
+}

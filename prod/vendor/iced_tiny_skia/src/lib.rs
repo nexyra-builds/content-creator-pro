@@ -111,7 +111,7 @@ impl Renderer {
         let mut mask_bounds = None;
         let mut set_clip = |mask: &mut tiny_skia::Mask, bounds| {
             if mask_bounds != Some(bounds) {
-                engine::adjust_clip_mask(mask, bounds);
+                engine::adjust_clip_mask(mask, mask_bounds, bounds);
                 mask_bounds = Some(bounds);
             }
         };
@@ -333,14 +333,39 @@ impl Renderer {
                 }
 
                 for group in &layer.text {
+                    let physical =
+                        Transformation::scale(scale_factor) * group.transformation();
                     for text in group.as_slice() {
+                        // CC-49 / CC-58. Honor the text viewport as well as
+                        // damage and layer clips, including nested scrolling.
+                        let text_clip = match text {
+                            graphics::Text::Paragraph { clip_bounds, transformation, .. }
+                            | graphics::Text::Editor { clip_bounds, transformation, .. } => {
+                                *clip_bounds * (physical * *transformation)
+                            }
+                            graphics::Text::Cached { clip_bounds, .. } => *clip_bounds * physical,
+                            graphics::Text::Raw { raw, transformation } => {
+                                raw.clip_bounds * (physical * *transformation)
+                            }
+                        };
+                        let Some(text_clip) = text_clip.intersection(&clip_bounds) else {
+                            continue;
+                        };
+                        let text_clip = match group {
+                            layer::Item::Live(_) => text_clip,
+                            _ => {
+                                let Some(clip) = text_clip.intersection(&(group.clip_bounds() * physical))
+                                else { continue; };
+                                clip
+                            }
+                        };
+                        set_clip(clip_mask, text_clip);
                         self.engine.draw_text(
                             text,
-                            Transformation::scale(scale_factor)
-                                * group.transformation(),
+                            physical,
                             pixels,
                             clip_mask,
-                            clip_bounds,
+                            text_clip,
                         );
                     }
                 }

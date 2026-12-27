@@ -45,7 +45,7 @@ MAINTAINER = "Nexyra contributors <noreply@nexyra.invalid>"
 # These services/tools are discovered at runtime, so ELF symbol inspection alone
 # cannot infer them. Linked ALSA/Pulse/PipeWire and C/C++ libraries are measured.
 RUNTIME_DEPENDENCIES = (
-    "ca-certificates", "fontconfig", "fonts-dejavu-core", "xdg-utils",
+    "ca-certificates", "curl", "fontconfig", "fonts-dejavu-core", "xdg-utils",
     "xdg-desktop-portal",
     "xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-gnome",
     "shared-mime-info", "desktop-file-utils", "hicolor-icon-theme", "libgtk-3-bin",

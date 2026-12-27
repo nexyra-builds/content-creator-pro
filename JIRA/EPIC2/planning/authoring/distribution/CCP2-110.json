@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-110",
+  "story_id": "CCP2-4",
+  "title": "Schedule bounded publication jobs through a durable outbox",
+  "crate": "creator-cloud",
+  "module": "distribution",
+  "function": "advance_publication_queue",
+  "summary": "Implement a durable per-destination publication queue with bounded work, explicit prerequisites and honest schedule states. The cloud may dispatch approved image/link promotions after the desktop has completed the required hosted rendition and assets are ready. A scheduled time does not make missing desktop work complete. The pure transition function selects eligible work from persisted job/lease snapshots and returns outbox commands; the actual executor claims, commits and executes them. Preserve successful destinations while an individual destination is delayed or failed.",
+  "prerequisites": [
+    "CCP2-107",
+    "CCP2-109"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Separate native schedule, cloud staging, desktop wait and manual handoff"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Bounded queues, budgets and durable operation handling"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Publication status and recovery observations"
+    }
+  ],
+  "capture_ids": [
+    "ANA-009",
+    "ANA-010"
+  ],
+  "input_fields": [
+    {
+      "name": "jobs",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded candidate batch with job/publication IDs, approved manifest, current state, due time, prerequisite revisions and attempts."
+    },
+    {
+      "name": "prerequisite_snapshots",
+      "type": "Vec<Snapshot>",
+      "description": "Current entitlement, connection/capability, asset expiry, destination and hosted-rendition readiness."
+    },
+    {
+      "name": "worker_budget",
+      "type": "Snapshot",
+      "description": "Configured account/provider concurrency, lease duration, rate budget, batch bound and cancellation scope."
+    },
+    {
+      "name": "worker_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Actual lease/executor/provider observations requiring deterministic state transitions."
+    },
+    {
+      "name": "now_utc",
+      "type": "i64",
+      "description": "Trusted scheduler clock used with an explicit timezone-normalized user schedule."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "job_transitions",
+      "type": "Vec<Snapshot>",
+      "description": "Next states with reasons and expected revisions, one per evaluated destination."
+    },
+    {
+      "name": "dispatchable_jobs",
+      "type": "Vec<RecordRef>",
+      "description": "Only approved eligible operations selected within the current budget."
+    },
+    {
+      "name": "next_wakeup_utc",
+      "type": "Option<String>",
+      "description": "Earliest meaningful due/retry/prerequisite reevaluation time."
+    },
+    {
+      "name": "queue_health",
+      "type": "Snapshot",
+      "description": "Backlog, oldest due work, blocked reasons and available capacity without invented completion."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Define the persisted state machine",
+      "detail": "Represent Draft/AwaitingApproval, WaitingForDesktop, WaitingForAsset, StagedAwaitingCloudAction, ScheduledOnPlatform, Dispatching, OutcomeUncertain, Published, Failed, Cancelled and ManualHandoff as distinguishable states. Keep provider-native schedule acceptance separate from a local due timestamp. Every transition records its cause and expected job revision."
+    },
+    {
+      "title": "Normalize schedule intent",
+      "detail": "Convert the creator’s chosen timezone/local time into an explicit UTC due time while preserving the original timezone and selected offset. Resolve ambiguous or invalid local times in the existing scheduling UI before approval. Store the declared missed-schedule policy, such as hold for review or publish within an approved grace window; do not silently choose one after an outage."
+    },
+    {
+      "title": "Reevaluate prerequisites before claim",
+      "detail": "Require the exact approved manifest, active connection and cloud entitlement, compatible capability revision, valid static asset and ready hosted rendition. A not-yet-uploaded video yields WaitingForDesktop, not a cloud retry storm. A changed account/payload/route beyond approval moves back to approval rather than substituting another destination."
+    },
+    {
+      "title": "Select bounded eligible work fairly",
+      "detail": "Take a bounded due-job batch and apply provider/account concurrency and rate budgets before emitting effects. Avoid one client monopolizing the entire queue by using the configured fair selection rule. Keep request preparation and credential access off the UI thread, and do not use unbounded task spawning or hold video files in this queue."
+    },
+    {
+      "title": "Claim and persist outbox intent atomically",
+      "detail": "Create a revision-checked worker lease and durable operation intent before provider dispatch. Lease expiry permits recovery inspection, not automatic duplicate posting. Commit an outbox record with operation ID and approved payload reference; the executor owns actual network effects and sends observations back to the transition function."
+    },
+    {
+      "title": "Apply results independently per destination",
+      "detail": "An accepted provider result stores its remote reference and status without resetting other destinations. A timeout after submission enters OutcomeUncertain and delegates reconciliation rather than immediate recreation. Rate-limited or transient pre-dispatch failures receive bounded backoff with the provider’s supported retry guidance and the original approval still attached."
+    },
+    {
+      "title": "Connect schedule, restart and cancellation views",
+      "detail": "After restart, load durable leases/outbox/job revisions and reconcile outstanding effects before dispatching more work. Cancellation stops unstarted effects and reports already-published/native-scheduled remote work accurately; remote deletion or schedule changes require their own authorized supported action. Desktop Publish shows these exact states and allows a single failed destination to be reviewed independently."
+    }
+  ],
+  "pseudocode": "load bounded due candidates and current prerequisites\nfor job: validate approval/revisions and classify waiting reason\napply account/provider/fairness budgets\nplan CAS lease + durable operation + outbox transaction\nexecutor dispatches only committed outbox intent\nprovider result -> Published/ScheduledOnPlatform/OutcomeUncertain/Failed\nrestart -> reconcile outstanding intent before new external mutation",
+  "failure_modes": [
+    {
+      "condition": "Desktop upload is incomplete at publish time",
+      "behavior": "Enter WaitingForDesktop and apply the approved missed-schedule policy."
+    },
+    {
+      "condition": "Worker lease expires after a request was sent",
+      "behavior": "Enter recovery reconciliation; do not equate lease expiry with remote failure."
+    },
+    {
+      "condition": "One destination fails while others succeed",
+      "behavior": "Preserve successful post references and retry/review only the affected destination."
+    },
+    {
+      "condition": "Rate budget or static-asset lifetime is exhausted",
+      "behavior": "Wait or restage within policy and display the actual blocker."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "publication_job_outbox_v1",
+      "fields": "job/manifest/publication IDs; schedule timezone/UTC; missed-schedule rule; state/revision; prerequisite revisions; lease; operation/outbox IDs; attempts; remote references",
+      "migration": "Migrate state names through explicit maps; preserve prior schedule semantics and mark unresolvable old states for review.",
+      "save_restore": "Implementation pending: job, lease and outbox are durable before dispatch; restart reconciles outstanding work. Desktop history retains approved intent, not authority to replay completed operations.",
+      "retention": "Retain publication/operation evidence under policy; archive terminal jobs without deleting references needed by analytics."
+    }
+  ],
+  "acceptance_criteria": [
+    "Cloud jobs distinguish native scheduling, staged cloud work, waiting for desktop and manual handoff.",
+    "Every dispatch rechecks the exact approval and current access/asset/rendition prerequisites.",
+    "Worker selection and memory/concurrency are bounded by provider/account and tenant budgets.",
+    "A lease and operation outbox are durably committed before a provider mutation occurs.",
+    "A lost or expired lease never triggers blind duplicate publication.",
+    "Successful destinations retain their results when another destination fails.",
+    "Restart and cancellation preserve actual remote-state uncertainty and the declared missed-schedule policy.",
+    "The real Publish view and executor use the persisted state machine rather than optimistic local flags."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-110 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Native social performance polling or full-video media transfer through workers.",
+    "Exactly-once guarantees across external providers.",
+    "Unapproved automatic deletion of published posts."
+  ],
+  "handoff": "Connect scheduler triggers, transactional store/outbox, shared bounded executor, adapter dispatch and desktop status projection. The function’s plan must be consumed by real lease and effect boundaries; queue metadata alone does not establish scheduled publication or successful recovery."
+}

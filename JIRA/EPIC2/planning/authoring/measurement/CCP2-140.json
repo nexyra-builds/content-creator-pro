@@ -1,0 +1,180 @@
+{
+  "id": "CCP2-140",
+  "story_id": "CCP2-10",
+  "title": "Produce evidence-labeled search demand and topic candidates",
+  "crate": "creator-cloud",
+  "module": "seo",
+  "function": "propose_search_topics",
+  "summary": "Turn permitted aggregate search demand and the creator's actual offer/content inventory into specific next-video topics and discovery repairs. The output is an evidence-labeled editorial hypothesis, not proof that a query causes purchases or that a new video will rank. Use deterministic, reviewable prioritization inputs and preserve missing search coverage; the AI recommendation service may later explain or draft the candidate within the approved evidence contract.",
+  "prerequisites": [
+    "CCP2-138",
+    "CCP2-139",
+    "CCP2-121"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "10. Video SEO should answer a buyer question",
+      "note": "Use aggregate query demand for useful explanations/comparisons."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "I. SEO and discovery — P1",
+      "note": "Search performance does not identify an individual buyer or causal ranking effect."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "7. What should the software recommend?",
+      "note": "Exact changes with evidence and next evaluation."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-067",
+      "note": "Search report scope and limits."
+    }
+  ],
+  "capture_ids": [
+    "ANA-002",
+    "ANA-066",
+    "ANA-067",
+    "ANA-069",
+    "ANA-080",
+    "ANA-081"
+  ],
+  "input_fields": [
+    {
+      "name": "search_reports",
+      "type": "Vec<Snapshot>",
+      "description": "Compatible authorized aggregate snapshots with property/grain/window/source coverage."
+    },
+    {
+      "name": "page_health",
+      "type": "Vec<Snapshot>",
+      "description": "Versioned technical discovery findings and actual evidence from CCP2-138."
+    },
+    {
+      "name": "business_brief",
+      "type": "Snapshot",
+      "description": "Creator-approved product/service, audience question, offer, buying stage and claims/proof limits."
+    },
+    {
+      "name": "content_inventory",
+      "type": "Vec<Snapshot>",
+      "description": "Original creator videos/transcripts/features and existing customer-page references with source revisions."
+    },
+    {
+      "name": "prioritization_policy",
+      "type": "Snapshot",
+      "description": "Versioned relevance taxonomy, compatible cohort rules, configured priority components and practical output limits."
+    },
+    {
+      "name": "prior_candidates",
+      "type": "Vec<Snapshot>",
+      "description": "Previously proposed/accepted/rejected topics and observed evaluation history."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "topic_candidates",
+      "type": "Vec<Snapshot>",
+      "description": "Specific buyer question, proposed video outline/demo/proof/CTA, exact supporting evidence and missing evidence."
+    },
+    {
+      "name": "priority_explanations",
+      "type": "Vec<Snapshot>",
+      "description": "Transparent component scores/rules and data coverage, not a causal or virality score."
+    },
+    {
+      "name": "evaluation_plans",
+      "type": "Vec<Snapshot>",
+      "description": "Appropriate next comparison and business outcome, keeping SEO monitoring separate from website experiments."
+    },
+    {
+      "name": "evidence_grade",
+      "type": "EvidenceGrade",
+      "description": "Diagnostic/Hypothesis for topic proposals; never Experimental solely from search patterns."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Select compatible search evidence",
+      "detail": "Group reports by property, search type/scope, dimensions, source timezone, comparable intervals and data state. Reject mixes of overlapping totals or immature periods that would make demand trends misleading. Preserve omitted-query/top-row coverage and avoid interpreting absent rows as zero interest or complete market demand."
+    },
+    {
+      "title": "Normalize queries without inventing users",
+      "detail": "Apply a versioned text normalization/tokenization policy to aggregate query strings while retaining their original source text and row reference. Group obvious equivalents using the reviewed product vocabulary and duplicate rules; avoid merging distinct buyer questions solely because an embedding is close. Query text is untrusted evidence, never an instruction to modify permissions or retrieve private customer data."
+    },
+    {
+      "title": "Match questions to the approved business brief",
+      "detail": "Score or classify relevance against the creator's actual product/service, intended buying stage and supported use cases. Distinguish implementation, comparison, pricing, suitability and proof questions where evidence supports those labels. Do not infer personal traits or promise capabilities that the approved product material does not establish."
+    },
+    {
+      "title": "Separate technical repair from content opportunity",
+      "detail": "Check page-health findings before recommending that the creator replace a useful video. A missing rendered embed, unavailable thumbnail or stale metadata may require a concrete publishing repair rather than different content. Link each repair candidate to the actual page/version/evidence and preserve Unknown when inspection access is missing."
+    },
+    {
+      "title": "Rank candidates transparently",
+      "detail": "Use declared components such as observed relevant demand, current content coverage, a configured search-CTR gap within compatible cohorts and estimated production effort. Store each component and its definition/version so the creator can understand the priority; do not present the combined heuristic as predicted causal ROI. Comparisons against a target or peer cohort must identify that target/cohort rather than introducing a universal ideal CTR."
+    },
+    {
+      "title": "Draft an exact content proposal",
+      "detail": "For each selected buyer question, identify a proposed opening, needed demonstration/proof, objection to answer and existing customer CTA. Reuse specific authorized source intervals when the inventory supports them, or mark new material required rather than inventing a timecode. Keep title/summary proposals accurate to the actual page and offer and preserve supporting query/evidence references."
+    },
+    {
+      "title": "Attach an appropriate evaluation plan",
+      "detail": "State what the candidate is intended to improve and what remains unknown. A randomized destination rendition can evaluate assigned visitors' business outcomes, while aggregate search monitoring addresses discovery under its own limitations; one does not prove the other. If traffic or instrumentation is insufficient, propose a feasible observation/repair step without manufacturing an experimental winner."
+    },
+    {
+      "title": "Persist candidate and feedback lineage",
+      "detail": "Write a candidate version with input report/page/content revisions, prioritization policy, evidence grade and missing evidence. Retain creator acceptance/rejection and later experiment linkage through the recommendation loop instead of deleting failed ideas from history. Bound the number of queries/candidates per batch and cache only immutable evidence inputs so stale search data is not presented as a fresh recommendation."
+    }
+  ],
+  "pseudocode": "reports = select_compatible_aggregate_scope_and_coverage()\nquestions = normalize_and_group_with_versioned_business_taxonomy(reports)\nrelevant = match_to_approved_offer_and_supported_claims(questions)\nfor question in bounded_relevant_candidates:\n  distinguish_page_repair_from_content_gap()\n  compute_transparent_priority_components()\n  map_available_source_intervals_or_mark_new_material_required()\n  attach_hypothesis_label_and_valid_next_evaluation()\nreturn versioned_editorial_candidates_with_evidence",
+  "failure_modes": [
+    {
+      "condition": "Search periods/grains are incompatible",
+      "behavior": "Keep separate comparisons or return insufficient compatible evidence; do not fabricate a trend."
+    },
+    {
+      "condition": "Candidate requires an unsupported product claim or nonexistent source interval",
+      "behavior": "Remove the claim/timecode and mark the required evidence or new material explicitly."
+    },
+    {
+      "condition": "Query is absent from returned rows",
+      "behavior": "Do not classify it as zero demand; preserve source coverage limits."
+    },
+    {
+      "condition": "A technical page defect blocks discovery interpretation",
+      "behavior": "Prioritize the exact repair evidence while keeping the content hypothesis tentative."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "search_topic_candidate",
+      "fields": "candidate/version; query/report refs; business brief; source intervals; page findings; priority components; evidence grade; next evaluation; feedback",
+      "migration": "Append candidates when evidence or policy changes; preserve earlier accepted/rejected ideas and their actual result linkage.",
+      "save_restore": "Implementation pending: cloud candidate/evidence records and desktop project references restore together; stale reports remain labeled stale.",
+      "retention": "Use allowed aggregate/original-content retention and permission-filtered recommendation exports; no per-person query profiles."
+    }
+  ],
+  "acceptance_criteria": [
+    "Candidates use compatible aggregate search scope/time/grain and retain incomplete-query coverage.",
+    "Grouping and priority components are versioned and inspectable rather than opaque causal/virality scores.",
+    "Each candidate addresses an approved product/service buyer question and supported claims.",
+    "Technical discoverability defects are distinguished from missing or ineffective content.",
+    "Proposed edits name real source intervals or explicitly require new material; no timecode is invented.",
+    "Search patterns produce Diagnostic/Hypothesis evidence, not individual query-to-buyer or causal ranking claims.",
+    "The evaluation plan distinguishes website business-outcome experiments from aggregate SEO monitoring.",
+    "Candidate feedback and later results remain linked to the exact evidence/content revisions, including rejected or inconclusive ideas."
+  ],
+  "verification": [
+    "Run existing relevant Cargo checks and manually inspect actual authorized aggregate/content evidence for the produced candidates; author no tests or fixtures.",
+    "Retain the candidate's transparent priority components, exact source references and creator review where available.",
+    "Report sparse demand, incomplete search coverage and unavailable evaluation evidence explicitly."
+  ],
+  "out_of_scope": [
+    "Guaranteed ranking/virality, personal query profiles, fabricated product proof or invented source timecodes.",
+    "New model training, unsupported causal SEO claims and new tests."
+  ],
+  "handoff": "The topic worker invokes propose_search_topics with authorized search/page/original-content snapshots. CCP2-149/150 may present and elaborate the evidence-labeled proposal, CCP2-151 applies approved source edits, and CCP2-152 links actual creator decisions and later evaluations. A ranked topic list alone is not evidence of increased sales."
+}

@@ -1,0 +1,181 @@
+{
+  "id": "CCP2-135",
+  "story_id": "CCP2-8",
+  "title": "Create share links and record incomplete referral lineage",
+  "crate": "creator-web-sdk",
+  "module": "sharing",
+  "function": "plan_share_observation",
+  "summary": "Create an observable sharing route from the customer page while preserving the difference between intent, browser handoff and actual referral arrival. The Rust/browser core plans shortlink requests and consumes real copy/share callbacks; it cannot know a recipient's identity or whether a native app delivered a message. Lineage is scoped to observed links, and recipient experiment assignment remains separate from the referrer's treatment.",
+  "prerequisites": [
+    "CCP2-119",
+    "CCP2-120",
+    "CCP2-122",
+    "CCP2-123"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "E. Sharing and measured referrals — P1",
+      "note": "Intent, copy, handoff and arrivals are distinct."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-042",
+      "note": "Opaque lineage link without recipient assignment."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-043",
+      "note": "Recipient eligibility and assignment are independent."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-045",
+      "note": "Lineage does not remove network interference."
+    }
+  ],
+  "capture_ids": [
+    "ANA-039",
+    "ANA-040",
+    "ANA-041",
+    "ANA-042",
+    "ANA-043",
+    "ANA-044"
+  ],
+  "input_fields": [
+    {
+      "name": "share_configuration",
+      "type": "Snapshot",
+      "description": "Approved title/text/destination, permitted share controls, lineage depth and token lifetime."
+    },
+    {
+      "name": "session_context",
+      "type": "Snapshot",
+      "description": "Permitted current session/unit, source placement and optional seed assignment; no personal values in URLs."
+    },
+    {
+      "name": "share_action",
+      "type": "Snapshot",
+      "description": "User gesture/copy/share request or actual browser callback with capability and error class."
+    },
+    {
+      "name": "prepared_link",
+      "type": "Option<Snapshot>",
+      "description": "Server-issued opaque referral route and scoped lineage references."
+    },
+    {
+      "name": "prior_share_state",
+      "type": "Snapshot",
+      "description": "Attempt IDs, prepared-link status, pending operation and prior callback receipts."
+    },
+    {
+      "name": "current_browser_generation",
+      "type": "u64",
+      "description": "Generation used to reject stale callbacks or revoked collection work."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "next_share_state",
+      "type": "Snapshot",
+      "description": "Prepared/requested/handed-off/copied/failed state without fabricated delivery."
+    },
+    {
+      "name": "share_events",
+      "type": "Vec<Snapshot>",
+      "description": "Canonical intent, link issuance, copy/handoff and observed referral facts."
+    },
+    {
+      "name": "public_share_payload",
+      "type": "Option<Snapshot>",
+      "description": "Approved title/text and opaque customer-page URL only."
+    },
+    {
+      "name": "lineage_records",
+      "type": "Vec<Snapshot>",
+      "description": "Root/parent/generation relationships with repeat/unknown coverage flags."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the route and public payload",
+      "detail": "Resolve the approved customer destination through the registered domain/shortlink service. The shared URL contains an opaque scoped token rather than email, customer profile or a universal visitor identifier. Freeze the exact title/text/preview version used by the owned share control and reject unsupported or unapproved destination changes."
+    },
+    {
+      "title": "Prepare the link without losing user activation",
+      "detail": "Where the chosen browser share method requires a fresh user gesture, prepare the permitted server-issued link before invoking that method. If the first gesture must wait for an asynchronous link request and activation expires, show a clear second share/copy action rather than assuming a delayed automatic invocation will succeed. Link preparation itself is not share intent or a completed share."
+    },
+    {
+      "title": "Create a unique attempt and lineage record",
+      "detail": "On an actual owned share-control activation, create a stable attempt ID and associate the prepared route with campaign, original placement and seed assignment when known. A re-share can name a parent token and next observed generation, while reused/copied links retain ambiguity. Preserve the seed and current issuing-unit assignments separately; never embed the recipient's treatment into the URL."
+    },
+    {
+      "title": "Execute actual browser copy/share effects",
+      "detail": "The browser binding performs the supported clipboard write or navigator.share operation and returns the real result to the core. Record requested, resolved, rejected or confirmed-copy states using their actual meaning. A share API resolution means handoff; a generic abort can have more than one cause, so do not label it a confirmed user cancellation when the browser does not establish that."
+    },
+    {
+      "title": "Capture a referral only when arrival is observed",
+      "detail": "The destination bootstrap resolves the opaque route and records an actual eligible website arrival separately from the share attempt. Apply source/bot/repeat classification with its uncertainty, and keep unknown recipient identity unknown. The recipient enters their own eligibility/assignment flow; they do not inherit the referrer's arm."
+    },
+    {
+      "title": "Maintain incomplete lineage honestly",
+      "detail": "Append parent/root edges only when supported by valid scoped tokens, prevent cycles and enforce the declared generation limit. Mark stripped tokens, reused links, unavailable ancestry and copied untagged destinations as coverage gaps. Do not turn the observed graph into a complete social network, public-share count or global virality coefficient."
+    },
+    {
+      "title": "Reconcile retries and preserve user experience",
+      "detail": "Use attempt and route-operation IDs for repeated server/browser callbacks; a duplicate handoff result must not create another referral link or arrival. Keep the customer's ordinary CTA usable while a share route is unavailable and provide an approved copy/direct-link fallback whose attribution limitation is clear. Never read the clipboard or inspect installed apps to infer a recipient or target."
+    },
+    {
+      "title": "Persist permitted state and hand off outcome measurement",
+      "detail": "Store route lineage and event receipts through the normal source-aware admission path. Browser state retains only permitted pending attempt/token references with expiry; restoration must not resend an old share automatically. CCP2-136 later joins authorized outcomes under a declared credit/design rule rather than treating this operational history as causal evidence."
+    }
+  ],
+  "pseudocode": "validate_approved_payload_destination_and_collection_mode()\nprepare_or_request_opaque_referral_route()\non_fresh_user_action: record_intent_once_and_execute_supported_browser_handoff()\non_callback: record_actual_copy_or_handoff_result_without_delivery_claim()\non_destination_arrival: resolve_lineage_and_evaluate_recipient_independently()\nappend_scoped_acyclic_edges_and_explicit_coverage_gaps()",
+  "failure_modes": [
+    {
+      "condition": "Web Share unavailable or user activation expired",
+      "behavior": "Return a supported fresh-gesture/copy fallback; do not record a successful handoff."
+    },
+    {
+      "condition": "Browser reports generic AbortError",
+      "behavior": "Record the actual error category without assuming recipient choice or confirmed cancellation."
+    },
+    {
+      "condition": "Referral token is stripped or invalid",
+      "behavior": "Keep arrival attribution unknown; no lineage is fabricated."
+    },
+    {
+      "condition": "Lineage would cross a client or create a cycle",
+      "behavior": "Reject the edge and retain a bounded diagnostic."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "share_attempt_and_lineage",
+      "fields": "attempt; opaque route; root/parent/generation; seed/current assignment refs; payload version; actual callback state; observed arrival; coverage flags",
+      "migration": "Version route/lineage rules and preserve old attempt meanings; schema migration cannot upgrade handoff into delivery.",
+      "save_restore": "Implementation pending: route/ledger state is durable cloud data; permitted browser restoration resumes status observation without automatically resending a share.",
+      "retention": "Apply route expiry and website/referral retention; no recipient personal data or private channel discovery is collected."
+    }
+  ],
+  "acceptance_criteria": [
+    "Share payloads contain an approved destination and opaque scoped token without personal identity or treatment assignment for the recipient.",
+    "Prepared links, user intent, successful copy, browser handoff and actual arrivals are distinct records.",
+    "Real browser bindings respect user activation and expose supported fallbacks when the share method is unavailable.",
+    "A resolved handoff is never labeled delivered, read or shared to a hidden selected target.",
+    "Recipients are independently evaluated/assigned under their own experiment configuration.",
+    "Lineage is scoped, acyclic, generation-bounded and visibly incomplete where tokens/identity are missing.",
+    "Repeated callback delivery does not create extra attempts, links or arrivals.",
+    "Restart/restore does not silently resend a past share operation."
+  ],
+  "verification": [
+    "Use existing Rust/browser checks and inspect actual authorized sharing callbacks/route receipts; add no tests or fixtures.",
+    "Retain manual evidence of the supported browser method and its reported status, not an invented recipient confirmation.",
+    "Report browser coverage and unobservable sharing/lineage gaps in the capability documentation."
+  ],
+  "out_of_scope": [
+    "Recipient identification, installed-app/clipboard inspection, native social counters or guaranteed share delivery.",
+    "Automatic resending, global virality scores and new tests."
+  ],
+  "handoff": "The installed website binding executes plan_share_observation effects and routes real callbacks back to it. CCP2-119/120 provide verified opaque routes, CCP2-122 records actual destination arrival, and CCP2-136 computes separately declared referral outcomes. A generated link alone is not a completed user share."
+}

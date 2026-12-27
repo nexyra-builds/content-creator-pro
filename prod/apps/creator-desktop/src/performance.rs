@@ -11,6 +11,7 @@ use iced::{Task, widget::image};
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::Ordering},
+    time::{Duration, Instant},
 };
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -112,6 +113,7 @@ pub struct State {
     // Each series owns its baseline and at most one extra custom measurement.
     pub measuring: Option<(Settings, Arc<Progress>)>,
     curves: Vec<(Mode, Arc<[Profile]>)>,
+    hardware_checked_at: Option<Instant>,
     pub config: Option<Snapshot>,
     pub note: String,
     pub result: Option<Arc<View>>,
@@ -904,6 +906,7 @@ impl Editor {
                         f.draft = config.settings;
                         f.open = config.setup_pending || (f.open && !close_on_success);
                         f.config = Some(config);
+                        f.hardware_checked_at = Some(Instant::now());
                         // CC-61 / CC-132. Prepare first-run measurements
                         // while the loading screen owns the window.
                         let measure = f.open;
@@ -936,6 +939,7 @@ impl Editor {
                         f.curves.clear();
                     }
                     cfg.hw = hw;
+                    f.hardware_checked_at = Some(Instant::now());
                 }
                 if f.profiles().iter().any(|p| p.settings == draft) {
                     f.measuring = None;
@@ -1031,7 +1035,15 @@ impl Editor {
                 f.open = true;
                 if let Some(cfg) = &f.config {
                     f.draft = cfg.settings;
-                    return self.performance(Msg::Measure);
+                    f.note = cfg.warning.clone();
+                    // CC-132 / CC-133. Reuse a freshly checked curve for
+                    // repeated openings. Recheck limits after one minute
+                    // and support an immediate explicit refresh.
+                    if !f.hardware_checked_at.is_some_and(|time| time.elapsed() < Duration::from_secs(60))
+                        || !f.profiles().iter().any(|p| p.settings == f.draft)
+                    {
+                        return self.performance(Msg::Measure);
+                    }
                 }
             }
             Msg::Close if f.saving => (),

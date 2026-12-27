@@ -1,0 +1,163 @@
+{
+  "id": "CCP2-151",
+  "story_id": "CCP2-11",
+  "title": "Preview and apply reversible source-mapped desktop edits",
+  "crate": "creator-desktop-bridge",
+  "module": "editing",
+  "function": "plan_recommendation_edit",
+  "summary": "Convert a validated recommendation into a reviewable source-mapped desktop change set, with revision checks, atomic application and undo. Integrate with the existing editor only after inspecting its actual project/timeline contracts; never overwrite a newer project or silently apply a model suggestion.",
+  "prerequisites": [
+    "CCP2-106",
+    "CCP2-121",
+    "CCP2-150"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Example output to test with a creator",
+      "note": "Exact source intervals, before/after preview, undo and rendition identity."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 8. Data supplied to the AI recommendation service",
+      "note": "Source-to-editor mapping and approval history."
+    }
+  ],
+  "capture_ids": [
+    "ANA-006",
+    "ANA-082",
+    "ANA-083"
+  ],
+  "input_fields": [
+    {
+      "name": "project_snapshot",
+      "type": "Snapshot",
+      "description": "Actual current project revision, timeline/asset IDs, time base, authored fields and existing undo references."
+    },
+    {
+      "name": "source_mapping",
+      "type": "Snapshot",
+      "description": "Frozen121 source-to-render interval mapping and availability of required assets."
+    },
+    {
+      "name": "recommendation",
+      "type": "Snapshot",
+      "description": "Validated150 recommendation with exact allowed operations and original source revision."
+    },
+    {
+      "name": "creator_decision",
+      "type": "Snapshot",
+      "description": "Review-only, accept selected operations, reject or undo; exact approval manifest and actor."
+    },
+    {
+      "name": "existing_edit_state",
+      "type": "Option<Snapshot>",
+      "description": "Prior preview/application/undo record and operation identity."
+    },
+    {
+      "name": "expected_project_revision",
+      "type": "u64",
+      "description": "Revision that must match at application commit."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "edit_manifest",
+      "type": "Snapshot",
+      "description": "Normalized ordered operations, source/target intervals, asset references, duration consequences and preserved fields."
+    },
+    {
+      "name": "preview_state",
+      "type": "String",
+      "description": "Ready, AssetsMissing, RevisionConflict, UnsupportedOperation, Applied or UndoReady."
+    },
+    {
+      "name": "next_project_revision",
+      "type": "Option<RecordRef>",
+      "description": "Planned immutable revision; not proof of an actual applied editor state."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Read the actual editor integration contract",
+      "detail": "Inspect the current baseline project/timeline representation, existing command/undo mechanism and save behavior before implementing this bridge. The source ZIP contains requirements rather than the original application, so do not invent existing method names or replace its data model. Define the adapter calls within this ticket’s scope and record which baseline revision was integrated."
+    },
+    {
+      "title": "Verify source and project identity before preview",
+      "detail": "Match the recommendation’s frozen source/project revision to the current snapshot and121 mapping. Resolve each source asset, time base and timeline interval; distinguish missing assets from an unsupported operation. A recommendation for an older revision may be shown as stale, but must not automatically patch the latest timeline through guessed offsets."
+    },
+    {
+      "title": "Normalize exact allowed operations",
+      "detail": "Translate approved moves/cuts/replacement text/poster or CTA changes into a deterministic operation list with stable target IDs. Use rational/integer timeline units appropriate to the existing editor and explicitly account for overlaps, clip rates and duration changes. Preserve unrelated audio, captions, screen/brand colors, transitions and authored fields unless the accepted operation explicitly includes them."
+    },
+    {
+      "title": "Prepare a reversible before/after preview",
+      "detail": "Build a detached candidate revision or the editor’s equivalent transactional preview using existing facilities. Report the exact operation list, duration change and any affected downstream source mapping. Preview work must be bounded/cancellable and kept off latency-sensitive UI/recording paths; do not mutate the saved project merely to show a recommendation."
+    },
+    {
+      "title": "Bind approval to the actual selected operation digest",
+      "detail": "The creator can accept or reject individual operations, so freeze the selected subset and its project revision as the approval manifest. A changed recommendation, source revision or selected operation invalidates old approval. Do not equate viewing the preview or accepting AI advice with permission to publish the result externally."
+    },
+    {
+      "title": "Apply through the existing transaction and undo stack",
+      "detail": "At commit, compare the actual project revision with the expected revision and use the editor’s atomic command mechanism. Persist the new revision and undo information together with required assets/metadata before reporting Applied. If a write or asset operation fails, retain the original committed state and mark application incomplete; never claim a successful edit from a planned write alone."
+    },
+    {
+      "title": "Create new rendition and analysis identities",
+      "detail": "An applied content change produces a new source/project revision, export manifest and transcript mapping when rendered. Preserve links to the recommendation and exact accepted operations. Existing publication, assignment and report identities continue to refer to the previous rendition; the new video enters a separately approved export/publication/experiment flow."
+    },
+    {
+      "title": "Cover Save, Auto-save, history and restore",
+      "detail": "Update PROJECT_STATE_PERSISTENCE.md with the recommendation, approval, edit manifest, new source map, asset requirements and undo/history fields. Record actual coverage in each save path rather than assuming local editor persistence includes the new cloud metadata. Undo must restore the original authored state under the existing editor contract and leave a traceable recommendation-lifecycle event."
+    }
+  ],
+  "pseudocode": "validate_current_project_and_frozen_source_mapping()\noperations = normalize_supported_recommendation_changes()\npreview = plan_detached_candidate_and_duration_impact(operations)\nif review_only: return PreviewReady\nrequire_approval_for_exact_project_and_selected_operations()\nif current_revision_changed: return RevisionConflict\nplan_atomic_editor_command_revision_asset_metadata_and_undo()\nemit_new_revision_manifest_only_after_real_commit()\nreturn_apply_or_undo_state_with_lifecycle_reference",
+  "failure_modes": [
+    {
+      "condition": "Project changed after preview",
+      "behavior": "Reject application with a revision conflict and request a fresh preview; no silent rebasing."
+    },
+    {
+      "condition": "Required source asset or interval is unavailable",
+      "behavior": "Keep the original project intact and identify the missing input."
+    },
+    {
+      "condition": "Editor cannot represent an operation losslessly",
+      "behavior": "Mark it unsupported; do not approximate an irreversible edit."
+    },
+    {
+      "condition": "Commit/save fails after preview",
+      "behavior": "Remain unapplied or roll back through the actual editor transaction; preserve original committed data."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "recommendation_edit_manifest, approval and editor_revision_link",
+      "fields": "recommendation/source/project versions; operation/approval digests; selected operations; required assets; candidate/applied revision; duration map; undo reference; lifecycle event",
+      "migration": "Version the operation vocabulary and source-time mapping; unsupported older manifests remain review-only until an explicit adapter migration exists.",
+      "save_restore": "Not implemented in scaffold. Save/Auto-save/history/restore must all include authored metadata and required assets; cloud stores references, desktop owns project state and undo.",
+      "retention": "Retain local history according to project settings and approved cloud references under policy; deleting a cloud recommendation must not destroy the user’s committed local edit."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every operation resolves to the validated frozen source and actual current editor revision.",
+    "Before/after preview does not mutate committed project state.",
+    "Approval is bound to the exact revision and selected operation subset.",
+    "Revision conflicts and missing/unsupported assets stop application without guessed rebasing.",
+    "Application uses the existing editor’s atomic transaction and undo facilities and preserves unrelated authored fields.",
+    "Applied changes receive new project/export/transcript identities while old publications remain immutable.",
+    "Save, Auto-save, historical snapshot and restore coverage for new fields/assets is documented accurately.",
+    "No model recommendation automatically edits or publishes without the creator’s explicit relevant approval."
+  ],
+  "verification": [
+    "Inspect the actual baseline editor/save/undo callers and record integration revision before changing code.",
+    "Use existing editor-relevant build/check commands; do not add tests, sample projects or test cases.",
+    "Retain actual creator-approved preview/apply/undo and save/restore evidence when the baseline is available; otherwise report the integration blocker."
+  ],
+  "out_of_scope": [
+    "Replacing the original editor or inventing unsupported effects.",
+    "Automatic social publication after local approval.",
+    "Claiming unchanged authored state without verifying persistence coverage."
+  ],
+  "handoff": "The existing desktop editor invokes this planner from its recommendation review UI. Local effect/asset/save ports under156 execute the candidate/commit/undo operations;106/108 consume a newly approved export, and152 records lifecycle events. Baseline editor access is a real integration prerequisite, not supplied by the documentation ZIP."
+}

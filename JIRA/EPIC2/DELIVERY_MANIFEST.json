@@ -1,0 +1,1721 @@
+{
+  "schema_version": 1,
+  "purpose": "Delivered artifact integrity; excludes these two manifest files themselves. Later implementation naturally changes hashes.",
+  "files": [
+    {
+      "path": ".gitignore",
+      "size_bytes": 82,
+      "sha256": "988eacbb95f3d72c85f523a23ed055f980502fb1ddb240d65283567f4d724991"
+    },
+    {
+      "path": "AGENTS.md",
+      "size_bytes": 10833,
+      "sha256": "5381796542494bd4be898eaf354f4850d72ef29a5e5b73ef852cd08c9256b0c5"
+    },
+    {
+      "path": "JIRA/EXECUTION_ORDER.md",
+      "size_bytes": 11412,
+      "sha256": "2be1aee1e944453d0cbb743ae5765f783dd11c4e044ae72ab79413307a8bc01e"
+    },
+    {
+      "path": "JIRA/README.md",
+      "size_bytes": 523,
+      "sha256": "472bbf28b85ac7d1c8566f6e0d25ccb81a93060f92d92a19ab880638ea316f52"
+    },
+    {
+      "path": "README.md",
+      "size_bytes": 4020,
+      "sha256": "61aea43eabf6b84f67c9a529af1278f87566c45daca1997a5ac94f984cc2bd22"
+    },
+    {
+      "path": "docs/ANALYSIS_AND_EVALUATION.md",
+      "size_bytes": 12306,
+      "sha256": "7ba3f926edfd40f2b80868a77378d465361f0f66e033daa2eb0912eac6afe4ec"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "size_bytes": 5255,
+      "sha256": "26f9031ec0bc204c95f0d5b61cb083f81ced2cd63263d02a95c0239da907ceaf"
+    },
+    {
+      "path": "docs/INTEGRATION_HANDOFF.md",
+      "size_bytes": 3607,
+      "sha256": "565bf4bc9b3a8c159ca69b59b90cf6948fde52d430f0b61b1cabf87f45d30819"
+    },
+    {
+      "path": "docs/JIRA_IMPORT.md",
+      "size_bytes": 1850,
+      "sha256": "09eff589b077962239e87c91feb7d92b4052984f3396d6082a99095b16674426"
+    },
+    {
+      "path": "docs/JIRA_REFERENCE.md",
+      "size_bytes": 2001,
+      "sha256": "1c7959600420ed4f4812564489d3ffc302f02a21ca06daec20c6b8e7edf1011d"
+    },
+    {
+      "path": "docs/PLATFORM_CAPABILITIES.md",
+      "size_bytes": 8277,
+      "sha256": "0cb45d640d5db28d19ca1ff19e121e2c2a7ca66dc435e92288aeed293e028c19"
+    },
+    {
+      "path": "docs/PROJECT_STATE_PERSISTENCE.md",
+      "size_bytes": 33019,
+      "sha256": "04ace350f1391045f3250c44ca096616a2f7d034b00a2c1b2fb7e21f08e54357"
+    },
+    {
+      "path": "docs/QUALIFICATION_GATES.md",
+      "size_bytes": 2847,
+      "sha256": "70eb7e80e18d86363be5be7677de464814055f05338b6fafa96dbf06deafd13c"
+    },
+    {
+      "path": "docs/SOURCE_DECISIONS.md",
+      "size_bytes": 3987,
+      "sha256": "1eb3abc7c5bd024f13859537a9a86ecbc83e0ef4701753e6d88728f8b21bf644"
+    },
+    {
+      "path": "docs/VERIFICATION.md",
+      "size_bytes": 4084,
+      "sha256": "cfb0802c1284b4da7424a3cbba39411f29acab405e394f349935d0cc8082d11e"
+    },
+    {
+      "path": "docs/jira-index/CATALOG.md",
+      "size_bytes": 53433,
+      "sha256": "ab0155f531e7fe61e7ed2c656cc47b05eb452f3f8477a718a9cd27e8c9f09d33"
+    },
+    {
+      "path": "docs/jira-index/index.json",
+      "size_bytes": 290854,
+      "sha256": "217b25a58bbc8bb9cd2907e3b9b452fd037c1c1c05ef1b4baac87e629683b9f3"
+    },
+    {
+      "path": "docs/jira-study/CCP2-10.md",
+      "size_bytes": 4556,
+      "sha256": "f634617fae09c0987dfa66f577eae6187db83f603db0715f60302a8788c61e82"
+    },
+    {
+      "path": "docs/jira-study/CCP2-11.md",
+      "size_bytes": 5208,
+      "sha256": "7cfc3e3de4697de0bcbaa465b885c5ed7ae775daab8dc095506d9dd6a94c8e30"
+    },
+    {
+      "path": "docs/jira-study/CCP2-12.md",
+      "size_bytes": 4638,
+      "sha256": "d711a26e8b78889e314e60cf3857710425a073bcb87e99c70dce74d9b6849657"
+    },
+    {
+      "path": "docs/jira-study/CCP2-13.md",
+      "size_bytes": 6059,
+      "sha256": "ef07ed75209789583e675055bf8b8bff37c7bda750a9f5542751ae270a3d4d50"
+    },
+    {
+      "path": "docs/jira-study/CCP2-2.md",
+      "size_bytes": 5189,
+      "sha256": "315ffff9170df8dd6b42aad608ec0f45257f95d579432ba1308830891d6f1b40"
+    },
+    {
+      "path": "docs/jira-study/CCP2-3.md",
+      "size_bytes": 5402,
+      "sha256": "f5c3005b0d2702d25116bbe89cd503c7d17b5d883eabbcba1f54940914a7cff4"
+    },
+    {
+      "path": "docs/jira-study/CCP2-4.md",
+      "size_bytes": 12218,
+      "sha256": "e41214150f4846757085462f61adfd4b5a7021464660cb64d2808cd3b9b85b75"
+    },
+    {
+      "path": "docs/jira-study/CCP2-5.md",
+      "size_bytes": 5380,
+      "sha256": "561317b3e99f0f7ab8293989d16ad3590b0ec70043e6f126f2d79b63916e88ee"
+    },
+    {
+      "path": "docs/jira-study/CCP2-6.md",
+      "size_bytes": 6588,
+      "sha256": "9d3b6bbbb17627e467391b2ceb307e17168e6d96c27056a1eee3e0dd5c65f76f"
+    },
+    {
+      "path": "docs/jira-study/CCP2-7.md",
+      "size_bytes": 7739,
+      "sha256": "4a5c161f5e6423d46d3644403949433e776a8b5add7078c1fc529b712536524c"
+    },
+    {
+      "path": "docs/jira-study/CCP2-8.md",
+      "size_bytes": 4422,
+      "sha256": "1b60bd7bd2275c47fd030c967ccc06c36d9752240e6ee8e26672e912ed1427c8"
+    },
+    {
+      "path": "docs/jira-study/CCP2-9.md",
+      "size_bytes": 8524,
+      "sha256": "4a46d0725b18f9676325480315ba585b1b443b65f95c97ce4c10eac5b57cc3fa"
+    },
+    {
+      "path": "docs/jira-study/README.md",
+      "size_bytes": 1433,
+      "sha256": "47185935ee2d88fccb931cc8f1cc6ced390060733223d99c051798bb8a9fed17"
+    },
+    {
+      "path": "docs/verification/command_records.json",
+      "size_bytes": 1557,
+      "sha256": "13efaa8aeb0fea02c0d6650a8f96be873ff40c7c291234a92c1e1a2abc82ba7a"
+    },
+    {
+      "path": "docs/verification/find_requirements.txt",
+      "size_bytes": 42888,
+      "sha256": "a8fe37e80b6ebe6d791df2070d8ce5b8cfe204729e3307e1ccf23654575f3f58"
+    },
+    {
+      "path": "docs/verification/read_archive_member.txt",
+      "size_bytes": 3997,
+      "sha256": "d21cf5add3c6f45cfd610c6e523437e2da05b38e86d7e4568654fb42160d2d62"
+    },
+    {
+      "path": "docs/verification/task_lookup.txt",
+      "size_bytes": 12280,
+      "sha256": "575b60a7a69cea0bac396df97357222b543efda34f1bd3c635ddb35dee3a9193"
+    },
+    {
+      "path": "docs/verification/task_with_sources.txt",
+      "size_bytes": 21341,
+      "sha256": "7a5d961f6929ba70ee632218e198983304eac17663302cfebb5491395086f0fd"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-101.json",
+      "size_bytes": 10433,
+      "sha256": "7e4ce9503661fccb10988bae1b3328e319461216cd501a0d6ee4d6dded33e296"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-102.json",
+      "size_bytes": 10828,
+      "sha256": "02e55634d93112bdb4e85221cb40d0de6439308d682974f673cbb43772f1b810"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-103.json",
+      "size_bytes": 10467,
+      "sha256": "fcecbceb32ae81b53a0e1ab0950d171efc9b40bc9a5b8748e4dbc3549b17819f"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-104.json",
+      "size_bytes": 10998,
+      "sha256": "945dcb20b0034ceac4daea4b87867e7e3c493a9abf5d7d3ebe8a1c8cf5ed4542"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-105.json",
+      "size_bytes": 10619,
+      "sha256": "2c406841d902a60966c1d1884a2c0632903d0a8775a9f34507e3639b2ed90770"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-106.json",
+      "size_bytes": 10712,
+      "sha256": "2c6375fd65281e3b354d02943326e115375780b4668c23509d13e41b44795b84"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-107.json",
+      "size_bytes": 10488,
+      "sha256": "3d2f17eb8f51c48093fa1c9c7893f06a141c68f54dddd685994cc26ab05b05dc"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-108.json",
+      "size_bytes": 10656,
+      "sha256": "4127bfaf5ca0ebdeb19844d79951da57c9fde745fe55194b723433391b1b96ff"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-109.json",
+      "size_bytes": 10532,
+      "sha256": "1ed980d95452fe19a771d5118fd6ac3e4bc9a62ae5249830fcd6e124e8650d4e"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-110.json",
+      "size_bytes": 10808,
+      "sha256": "97e44e75c507fe8fefc902863a874a2590bf712638f44dcc7a3ebf00857abe16"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-111.json",
+      "size_bytes": 10292,
+      "sha256": "ae77f2446650ebadf2e9a763a94b0573027c153f61fbbf6b050263bdcf74662a"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-112.json",
+      "size_bytes": 10514,
+      "sha256": "ed04361857db85fbe376bbd509afbbde4f6b9ac21706b8a6d00764792c1d5724"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-113.json",
+      "size_bytes": 10201,
+      "sha256": "250f45d3263e1555454a6818a3dcc3f02320a47d7881c22998d40865ceecdd30"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-114.json",
+      "size_bytes": 10202,
+      "sha256": "eeaabf352d1ecfc87a7af87137154836ff844d9ecc61ff2b40463c0006369acd"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-115.json",
+      "size_bytes": 10777,
+      "sha256": "997213d04335308f5ff6dad43d8293754fc0d83db74818593155a65b26a889d6"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-116.json",
+      "size_bytes": 10593,
+      "sha256": "2a1fbf04738cfd985e4f9515e35440be2bcafc00af588c4bf111cdb9b7095728"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-117.json",
+      "size_bytes": 11377,
+      "sha256": "90612234add932ea4c301c813a701329e6c9dc3aa1dca148b72e5c03eba40a28"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-118.json",
+      "size_bytes": 10985,
+      "sha256": "51b59728f85aebecee347f927df8152158c23b095bf396789e8fd98c8129e9a8"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-119.json",
+      "size_bytes": 10857,
+      "sha256": "33b2d7e3bb62f9f4b1d927098b163614a85644cdc2769210941cbc88f9a35fe4"
+    },
+    {
+      "path": "planning/authoring/distribution/CCP2-120.json",
+      "size_bytes": 11794,
+      "sha256": "19d67b3c62556c0be811eb4d658f0b94fc67c943d1fc49b843b92b3f3d3c2b07"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-121.json",
+      "size_bytes": 11812,
+      "sha256": "df63c3c5c18af7c8759426510c26debee7aa966577c099b5e3faaff2ec0c04c6"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-122.json",
+      "size_bytes": 11445,
+      "sha256": "3f53bda18123974e0a396bdb33e648c877bd2f736801dbf70e1a4be16f1410e4"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-123.json",
+      "size_bytes": 11009,
+      "sha256": "907708179cebb05c7cbea00addaa438b82b96f89a8b7bbaf0c2bc6841085573a"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-124.json",
+      "size_bytes": 10933,
+      "sha256": "69cce725fbd26eea1a9b8ef7de6f066a358fa16e29dab53b49ab6951e585e9d7"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-125.json",
+      "size_bytes": 11035,
+      "sha256": "134d180bce7022c0d2226f78465cbcda53c5e87df4eac958229bddf78e18d712"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-126.json",
+      "size_bytes": 10543,
+      "sha256": "eab19ea0a05e4eb361768f5e154cc334e3756fd389829b4f8c36d261f16fe6ac"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-127.json",
+      "size_bytes": 11251,
+      "sha256": "fce1dc2fdda55f4306b717c060cda25e98d0912074729dfe5b5d058621649bdc"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-128.json",
+      "size_bytes": 10953,
+      "sha256": "6d17ed4865f7e05e37b547d708d8c34a211571905895f5c9598935f9c197be50"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-129.json",
+      "size_bytes": 10365,
+      "sha256": "089be0a805d7070259e3ac19d045045471ad049ca29fbdfc03afa2ed779cc6bd"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-130.json",
+      "size_bytes": 11333,
+      "sha256": "a8e548fd98a1bc0aa63cb552e9cbeb638b5db9a4ad12685073b6b38cc72a1415"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-131.json",
+      "size_bytes": 11674,
+      "sha256": "e29c1235641983a1ab3ba272376f6d483c1fcdf570e44a55cbdef3fe56018944"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-132.json",
+      "size_bytes": 11039,
+      "sha256": "a6f2251ee65b0f1882b7c31332e17a0edb45b92f5d3d1936e11124bfee5f61a8"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-133.json",
+      "size_bytes": 11133,
+      "sha256": "0be0fbdb796fb56f459fb9cf6869b5857b3ea89d9f4f570cb1874675af98699b"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-134.json",
+      "size_bytes": 11508,
+      "sha256": "f4a5e393380c33d5fd8614e92c59e6111942832de41a034d8d77ce13ffc6a970"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-135.json",
+      "size_bytes": 10834,
+      "sha256": "ed71a21f3245cb82b6bea260f8b49cf0b0e59d68987c324da524d3a28acde55f"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-136.json",
+      "size_bytes": 11251,
+      "sha256": "49c1dc6a869870ad05af50013a5aa621cf5df140ba0ca20a1589fd8e4411ed68"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-137.json",
+      "size_bytes": 11051,
+      "sha256": "a23cefcc735baacfbae117e6e870f4694e44f017e35d033e165c65f1654af26c"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-138.json",
+      "size_bytes": 11185,
+      "sha256": "33dfdd88f6bf63ec155f3aec921ef0493ca91fade7a1f0099fea260c6f3017dc"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-139.json",
+      "size_bytes": 10864,
+      "sha256": "2217cafe54f282913a0daf8edcd90b1c1d08c5dfd42be01f332a1142912655df"
+    },
+    {
+      "path": "planning/authoring/measurement/CCP2-140.json",
+      "size_bytes": 11520,
+      "sha256": "bca6c9a2dc9e5e0a265a9bc2dac60d3db70bcd25a6a03aa4de6116e2024bac7e"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-141.json",
+      "size_bytes": 10676,
+      "sha256": "eff71f1beb0e280589804eff2febf983cc07fc96d81617c8be5a64b61cbcf6e1"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-142.json",
+      "size_bytes": 10524,
+      "sha256": "b9280d2b729174f98ce4d738b17e5cae187d2292f4316213159fe4057862c397"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-143.json",
+      "size_bytes": 10350,
+      "sha256": "bbcc16786921c50ab2d85cd8c99491c67e0be257c4600913fbb29eeb68146cc0"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-144.json",
+      "size_bytes": 10215,
+      "sha256": "757d0371868885d149341c16136a91da79707d640366c0700922785d740c6ca7"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-145.json",
+      "size_bytes": 10742,
+      "sha256": "ccd901151b1cc3c6a1be517d3915667ffc0d3aeb6c2a76999eeb3d42d062a622"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-146.json",
+      "size_bytes": 10844,
+      "sha256": "b9a44f267c68249cc24f1b5855611846ebfa3ab47c3ded3ae2f3589d6120569f"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-147.json",
+      "size_bytes": 10576,
+      "sha256": "0143044bf1d2b715238e013c3ae67ef2682f9961a248131b47e4d0d1d4b21555"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-148.json",
+      "size_bytes": 11273,
+      "sha256": "d528ab2852ef08c2bc576c76f6ca4b430b7cd599e8f6eb1579ebac4ba9161ec3"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-149.json",
+      "size_bytes": 10731,
+      "sha256": "0f71301f118c7768bceadad0fb6dd90cd685c085c1e12a6b0d6725d1b8cb20bf"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-150.json",
+      "size_bytes": 11242,
+      "sha256": "118c831193384dacb3dacdb9a1fa99815f0aed6439bece819c4a5e9f3a75dbda"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-151.json",
+      "size_bytes": 10649,
+      "sha256": "c4fd57f07eaa9edee831fe223b08d643564f47d5077aec9fd7eeb2e2e87354ef"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-152.json",
+      "size_bytes": 10722,
+      "sha256": "d5a1860699b5e25a7bccbd6c39ae38f06d4520bb4a620f2f2868522b68cea98d"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-153.json",
+      "size_bytes": 10745,
+      "sha256": "d71aa1e47d0503e1007cc02907b4f2980a17e520e906211db2c29ffbdeda537c"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-154.json",
+      "size_bytes": 11093,
+      "sha256": "ae5c878995a0dd460a9bca69f5977aaacfa505cc8b814dc76fab2005a06ae703"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-155.json",
+      "size_bytes": 11146,
+      "sha256": "1760a490c3a00045cec0105b4fce97b45410e0d015e73410eb3a37d1591dab48"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-156.json",
+      "size_bytes": 13119,
+      "sha256": "554dd2054089bbb1e1744df909589777233dbee489b4b4d4fcd96bb07580e17a"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-157.json",
+      "size_bytes": 11044,
+      "sha256": "e3dbc92ad5501017e3156429818865c78b3f63494caee8db178a12c9515f03b1"
+    },
+    {
+      "path": "planning/authoring/outcomes/CCP2-158.json",
+      "size_bytes": 13683,
+      "sha256": "058ad99b30b8321f1a980655b2adde7bfd90842e0fe8b18da5937994521657ef"
+    },
+    {
+      "path": "planning/authoring_schema.json",
+      "size_bytes": 3168,
+      "sha256": "72f892a4b53ed2dc1d3a879db99251750c268bf449ba8311b17062253ac22997"
+    },
+    {
+      "path": "planning/scaffold_hashes.json",
+      "size_bytes": 11254,
+      "sha256": "3ebd2cb1610efc407cd3bf54298f87f50ea009f36f5c0badd26a1f812c91b4d9"
+    },
+    {
+      "path": "planning/task_seed.json",
+      "size_bytes": 19599,
+      "sha256": "912a733ea05e446e0c3f359e763e59f85c060b24d8202e8900538927f6cea96d"
+    },
+    {
+      "path": "prod/Cargo.lock",
+      "size_bytes": 560,
+      "sha256": "ef7f2c84232231a4bc2cce48681fe1f054d3bce2b4d597fe80cb548a33ceaacf"
+    },
+    {
+      "path": "prod/Cargo.toml",
+      "size_bytes": 374,
+      "sha256": "1391047f82b0aa5ae1cc688710c1c7f15635f1db007eb9a33902228d3a1afbfd"
+    },
+    {
+      "path": "prod/crates/creator-cloud/Cargo.toml",
+      "size_bytes": 189,
+      "sha256": "4a52dde6897d960984f7d6c6299e73e2d711d72b96b2992b4cb928011bca4083"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_112.rs",
+      "size_bytes": 4636,
+      "sha256": "deb83ac31c964246fef99f8cdca56a38e40b33e9b2657d3e2acb6934f5e6eede"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_113.rs",
+      "size_bytes": 4461,
+      "sha256": "446ac66ed7f49026bcaca67eafd13de0c608a876a4d8e69d04d6b5d835af9a1b"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_114.rs",
+      "size_bytes": 4529,
+      "sha256": "3f225f95feb852f0e3b73d45b6bed0cc2590a3dc5ba7c1e01a67fc3e0410c783"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_115.rs",
+      "size_bytes": 4749,
+      "sha256": "4471fee5756a960c047a1d44ea75de1d8ba06c5290c4b14ca44403e33f292bbc"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_116.rs",
+      "size_bytes": 4761,
+      "sha256": "24ea186523b56613fdeab31b3684c10d862befc5c8776afc13063c882c2d07f0"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_117.rs",
+      "size_bytes": 5055,
+      "sha256": "13dc6d9b98cf06bbb77df37bfcbc9a273e8b615a272f24cb0328af304f6e4b06"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/ccp2_118.rs",
+      "size_bytes": 4908,
+      "sha256": "99cff64195f74adfa86fdece62fac1d08e5ca2e4e7dcc847063b8924e83e126c"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/adapters/mod.rs",
+      "size_bytes": 208,
+      "sha256": "14e59e5abf61e73c6f6d6bc7b38cd80f050bb5f6faef9279f7cf69944f9592c2"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/connectors/ccp2_146.rs",
+      "size_bytes": 4656,
+      "sha256": "a333fc5b911076b1e70eaa2d636986871d25de18c36aee789b869680268bd3dc"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/connectors/ccp2_147.rs",
+      "size_bytes": 4690,
+      "sha256": "bb1a2ac192c512d63bedc4e81cfc43f3bec9f3fd2243bf29f5707fc394158a4e"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/connectors/mod.rs",
+      "size_bytes": 120,
+      "sha256": "3d743795f6b53ede7a794d386497b252b50fa8fe944d0569927797bc09002807"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/distribution/ccp2_105.rs",
+      "size_bytes": 4853,
+      "sha256": "94cfa7603bfb811fb6908b5d0d1a018869a9d140f71248dd2f502c4ec2261877"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/distribution/ccp2_107.rs",
+      "size_bytes": 4555,
+      "sha256": "52bb8bc7075d1a621690d84e8a8e1dcc7581ab77963da71872b9d7793b398f34"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/distribution/ccp2_110.rs",
+      "size_bytes": 4772,
+      "sha256": "463888bf059e057fc519bcefb075c6ab90cfdfbc1fb38d333c2696658fb39150"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/distribution/ccp2_111.rs",
+      "size_bytes": 4648,
+      "sha256": "e3715c01987dc4af8e6802bccfefe399dc83b2d752ac331d617b2195013a9ce6"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/distribution/mod.rs",
+      "size_bytes": 158,
+      "sha256": "2605de64e63b07e406eda7c8f5c2c307506ae6784793d19e8155d3747c61910a"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/events/ccp2_124.rs",
+      "size_bytes": 5008,
+      "sha256": "426feba17f24572007fec2bb56aa2565a385f92844eaa252465ca02f47f5098e"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/events/ccp2_125.rs",
+      "size_bytes": 4843,
+      "sha256": "6ed8ba642d5522f801f8e2fb39455470bec985da8e57b113eb2ce03af22e5451"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/events/ccp2_126.rs",
+      "size_bytes": 4634,
+      "sha256": "e39d131f9c69441b25d1eeb2cacdc02e1b02f54fad634d1498497787ad07aee0"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/events/mod.rs",
+      "size_bytes": 134,
+      "sha256": "07215c80be33ff167b0008f7da6a72dd750d0cf2a133fff1a7634a5580481ed2"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_127.rs",
+      "size_bytes": 5048,
+      "sha256": "a3e748acf25489052bb4e84bb8a589071c967adaabb69a3a910176bbae5dd586"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_128.rs",
+      "size_bytes": 4956,
+      "sha256": "393883a1e09a8857bc78831c332e2b6f180ee3f58c5f59697ca380fd9199a134"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_129.rs",
+      "size_bytes": 4652,
+      "sha256": "18abccb59b05682d2346ae1c1b5b127ac1f837ee95bf1a8916244552ad37ac6c"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_130.rs",
+      "size_bytes": 4962,
+      "sha256": "ad3a7e8a708307edfe7e78864b3737d3c015e6f1882578949f2196877838914e"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_131.rs",
+      "size_bytes": 4979,
+      "sha256": "1b9076540f7b654f0f3fd98c09097d4eb75671b931a5f7708b4b4e07b26ce0bb"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/ccp2_132.rs",
+      "size_bytes": 4998,
+      "sha256": "6a359b99550b48d18b5daf7391d20cf87709e363615ba5ce5e8f0cef7cfb2925"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/experiments/mod.rs",
+      "size_bytes": 193,
+      "sha256": "2f7f1e8689bef8715ba184b1a2efc04a8dee49fc5cb36b90cfa1bb29a11ab35e"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/governance/ccp2_157.rs",
+      "size_bytes": 4738,
+      "sha256": "9452253ba1203fb24ae5fb33b9a65889a86aaf507f2f904b234f340ab1efb946"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/governance/mod.rs",
+      "size_bytes": 102,
+      "sha256": "ae0d2932e881bc7bf6ceca71dc2996b7ce3cbb828484092042b8fac53050b133"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/identity/ccp2_103.rs",
+      "size_bytes": 4741,
+      "sha256": "b3db1ac167ad81068da29418a0251cad1b15c7356677af449d2d0d1c75ccdf56"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/identity/ccp2_104.rs",
+      "size_bytes": 4925,
+      "sha256": "16eaa8a51a0d51573aa5e7d58f4c871578aec616b427e5cd3e7c7efcaa31873a"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/identity/mod.rs",
+      "size_bytes": 118,
+      "sha256": "0135c9205de7fe2a8af01755d9b191f4ecebe06e0247fd9d6a5063b4d66aba3e"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/lib.rs",
+      "size_bytes": 395,
+      "sha256": "d8d68b002bff4dcbc2c49a99cf21502461c81faba9be13c425b4e6377afeedcb"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/links/ccp2_119.rs",
+      "size_bytes": 4824,
+      "sha256": "c5e6015d301a4a77f88154de0c730583363402b5c484f6c698290880bda585c3"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/links/ccp2_120.rs",
+      "size_bytes": 5449,
+      "sha256": "80853bfceb4d05bd9c5c42d1edef885a6ff30ddeb272197aedcba93e8ad84ac1"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/links/mod.rs",
+      "size_bytes": 115,
+      "sha256": "e771e6dd0e307ae3644acd4cade7f007cfe01f35069e70208941251d73475e64"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/operations/ccp2_156.rs",
+      "size_bytes": 5217,
+      "sha256": "2dd696fedc2e6090f118eadcd8185944c53d06049f0f697fd13723adadd96f75"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/operations/ccp2_158.rs",
+      "size_bytes": 5574,
+      "sha256": "b08226c0576cacf216b2499721b432e11b53d942e2385eb7cc39474cda730c11"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/operations/mod.rs",
+      "size_bytes": 120,
+      "sha256": "e2170ad50f5f4a165f7763a20e858240ccd80ff8bc2ea1f86f0e1e52a092aa78"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/ccp2_141.rs",
+      "size_bytes": 4781,
+      "sha256": "277bba9bbb1fb7bc9aa41a60ff543d88fa36007e705f6f272ca9a35d0fa80145"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/ccp2_142.rs",
+      "size_bytes": 4600,
+      "sha256": "50a01e25aea1349f9a0367f49a07b02be72d3e33e29cbc4b185bd588156ea35c"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/ccp2_143.rs",
+      "size_bytes": 4577,
+      "sha256": "467cbb726f8b594273c422e26113c367adabd8015d13b5e2b978473769788bdf"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/ccp2_144.rs",
+      "size_bytes": 4476,
+      "sha256": "378a7759f19037c0e580833e7741b244f7c07c8a9d71a37ceeddfaa224c8e13b"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/ccp2_145.rs",
+      "size_bytes": 4647,
+      "sha256": "d0e2a2479e9ef90555810c949fd3525e26fd6ab38a02220377ef5822470ad3b8"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/outcomes/mod.rs",
+      "size_bytes": 172,
+      "sha256": "848ea72f452680e12a1815daf49abf35c4f312dee98b1e6cb59c129354d09210"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/persistence/ccp2_155.rs",
+      "size_bytes": 4771,
+      "sha256": "2113f3799e7276a266863effe020d3ee0230db09124b43b210060111b22e7dc5"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/persistence/mod.rs",
+      "size_bytes": 103,
+      "sha256": "7e043faebbdf3c95254ec1b71b794c205751e02774412cc1be8a5c6c621518bb"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/recommendations/ccp2_149.rs",
+      "size_bytes": 4709,
+      "sha256": "ff3e9864dd97f652bbd038fa31b0fecb5bd5b65ad228617207c6c3b9e92fed8b"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/recommendations/ccp2_150.rs",
+      "size_bytes": 4862,
+      "sha256": "a3ec8d86c8bdcdb90571c44a6157b0ab42df98f0b6844c81213a4935d6088e92"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/recommendations/ccp2_152.rs",
+      "size_bytes": 4653,
+      "sha256": "8c7ba231e866db0aca920f4ecada0ca2d1728196aadba99efb1c27cb2513dfa0"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/recommendations/mod.rs",
+      "size_bytes": 143,
+      "sha256": "b437d74b65a02bce53d51bb9c46d4a82e7b0d83e869194d5399b1fa6261f482c"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/referrals/ccp2_136.rs",
+      "size_bytes": 4975,
+      "sha256": "3a20e275e781f2aa0a3bb3dcbe17c9ae381457932adeeec40f40ae13862c7182"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/referrals/mod.rs",
+      "size_bytes": 101,
+      "sha256": "f5f99a4b9ccd7e0f61a62c6f8759a21fa6bbe5a94da86bd4e1c3e5d1975992c9"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/reporting/ccp2_148.rs",
+      "size_bytes": 4848,
+      "sha256": "eff14c235b7a310344a61b598abb4bc9c52f2a71ca421a99303926a00c4dc021"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/reporting/mod.rs",
+      "size_bytes": 101,
+      "sha256": "acb2aae61bfb6d72f56ff47d48d2a587fb2b41f864e96263551f2d85fa147f41"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/seo/ccp2_138.rs",
+      "size_bytes": 5039,
+      "sha256": "21b067b2828c3a33212d2227669dfdb41d04857aff3e1904f8e7e93324a2cbe0"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/seo/ccp2_139.rs",
+      "size_bytes": 4897,
+      "sha256": "f19faece681bbc37a20f6905ff275493a3ca3c70baa60bbeb02e912c0ec76723"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/seo/ccp2_140.rs",
+      "size_bytes": 5080,
+      "sha256": "c9ae213c37491e4704eeea61f02bf37e76e6946bfa7a37c73b88dc3fc7a4207b"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/seo/mod.rs",
+      "size_bytes": 131,
+      "sha256": "c0ca81d62bb2994c8bf9e8591a2374e9bd8576ab6ab7e1846f8feea8d9008298"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/workspace/ccp2_101.rs",
+      "size_bytes": 4894,
+      "sha256": "2811b4223de3e575ce9608251fa14cd53cbc419195be72aca7867251f06a173d"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/workspace/ccp2_102.rs",
+      "size_bytes": 4855,
+      "sha256": "2051e0b634096cd08a21010ffc9ed6fe51e9f6a74022ba1070123c4153aff38a"
+    },
+    {
+      "path": "prod/crates/creator-cloud/src/workspace/mod.rs",
+      "size_bytes": 119,
+      "sha256": "81571391d3d4bf356274eadd34fe4cd28bddb0bf72221de157fc4aaf2349c76b"
+    },
+    {
+      "path": "prod/crates/creator-contracts/Cargo.toml",
+      "size_bytes": 143,
+      "sha256": "87329899a615cfb1e6c8e8ca6c12d3ecab270861e29a2c3096f84e5fa016e7ed"
+    },
+    {
+      "path": "prod/crates/creator-contracts/src/lib.rs",
+      "size_bytes": 4079,
+      "sha256": "a45861645ba618d1b6e7300306818c8aadcf7d7a14bdfdcb8a8c826cb10cd187"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/Cargo.toml",
+      "size_bytes": 198,
+      "sha256": "9f81b7e32ba89be672864dc6938b306ae0a81c6e7179bc13c262b7d808b53753"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/client/ccp2_154.rs",
+      "size_bytes": 4863,
+      "sha256": "19d26b176667642c060af9bf6961610ceee778c873743a7c1b4cb7767e0171fc"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/client/mod.rs",
+      "size_bytes": 98,
+      "sha256": "fd77cc7b6cc798abb420d74349275f1818a4422de0eae621f704d99ccb10059f"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/creative/ccp2_106.rs",
+      "size_bytes": 4716,
+      "sha256": "874f3a4de8f9f9146565dd8870ff8508080fce4d3de60ea9a0523e5d790143e0"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/creative/ccp2_121.rs",
+      "size_bytes": 5178,
+      "sha256": "0c3a8e2e47c60d0d207e7caa0a77c4073ad820e69f537f88e0238fe5084737ff"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/creative/mod.rs",
+      "size_bytes": 118,
+      "sha256": "29c0c105b3a5369722da77a2cfe0eb25f6e41cc3de1ffbd7ac72341f649cc52d"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/editing/ccp2_151.rs",
+      "size_bytes": 4636,
+      "sha256": "873dab4416f6a23edcdd5821a1b059eea98899c72b742f56852ef63c2a7486d4"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/editing/mod.rs",
+      "size_bytes": 99,
+      "sha256": "2ec5d463272f819d7e94a5c4ba65a16b22503745a33452c3078921c7c25cabe7"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/lib.rs",
+      "size_bytes": 178,
+      "sha256": "6777cf94696fa5bb2b8bec0d27aa1207af8db8c928da3e1e3e5790760c3cc23a"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/reporting/ccp2_153.rs",
+      "size_bytes": 4628,
+      "sha256": "8b9e426d6ba59d8fe707e6136bde739f6c90ad63acee63c6aa87b5d35cc037c8"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/reporting/mod.rs",
+      "size_bytes": 101,
+      "sha256": "26bdefee5f35253f3bc8490b71f290729e907da06dc1b275563f37a5e2c4ab09"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/youtube/ccp2_108.rs",
+      "size_bytes": 4789,
+      "sha256": "d279a80b0a704bb9af96acb9a24e6728bcb7f7bb14c58aeb55e1017d654f10f8"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/youtube/ccp2_109.rs",
+      "size_bytes": 4739,
+      "sha256": "5153a7e55ddeddfe4cce59e91933d751789cf596a9fb95e0d2934d08c1358710"
+    },
+    {
+      "path": "prod/crates/creator-desktop-bridge/src/youtube/mod.rs",
+      "size_bytes": 117,
+      "sha256": "1ed383cfcc98d27c1e02b44c806231883ec16f3bf23a1e8197c3b2f221bcb329"
+    },
+    {
+      "path": "prod/crates/creator-plan/Cargo.toml",
+      "size_bytes": 138,
+      "sha256": "d363bca01d9d91533e19184583f18e571b3d55d8ff3953ff68d1dfddd3b96873"
+    },
+    {
+      "path": "prod/crates/creator-plan/src/main.rs",
+      "size_bytes": 8748,
+      "sha256": "3897ebeb4dcb47cb4cb7519f89af5824dd6187f312f685de96775b119825de58"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/Cargo.toml",
+      "size_bytes": 191,
+      "sha256": "90a31e28a43fc6c0efe16ab15b83eebf6c2ba762b53bf312c7d3e1b4dd24a8a6"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/bootstrap/ccp2_122.rs",
+      "size_bytes": 5185,
+      "sha256": "22455494e6fbc996a481080ea2b342922b3b19f78dae178ef7f2c8586fdeb3c2"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/bootstrap/mod.rs",
+      "size_bytes": 101,
+      "sha256": "23d75ffd1733669ffb0979222686782d16d5c888ec559a29f003c6231f5e9729"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/engagement/ccp2_123.rs",
+      "size_bytes": 4915,
+      "sha256": "e0a515a15da56af328656cd364e22c1e76d191bd2cac89e6c9f55acb914a6d42"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/engagement/mod.rs",
+      "size_bytes": 102,
+      "sha256": "b2a03cd80d1f687a1d67e0f7ae4e089c23fb22c1070a65f83081e39c026b576a"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/lib.rs",
+      "size_bytes": 178,
+      "sha256": "0ef39d3f6cb4fd56bae47e4d465de2a991a6a50d037a80ca4a21e35f9cdc0b53"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/player/ccp2_133.rs",
+      "size_bytes": 5130,
+      "sha256": "300c2aad0b4e82aedbaee5b929147819d50c20396372425edf8c1d4d3d069cb2"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/player/ccp2_134.rs",
+      "size_bytes": 5189,
+      "sha256": "debe4748f9bb9678b8ed14edbae930ccdd752a681c2b342ea1fd445883bd5e06"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/player/mod.rs",
+      "size_bytes": 116,
+      "sha256": "af0b2e9a72d36edd1f6808f02648452962273265973b0621367c4b893c885b3f"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/polls/ccp2_137.rs",
+      "size_bytes": 5120,
+      "sha256": "e0d7703f84d8c3837bd560659c3b9bfde62de7f0aeb7664cc54b74258baaf017"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/polls/mod.rs",
+      "size_bytes": 97,
+      "sha256": "02e2c7ce3aab3b8b5e82119bbf8cc888c9de20c5f1aa8fd7f143066fb2b780e4"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/sharing/ccp2_135.rs",
+      "size_bytes": 4860,
+      "sha256": "b168f1b810202b126e9ea822f39f6e219d37f5bc2623d1cb5e5a0442ee8cd994"
+    },
+    {
+      "path": "prod/crates/creator-web-sdk/src/sharing/mod.rs",
+      "size_bytes": 99,
+      "sha256": "611fd8fc2f9c8ac66a8c60cae71133cdd42dd93ce1850a670a6aa67724ffab3c"
+    },
+    {
+      "path": "prod/planning/CHECKLIST.md",
+      "size_bytes": 56181,
+      "sha256": "723358d627c797c56589502643bbc747883737691d212dd8452d7017cf4653d1"
+    },
+    {
+      "path": "prod/planning/FORMAT.md",
+      "size_bytes": 1212,
+      "sha256": "5f2e0dc3191c91f31b3658def463c503429e2a3a862a17cbeb90c1ce4c077000"
+    },
+    {
+      "path": "prod/planning/OWNERSHIP.md",
+      "size_bytes": 8885,
+      "sha256": "32e30ab765a6d57608f307d9c2be5a04adbd8dd7a3d89697fbacadb8f049295a"
+    },
+    {
+      "path": "prod/planning/REGISTER.md",
+      "size_bytes": 15207,
+      "sha256": "93a03d7756dffc3f012e874503348323b570bb2bafa7a71bad7c21334870e0a5"
+    },
+    {
+      "path": "prod/planning/acceptance.tsv",
+      "size_bytes": 55577,
+      "sha256": "54fa77650620b0db60bb5c378762f4ad8401434036d053d2c25a71a757b182df"
+    },
+    {
+      "path": "prod/planning/capture-coverage.tsv",
+      "size_bytes": 6816,
+      "sha256": "6d1b83ef598e9389c2df41e70ad4b575f1c6649a90d1903f8670f7295e18a229"
+    },
+    {
+      "path": "prod/planning/entrypoints.tsv",
+      "size_bytes": 4946,
+      "sha256": "7642b63f5c19adbbe0164fd72168bb69f068272fd5e28182cffc9ef48999a4c1"
+    },
+    {
+      "path": "prod/planning/epics/CCP2-1.md",
+      "size_bytes": 5803,
+      "sha256": "1b6c8b534f9259be6634d06324aff4c955c1eba2705761624a1d0ffe259047dc"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-101.md",
+      "size_bytes": 666,
+      "sha256": "c31fc71cd6e88bf798ecc72aadc98d9b53153a765a486aa88270d139610d002f"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-102.md",
+      "size_bytes": 666,
+      "sha256": "b97419aa1023a54aa038c30975d61919cbb0b0931167eaab1f162362a046850d"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-103.md",
+      "size_bytes": 666,
+      "sha256": "1d23fbf6b01ff9d20c8f3da1262fefee9db6b70ed1f32b3620b1c3ef7175467e"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-104.md",
+      "size_bytes": 666,
+      "sha256": "3bec3105c74f9aaf07d43858b9c2c4c4ed3914eb8b69f462f664f09ced9d18bd"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-105.md",
+      "size_bytes": 666,
+      "sha256": "621feb9a56963ea80c015032aa04ab713054c25a3cb8ed757449e38d2366b70c"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-106.md",
+      "size_bytes": 666,
+      "sha256": "92fe716e7982392d84156c546c170b580331973a8da16d47fa9cd41e1f6dd908"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-107.md",
+      "size_bytes": 666,
+      "sha256": "b4e62cfa90fd2451d32c3a063ad367e930be3ed2b191b9570a1cc4fc2d048d37"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-108.md",
+      "size_bytes": 666,
+      "sha256": "a2ba27db80ff62591a097590db887545a3d9847f29fe5f8bb0401d587d632230"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-109.md",
+      "size_bytes": 666,
+      "sha256": "58a55b57685a10cd40e393b8d7a81e513bd1f770ecb04564e88748f9f23ba003"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-110.md",
+      "size_bytes": 666,
+      "sha256": "49382fb454372cca7950314c52fd556532272d1ac611334cb10e01bbd267d2d0"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-111.md",
+      "size_bytes": 666,
+      "sha256": "a57900b2f7f42e9313aeb2d35c5ce527549456459fc453d8dc7f0713f03564ee"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-112.md",
+      "size_bytes": 666,
+      "sha256": "dda9d7494b8fa032d5db7987e862944dc58db97cecce013bb99e14731bce1915"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-113.md",
+      "size_bytes": 666,
+      "sha256": "381a86edfab9a237869b5c0c1d7508015a7e076b238d3dcd52cf996553684662"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-114.md",
+      "size_bytes": 666,
+      "sha256": "1d3ca3ff011d0adc795fd017d0c7ea07e97c93d6cd44e629dc49a210bcdba55d"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-115.md",
+      "size_bytes": 666,
+      "sha256": "a3f2c44bd0c5e25b20c93bfb4756a7e70ccd58faa3d77d307b9ad3b02f03ca47"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-116.md",
+      "size_bytes": 666,
+      "sha256": "2c7b6ef05918c9c8da38928fb7f09e3e5a64e69524d7fd4db8983441e6735e74"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-117.md",
+      "size_bytes": 666,
+      "sha256": "4fec4505062e6de6465639771ea71b49629b349774cc6850de9b346c4976d803"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-118.md",
+      "size_bytes": 666,
+      "sha256": "5d9e5336d0940d95b84a2bd2fc55e3d1fdc8e4a71b8cac561fd11bedb3c81237"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-119.md",
+      "size_bytes": 666,
+      "sha256": "31a7a10ce0704098446815dca2dcd83a1063e23229207e9c49d0ce7e5524ea4c"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-120.md",
+      "size_bytes": 666,
+      "sha256": "1e063bb3cbe96aabbcbb39afc44b446bc71c414bd7202c48ad908583882f79f7"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-121.md",
+      "size_bytes": 666,
+      "sha256": "50daeae68cb95c028adad20ab9de3ad276ce22fef0787ae1ce6c25b94dbe9d1a"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-122.md",
+      "size_bytes": 666,
+      "sha256": "7f45898f10f156f78326e925ea260cf91de639e089658fd9fcff5164dc85cecc"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-123.md",
+      "size_bytes": 666,
+      "sha256": "531738201de9883c9add9bc2cadb48bd6964f4a1855621ce4f96a692c35b9322"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-124.md",
+      "size_bytes": 666,
+      "sha256": "ec1f69ae472fe4565f638c601a831460ff112778796087ee57db19f70cdcb897"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-125.md",
+      "size_bytes": 666,
+      "sha256": "77b3a1a174ff7b6c27f03cd0eaf107a0b8f3d91680267ea78ca844620cb6c20f"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-126.md",
+      "size_bytes": 666,
+      "sha256": "fcd91d7fbf062451177a9319d6253012f64de11d4b0b1bb5c5801adef1e6cf1c"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-127.md",
+      "size_bytes": 666,
+      "sha256": "6aa71f2ee1d7bb00eacc1a11d5fb64ac37461e690f1afda1c27ca331061b95a4"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-128.md",
+      "size_bytes": 666,
+      "sha256": "e0fcb098c88ec8977f6b2919328cd5247b4eed41a39157b6c0922d3d6aa2fa14"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-129.md",
+      "size_bytes": 666,
+      "sha256": "84f950fa5a1742cb9e85aa9562129815583192626ddb9995fdaa506a52c35721"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-130.md",
+      "size_bytes": 666,
+      "sha256": "78cfa0f5ace2d0cd610c3e8758cc13c7fea81dabd6494f0fcad59851026b7630"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-131.md",
+      "size_bytes": 666,
+      "sha256": "35c0c684b668f0b3a1099b4850e7092dfd485a1fe7d549c0e24c1cc99e18298e"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-132.md",
+      "size_bytes": 666,
+      "sha256": "ccddcd4b9773cd9c3402920c8230c4f4cb8e402cf8be05cdb9c2ce5d7f72863a"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-133.md",
+      "size_bytes": 666,
+      "sha256": "fbbf3d81dad9668f6385530dffe1afb4efb99f51024b11b53d0d68cc83588437"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-134.md",
+      "size_bytes": 666,
+      "sha256": "46b57183f691ee2a8c117f79482f7c39766c06931eedab0687eec6666a1b9547"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-135.md",
+      "size_bytes": 666,
+      "sha256": "728dbe7cc79c1345acd046f60cf4e11a026e35354a2dacf6c98bf2bd8d510853"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-136.md",
+      "size_bytes": 666,
+      "sha256": "c57f9eda3755704d79a3d1a32a810a9a23df52d243c83316a6df1b95b26132a2"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-137.md",
+      "size_bytes": 666,
+      "sha256": "78c23c07a8374afbd52f1e587e40208368c030c36db5b0c86008a9de68e03dbd"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-138.md",
+      "size_bytes": 666,
+      "sha256": "d51d3547071e2e874b579469dbebed821b941e8fce49a69917714160696ff712"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-139.md",
+      "size_bytes": 666,
+      "sha256": "e5f434688eb7e1f6d2f684c64aecca4be13b8855e309b8a2e28485b834e7c3d4"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-140.md",
+      "size_bytes": 666,
+      "sha256": "d5125555189c7b28bfdb330159dc79373f4ccf0f560c54c77da13f5fb5b47bcd"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-141.md",
+      "size_bytes": 666,
+      "sha256": "c8894d99d9747b57911e03495ad453167f67281d0d0b99ed45222c378c23f113"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-142.md",
+      "size_bytes": 666,
+      "sha256": "95a2e79576921dfedf53084e1a22911c9063016a81764389bf4a80579b46cdf7"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-143.md",
+      "size_bytes": 666,
+      "sha256": "b008d01ce5841a5bf6b0cbe1bb903e2cabc180f8794e4e4c09cb7fb8b2298566"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-144.md",
+      "size_bytes": 666,
+      "sha256": "26f0b1f34eb4b404bcf05f7fee721d5ab4b2b807ada1f5f192ab3bde40215c17"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-145.md",
+      "size_bytes": 666,
+      "sha256": "777e73783616e7d4d28d2c495c3369a917f8deb214e33df61c8d2b5bdfbc43d2"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-146.md",
+      "size_bytes": 666,
+      "sha256": "963cb695d7040b07fcf220794af80753ac2d41be0257465dabdeb4f4eea7ad48"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-147.md",
+      "size_bytes": 666,
+      "sha256": "1d6a2c4f102217660a10a93c14527c6731556d26e985eb627abc0f0b22e9df18"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-148.md",
+      "size_bytes": 666,
+      "sha256": "369c231cc1de964a5092b1afc573188733be49c677aa104c3cc3cb827acacaf0"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-149.md",
+      "size_bytes": 666,
+      "sha256": "1869ea51b5065b5025bf50ce63a1760ca7c80f0da91ea4fb5a17ce0f6eb95227"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-150.md",
+      "size_bytes": 666,
+      "sha256": "b2386770ca4d8ade3a6e39df97da54b59cd3ff0ceb0d2af2a65967851f9d27ca"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-151.md",
+      "size_bytes": 666,
+      "sha256": "0bc56b9c5208156ddff07af5c3c2bc9d597d21d7e99953472c3617b00df4691b"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-152.md",
+      "size_bytes": 666,
+      "sha256": "76b2db98afac8448029bff09e609de6ed415618553f47b2a23d72478edf811d2"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-153.md",
+      "size_bytes": 666,
+      "sha256": "32903f784ab0b6cec1918390421bbaf57ca1a5b7e6503226bd355615513ac2bc"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-154.md",
+      "size_bytes": 666,
+      "sha256": "37145cf7ed6ae096308074bcb5f6f4b028fb2b22ae6116bc308399f0d7ce4f16"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-155.md",
+      "size_bytes": 666,
+      "sha256": "ab7be3de307160d79a4e4af2feb449043fab3a14eeabb0849f21dd2e87e56841"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-156.md",
+      "size_bytes": 666,
+      "sha256": "03166711454f68df7b193ec2e0e9239945e58623fa9def128008f581451b8f55"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-157.md",
+      "size_bytes": 666,
+      "sha256": "d68b57d7d075da44e050bcd9fe10f96a1ba6f3d4e0ccb47a27d9aab50bb6e719"
+    },
+    {
+      "path": "prod/planning/evidence/CCP2-158.md",
+      "size_bytes": 666,
+      "sha256": "d727ba415769af0bf8681b209f2e649aeaa97ad2d21958903b060f9b6a2516f0"
+    },
+    {
+      "path": "prod/planning/gates.json",
+      "size_bytes": 5203,
+      "sha256": "e91abcc2f1678d65b3f4aeddbc2196bd649dd1d8d2420fb4c221e064c466ff27"
+    },
+    {
+      "path": "prod/planning/issues.json",
+      "size_bytes": 697010,
+      "sha256": "2ce97278004ea3a9fdd1e89ac07bc01452d104792a973ea0b0676890dfa0deca"
+    },
+    {
+      "path": "prod/planning/jira-import.csv",
+      "size_bytes": 783250,
+      "sha256": "b061a871bcdd5a8c4c8d6f10ee28375aeb6a09d37a5bb468170fb9f5d47ebba7"
+    },
+    {
+      "path": "prod/planning/manifest.tsv",
+      "size_bytes": 8847,
+      "sha256": "4bdec76db52b3802a50a8696255d3b249c781e7e113fdc08c2c3dc01e65cc1b8"
+    },
+    {
+      "path": "prod/planning/progress.tsv",
+      "size_bytes": 7250,
+      "sha256": "7c3bdabcfe4f70db57bddde0666de1af5c057d2d2d475cd2789439b70f9a27bb"
+    },
+    {
+      "path": "prod/planning/remote-jira-map.tsv",
+      "size_bytes": 31,
+      "sha256": "d332feb397eb521285ac018cfb5c9b621d0b950cc0fe0f964054dc3b1072aa14"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-10.md",
+      "size_bytes": 4400,
+      "sha256": "2b6e80584bc8529369631932d533c359447e4586eed8888e58ea7deb45f65a15"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-11.md",
+      "size_bytes": 4886,
+      "sha256": "541e8b02c0b09ec61c494a5c627558d0aaf0f88cea9c56009973aa4bcd9da2b8"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-12.md",
+      "size_bytes": 4285,
+      "sha256": "d9005da3a16ac12706d423596f3c10a17daaee169244eb97c1eee196362ec167"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-13.md",
+      "size_bytes": 5020,
+      "sha256": "2de7d6126d671f884eb2e0758a85ed455f9b1b7397a353fb049b1d5a2eaeeb8f"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-2.md",
+      "size_bytes": 6208,
+      "sha256": "acd1d88c2514cafb47c8c8b8c8da8f4a661f55958cc668bfb20196b02a22a0b3"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-3.md",
+      "size_bytes": 5930,
+      "sha256": "34e1d15a861f9c9fc147c7a40e68d523a30814cf714bfaf8df29ba7f18743d22"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-4.md",
+      "size_bytes": 12258,
+      "sha256": "15e7c93bc71fdb0fb48a20b6b43a7074ddf007a1a95a9b38d116b3036d43f1b2"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-5.md",
+      "size_bytes": 5925,
+      "sha256": "dd16c9e997163cfab24eaa5c4b07970ed1990b02a402ebc0ca692bb650bf97ed"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-6.md",
+      "size_bytes": 6266,
+      "sha256": "5ae950b263abdac1385e52d72b79ad9f541675f58a4680705440821d687d622c"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-7.md",
+      "size_bytes": 6919,
+      "sha256": "79605a21a41305c089a0676adc5acf85db36887145d84718785030f8b0d163c6"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-8.md",
+      "size_bytes": 4574,
+      "sha256": "30654e28dbadc814b56c1fff7f49124971748f3214d1ac873cc1aef5a5cb196e"
+    },
+    {
+      "path": "prod/planning/stories/CCP2-9.md",
+      "size_bytes": 6734,
+      "sha256": "7277ecf9d165834d019fca3a945a4a3a26ec047c378402f370ea8a7f0d024cb9"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-101.md",
+      "size_bytes": 11690,
+      "sha256": "02461cb2dbe781ae8a271793cb53f1b2bb527fccb9f406165d4ee540e513f93b"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-102.md",
+      "size_bytes": 12010,
+      "sha256": "24f49a7fc82e06dafd6d870111ab89d21f121bd9cc65afceed6eb51fdac3a103"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-103.md",
+      "size_bytes": 11644,
+      "sha256": "9e60b4e31a589669523a921acba8ec64276e71af0a70e9eab0ed329c1f157790"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-104.md",
+      "size_bytes": 12114,
+      "sha256": "c7ecb60e773cafe1ea3f9d920ec797f8ae39eb6186059c2dd65dbacc9dcf5006"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-105.md",
+      "size_bytes": 11742,
+      "sha256": "35cbaa646c54e87eb04674420543ac93187ef3877ed29d5c491cd8169ec10b5d"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-106.md",
+      "size_bytes": 11816,
+      "sha256": "280a43167f0fcbb3dd4784a4f290351a18b1cb9ddbfc10adbce1de30cd908071"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-107.md",
+      "size_bytes": 11592,
+      "sha256": "c34b0ef070234a557fd8330fb50f48f29f27d4b736258b55961ed42b98fb149e"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-108.md",
+      "size_bytes": 11754,
+      "sha256": "bba06d413ad4fd87a14654fc43813f793ebc7d9eb6ab1d4ced7db876ba65f9a1"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-109.md",
+      "size_bytes": 11642,
+      "sha256": "eb373269a530fe6d65819316e2c799c9f492c2ff232183d27bb18c6a1adf9b36"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-110.md",
+      "size_bytes": 11918,
+      "sha256": "dd6ed3927104910a4c52ce7d37568df14991e32c9e63ee200c1493cea6003a59"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-111.md",
+      "size_bytes": 11402,
+      "sha256": "38a5c5c8689d009dab11ee0cf885a9656cb77c4b1df77a0c58981145c163188c"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-112.md",
+      "size_bytes": 11594,
+      "sha256": "97a586720e69ec8bdc0cde9456e9b1d6f6c2281e18d856efbaf3e2969638fdfc"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-113.md",
+      "size_bytes": 11281,
+      "sha256": "6f20ffaffeedece7bb4873ed1c9774d68917c099e76594db34765eacd50b0f8c"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-114.md",
+      "size_bytes": 11282,
+      "sha256": "ae33a1e3c813a477280d415e5218c99104df3e722c927f25de5bea48f586ebce"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-115.md",
+      "size_bytes": 11863,
+      "sha256": "7258d56c5073d546fe4c12b65cc3d707853c3f5225b84bb06d11b611d6309dc1"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-116.md",
+      "size_bytes": 11667,
+      "sha256": "8701a10586e44cf2d0197d5c1cbc6ff4956d89e837c7f4a4fb59d8b71d21da4c"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-117.md",
+      "size_bytes": 12387,
+      "sha256": "483693622d91c4f8eb2d9d89084d342a6e8e9dc08ec2e3f7f024d25f93506a81"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-118.md",
+      "size_bytes": 12095,
+      "sha256": "a6299a8255d5d35121317a336beddad70e535139022aded1f7ac6ee97e655997"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-119.md",
+      "size_bytes": 11967,
+      "sha256": "a7bf0ab6bf2793e9a1e02690aa35eee7689b216ac6905d492bdd00f601d8a25c"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-120.md",
+      "size_bytes": 12706,
+      "sha256": "e24851c3228ee5100d514fbfc4d1a86344c7b724fcc59a2624a5f3fb243068fe"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-121.md",
+      "size_bytes": 12764,
+      "sha256": "10ca9ce3a350c75e52a5c73e261cd921bd536027457809040afdb03e844c3f87"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-122.md",
+      "size_bytes": 12507,
+      "sha256": "e883ba517e1d11d125c7656857359e7ded7dc822976160fdd5048607ec67e2ad"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-123.md",
+      "size_bytes": 12065,
+      "sha256": "4563c56dcfba2588cd09473170eaa6302c7a3b18b139dd79f76b8028bb0956ec"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-124.md",
+      "size_bytes": 12020,
+      "sha256": "cc91b6caad83d35f6be8958f75b8e38cd3e78ff606ccac301b748e352dab17b1"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-125.md",
+      "size_bytes": 11997,
+      "sha256": "948b45b57909acff0bc9ed6e34d4211d8f98b0d707390ace2d4544ab0294e32a"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-126.md",
+      "size_bytes": 11571,
+      "sha256": "c3d478fb0a22f54ed5a3a89222cd063f0f4ab2d80139ebcbc1ffb5e6868568a5"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-127.md",
+      "size_bytes": 12203,
+      "sha256": "93741917fa4c451b55d42adba785ce4ad6220547a01c3c826bbb25c934139f85"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-128.md",
+      "size_bytes": 11968,
+      "sha256": "b142a0d5582c526f74d1d29fd667e8195db04cdbdbe2b39ba94aa850aae4a86d"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-129.md",
+      "size_bytes": 11439,
+      "sha256": "e92e0f57c0a33db49f8e06d8abb5af25d1dc38685f6c7295cbf9e69f660874c9"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-130.md",
+      "size_bytes": 12272,
+      "sha256": "f00e5e551734d2ebc7d4387e22fcec4435863ee1c6f0fa860083ac4ad3cc8b51"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-131.md",
+      "size_bytes": 12690,
+      "sha256": "9ca88f2d7abd83b7495c8cf0218b82305eaef32d4bcc85d3bc6b9faa27117e1c"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-132.md",
+      "size_bytes": 11978,
+      "sha256": "feae7b3268a5719bf31d9aa0192f56d7c143c31ecb379852002a92f91b196067"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-133.md",
+      "size_bytes": 12092,
+      "sha256": "9c46ff01ab758a3e89b3e67ff82e6dde7db9c60b4e302e99973c8e3c5c64dbd7"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-134.md",
+      "size_bytes": 12464,
+      "sha256": "ecc54e7909fe5bcce2fde9fbd95e68bd46abb0de7f4001e6c48e4e63a1cec505"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-135.md",
+      "size_bytes": 11769,
+      "sha256": "45d06a71aefaefe4229c1490bd080562890801c500fc4deaac624a654d5f48ad"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-136.md",
+      "size_bytes": 12196,
+      "sha256": "144dd11d2df93c29924a44ee6491aa20234751e80a3461e4972221645faf3c65"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-137.md",
+      "size_bytes": 12060,
+      "sha256": "9f0b3d7c93707e38e02d2f8fd4dbfeadd849a88bbe6fbf2b8d204f843a0cf70a"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-138.md",
+      "size_bytes": 12150,
+      "sha256": "bf8068303ff9c017f9a7a8aa8f846ed490c2ccf416ad1ab9db315d048f78d825"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-139.md",
+      "size_bytes": 11822,
+      "sha256": "653433a40a1c1ebea06387781e15513cac80d42bdd5aed2bbce4ac6419c013d9"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-140.md",
+      "size_bytes": 12458,
+      "sha256": "fdd177ccaad57d32d75af151557eaaa6a6749dd015f98f66cada43802f2be5b3"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-141.md",
+      "size_bytes": 11775,
+      "sha256": "fb5de1ba92fe33d85542dc65f8c9b583bd67bd5741cbc13118b77db20aa41a9a"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-142.md",
+      "size_bytes": 11591,
+      "sha256": "a1129906fa9d60cb596ae47ab4fea7e4a8bf3dac0f8d3ca6c3690e8490327ccb"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-143.md",
+      "size_bytes": 11463,
+      "sha256": "47a40e5888db76e688a841f42c4500c9ef167e155017b11d8001e7997b4e1d71"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-144.md",
+      "size_bytes": 11321,
+      "sha256": "be6bc0b820ed8fb6500ebc770091c60290c2f1e5772333b0014a07ab33d07261"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-145.md",
+      "size_bytes": 11789,
+      "sha256": "9e2441247cefa2e89257f1033dc62ce9d766a80484a52831ea8f42619abbfe46"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-146.md",
+      "size_bytes": 11881,
+      "sha256": "872fb25441eccde9a24b849995201430d44ac8818ea16f435269f8e4e2b699fd"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-147.md",
+      "size_bytes": 11688,
+      "sha256": "0537d29a89c18708ac33c7d6c28fd26cb1e62a783b1f87b7dbb50843f3055319"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-148.md",
+      "size_bytes": 12216,
+      "sha256": "c1c9e45fcaa8cb3b6b651faa4b3e477f9577e62fd7882adc899c9549c10725e7"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-149.md",
+      "size_bytes": 11788,
+      "sha256": "e7f3360288d8cfe76fc918990ba959c3662b2ade79430687c20d5cf6e54d03c0"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-150.md",
+      "size_bytes": 12441,
+      "sha256": "ce4da0520f44e428ebf09fb6270092aa340551d431c1c0816e38941c2351e7cf"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-151.md",
+      "size_bytes": 11772,
+      "sha256": "f6c59a4e2a93b532105d72ba12c969d8287bdf1a8704514a986d0597c80f2b7a"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-152.md",
+      "size_bytes": 11771,
+      "sha256": "07c09f31a29f09b430a93fd31c40cb2ded28bb606f9ec59616630dfe1f3d60ab"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-153.md",
+      "size_bytes": 11794,
+      "sha256": "8199008c6aa74c9c6df649e9cfef4fbe0b25d3166e8e8a9ef109e4e137011117"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-154.md",
+      "size_bytes": 12154,
+      "sha256": "10b5aa0e32c55a6b14bb9a90552a70343d4850dde483e2f21e916a36a9fd914d"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-155.md",
+      "size_bytes": 12171,
+      "sha256": "bc6b076097777d4ebf9e3cee997eeb1c117b7363788bb4b171bd81f4718d47ae"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-156.md",
+      "size_bytes": 14059,
+      "sha256": "4008ab1f55bbc2b326ec7f7ee78bc16257fdf737b7af2f79d2b2a7d19df5cdae"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-157.md",
+      "size_bytes": 12035,
+      "sha256": "fa7de22eee585aaeed6ec2d81f1e3009d900c4f713ed9fb6c025050fde705611"
+    },
+    {
+      "path": "prod/planning/tickets/CCP2-158.md",
+      "size_bytes": 14487,
+      "sha256": "700901fcb32fd82662cffe74d614857349feff0df3648b1b501afde65f325323"
+    },
+    {
+      "path": "reference/archives/EPIC2.zip",
+      "size_bytes": 69541,
+      "sha256": "bc9c4f0ff94946e9a891a5adf508c69473697cd1544afdd840775f2eeea9b1ba"
+    },
+    {
+      "path": "reference/source/Nexyra_Analytics_Capture_Catalog.csv",
+      "size_bytes": 60474,
+      "sha256": "bdea7c3c41e7dd24e29f077f24ec08ed0c9a987f7673dd185481da60ad6bed1f"
+    },
+    {
+      "path": "reference/source/Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "size_bytes": 46446,
+      "sha256": "a8c72b32e4477bf728a8a9b2c4456f1b80a7a594cc461d759dca5fa3ca6b7d7c"
+    },
+    {
+      "path": "reference/source/Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "size_bytes": 96058,
+      "sha256": "ff26ebe043cc7b7ac51d297cbe62fb8d26feb5a0552643404723aae9366c6817"
+    },
+    {
+      "path": "reference/user/REQUEST_AND_AUTHORIZATION.md",
+      "size_bytes": 2535,
+      "sha256": "4335f4ff2778bdf9228b4de3464a2e67f52807fd24669e8e72f666b5d6eaa08e"
+    },
+    {
+      "path": "tools/finalize_docs.py",
+      "size_bytes": 15360,
+      "sha256": "f5ecbd2202f60db53e08a843eca3ba57c2d4ced7f81ffa9537ebe3c1eaf6baee"
+    },
+    {
+      "path": "tools/jira_index.py",
+      "size_bytes": 21587,
+      "sha256": "705b2338c19c38ab8c294cfd00a978dfde38eab938e26e294baf4748be0b11ee"
+    },
+    {
+      "path": "tools/plan_status.py",
+      "size_bytes": 2805,
+      "sha256": "b3358303525b189a4cfe7cbb6e3a07b421477db8e03fcb449a8289b03d86938a"
+    },
+    {
+      "path": "tools/render_package.py",
+      "size_bytes": 35350,
+      "sha256": "d089761df4ca489fe6bf87409116db3e310714d887eaecfd2ed1241eca1cfb25"
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "id": "CCP2-116",
+  "story_id": "CCP2-4",
+  "title": "Implement the approved Reddit publishing route and handoff",
+  "crate": "creator-cloud",
+  "module": "adapters",
+  "function": "plan_reddit_publication",
+  "summary": "Implement Reddit distribution only through the creator’s actually approved programmatic/commercial route, with a structured manual handoff when that route is unavailable. Community-specific link rules and shortener acceptance belong to preflight. The archived research records evolving Reddit access policies, so the implementation must record current approval evidence instead of assuming a legacy public API token remains sufficient. The adapter retains approved creative and destination metadata without collecting native community audience analytics.",
+  "prerequisites": [
+    "CCP2-105",
+    "CCP2-107",
+    "CCP2-110",
+    "CCP2-111",
+    "CCP2-119"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Reddit approval gate, community rules and direct URL alternatives"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Decisions the plan explicitly does not promise",
+      "note": "Provider-specific supported routes only"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Known/unknown publication and acquisition identities"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007",
+    "ANA-008",
+    "ANA-009",
+    "ANA-010",
+    "ANA-014"
+  ],
+  "input_fields": [
+    {
+      "name": "manifest",
+      "type": "Snapshot",
+      "description": "Approved community, title/copy, selected supported link format and customer destination."
+    },
+    {
+      "name": "connection",
+      "type": "Option<Snapshot>",
+      "description": "Actual approved Reddit account/application connection if one exists."
+    },
+    {
+      "name": "approval_evidence",
+      "type": "Snapshot",
+      "description": "Current written/commercial/programmatic authorization, allowed operations and validity scope; may be explicitly absent."
+    },
+    {
+      "name": "community_rules",
+      "type": "Snapshot",
+      "description": "Reviewed community/link/shortener restrictions with evidence time and unresolved fields."
+    },
+    {
+      "name": "provider_observation",
+      "type": "Option<Snapshot>",
+      "description": "Actual approved-route operation/status result or creator-confirmed manual publication evidence."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "route_state",
+      "type": "CapabilityState",
+      "description": "Supported only for the exact approved route; otherwise ApprovalRequired or Unsupported."
+    },
+    {
+      "name": "publication_state",
+      "type": "String",
+      "description": "ReadyForApprovedRoute, ManualHandoff, Submitted, Published, Uncertain or Blocked."
+    },
+    {
+      "name": "handoff_package",
+      "type": "Option<Snapshot>",
+      "description": "Approved text/image references/direct destination and instructions; no automatic unapproved mutation."
+    },
+    {
+      "name": "publication_reference",
+      "type": "Option<RecordRef>",
+      "description": "Actual remote post ID/URL supported by approved read or authorized human evidence."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Resolve current authorization evidence",
+      "detail": "Inspect the actual application/account agreement and documented supported integration route. Keep the approval’s scope, permitted commercial use, operations and expiry attached to the adapter version. Treat missing or outdated approval as a real gate; do not reactivate an archived legacy route merely because an endpoint responds."
+    },
+    {
+      "title": "Validate the target community",
+      "detail": "Resolve the intended community and permitted link/post format using available approved evidence and creator review. Capture shortener restrictions, required disclosures and any supported posting prerequisites relevant to this payload. If a rule is unknown, ask for the narrow missing evidence in the UI rather than claiming platform-wide approval covers every community."
+    },
+    {
+      "title": "Choose a supported destination route",
+      "detail": "Prefer the approved customer page and use a direct URL where the community or integration does not permit the shortlink. Preserve campaign/creative mapping and label the missing redirect measurement honestly. An unsupported shortener must not be disguised through nested redirects or a misleading domain."
+    },
+    {
+      "title": "Prepare the exact manual or automated preview",
+      "detail": "Show the community, title, body/link, destination and known image behavior. A manual handoff package contains the approved copy and asset references plus the real destination and a place to record the published URL. Do not count package creation or opening a compose page as publication."
+    },
+    {
+      "title": "Execute only the approved programmatic route",
+      "detail": "When evidence supports automation, map the manifest to the actual reviewed API/tool schema and commit the operation before the executor dispatches it. Use the account’s supported rate and scheduling behavior, not a guessed universal endpoint. Record provider-returned operational identity and allow the shared reconciler to handle ambiguity."
+    },
+    {
+      "title": "Record manual completion with provenance",
+      "detail": "If the creator completes the handoff, capture the supplied remote URL, actor/time and permitted verification result. Mark human-reported versus provider-verified state distinctly, and validate that the URL belongs to the selected platform/community where supported. An unverifiable result remains explicitly uncertain rather than fabricated as a successful API exchange."
+    },
+    {
+      "title": "Preserve restriction and recovery states",
+      "detail": "Revoked approval, changed community rules or a remote rejection blocks unchanged retries and keeps a reviewable reason. A timeout after a possible submission cannot trigger a blind repost. Desktop reports this destination independently while other approved platform jobs continue, and website measurement starts only from an actual eligible arrival."
+    }
+  ],
+  "pseudocode": "evaluate current application/account approval and community constraints\nselect permitted link route; direct URL if shortener unsuitable\nif automation unavailable: return manual package without publish effect\nelse validate exact provider schema and approval\ncommit operation intent -> execute approved route\nrecord actual or human-reported remote evidence with provenance\nreconcile uncertain submission; never bypass approval",
+  "failure_modes": [
+    {
+      "condition": "No current approved commercial/programmatic route",
+      "behavior": "Return ManualHandoff/ApprovalRequired and emit no automated submission."
+    },
+    {
+      "condition": "Community forbids the chosen link or shortener",
+      "behavior": "Require an approved direct destination/format or block publication."
+    },
+    {
+      "condition": "Creator provides an unverifiable manual post URL",
+      "behavior": "Keep human-reported/uncertain status and preserve its provenance."
+    },
+    {
+      "condition": "Provider submission times out",
+      "behavior": "Hold for supported reconciliation or manual review before retry."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "reddit_route_operation_v1",
+      "fields": "manifest/community/account refs; approval evidence/version; rule snapshot; direct/shortlink route; operation state; remote/manual URL; verification provenance",
+      "migration": "Migrate approval evidence without grandfathering expired access; unknown old route status remains approval-required.",
+      "save_restore": "Implementation pending: manual packages and operations persist across restart; restore shows actual evidence and does not auto-submit a previously prepared handoff.",
+      "retention": "Retain permitted approval and publication evidence within policy; do not store native audience metrics or unnecessary community content."
+    }
+  ],
+  "acceptance_criteria": [
+    "Automated Reddit publication requires current evidence for the exact authorized application/account route.",
+    "Community-specific format/link restrictions participate in preflight.",
+    "Direct URLs are supported where shorteners are unsuitable, with explicit attribution limits.",
+    "Unavailable automation yields a usable manual package and no hidden submission effect.",
+    "Manual completion and provider-verified publication have distinct provenance.",
+    "Approved automation executes the actual reviewed provider contract and persists its real remote result.",
+    "Ambiguous submissions cannot trigger blind reposting.",
+    "No legacy-access bypass, audience analytics or fabricated redirect events are introduced."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-116 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Assuming all Reddit communities permit promotional links.",
+    "Bypassing API/commercial restrictions with browser or scraping automation.",
+    "Treating an open compose page as a published post."
+  ],
+  "handoff": "Connect the approved-route transport only after its actual access evidence is present; otherwise wire the desktop manual package and result capture. The queue and reconciler must preserve that distinction. Approval-dependent deployment remains visible even when the manual path is implemented."
+}

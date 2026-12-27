@@ -1,0 +1,214 @@
+# CCP2-117 — Implement the official Product Hunt MCP launch workflow
+
+**Issue type:** Sub-task · **Parent story:** CCP2-4 · **Epic:** CCP2-1
+
+**Initial status:** Remaining. This tutorial and its skeleton are planning artifacts; no runtime acceptance criterion is implemented or verified.
+
+## Intended outcome
+
+Implement Product Hunt as an official MCP launch adapter, superseding the older blueprint’s manual-only assumption. The provider supports drafting, images, completeness checks, exact previews, submission and later edits/rescheduling through its official OAuth service. Discover and validate the actual tool schemas instead of inventing names or confirmation fields. Bind every consequential action to the exact provider preview and creator confirmation. The primary product link is the real customer destination rather than a Nexyra shortener, so the SDK experiment works without fabricating a redirect observation.
+
+## Read before implementation
+
+- Primary function: `prod/crates/creator-cloud/src/adapters/ccp2_117.rs::advance_product_hunt_launch`.
+- Read the entire tutorial and its exact matching Rustdoc acceptance criteria together.
+- Read `AGENTS.md`, `docs/SOURCE_DECISIONS.md`, the applicable domain study and state-persistence inventory.
+- Runtime implementation is behind the external original 293-ticket gate; no gate satisfaction is inferred from this package.
+- Do not author new tests, test cases, synthetic fixtures or harnesses. Use existing relevant checks and record unavailable evidence.
+
+## Prerequisites and scope
+
+CCP2-104, CCP2-105, CCP2-107, CCP2-110, CCP2-111, CCP2-119
+
+### Original requirement references
+
+- `Nexyra_Analytics_and_Causal_Measurement_Specification.md` — ### Scope retained from the requirements: Official Product Hunt MCP and direct product link override
+- `Nexyra_Analytics_and_Causal_Measurement_Specification.md` — ### A. Publishing and acquisition — P0: Direct-route measurement and operational state
+- `Nexyra_Premium_Video_Research_and_Product_Blueprint.md` — ## 5. Publication and scheduling without a media server: Original Product Hunt row retained as superseded historical research
+
+**Analytics capture coverage:** ANA-007, ANA-008, ANA-009, ANA-010, ANA-014
+
+## Inputs
+
+| Field | Rust type | Contract |
+|---|---|---|
+| `manifest` | `Snapshot` | Approved product name/tagline/description/images, direct product URL, account and intended launch/change. |
+| `connection` | `Snapshot` | Official MCP OAuth connection and actual creator/manageable-product identity. |
+| `discovered_schema` | `Snapshot` | Actual server tool schemas/capabilities, observed version/digest and supported operation mapping. |
+| `launch_state` | `Option<Snapshot>` | Draft/launch references, last preview revision, missing details and operation history. |
+| `creator_confirmation` | `Option<Snapshot>` | Explicit confirmation linked to the exact provider preview, actor and requested submit/edit/reschedule action. |
+| `provider_observation` | `Option<Snapshot>` | Actual MCP draft/image/check/preview/action/read result, with provenance and redacted payload. |
+
+The immutable `ExecutionContext` separately supplies workspace/client, actor, operation identity, supplied clock and authorization/policy references.
+
+## Outputs and side-effect boundary
+
+| Field | Rust type | Contract |
+|---|---|---|
+| `launch_state` | `Snapshot` | Current draft/readiness/preview/confirmation/submission/reconciliation state. |
+| `next_action` | `String` | Discover, Draft, AttachImages, CheckReadiness, Preview, AwaitConfirmation, Submit, Edit, Reschedule, Reconcile or Complete. |
+| `launch_reference` | `Option<RecordRef>` | Actual provider draft/launch ID and URL, not an assumed schema field. |
+| `direct_route_reference` | `RecordRef` | Customer product destination mapping with no invented shortlink request. |
+
+Every output also carries `writes: Vec<PlannedWrite>` and `effects: Vec<EffectCommand>`. These are proposed transitions, not committed writes or successful provider receipts. Actual endpoint, browser, desktop and effect-executor integration described below remains required.
+
+## Implementation tutorial
+
+### Step 1. Apply the documented source correction
+
+Record this ticket’s use of the official MCP route in the project conflict/decision register and leave the archived blueprint unchanged. Configure the official server at https://mcp.producthunt.com/mcp with its documented remote transport/OAuth profile. Reuse the reviewed OAuth implementation for supported PKCE and client-registration metadata rather than asking for a Product Hunt API key.
+
+### Step 2. Discover and bind actual tool contracts
+
+Initialize the authorized MCP client and inspect the tools/capabilities actually returned by the server. Map draft, image, completeness, preview, consequential change and read/reconciliation operations to their real schemas. Reject missing or changed required semantics as a capability gate; do not guess tool names, undocumented confirmation tokens or universal idempotency parameters.
+
+### Step 3. Prepare the product destination and draft
+
+Use the customer’s actual product/homepage/download destination accepted by the provider guidance, with approved images and product wording. Register the direct-route campaign mapping separately from ordinary placement shortlinks. Create or resume the actual draft using supported fields and persist its returned identity before attaching further assets or preparing a submission.
+
+### Step 4. Check completeness and produce the provider preview
+
+Run the supported readiness/completeness operation and report missing fields without fabricating values. Request the actual preview for the exact intended submission, edit or schedule change. Preserve the preview’s returned representation/reference and a local normalized intent revision so the creator can review the concrete change.
+
+### Step 5. Require matching creator confirmation
+
+Present the exact preview in the desktop interface and store the creator’s confirmation for that preview and action. A changed image, text, URL, account or launch date invalidates prior confirmation. Do not treat a generic campaign approval, earlier submission approval or an AI model’s recommendation as authorization for a later edit/reschedule.
+
+### Step 6. Submit through a durable operation boundary
+
+After confirmation and a fresh capability/connection check, commit the operation intent and invoke the actual supported consequential tool. Persist the returned launch ID, URL and status when established. A transport timeout or unknown tool result enters reconciliation; read remote state through supported tools before any retry, and hold for manual review if certainty cannot be recovered.
+
+### Step 7. Integrate subsequent changes and website reporting
+
+Edits and rescheduling repeat preview/confirmation for the exact change while retaining original launch history. The desktop displays real draft/submitted/scheduled/uncertain state and direct customer destination. Website configuration and experiments remain usable on arrivals, but unknown Product Hunt placement/referrer information stays unknown and no redirect event is invented.
+
+## Algorithm / state progression
+
+```text
+connect official OAuth MCP and discover actual tool schemas
+validate direct product URL and immutable launch intent
+create/resume draft -> attach approved images -> check missing fields
+request exact provider preview
+if confirmation does not match preview/action: AwaitConfirmation
+commit intent -> invoke supported submit/edit/reschedule tool
+persist actual launch result or reconcile remote state before retry
+```
+
+## Failure and recovery behavior
+
+| Condition | Required behavior |
+|---|---|
+| Required MCP schema/operation is absent or changed | Block that action and request adapter revalidation; do not guess a replacement tool. |
+| Preview changes after confirmation | Invalidate confirmation and show the new exact preview. |
+| Submission result is uncertain | Read actual launch state; hold for manual review if a safe retry cannot be established. |
+| A shortlink is supplied as primary product URL | Reject this route and require the actual approved product destination. |
+
+## Persistence, schema and restore work
+
+All coverage below is required implementation work. In this scaffold, actual Save/Auto-save/snapshot/restore and durable-store behavior are unimplemented.
+
+### product_hunt_launch_v1
+
+- Fields: connection/server/schema digest; manifest/direct product URL; draft/launch refs; readiness findings; preview revision; confirmation actor/action/time; operation/result/reconciliation history
+- Schema / migration: Preserve the old manual-route evidence as historical; migrate only with explicit new MCP profile and actual grant. Schema changes invalidate incompatible pending actions, not history.
+- Save / restore: Implementation pending: drafts, preview/confirmation state and results survive restart; restore rechecks server state and cannot auto-resubmit a stale confirmed operation.
+- Retention: Retain allowed launch metadata and confirmation evidence; keep OAuth secrets in secure storage and exclude unrelated public product analytics.
+
+## Exact numbered acceptance criteria
+
+- **CCP2-117-AC01** Product Hunt uses the official OAuth MCP service rather than the superseded manual-only/GraphQL assumption.
+- **CCP2-117-AC02** Actual discovered tool schemas define every supported launch operation.
+- **CCP2-117-AC03** The primary product link is a direct approved customer URL.
+- **CCP2-117-AC04** Draft, image and readiness operations persist actual returned provider references.
+- **CCP2-117-AC05** Submission, editing and rescheduling each require confirmation of the exact current preview.
+- **CCP2-117-AC06** Changed intent invalidates prior confirmation and cannot proceed silently.
+- **CCP2-117-AC07** Ambiguous results are reconciled before retry and never receive invented idempotency guarantees.
+- **CCP2-117-AC08** Actual launch IDs/URLs/status feed the desktop while direct-route website analytics preserve missing attribution honestly.
+
+## Allowed verification and required evidence
+
+- Before editing, run python3 tools/jira_index.py task CCP2-117 --workspace prod and read every mapped requirement, prerequisite and current progress entry.
+- After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.
+- Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.
+- Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made.
+- Run only relevant existing compile/format/index/planner checks. No new test code or cases are authorized.
+- Record commands, environment, account/capability context, actual results and limitations in the task evidence file. A successful build does not establish the behavior above.
+
+## End-to-end caller and handoff
+
+Wire the official MCP transport and OAuth profile, actual schema discovery, durable operation executor and desktop exact-preview/confirmation view. The direct-route registry feeds website setup. A static mocked launch preview or callable tool name without the real authorized workflow does not satisfy completion.
+
+## Out of scope
+
+- Invented MCP tool names, confirmation-token formats or retry guarantees.
+- Using public Product Hunt search/ratings/leaderboards as native campaign analytics.
+- Bypassing exact-change confirmation because a campaign was previously approved.
+
+## Progress update after implementation
+
+Update `prod/planning/progress.tsv` and `prod/planning/evidence/CCP2-117.md` with actual delivered/remaining behavior. `CodeComplete` requires all implementation criteria, real caller integration and `None` remaining; human UAT requires separate human sign-off. Run the local planner and retain the required status delta and honest performance report. Do not infer completion from this generated tutorial.
+
+
+## Live local status
+
+CCP2-117	None; pending scaffold only	All acceptance criteria and runtime integration	planning/evidence/CCP2-117.md	Remaining
+
+Downstream prerequisites: None
+Mapped entrypoint: prod/crates/creator-cloud/src/adapters/ccp2_117.rs::advance_product_hunt_launch
+
+## Original source: Nexyra_Analytics_and_Causal_Measurement_Specification.md / ### Scope retained from the requirements
+
+0017: ### Scope retained from the requirements
+0018: 
+0019: - YouTube hosts full videos and renditions. Nexyra stores configuration, creative metadata, analytics and outcomes; it does not host or proxy the video stream.
+0020: - Supported social destinations receive the approved poster image, title, description, CTA and customer-page destination. Each normal placement has its own tracked shortlink. Social APIs/MCP provide publication operations and status, not audience-performance telemetry.
+0021: - The customer installs the website SDK and embed. The embed receives its experiment assignment and loads the chosen YouTube rendition.
+0022: - Product Hunt uses its official MCP for supported launch operations. Its primary product link is a direct customer URL, following its launch guide. Website measurement still works; no shortlink redirect is invented for that route. [R9, R10]
+0023: - Existing checkout, booking, authenticated product, payment and CRM systems supply authorized business outcomes. Anonymous traffic remains anonymous. No new lead-capture forms or identity inference are required.
+0024: - The marketer's optional single-question poll is off by default and nonblocking in the YouTube experience. It must not cover the player or its controls. Its measurements have their own experiment and response-bias labels.
+0025: - The free desktop recording, editing and local-export workflow remains separate from this paid service.
+0026: 
+
+## Original source: Nexyra_Analytics_and_Causal_Measurement_Specification.md / ### A. Publishing and acquisition — P0
+
+0090: ### A. Publishing and acquisition — P0
+0091: 
+0092: | Record or event | Capture | Metric or decision |
+0093: |---|---|---|
+0094: | `publication_approved` | Approved creative/destination versions, account, approval time, planned publication time | Connect measured results to what the creator actually approved. |
+0095: | `publication_status_changed` | Provider/API-or-MCP adapter, remote ID/URL, scheduled/published/failed/uncertain state, actual time, reconciliation time | Detect absent or duplicate distribution before blaming creative. |
+0096: | `shortlink_created` | Opaque token, original placement, allowed destination/version, creation and retirement times | Placement-specific measurement and controlled routing. |
+0097: | `redirect_requested` | Link/click IDs, occurrence time, supported coarse context, request classification and classification version | Raw redirect volume, including known previews/scanners. |
+0098: | `redirect_served` / `redirect_failed` | Destination/version, response status, processing latency, failure reason | Find routing failures that lose prospects. |
+0099: | `landing_arrived` | Actual page arrival, available click ID, allowed campaign tags, referrer origin, page version, collection eligibility | Confirm arrival separately from serving a redirect. |
+0100: | `acquisition_source_resolved` | Resolution method and confidence: placement token, supported tag, referrer, direct/unknown | Preserve source coverage instead of guessing missing placement identity. |
+0101: 
+0102: A redirect request is not necessarily a human visit. Link previews, safety scanners, retries and repeat clicks need explicit handling. Keep raw requests, classified requests and website arrivals separate. A served redirect does not prove the page loaded, and no SDK event is not proof of abandonment when collection was unavailable.
+0103: 
+0104: **Unavailable in the agreed scope:** social-feed impression counts, native-video views and social-feed CTR. Arrivals per post can be reported as a count/yield with its context, but without impressions it is not a click-through rate. Different organic posts also reach different audiences at different times; comparing them alone is not a randomized creative test.
+0105: 
+
+## Original source: Nexyra_Premium_Video_Research_and_Product_Blueprint.md / ## 5. Publication and scheduling without a media server
+
+0133: ## 5. Publication and scheduling without a media server
+0134: 
+0135: The desktop uploads the full video bytes directly to YouTube. The cloud stores authorization state, schedules, approved promotional images/copy, publication records, analytics, and permitted business events. Static image storage is separate from video hosting; an image CDN or customer-owned asset store may support link previews and photo APIs. No video playback media is relayed or retained by Nexyra. Account credentials and OAuth scopes authorize the creator's actions; an application key alone does not authorize every channel or Page. [P3, P4, P23, P24]
+0136: 
+0137: | Destination | Selected publication format and route | Access and implementation boundary |
+0138: |---|---|---|
+0139: | YouTube | Full-video host and official website embed. | Direct desktop upload and processing must finish before promotion. Native scheduling has visibility/history conditions; unlisted is not private. [P3, P25] |
+0140: | LinkedIn | External article/link post: approved frame thumbnail, title, description, commentary/CTA and customer-page shortlink. | The Posts API requires explicit article metadata; obtain the thumbnail Image URN through Images API. Company-page access/roles are prerequisites. This is the best initial distribution fit. [P4] |
+0141: | X | Intro-frame image or verified link preview, concise copy/CTA, and explicit customer-page URL. | X wraps URLs with `t.co`; do not promise a universal card layout or that tapping a native image is an outbound click. API entitlements and costs apply. [P16, P17, P27] |
+0142: | TikTok | Photo post with title/description and approved intro frame. | Photo API has no documented external-CTA URL field. Ordinary caption clickability is unverified; an eligible profile website link adds a step and may lose per-post attribution. Keep one-click acquisition disabled unless an approved account feature establishes it. [P23, P30] |
+0143: | Reddit | Relevant link post where the community allows it; direct URL if a shortener is unsuitable. | Manual handoff until the exact commercial/programmatic route is approved. Current Devvit/access changes preclude assuming a new legacy public API connector. [P18, P22, P28] |
+0144: | Product Hunt | Product page with approved image, tagline/description and direct business/product URL. | Launch guidance rejects shorteners for the primary product link. Published mutations do not establish launch creation; commercial API permission is separate. Manual launch handoff initially. The product page can contain the video and CTA if it is the actual product destination. [P20, P21] |
+0145: | Facebook Pages | Page link post with message and customer URL; photo posts are a distinct format. | The Pages API documents publication and scheduling. Verify Page permissions and preview behavior; personal profiles and Groups are separate products. No native-video distribution is required. [P31] |
+0146: 
+0147: TikTok photos use publicly reachable HTTPS images on a verified domain/prefix, with no redirect on the asset URL. The image URL and promotional customer-page link are different fields and purposes. Keep `auto_add_music` false for this static creative workflow. A supported photo upload does not prove support for the requested outbound funnel. [P23, P24]
+0148: 
+0149: Reddit's October 2026 migration notice stopped new public API requests on 31 October 2026, schedules unregistered-access removal from 12 January 2027, and remaining public-access closure in March 2027. Its December policy requires written commercial approval and limits external automation to approved uses. Confirm the actual approved integration before making a delivery commitment. [P22]
+0150: 
+0151: After the full video is available and approved promotional assets are staged, cloud jobs can publish supported link/image posts without the desktop. Display **scheduled on platform**, **staged awaiting cloud action**, **waiting for desktop**, and **manual handoff** separately. Define the missed-schedule rule and revalidate asset lifetime. A desktop that has not finished the video upload cannot be made irrelevant by scheduling metadata.
+0152: 
+0153: Freeze the approved revision and destination settings. Track upload acceptance, processing, publication, visibility, and later deletion separately. Use resumable transfers where supported, retry queues, reconciliation, and durable operation records. A timed-out API call may have succeeded; check before creating another post. Promise recoverable workflow, not exactly-once behavior across external platforms.
+0154: 

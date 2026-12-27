@@ -1,0 +1,168 @@
+{
+  "id": "CCP2-142",
+  "story_id": "CCP2-9",
+  "title": "Link existing authorized identities to original assignments",
+  "crate": "creator-cloud",
+  "module": "outcomes",
+  "function": "link_authorized_business_identity",
+  "summary": "Associate existing authorized customer/account identities with the original experiment assignment through deterministic business-flow references. Keep journey attribution separate from randomized treatment identity, and retain unresolved or conflicting linkage without fingerprinting or retrospective reassignment.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-128",
+    "CCP2-141"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Identity without new capture flows",
+      "note": "Supported existing backend identity only; anonymous traffic remains anonymous."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Common event envelope",
+      "note": "Scoped identifiers and null-with-reason relationships."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Experiment rules",
+      "note": "Original assignment preservation and cross-device handling."
+    }
+  ],
+  "capture_ids": [
+    "ANA-032",
+    "ANA-049",
+    "ANA-078"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized client/site scope of both business object and experiment."
+    },
+    {
+      "name": "identity_assertion",
+      "type": "Snapshot",
+      "description": "Existing authenticated checkout, booking, account or CRM assertion with issuer, allowed purpose and opaque subject reference."
+    },
+    {
+      "name": "assignment_snapshot",
+      "type": "Option<Snapshot>",
+      "description": "Original persisted assignment when a valid correlation reference exists."
+    },
+    {
+      "name": "link_policy",
+      "type": "Snapshot",
+      "description": "Predeclared unit, linkage window, cross-device conflict policy and allowed issuers."
+    },
+    {
+      "name": "existing_links",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded current links for the business object and authorized opaque subject."
+    },
+    {
+      "name": "expected_revision",
+      "type": "u64",
+      "description": "Optimistic revision of the link aggregate."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "link_state",
+      "type": "String",
+      "description": "Linked, Anonymous, Pending, Ambiguous, CrossArmConflict or Rejected."
+    },
+    {
+      "name": "linked_assignment",
+      "type": "Option<RecordRef>",
+      "description": "Original assignment only when permitted deterministic evidence is sufficient."
+    },
+    {
+      "name": "link_evidence",
+      "type": "Snapshot",
+      "description": "Issuer/provenance, immutable link method, policy version and unresolved reason; no public identity payload."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Validate the origin and scope of the assertion",
+      "detail": "Resolve the issuer through the configured customer-backend or business connector, then check the allowed site/client and purpose. A field named customer_id in a public SDK event is not proof of identity. Require an authenticated transport receipt or existing supported backend mapping before considering any customer-level association."
+    },
+    {
+      "title": "Resolve a deliberately supplied correlation reference",
+      "detail": "Use the opaque assignment/session correlation reference already passed through an authorized checkout, booking or signed-in account flow. Verify that it resolves to an assignment in the same workspace and declared experiment population. Absence of that reference produces Anonymous or Pending rather than a probabilistic match using IP address, browser traits or purchase timing."
+    },
+    {
+      "title": "Keep marketing touch attribution in a separate relation",
+      "detail": "Store campaign/placement touch references independently from the experiment link. A last-click reporting rule may choose a marketing touch but must not alter assigned_variant or assigned_at. This separation allows the report to explain credited acquisition without presenting that accounting choice as evidence of treatment causation."
+    },
+    {
+      "title": "Apply the predeclared unit and conflict policy",
+      "detail": "If the experiment unit is an existing account, validate the account was the unit before assignment; do not merge visitors into a new unit after seeing a purchase. For visitor-based experiments, a later account association can reveal cross-device or cross-arm exposure. Record the conflict and the declared analytical handling rather than choosing the arm with the successful touch."
+    },
+    {
+      "title": "Retain linkage history and purpose changes",
+      "detail": "Append the assertion, outcome association and policy decision with effective times. If an issuer corrects a mapping, retain a correction relation and invalidate affected derived projections at a new report version. Withdrawal or deletion follows the access/retention policy, preserving an explicit loss-of-linkage state instead of quietly recoding the person as a nonconverter."
+    },
+    {
+      "title": "Plan uniqueness and concurrency safeguards",
+      "detail": "Use tenant-scoped uniqueness for each source business object plus link role and issuer assertion ID. Plan compare-and-swap updates for the association aggregate and append an outbox invalidation in the same transaction. A concurrent link from a second device triggers re-evaluation against both pieces of evidence; no last-writer-wins assignment overwrite is allowed."
+    },
+    {
+      "title": "Return evidence suitable for cohort accounting",
+      "detail": "Output the linkage method, covered interval, ambiguity state and original assignment reference. Cohort assembly needs the distinction between a known nonsuccess and an unobservable outcome, so send linkage gaps to the missing-outcome ledger. Retain authorized account references internally and export only scoped references or aggregates required by the caller."
+    },
+    {
+      "title": "Wire the existing flow without introducing capture forms",
+      "detail": "The customer backend must carry the approved opaque reference through its existing purchase or booking integration. Document where that reference is generated, validated, persisted and removed. Update persistence documentation for the private identity-link map and demonstrate actual access/deletion behavior before describing the feature as complete."
+    }
+  ],
+  "pseudocode": "validate_issuer_tenant_and_purpose(assertion)\nassignment = resolve_supplied_reference_or_none()\nif none: return Anonymous_or_Pending\nif outside_declared_link_window: return Rejected_with_reason\nconflicts = compare_existing_links_to_original_unit_policy()\nif cross_arm_or_ambiguous: plan_conflict_record_without_reassignment()\nelse: plan_atomic(assertion_insert, link_cas, cohort_invalidation)\nreturn original_assignment_and_link_evidence",
+  "failure_modes": [
+    {
+      "condition": "No deterministic correlation reference",
+      "behavior": "Keep the record anonymous or pending; count outcome totals independently without inventing a treatment link."
+    },
+    {
+      "condition": "One account appears under conflicting visitor assignments",
+      "behavior": "Record contamination/ambiguity under the declared policy; never attribute the purchase to whichever arm appears favorable."
+    },
+    {
+      "condition": "Assertion crosses client or site boundaries",
+      "behavior": "Reject before reading private identity data and retain a redacted audit reason."
+    },
+    {
+      "condition": "Identity permission is withdrawn",
+      "behavior": "Apply retention/deletion rules and expose the resulting linkage gap to later analyses."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "authorized_identity_assertion and assignment_outcome_link",
+      "fields": "issuer assertion ID; scoped subject reference; business object; original assignment; purpose; method; effective times; ambiguity; policy version; correction relation",
+      "migration": "Keep link-policy versions immutable; corrected identities append new assertions and invalidate projections at a new cutoff.",
+      "save_restore": "Not implemented in scaffold. Cloud private mapping backup/restore must preserve references and tombstones; local project files contain no identity table.",
+      "retention": "Separate private mapping retention from aggregate-report retention; honor removal and prevent deleted assertions from being silently recreated."
+    }
+  ],
+  "acceptance_criteria": [
+    "A link requires a supported authenticated existing-business assertion and same-tenant correlation reference.",
+    "An absent or unreliable identity remains Anonymous, Pending or Ambiguous.",
+    "Marketing attribution never changes the stored randomized assignment.",
+    "Known cross-arm and cross-device conflicts are recorded under the predeclared policy.",
+    "Corrected mappings preserve lineage and invalidate affected reports without overwriting history.",
+    "Private identity fields never enter public URLs, website configuration or the default model packet.",
+    "Linkage loss is represented as missing observation rather than a confirmed zero outcome.",
+    "The existing customer flow is wired without adding a Nexyra identity form or visitor OAuth prompt."
+  ],
+  "verification": [
+    "Inspect existing backend/connector correlation paths and retain references to the actual authorized assertion contract.",
+    "Run existing package checks for the affected creator-cloud code; do not author identity test data or test cases.",
+    "Record actual linkage, conflict and deletion evidence only when supported connected business records are available."
+  ],
+  "out_of_scope": [
+    "Cookie sniffing, fingerprinting or probabilistic identity stitching.",
+    "Retroactive redefinition of the experiment unit.",
+    "Creating CRM contacts from anonymous interactions."
+  ],
+  "handoff": "Existing checkout/account/booking and CRM connectors supply assertions. CCP2-156 commits scoped mappings, CCP2-130 consumes link and missingness states, and CCP2-157 enforces query/export purposes. The integration is unfinished until a real supported business flow carries and validates the reference."
+}

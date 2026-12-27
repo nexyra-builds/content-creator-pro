@@ -1,0 +1,171 @@
+{
+  "id": "CCP2-153",
+  "story_id": "CCP2-12",
+  "title": "Synchronize desktop report caches and evidence views",
+  "crate": "creator-desktop-bridge",
+  "module": "reporting",
+  "function": "synchronize_report_cache",
+  "summary": "Synchronize permission-scoped immutable report snapshots into a bounded desktop cache and connect them to the campaign, publication, funnel and next-action views. Preserve source freshness, uncertainty and availability while offline, and prevent stale responses from replacing a newer project or tenant selection.",
+  "prerequisites": [
+    "CCP2-148",
+    "CCP2-154"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Desktop experience",
+      "note": "Five focused views, status, evidence and exact actions."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 9. Desktop presentation",
+      "note": "Decision/experiment/journey/referral/diagnostic views and independent source labels."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Near-real-time refresh, bounded concurrency and UI independence."
+    }
+  ],
+  "capture_ids": [
+    "ANA-033",
+    "ANA-074",
+    "ANA-077",
+    "ANA-078",
+    "ANA-080",
+    "ANA-085",
+    "ANA-086"
+  ],
+  "input_fields": [
+    {
+      "name": "desktop_context",
+      "type": "Snapshot",
+      "description": "Current authorized workspace/client/site selection, UI generation, active project revision and report scope."
+    },
+    {
+      "name": "cached_report",
+      "type": "Option<Snapshot>",
+      "description": "Last validated report revision with source cutoffs, schema/policy versions and fetched time."
+    },
+    {
+      "name": "cloud_response",
+      "type": "Option<Snapshot>",
+      "description": "Authenticated154 response, request identity, status and immutable148 projection."
+    },
+    {
+      "name": "sync_policy",
+      "type": "Snapshot",
+      "description": "Polling/refresh budget, maximum response/cache size, expiry and offline display behavior."
+    },
+    {
+      "name": "pending_requests",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded in-flight requests keyed by context generation and report revision."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected current time for stale/expired display states."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "cache_action",
+      "type": "String",
+      "description": "Keep, Fetch, Replace, Invalidate, ReconnectRequired, UnsupportedSchema or IgnoreObsolete."
+    },
+    {
+      "name": "view_model",
+      "type": "Snapshot",
+      "description": "Escaped display fields for outcome/experiment/journey/maps/next-action, including missingness and source attribution."
+    },
+    {
+      "name": "next_report_reference",
+      "type": "Option<RecordRef>",
+      "description": "Validated immutable report cached for the selected authorized context."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Identify the complete desktop report context",
+      "detail": "Build the cache/request key from workspace, client, site, campaign/experiment, report definition and active UI/project generation. A cached report from another client is never reused merely because a campaign label matches. Treat actor scope and current authorization as part of the cache validity decision, not only a check performed at login."
+    },
+    {
+      "title": "Fetch asynchronously through the cloud client",
+      "detail": "Use154 to request the versioned report route with conditional revision metadata where supported. Bound concurrent refreshes, response bytes and retry/backoff; cancel obsolete requests when the user changes project or workspace. Network/model latency must not block recording, timeline editing, local save or export."
+    },
+    {
+      "title": "Validate the returned snapshot before replacing cache",
+      "detail": "Check authenticated response context, request generation, report/schema revision and policy labels. Reject malformed or unsupported schemas explicitly rather than filling missing required fields with zero. An older response arriving after a newer accepted revision is ignored; a fresh response for an old selected project cannot replace the current view."
+    },
+    {
+      "title": "Construct decision and experiment views",
+      "detail": "Expose the exact next action, evidence grade, source revision, business objective and review/apply route. Show A/B allocation, original denominators, effect uncertainty, maturity and quality status together. The desktop must not recompute statistical winners from formatted values or remove an Invalid/Inconclusive label because a descriptive metric rose."
+    },
+    {
+      "title": "Render the branched journey and diagnostic maps honestly",
+      "detail": "Display the148 stage reach and explicit transitions, including direct purchase and missing acquisition attribution. Owned-element exposure/action maps retain layout/version labels; optional player interval maps keep source permission and unknown coverage distinct. Search CTR, website CTA metrics, unavailable social-feed CTR, receipts and contribution each retain their own units and definitions."
+    },
+    {
+      "title": "Define offline and revoked-access behavior",
+      "detail": "When offline, show the last permitted cached report with its fetched time, source cutoff and stale state; distinguish unavailable from observed zero. Key revocation or policy invalidation can require clearing scoped cache according to the approved retention policy. Cloud unavailability never disables free local editor features, and a stale report cannot grant permission to run a new external write."
+    },
+    {
+      "title": "Persist cache atomically without copying source secrets",
+      "detail": "Write a validated snapshot and index through an atomic file/database transaction consistent with the existing desktop storage layer. Retain source references and minimal display data, not OAuth credentials, private identity tables or unbounded event history. Restore marks the snapshot with its actual freshness and rechecks permissions before reuse or export."
+    },
+    {
+      "title": "Wire actual views and user commands",
+      "detail": "Connect Campaign/Creative/Publish/Funnel/Next action navigation to the supported view model and explicit error states. Use safe text rendering for customer/model content and existing UI accessibility conventions. Record actual refresh behavior and task-relevant build evidence; a serializable view model alone does not establish that the desktop can display or operate the feature."
+    }
+  ],
+  "pseudocode": "key = scoped_context_and_generation()\nif response_absent_and_refresh_allowed: plan_async_report_fetch()\nif response_context_or_generation_obsolete: return IgnoreObsolete\nvalidate_schema_scope_policy_and_monotonic_report_revision()\nif denied_or_expired: plan_cache_invalidation_by_policy()\nelse: plan_atomic_cache_replace_and_immutable_view_model()\nif offline: expose_last_permitted_snapshot_with_stale_labels()\nnever_gate_local_edit_record_export_on_cloud_state()",
+  "failure_modes": [
+    {
+      "condition": "A response arrives for a previous workspace/project",
+      "behavior": "Ignore it and retain the current scoped view; do not overwrite shared cache keys."
+    },
+    {
+      "condition": "Report schema or permissions are incompatible",
+      "behavior": "Display UnsupportedSchema or unavailable state and request supported refresh/reconnection."
+    },
+    {
+      "condition": "Offline or API rate-limited",
+      "behavior": "Retain clearly labeled permitted cache and bounded next-refresh scheduling without blocking local work."
+    },
+    {
+      "condition": "Cache persistence fails",
+      "behavior": "Keep the prior valid snapshot and report the save limitation; do not claim refresh persistence."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "desktop_report_cache and scoped_cache_index",
+      "fields": "workspace/client/site; report ID/revision; schema/policy version; source/fetch times; UI generation; availability; minimal display payload",
+      "migration": "Version the local cache schema; incompatible entries become explicit invalid/stale cache and can be safely refetched without migrating the original project format.",
+      "save_restore": "Not implemented in scaffold. Atomic cache Save/restore and actual UI generation checks are required; project Save need not duplicate rebuildable report data but must preserve relevant project/report references.",
+      "retention": "Apply cache TTL and revocation/export policy; never store provider secrets or unnecessary customer identities in desktop report payloads."
+    }
+  ],
+  "acceptance_criteria": [
+    "Cache keys include the authorized client/site/report context and cannot mix customer reports.",
+    "Refresh and report preparation run off the recording/editing UI-critical path with bounded work.",
+    "Obsolete responses cannot replace a newer report or a changed workspace/project selection.",
+    "View models preserve denominators, uncertainty, missingness, maturity and source attribution.",
+    "Branched journeys and owned/conditional diagnostic maps retain their actual scope and unknown states.",
+    "Offline data is visibly stale and cloud failure does not disable local recording/editing/export.",
+    "Cache writes/restores are atomic and retain no private service credentials.",
+    "The actual desktop views and review commands are connected before this ticket is marked code complete."
+  ],
+  "verification": [
+    "Inspect the current desktop UI/cache integration and use existing task-relevant formatting/build checks.",
+    "Retain actual request/report/UI-generation and persistence evidence when the baseline is available; do not create new UI tests or fixtures.",
+    "Report refresh timings only from comparable actual measurements with source lag distinguished from client rendering."
+  ],
+  "out_of_scope": [
+    "Native social-performance dashboards or invented missing metrics.",
+    "Unbounded event-history replication to the desktop.",
+    "Treating cached statistics as authorization to publish or edit."
+  ],
+  "handoff": "154 executes the authenticated fetch;148 supplies immutable projections; existing desktop views render the returned model and151 handles separately approved edits. Local storage/UI ports under156 must perform real writes and dispatch updates on the correct application thread before the end-to-end reporting feature exists."
+}

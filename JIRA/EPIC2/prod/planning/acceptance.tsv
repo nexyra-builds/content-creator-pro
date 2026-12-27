@@ -1,0 +1,466 @@
+CCP2-101	CCP2-101-AC01	Every mutation evaluates the authenticated actor against the exact workspace, client and action scope.
+CCP2-101	CCP2-101-AC02	A denied operation emits no membership or client-data mutation.
+CCP2-101	CCP2-101-AC03	Successful changes use an atomic revision-checked transaction with an associated audit and operation record.
+CCP2-101	CCP2-101-AC04	Repeated identical operation IDs return the original result; conflicting reuse is rejected.
+CCP2-101	CCP2-101-AC05	Client identities cannot be silently moved across tenant boundaries.
+CCP2-101	CCP2-101-AC06	Grant revocation affects subsequent reads and writes after committed cache invalidation.
+CCP2-101	CCP2-101-AC07	The real workspace endpoint and selector use committed state and expose conflict/recovery outcomes.
+CCP2-101	CCP2-101-AC08	Workspace or subscription failure does not disable free local recording, editing or export.
+CCP2-102	CCP2-102-AC01	Only verified provider state can activate or extend paid workspace capabilities.
+CCP2-102	CCP2-102-AC02	Plan prices and lifecycle/grace rules are versioned configuration rather than invented constants.
+CCP2-102	CCP2-102-AC03	Duplicate and late observations cannot duplicate billing records or restart access periods.
+CCP2-102	CCP2-102-AC04	Cancellation-at-period-end and immediate termination remain distinguishable.
+CCP2-102	CCP2-102-AC05	The real checkout/portal flow binds payment state to the intended workspace.
+CCP2-102	CCP2-102-AC06	Entitlement changes are atomically revisioned and propagated to cloud authorization.
+CCP2-102	CCP2-102-AC07	Free local recording, editing and export remain available during cancellation or billing failure.
+CCP2-102	CCP2-102-AC08	Unresolved billing state is visible with freshness and reconciliation status.
+CCP2-103	CCP2-103-AC01	Nexyra device credentials are separate from provider OAuth grants and public website site IDs.
+CCP2-103	CCP2-103-AC02	Issuance and scope changes require explicit authorized workspace/client permissions.
+CCP2-103	CCP2-103-AC03	Secret generation and verification use established facilities with no plaintext in ordinary records, URLs or logs.
+CCP2-103	CCP2-103-AC04	Repeated issuance intent cannot create duplicate active device revisions.
+CCP2-103	CCP2-103-AC05	Revocation invalidates future cloud authorization and remains effective after restart/restore.
+CCP2-103	CCP2-103-AC06	The real website-to-desktop connection flow uses one-time delivery and platform secure storage.
+CCP2-103	CCP2-103-AC07	Rotation has an explicit old-key retirement/overlap rule.
+CCP2-103	CCP2-103-AC08	Cloud credential failure preserves free offline creation and local export.
+CCP2-104	CCP2-104-AC01	Every provider account has a separately authorized connection scoped to the correct workspace/client.
+CCP2-104	CCP2-104-AC02	The callback path validates the supported authorization transaction before connection activation.
+CCP2-104	CCP2-104-AC03	Stored granted scopes and account identity come from the actual authorized provider result.
+CCP2-104	CCP2-104-AC04	Secrets are secure references and never appear in embed configuration, analytics exports or logs.
+CCP2-104	CCP2-104-AC05	Refresh ownership is serialized and uncertain results remain visible.
+CCP2-104	CCP2-104-AC06	Disconnect/revocation prevents new outbound provider writes after the committed revision change.
+CCP2-104	CCP2-104-AC07	Successful OAuth alone cannot enable a capability that lacks the required account role or entitlement.
+CCP2-104	CCP2-104-AC08	Product Hunt uses its official OAuth MCP profile without requiring a pasted Product Hunt API key.
+CCP2-105	CCP2-105-AC01	Capability decisions are operation-, adapter-version- and account-specific.
+CCP2-105	CCP2-105-AC02	Image publication never implies a verified clickable customer-page route.
+CCP2-105	CCP2-105-AC03	Missing approval, schema or account entitlement is surfaced without fabricated support.
+CCP2-105	CCP2-105-AC04	API and MCP routes use reviewed actual schema evidence rather than guessed provider operations.
+CCP2-105	CCP2-105-AC05	Every approval manifest records the capability/connection revision used for preflight.
+CCP2-105	CCP2-105-AC06	Execution revalidates changed or stale access and blocks incompatible mutations.
+CCP2-105	CCP2-105-AC07	Destination UI and scheduler consume the same machine-readable capability decision.
+CCP2-105	CCP2-105-AC08	Native social audience analytics remain outside the adapter capability set.
+CCP2-106	CCP2-106-AC01	Campaign business context, video rendition and promotional creative have separate stable identities.
+CCP2-106	CCP2-106-AC02	Poster, title, description and CTA changes create immutable component/combination revisions.
+CCP2-106	CCP2-106-AC03	A registration uses a frozen committed project/export revision.
+CCP2-106	CCP2-106-AC04	Identical retries cannot create duplicate cloud registrations.
+CCP2-106	CCP2-106-AC05	All authored fields and required static assets participate in documented Save, Auto-save, history and restore paths.
+CCP2-106	CCP2-106-AC06	Missing assets and stale exports block publication readiness with actionable reasons.
+CCP2-106	CCP2-106-AC07	Desktop review and downstream approval reference the exact registered creative revision.
+CCP2-106	CCP2-106-AC08	No audience annotation is interpreted as a discovered visitor identity.
+CCP2-107	CCP2-107-AC01	Each destination has an immutable manifest matching the approved image, copy, account and customer URL.
+CCP2-107	CCP2-107-AC02	Only static promotional assets pass through Nexyra staging.
+CCP2-107	CCP2-107-AC03	Staging URLs and marketing shortlinks remain separate contracts.
+CCP2-107	CCP2-107-AC04	Changed user-visible fields invalidate the previous approval.
+CCP2-107	CCP2-107-AC05	The preview identifies actual supported image/link behavior and unsupported fields.
+CCP2-107	CCP2-107-AC06	Expired assets or unavailable hosted renditions prevent queue dispatch until resolved.
+CCP2-107	CCP2-107-AC07	The real Publish view records confirmation and queue admission checks the same manifest revision.
+CCP2-107	CCP2-107-AC08	Restored history preserves the original approved package and current readiness separately.
+CCP2-108	CCP2-108-AC01	Full-video bytes flow directly from desktop storage to YouTube and never through Nexyra cloud.
+CCP2-108	CCP2-108-AC02	Upload uses a frozen export revision and the separately authorized creator account.
+CCP2-108	CCP2-108-AC03	Buffering, concurrent work and cancellation are bounded by the declared execution budget.
+CCP2-108	CCP2-108-AC04	Displayed progress and resumed offsets reflect provider-confirmed bytes.
+CCP2-108	CCP2-108-AC05	Timeout/restart recovery queries existing upload progress before retransmission.
+CCP2-108	CCP2-108-AC06	A completed upload records the real provider ID and enters AwaitProcessing rather than PublishedReady.
+CCP2-108	CCP2-108-AC07	Desktop pause/reconnect and project/service persistence reach the actual upload effect port.
+CCP2-108	CCP2-108-AC08	Missing assets, changed files and unavailable credentials remain explicit recoverable states.
+CCP2-109	CCP2-109-AC01	Upload acceptance, processing, playback availability and visibility are represented separately.
+CCP2-109	CCP2-109-AC02	Only observations for the exact uploaded account/video/rendition can change its readiness.
+CCP2-109	CCP2-109-AC03	Promotion remains blocked until the declared availability prerequisites are actually established.
+CCP2-109	CCP2-109-AC04	Native scheduling is enabled only under documented current conditions and observed provider acceptance.
+CCP2-109	CCP2-109-AC05	Unlisted visibility is not presented as privacy or website exclusivity.
+CCP2-109	CCP2-109-AC06	Stale/failed status reads remain visibly uncertain and use bounded reconciliation.
+CCP2-109	CCP2-109-AC07	Removal invalidates readiness; approved replacements receive new rendition/configuration identities.
+CCP2-109	CCP2-109-AC08	Desktop, queue and customer-page fallback consume the same versioned availability record.
+CCP2-110	CCP2-110-AC01	Cloud jobs distinguish native scheduling, staged cloud work, waiting for desktop and manual handoff.
+CCP2-110	CCP2-110-AC02	Every dispatch rechecks the exact approval and current access/asset/rendition prerequisites.
+CCP2-110	CCP2-110-AC03	Worker selection and memory/concurrency are bounded by provider/account and tenant budgets.
+CCP2-110	CCP2-110-AC04	A lease and operation outbox are durably committed before a provider mutation occurs.
+CCP2-110	CCP2-110-AC05	A lost or expired lease never triggers blind duplicate publication.
+CCP2-110	CCP2-110-AC06	Successful destinations retain their results when another destination fails.
+CCP2-110	CCP2-110-AC07	Restart and cancellation preserve actual remote-state uncertainty and the declared missed-schedule policy.
+CCP2-110	CCP2-110-AC08	The real Publish view and executor use the persisted state machine rather than optimistic local flags.
+CCP2-111	CCP2-111-AC01	Transport timeout after possible submission is represented as uncertainty rather than confirmed failure.
+CCP2-111	CCP2-111-AC02	Recovery uses the exact adapter’s documented status/idempotency capabilities.
+CCP2-111	CCP2-111-AC03	A verified remote result attaches to the original operation without duplicating publication records.
+CCP2-111	CCP2-111-AC04	Automatic retry is withheld when absence or safe provider retry semantics cannot be established.
+CCP2-111	CCP2-111-AC05	Permanent rejection and revoked authorization produce actionable blocked states.
+CCP2-111	CCP2-111-AC06	Cancellation does not hide a post that may already have been published.
+CCP2-111	CCP2-111-AC07	Only the affected destination is reconciled or retried.
+CCP2-111	CCP2-111-AC08	The real desktop recovery controls and executor persist the evidence supporting each resolution.
+CCP2-112	CCP2-112-AC01	Only the selected authorized organization and reviewed article/link format can be used.
+CCP2-112	CCP2-112-AC02	Title, description, destination and thumbnail are supplied through the documented current article schema.
+CCP2-112	CCP2-112-AC03	The actual approved image is uploaded and its real Image URN is persisted before create.
+CCP2-112	CCP2-112-AC04	Final user-visible payload matches the frozen approval.
+CCP2-112	CCP2-112-AC05	Actual Posts execution records the returned provider identity and available URL/status.
+CCP2-112	CCP2-112-AC06	Ambiguous create outcomes use shared reconciliation rather than automatic duplicate posting.
+CCP2-112	CCP2-112-AC07	Account/schema/rate failures remain explicit per-destination states.
+CCP2-112	CCP2-112-AC08	No native video or LinkedIn audience-performance collection is introduced.
+CCP2-113	CCP2-113-AC01	Publication uses an actually authorized current X API route and entitlement.
+CCP2-113	CCP2-113-AC02	The approved customer-page URL remains explicit in the supported post format.
+CCP2-113	CCP2-113-AC03	Static-image and link-preview routes are distinct and visible in the preview.
+CCP2-113	CCP2-113-AC04	Actual media identifiers and expiry are recorded when an image is staged.
+CCP2-113	CCP2-113-AC05	The real post exchange records the returned post identity and supported public URL.
+CCP2-113	CCP2-113-AC06	Provider wrapping and native-image tap behavior are not presented as Nexyra-controlled guarantees.
+CCP2-113	CCP2-113-AC07	Invalid, limited or uncertain operations use the shared blocked/recovery states.
+CCP2-113	CCP2-113-AC08	No native video distribution or X audience analytics are added.
+CCP2-114	CCP2-114-AC01	The adapter publishes only to the selected authorized Facebook Page route.
+CCP2-114	CCP2-114-AC02	Message, customer URL and supported preview behavior match the approved manifest.
+CCP2-114	CCP2-114-AC03	Unavailable thumbnail or metadata customization is shown honestly.
+CCP2-114	CCP2-114-AC04	Native scheduling is labeled only after actual provider acceptance.
+CCP2-114	CCP2-114-AC05	Actual Page create/schedule execution records remote IDs and operational status.
+CCP2-114	CCP2-114-AC06	Timeouts and ambiguous outcomes use shared reconciliation without blind duplication.
+CCP2-114	CCP2-114-AC07	Cloud cancellation and remote scheduled-post cancellation remain distinct authorized actions.
+CCP2-114	CCP2-114-AC08	Personal profiles, Groups, native video and audience analytics remain outside this implementation.
+CCP2-115	CCP2-115-AC01	Photo posting and customer-page outbound capability are evaluated independently.
+CCP2-115	CCP2-115-AC02	The adapter uses actual creator settings/scopes and a reviewed supported photo schema.
+CCP2-115	CCP2-115-AC03	The approved static image meets the provider’s direct-fetch and verified-domain requirements.
+CCP2-115	CCP2-115-AC04	auto_add_music is explicitly false and no music-selection operation is issued.
+CCP2-115	CCP2-115-AC05	Direct post versus creator-completed draft is explicit in preview and state.
+CCP2-115	CCP2-115-AC06	The actual initialization handle is persisted and final publication is based on supported status evidence.
+CCP2-115	CCP2-115-AC07	Unknown caption clickability cannot enable or advertise one-click acquisition.
+CCP2-115	CCP2-115-AC08	No native video, TikTok audience analytics or fabricated website arrivals are introduced.
+CCP2-116	CCP2-116-AC01	Automated Reddit publication requires current evidence for the exact authorized application/account route.
+CCP2-116	CCP2-116-AC02	Community-specific format/link restrictions participate in preflight.
+CCP2-116	CCP2-116-AC03	Direct URLs are supported where shorteners are unsuitable, with explicit attribution limits.
+CCP2-116	CCP2-116-AC04	Unavailable automation yields a usable manual package and no hidden submission effect.
+CCP2-116	CCP2-116-AC05	Manual completion and provider-verified publication have distinct provenance.
+CCP2-116	CCP2-116-AC06	Approved automation executes the actual reviewed provider contract and persists its real remote result.
+CCP2-116	CCP2-116-AC07	Ambiguous submissions cannot trigger blind reposting.
+CCP2-116	CCP2-116-AC08	No legacy-access bypass, audience analytics or fabricated redirect events are introduced.
+CCP2-117	CCP2-117-AC01	Product Hunt uses the official OAuth MCP service rather than the superseded manual-only/GraphQL assumption.
+CCP2-117	CCP2-117-AC02	Actual discovered tool schemas define every supported launch operation.
+CCP2-117	CCP2-117-AC03	The primary product link is a direct approved customer URL.
+CCP2-117	CCP2-117-AC04	Draft, image and readiness operations persist actual returned provider references.
+CCP2-117	CCP2-117-AC05	Submission, editing and rescheduling each require confirmation of the exact current preview.
+CCP2-117	CCP2-117-AC06	Changed intent invalidates prior confirmation and cannot proceed silently.
+CCP2-117	CCP2-117-AC07	Ambiguous results are reconciled before retry and never receive invented idempotency guarantees.
+CCP2-117	CCP2-117-AC08	Actual launch IDs/URLs/status feed the desktop while direct-route website analytics preserve missing attribution honestly.
+CCP2-118	CCP2-118-AC01	Registration requires explicit authentication, operation, schema, asset, outbound-route and recovery contracts.
+CCP2-118	CCP2-118-AC02	Credentials remain separate secure references and never appear in adapter manifests.
+CCP2-118	CCP2-118-AC03	Only reviewed origins and actual schema/tool mappings may reach the executor.
+CCP2-118	CCP2-118-AC04	Remote descriptions cannot expand permissions or issue unrelated Nexyra actions.
+CCP2-118	CCP2-118-AC05	Unresolved approval or missing executable handler leaves the adapter disabled with a concrete reason.
+CCP2-118	CCP2-118-AC06	Adapter versions are immutable and existing approved operations retain their original version linkage.
+CCP2-118	CCP2-118-AC07	Enabled registration still requires account-specific capability preflight.
+CCP2-118	CCP2-118-AC08	The real picker/dispatch path consumes the registry and never represents arbitrary credentials as universal publication support.
+CCP2-119	CCP2-119-AC01	Only authorized workspace/client actors can register or change a customer destination.
+CCP2-119	CCP2-119-AC02	URL validation uses exact normalized origin/path rules and prevents arbitrary requester-selected redirects.
+CCP2-119	CCP2-119-AC03	Domain control is established by actual supported verification evidence, not URL possession alone.
+CCP2-119	CCP2-119-AC04	Public site IDs are separate from private device/provider credentials.
+CCP2-119	CCP2-119-AC05	Destination changes create immutable versions with explicit historical linkage.
+CCP2-119	CCP2-119-AC06	Direct-product destinations remain available without forced shortening.
+CCP2-119	CCP2-119-AC07	SDK/embed configuration uses the verified origin and never claims automatic page injection or iframe DOM control.
+CCP2-119	CCP2-119-AC08	Settings, resolver and restore consume committed verification/lifecycle state and expose unresolved gates.
+CCP2-120	CCP2-120-AC01	Each origin placement has its own immutable route identity distinct from video and embed-placement IDs.
+CCP2-120	CCP2-120-AC02	Resolution uses only persisted approved destinations and rejects arbitrary target replacement.
+CCP2-120	CCP2-120-AC03	Public URLs contain only allowed opaque attribution references and no private credentials or customer identity.
+CCP2-120	CCP2-120-AC04	Raw request, served redirect and actual website arrival remain separate records.
+CCP2-120	CCP2-120-AC05	Preview/scanner classification is versioned and never establishes a human identity.
+CCP2-120	CCP2-120-AC06	Direct-link destinations produce no fabricated Nexyra redirect observation.
+CCP2-120	CCP2-120-AC07	The actual HTTP resolver routes immediately without AI/interstitial dependencies and exposes telemetry gaps honestly.
+CCP2-120	CCP2-120-AC08	SDK correlation and route-cache lifecycle preserve known/unknown source coverage and historical destination versions.
+CCP2-121	CCP2-121-AC01	Every output occurrence names the exact source and export revisions and preserves its own occurrence identifier.
+CCP2-121	CCP2-121-AC02	Invalid ranges, zero rate denominators and arithmetic overflow return explicit errors before planned writes.
+CCP2-121	CCP2-121-AC03	Repeated source content maps to separate output occurrences; unsupported transitions retain ambiguity.
+CCP2-121	CCP2-121-AC04	Missing features remain unavailable and semantic annotations retain origin and review status.
+CCP2-121	CCP2-121-AC05	The treatment difference enumerates changed and held-constant elements without a causal sentence claim.
+CCP2-121	CCP2-121-AC06	Background application is guarded by the current desktop revision and cancellation state.
+CCP2-121	CCP2-121-AC07	The export-registration caller persists the manifest and association atomically and restores them through documented project-state paths.
+CCP2-121	CCP2-121-AC08	No viewer observation, platform transcript retrieval or network upload is performed by this function.
+CCP2-122	CCP2-122-AC01	The install snippet and every public response contain only public identifiers/configuration and no private workspace or provider credentials.
+CCP2-122	CCP2-122-AC02	No experiment assignment occurs before common initialization and required consent complete.
+CCP2-122	CCP2-122-AC03	Session-only consent never causes persistent identity creation or browser fingerprinting.
+CCP2-122	CCP2-122-AC04	A stale response cannot reactivate a withdrawn or changed SDK generation.
+CCP2-122	CCP2-122-AC05	Direct arrivals without a click identifier remain valid with unknown attribution.
+CCP2-122	CCP2-122-AC06	The selected rendition is mounted only after confirmed assignment, with explicitly unassigned fallback on assignment failure.
+CCP2-122	CCP2-122-AC07	The actual async browser loader/binding connects consent, configuration, assignment and fallback behavior; a Rust state transition alone is not completion.
+CCP2-122	CCP2-122-AC08	Analytics failures and disabled collection leave the customer CTA and otherwise permitted playback usable.
+CCP2-123	CCP2-123-AC01	Only registered business-owned DOM elements contribute observations; iframe contents and arbitrary typing are never inspected.
+CCP2-123	CCP2-123-AC02	Exposure events identify the exact threshold/duration definition and respect continuous visibility and document state.
+CCP2-123	CCP2-123-AC03	Mouse/touch/keyboard handling yields one logical CTA activation without delaying the customer action.
+CCP2-123	CCP2-123-AC04	Poster and chapter activations are labeled requests rather than completed playback.
+CCP2-123	CCP2-123-AC05	Owned-element map records preserve logical element, layout/content version and coverage; they do not claim attention or video retention.
+CCP2-123	CCP2-123-AC06	Missing lifecycle callbacks leave unknown endings rather than fabricated abandonment times.
+CCP2-123	CCP2-123-AC07	Queue limits, retry IDs and permitted loss accounting are enforced without blocking UI interaction.
+CCP2-123	CCP2-123-AC08	Real browser bindings, event ingestion and the report projection consume these records end to end.
+CCP2-124	CCP2-124-AC01	Source class and tenant/client scope come from authenticated ingress context and are checked against supplied references.
+CCP2-124	CCP2-124-AC02	Unknown event families or schema versions are explicitly quarantined/rejected rather than guessed.
+CCP2-124	CCP2-124-AC03	Occurrence and receipt times remain separate with visible skew/unknown status.
+CCP2-124	CCP2-124-AC04	Private credentials, arbitrary browser storage and unsupported raw query fields do not enter canonical records or error logs.
+CCP2-124	CCP2-124-AC05	Optional missing attribution remains unknown while contradictory required references are rejected.
+CCP2-124	CCP2-124-AC06	Semantic aliases preserve distinctions among requests, owned-DOM observations, provider signals and authoritative business outcomes.
+CCP2-124	CCP2-124-AC07	The function is deterministic for immutable inputs and returns no durable-success acknowledgment before batch commit.
+CCP2-124	CCP2-124-AC08	Schema/provenance versions remain available to downstream policy, evolution and metric-definition consumers.
+CCP2-125	CCP2-125-AC01	Both decoded record count and payload bytes are bounded before processing.
+CCP2-125	CCP2-125-AC02	Exact delivery retries reuse a durable receipt and do not duplicate ledger or outbox facts.
+CCP2-125	CCP2-125-AC03	Conflicting reuse of an event ID is visible and never silently overwrites the accepted record.
+CCP2-125	CCP2-125-AC04	Event, receipt and outbox insertion share an atomic commit with database-enforced uniqueness.
+CCP2-125	CCP2-125-AC05	API responses distinguish committed acceptance, replay, rejection, conflict and unresolved transaction outcomes.
+CCP2-125	CCP2-125-AC06	Partial-batch behavior and retry IDs are explicit and preserve genuinely separate payments or refunds.
+CCP2-125	CCP2-125-AC07	Restart recovery retains acknowledged work and bounds downstream concurrency and memory.
+CCP2-125	CCP2-125-AC08	Actual ingress and connector routes wait for durable commit rather than treating the pure plan as admission success.
+CCP2-126	CCP2-126-AC01	Retry, source revision, schema migration and contradictory payload are treated as distinct cases.
+CCP2-126	CCP2-126-AC02	Only reviewed deterministic migrations transform field meanings, units or unknown states.
+CCP2-126	CCP2-126-AC03	Quarantine retains bounded minimized data and preserves source/tenant/use restrictions.
+CCP2-126	CCP2-126-AC04	Corrections append scoped acyclic lineage rather than overwriting accepted historical facts.
+CCP2-126	CCP2-126-AC05	Effective source time and receipt order remain separate when applying delayed changes.
+CCP2-126	CCP2-126-AC06	Affected report/experiment projections receive versioned invalidations with reproducible input references.
+CCP2-126	CCP2-126-AC07	Reprocessing uses ordinary durable admission and cannot create a duplicate business outcome.
+CCP2-126	CCP2-126-AC08	Restore resumes unresolved migration/recompute work and exposes stale projections honestly.
+CCP2-127	CCP2-127-AC01	The experiment freezes a business question, target population, randomization unit and exact treatment difference before assignment.
+CCP2-127	CCP2-127-AC02	Two positive allocation weights sum to 10000 and retain their configuration/epoch identity.
+CCP2-127	CCP2-127-AC03	One primary outcome, its authoritative source, maturity window and missingness semantics are explicitly bound.
+CCP2-127	CCP2-127-AC04	A supported fixed-horizon method, practical threshold, guardrails and power assumptions are recorded before exposure.
+CCP2-127	CCP2-127-AC05	Post-treatment behavior cannot define primary eligibility.
+CCP2-127	CCP2-127-AC06	An assigned configuration cannot be edited in place; changed treatment/analysis produces an explicit new version.
+CCP2-127	CCP2-127-AC07	Unsupported statistical designs and unqualified numerical methods remain visible blockers.
+CCP2-127	CCP2-127-AC08	Assignment readiness is published only after durable reviewed configuration and required rendition availability.
+CCP2-128	CCP2-128-AC01	Eligibility completes before any new random selection or treatment-dependent rendering.
+CCP2-128	CCP2-128-AC02	The 30/70 configuration uses stored exact weights and probabilities, with an unbiased draw from the approved runtime port.
+CCP2-128	CCP2-128-AC03	Repeated and concurrent requests for the same declared unit resolve to one durable original assignment.
+CCP2-128	CCP2-128-AC04	Changing allocation does not reassign existing units or overwrite their original probabilities.
+CCP2-128	CCP2-128-AC05	No treatment-success response is returned before commit or reconciliation of an uncertain commit.
+CCP2-128	CCP2-128-AC06	Pre-assignment fallback remains explicitly unassigned; post-assignment delivery failures retain their original arm.
+CCP2-128	CCP2-128-AC07	Private assignment responses cannot be shared across visitors by public caching.
+CCP2-128	CCP2-128-AC08	The actual embed loads the committed selected rendition without first displaying an unassigned control.
+CCP2-129	CCP2-129-AC01	Assignment and actual delivery are separate records with immutable original-arm identity.
+CCP2-129	CCP2-129-AC02	Pre-assignment fallback is unassigned and post-assignment failure remains in its original arm.
+CCP2-129	CCP2-129-AC03	Container mounting is never labeled provider playback or a completed video view.
+CCP2-129	CCP2-129-AC04	Actual-versus-assigned configuration mismatches and authorized crossovers are explicit.
+CCP2-129	CCP2-129-AC05	Repeated and out-of-order callbacks do not duplicate ledger facts or erase prior failure history.
+CCP2-129	CCP2-129-AC06	The ordinary customer CTA remains available through the configured fallback path.
+CCP2-129	CCP2-129-AC07	Projection updates and evidence references are durable and version-guarded.
+CCP2-129	CCP2-129-AC08	The live endpoint/browser binding supplies actual delivery events and desktop diagnostics expose their limits.
+CCP2-130	CCP2-130-AC01	Every original eligible assignment appears exactly once in the declared unit cohort, including delivery failures.
+CCP2-130	CCP2-130-AC02	No watcher, clicker, answerer or purchaser-only filter replaces primary membership.
+CCP2-130	CCP2-130-AC03	Unit, account, order and payment identities retain their distinct deduplication rules.
+CCP2-130	CCP2-130-AC04	Outcome windows use effective business time and source watermarks with explicit late-event handling.
+CCP2-130	CCP2-130-AC05	Known no outcome, pending follow-up, unknown linkage and unknown source coverage are distinct.
+CCP2-130	CCP2-130-AC06	Missing financial/currency values do not silently become zero.
+CCP2-130	CCP2-130-AC07	Matured binary missing-data bounds are labeled as bounds and are not used as confidence intervals or for unbounded monetary outcomes.
+CCP2-130	CCP2-130-AC08	The persisted cohort records original N, input/cutoff versions and evidence required to reproduce each result.
+CCP2-131	CCP2-131-AC01	Effects use rates or value per original assigned unit, with absolute units and original denominators shown.
+CCP2-131	CCP2-131-AC02	The implemented fixed-horizon method exactly matches the preregistered qualified method/version and supported design.
+CCP2-131	CCP2-131-AC03	Binary difference intervals follow the registered method; economic intervals use a separately justified qualified method and preconditions.
+CCP2-131	CCP2-131-AC04	Zero-control cases leave relative lift unavailable while preserving the absolute result.
+CCP2-131	CCP2-131-AC05	Pending/unknown outcomes and their sensitivity limitations remain visible rather than zero-filled or dropped.
+CCP2-131	CCP2-131-AC06	No supported-improvement decision occurs before the declared horizon, quality clearance, numerical qualification and guardrail evaluation.
+CCP2-131	CCP2-131-AC07	Every result retains reproducible full-precision values, input cutoff, method, multiplicity and evidence references.
+CCP2-131	CCP2-131-AC08	Causal language is limited to the tested assigned experience and never promises future uplift.
+CCP2-132	CCP2-132-AC01	Allocation checks count original randomization units and use the actual configured probabilities and epochs.
+CCP2-132	CCP2-132-AC02	Missing or unsupported mismatch-method evidence yields Unavailable/Blocked rather than a fabricated pass.
+CCP2-132	CCP2-132-AC03	Original counts are never forced to equal the intended ratio or repaired using post-outcome exclusions.
+CCP2-132	CCP2-132-AC04	Delivery/instrumentation imbalance is distinguished from legitimate differences in engagement or conversion.
+CCP2-132	CCP2-132-AC05	Outcome maturity, source freshness and missingness are evaluated by original arm.
+CCP2-132	CCP2-132-AC06	Unresolved quality defects prevent winner interpretation, with concrete visible reasons.
+CCP2-132	CCP2-132-AC07	Quality decisions retain the cohort cutoff, method and diagnosis/resolution evidence.
+CCP2-132	CCP2-132-AC08	Quality can be evaluated before effect estimation and does not depend on which arm appears favorable.
+CCP2-133	CCP2-133-AC01	Provider signal availability, creator OAuth and analytical-use permission are evaluated as distinct facts.
+CCP2-133	CCP2-133-AC02	Missing, expired, revoked or incompatible permission disables the requested use by default.
+CCP2-133	CCP2-133-AC03	Collection, derivation, joining and AI/export purposes require their own explicit scope.
+CCP2-133	CCP2-133-AC04	Required content/audience restrictions and current customer collection permission are enforced before installing observers.
+CCP2-133	CCP2-133-AC05	The actual browser binding removes disallowed listeners/sampling on withdrawal or expiry.
+CCP2-133	CCP2-133-AC06	Cloud consumers re-evaluate source/purpose restrictions and do not trust a browser allow flag.
+CCP2-133	CCP2-133-AC07	Independent website CTA and authorized business-outcome measurement remain separate from blocked player analysis.
+CCP2-133	CCP2-133-AC08	Permission decisions, retention/deletion effects and capability explanations are versioned and traceable.
+CCP2-134	CCP2-134-AC01	Every observation and derivation has a valid exact-purpose grant and verified player/configuration identity.
+CCP2-134	CCP2-134-AC02	Media position, monotonic observation time and server receipt time remain distinct.
+CCP2-134	CCP2-134-AC03	Seek/buffer/rate/background gaps prevent unsupported continuous-watch inference.
+CCP2-134	CCP2-134-AC04	Coverage, repeat coverage and discontinuity maps expose missingness and do not claim attention or complete viewing from an ended event.
+CCP2-134	CCP2-134-AC05	Source mapping uses the exact rendition/transcript occurrence map and preserves ambiguous transitions.
+CCP2-134	CCP2-134-AC06	A two-second action association appears only when the combined validated error bound is at most 2000 milliseconds.
+CCP2-134	CCP2-134-AC07	Missing timecodes are explicit and proximity never becomes a causal sentence or sale claim.
+CCP2-134	CCP2-134-AC08	Actual browser sampling, teardown, storage and downstream query permissions enforce these boundaries.
+CCP2-135	CCP2-135-AC01	Share payloads contain an approved destination and opaque scoped token without personal identity or treatment assignment for the recipient.
+CCP2-135	CCP2-135-AC02	Prepared links, user intent, successful copy, browser handoff and actual arrivals are distinct records.
+CCP2-135	CCP2-135-AC03	Real browser bindings respect user activation and expose supported fallbacks when the share method is unavailable.
+CCP2-135	CCP2-135-AC04	A resolved handoff is never labeled delivered, read or shared to a hidden selected target.
+CCP2-135	CCP2-135-AC05	Recipients are independently evaluated/assigned under their own experiment configuration.
+CCP2-135	CCP2-135-AC06	Lineage is scoped, acyclic, generation-bounded and visibly incomplete where tokens/identity are missing.
+CCP2-135	CCP2-135-AC07	Repeated callback delivery does not create extra attempts, links or arrivals.
+CCP2-135	CCP2-135-AC08	Restart/restore does not silently resend a past share operation.
+CCP2-136	CCP2-136-AC01	Referral yields retain every original seed unit, including units without observed share activity.
+CCP2-136	CCP2-136-AC02	Observed lineage is scope-checked, acyclic and explicitly incomplete where evidence is absent.
+CCP2-136	CCP2-136-AC03	Seed and recipient experiment assignments remain distinct and unchanged by referral credit.
+CCP2-136	CCP2-136-AC04	Business outcomes are deduplicated and total credit per economic outcome obeys the frozen conservation rule.
+CCP2-136	CCP2-136-AC05	Generation, follow-up and maturity use declared effective-time rules and source coverage.
+CCP2-136	CCP2-136-AC06	Direct and referral accounting are not added as independent revenue for the same sale.
+CCP2-136	CCP2-136-AC07	Causal referral claims require a specific supported interference-aware design and numerical qualification.
+CCP2-136	CCP2-136-AC08	Unsupported design, missing coverage or traversal truncation produces explicit descriptive/blocked status.
+CCP2-137	CCP2-137-AC01	The feature defaults off and supports one versioned multiple-choice question per configured embed scope.
+CCP2-137	CCP2-137-AC02	The question is adjacent and nonblocking, never covers player controls and never requires an answer for playback.
+CCP2-137	CCP2-137-AC03	The primary customer CTA is immediately usable in every question state.
+CCP2-137	CCP2-137-AC04	Each trigger names its clock and unavailable provider timing is not replaced by another clock silently.
+CCP2-137	CCP2-137-AC05	Eligibility, suppression, display, answer, skip and dismissal are separate observable transitions.
+CCP2-137	CCP2-137-AC06	Duplicate callbacks and restoration do not cause repeated prompting or duplicate response events.
+CCP2-137	CCP2-137-AC07	Responses attach only to permitted session context and do not create a subscriber or inferred identity.
+CCP2-137	CCP2-137-AC08	Question-versus-none evaluation preserves original assigned denominators, including early converters and nonrespondents.
+CCP2-138	CCP2-138-AC01	Only verified authorized customer destinations are inspected through bounded, scope-checked retrieval/render effects.
+CCP2-138	CCP2-138-AC02	Configured metadata, raw HTML, rendered DOM and indexing evidence are separate states.
+CCP2-138	CCP2-138-AC03	Video metadata and thumbnails correspond to the actual approved rendition with provenance; missing facts are not fabricated.
+CCP2-138	CCP2-138-AC04	Page and video indexing statuses are independent, timestamped and Unknown when unavailable.
+CCP2-138	CCP2-138-AC05	Canonical/crawl/metadata repairs are exact reviewable proposals rather than silent customer-site writes.
+CCP2-138	CCP2-138-AC06	The service does not promise ranking or causal uplift from valid markup.
+CCP2-138	CCP2-138-AC07	Inspection history and freshness survive restoration without turning stale evidence into current success.
+CCP2-138	CCP2-138-AC08	Actual fetch/render/inspection callers produce the evidence consumed by this function before end-to-end completion.
+CCP2-139	CCP2-139-AC01	The connector validates actual customer property/read capability and uses private credentials only at the effect boundary.
+CCP2-139	CCP2-139-AC02	Every row preserves request dimensions, property, search type/scope, aggregation, source timezone and interval.
+CCP2-139	CCP2-139-AC03	Pagination and replay are idempotent and never imply complete disclosure of all queries.
+CCP2-139	CCP2-139-AC04	Unsupported or malformed key/value responses are rejected or quarantined without guessed normalization.
+CCP2-139	CCP2-139-AC05	Overlapping report grains are not summed and combined CTR uses compatible count denominators.
+CCP2-139	CCP2-139-AC06	No individual session/customer/payment is linked to a query by date/page coincidence.
+CCP2-139	CCP2-139-AC07	Access loss, rate limits, source revisions and provisional data remain visible through freshness/coverage state.
+CCP2-139	CCP2-139-AC08	Durable report manifests and pagination checkpoints restore the exact original request scope.
+CCP2-140	CCP2-140-AC01	Candidates use compatible aggregate search scope/time/grain and retain incomplete-query coverage.
+CCP2-140	CCP2-140-AC02	Grouping and priority components are versioned and inspectable rather than opaque causal/virality scores.
+CCP2-140	CCP2-140-AC03	Each candidate addresses an approved product/service buyer question and supported claims.
+CCP2-140	CCP2-140-AC04	Technical discoverability defects are distinguished from missing or ineffective content.
+CCP2-140	CCP2-140-AC05	Proposed edits name real source intervals or explicitly require new material; no timecode is invented.
+CCP2-140	CCP2-140-AC06	Search patterns produce Diagnostic/Hypothesis evidence, not individual query-to-buyer or causal ranking claims.
+CCP2-140	CCP2-140-AC07	The evaluation plan distinguishes website business-outcome experiments from aggregate SEO monitoring.
+CCP2-140	CCP2-140-AC08	Candidate feedback and later results remain linked to the exact evidence/content revisions, including rejected or inconclusive ideas.
+CCP2-141	CCP2-141-AC01	Only a verified authorized business-source message can create a canonical collected-payment outcome.
+CCP2-141	CCP2-141-AC02	Repeated delivery of one event cannot add a second payment, adjustment or downstream outbox effect.
+CCP2-141	CCP2-141-AC03	Distinct payments and distinct partial refunds retain separate economic identities.
+CCP2-141	CCP2-141-AC04	Booked deals, order creation, payment collection and pending disputes retain distinct canonical meanings.
+CCP2-141	CCP2-141-AC05	Out-of-order corrections preserve append-only history and cannot regress the current authoritative projection.
+CCP2-141	CCP2-141-AC06	A ledger update, projection revision and outbox notification commit atomically or remain unaccepted.
+CCP2-141	CCP2-141-AC07	Unknown states, missing parents and conflicting payloads remain explicit unresolved/quarantined records.
+CCP2-141	CCP2-141-AC08	Stored schema, recovery and retention coverage are documented with actual evidence before code completion.
+CCP2-142	CCP2-142-AC01	A link requires a supported authenticated existing-business assertion and same-tenant correlation reference.
+CCP2-142	CCP2-142-AC02	An absent or unreliable identity remains Anonymous, Pending or Ambiguous.
+CCP2-142	CCP2-142-AC03	Marketing attribution never changes the stored randomized assignment.
+CCP2-142	CCP2-142-AC04	Known cross-arm and cross-device conflicts are recorded under the predeclared policy.
+CCP2-142	CCP2-142-AC05	Corrected mappings preserve lineage and invalidate affected reports without overwriting history.
+CCP2-142	CCP2-142-AC06	Private identity fields never enter public URLs, website configuration or the default model packet.
+CCP2-142	CCP2-142-AC07	Linkage loss is represented as missing observation rather than a confirmed zero outcome.
+CCP2-142	CCP2-142-AC08	The existing customer flow is wired without adding a Nexyra identity form or visitor OAuth prompt.
+CCP2-143	CCP2-143-AC01	New-paying-customer classification has VerifiedNew, VerifiedExisting and Unknown states with reasons.
+CCP2-143	CCP2-143-AC02	VerifiedNew requires sufficient authoritative prior-history coverage under a fixed rule.
+CCP2-143	CCP2-143-AC03	Free trials, order creation, payment retries and renewals cannot create additional new customers.
+CCP2-143	CCP2-143-AC04	A single customer is counted once per declared acquisition definition while separate payments remain separate.
+CCP2-143	CCP2-143-AC05	Refunds and authoritative corrections follow the declared rule and preserve classification history.
+CCP2-143	CCP2-143-AC06	Classifying a customer never changes the original experiment assignment or denominator.
+CCP2-143	CCP2-143-AC07	Reports expose unknown identity/history coverage alongside acquisition results.
+CCP2-143	CCP2-143-AC08	Rebuild and restore require the historical coverage evidence rather than trusting a cached boolean.
+CCP2-144	CCP2-144-AC01	Only configured business paths are required for a customer workspace.
+CCP2-144	CCP2-144-AC02	Booking creation, attendance, qualification, trial activation, booked business and payment remain distinct.
+CCP2-144	CCP2-144-AC03	Qualified-attended and activation milestones cite the applicable definition version and authoritative records.
+CCP2-144	CCP2-144-AC04	Subscription request/end dates, free/trial/paid status and renewals preserve their actual meanings.
+CCP2-144	CCP2-144-AC05	Multiple contact associations do not duplicate a deal or milestone.
+CCP2-144	CCP2-144-AC06	Late or conflicting events preserve history and trigger explicit reconciliation.
+CCP2-144	CCP2-144-AC07	Direct purchase paths remain valid without prerequisite playback, trial or poll events.
+CCP2-144	CCP2-144-AC08	Primary experiment units and denominators are not changed by lifecycle-stage membership.
+CCP2-145	CCP2-145-AC01	Different currencies and minor-unit scales cannot be summed without explicit conversion evidence.
+CCP2-145	CCP2-145-AC02	Payment, booked-deal, net-receipt, contribution and forecast values remain separate.
+CCP2-145	CCP2-145-AC03	Each economic refund/chargeback adjustment and cost allocation affects totals once under the frozen policy.
+CCP2-145	CCP2-145-AC04	Missing costs, FX and source coverage remain visible and cannot become assumed zero.
+CCP2-145	CCP2-145-AC05	Per-unit values use the original assigned denominator and handle zero denominators explicitly.
+CCP2-145	CCP2-145-AC06	New-customer cost uses verified unique first payers; incremental cost claims require a causal increment estimate.
+CCP2-145	CCP2-145-AC07	Actual and estimated costs, total and incremental costs, and policy/rate versions are exposed in the result.
+CCP2-145	CCP2-145-AC08	Corrections create a reproducible new projection and invalidate dependent reports rather than rewriting cited history.
+CCP2-146	CCP2-146-AC01	Actual authorized account capabilities and property mappings determine available HubSpot behavior.
+CCP2-146	CCP2-146-AC02	Object synchronization is bounded and advances its checkpoint only with durable canonical writes.
+CCP2-146	CCP2-146-AC03	Callbacks use provider-specific verification and authoritative reconciliation where needed.
+CCP2-146	CCP2-146-AC04	A deal associated with multiple contacts remains one economic opportunity.
+CCP2-146	CCP2-146-AC05	Closed-won amounts remain booked business, independent of payment collection.
+CCP2-146	CCP2-146-AC06	Outbound property changes require the exact approved allowlisted manifest and preserve customer-owned lifecycle fields.
+CCP2-146	CCP2-146-AC07	Uncertain writes are reconciled before retry and revocation/schema drift remain visible.
+CCP2-146	CCP2-146-AC08	The desktop reports actual sync freshness and unsupported mappings without fabricated contacts or outcome zeros.
+CCP2-147	CCP2-147-AC01	Only existing authorized eligible audience members can receive mapped events.
+CCP2-147	CCP2-147-AC02	Anonymous views, shortlink requests and poll answers cannot create or subscribe a member.
+CCP2-147	CCP2-147-AC03	Unsubscribe/suppression is checked against current supported state before delivery.
+CCP2-147	CCP2-147-AC04	Live versus historical synchronization behavior is explicit and immutable per operation.
+CCP2-147	CCP2-147-AC05	Logical duplicate delivery does not create a second local event operation.
+CCP2-147	CCP2-147-AC06	Uncertain remote acceptance is reconciled or exposed without blindly retriggering an automation.
+CCP2-147	CCP2-147-AC07	Nurture exit claims require actual supported state evidence rather than a tag assumption.
+CCP2-147	CCP2-147-AC08	Connection health, capability limits and delivery uncertainty are visible in reports and recoverable after restart.
+CCP2-148	CCP2-148-AC01	Every KPI exposes its definition, unit, denominator, window, cutoff and coverage.
+CCP2-148	CCP2-148-AC02	Primary experimental metrics retain all original assignments and distinguish pending/unknown outcomes.
+CCP2-148	CCP2-148-AC03	The journey supports direct purchase, booking/trial branches and referrals without mandatory playback.
+CCP2-148	CCP2-148-AC04	Owned-element maps are tied to layout/exposure definitions and never labeled as attention.
+CCP2-148	CCP2-148-AC05	Conditional player maps display uncertain/unavailable intervals and enforce exact source-use permissions.
+CCP2-148	CCP2-148-AC06	Website CTA rate, search CTR and unavailable social-feed CTR remain distinct.
+CCP2-148	CCP2-148-AC07	Optional P1 sources can be unavailable while the core verified paid-outcome report remains usable.
+CCP2-148	CCP2-148-AC08	Financial and causal outputs retain their own evidence/quality status, and corrections create a new report version.
+CCP2-149	CCP2-149-AC01	Every retrieved/exported evidence item is authorized for the exact model-use purpose before its payload is read.
+CCP2-149	CCP2-149-AC02	Default combined packets exclude provider-player data without a validated exact-use basis.
+CCP2-149	CCP2-149-AC03	Statistics, uncertainty, denominators and quality status come from deterministic services.
+CCP2-149	CCP2-149-AC04	Transcript intervals and evidence IDs resolve to the frozen source/report revisions.
+CCP2-149	CCP2-149-AC05	Unnecessary personal data, credentials and arbitrary query parameters are excluded.
+CCP2-149	CCP2-149-AC06	Budgeting preserves mandatory limitations, negative evidence and provenance.
+CCP2-149	CCP2-149-AC07	Cache reuse requires matching revisions and current permissions.
+CCP2-149	CCP2-149-AC08	The returned evidence grade prevents an invalid or incomplete experiment from becoming a causal model claim.
+CCP2-150	CCP2-150-AC01	The actual configured Responses request uses a supported strict structured-output schema and bounded evidence.
+CCP2-150	CCP2-150-AC02	Model identity/capabilities, prompt/schema version, usage and budgets are recorded without a hardcoded obsolete identifier.
+CCP2-150	CCP2-150-AC03	Tool calls are validated and executed by the application under narrow permissions and bounded rounds.
+CCP2-150	CCP2-150-AC04	Refusal, incomplete output, service failure and cancellation remain explicit states.
+CCP2-150	CCP2-150-AC05	Every accepted evidence ID, source interval and proposed operation resolves to the frozen authorized packet.
+CCP2-150	CCP2-150-AC06	Causal claims and numerical results cannot exceed deterministic experiment evidence or alter its denominator.
+CCP2-150	CCP2-150-AC07	Accepted advice names an exact action, business objective, uncertainty, next comparison and adoption rule.
+CCP2-150	CCP2-150-AC08	A validated recommendation does not automatically publish content or modify the desktop project.
+CCP2-151	CCP2-151-AC01	Every operation resolves to the validated frozen source and actual current editor revision.
+CCP2-151	CCP2-151-AC02	Before/after preview does not mutate committed project state.
+CCP2-151	CCP2-151-AC03	Approval is bound to the exact revision and selected operation subset.
+CCP2-151	CCP2-151-AC04	Revision conflicts and missing/unsupported assets stop application without guessed rebasing.
+CCP2-151	CCP2-151-AC05	Application uses the existing editor’s atomic transaction and undo facilities and preserves unrelated authored fields.
+CCP2-151	CCP2-151-AC06	Applied changes receive new project/export/transcript identities while old publications remain immutable.
+CCP2-151	CCP2-151-AC07	Save, Auto-save, historical snapshot and restore coverage for new fields/assets is documented accurately.
+CCP2-151	CCP2-151-AC08	No model recommendation automatically edits or publishes without the creator’s explicit relevant approval.
+CCP2-152	CCP2-152-AC01	Generated, accepted, applied, tested, adopted and rolled-back states require their distinct actual evidence.
+CCP2-152	CCP2-152-AC02	Duplicate/out-of-order events cannot fabricate completed lifecycle stages.
+CCP2-152	CCP2-152-AC03	Experiment linkage identifies the actual applied treatment, including additional creator changes.
+CCP2-152	CCP2-152-AC04	Negative, inconclusive and invalid results remain in the history with their evidence grades.
+CCP2-152	CCP2-152-AC05	Human adoption decisions are distinguishable from experimentally supported adoption.
+CCP2-152	CCP2-152-AC06	Result corrections and permission changes invalidate dependent active learning records.
+CCP2-152	CCP2-152-AC07	Future campaign reuse retains context and never guarantees repeated uplift.
+CCP2-152	CCP2-152-AC08	Saved/restored project and report references remain traceable to the same immutable edit and evidence versions.
+CCP2-153	CCP2-153-AC01	Cache keys include the authorized client/site/report context and cannot mix customer reports.
+CCP2-153	CCP2-153-AC02	Refresh and report preparation run off the recording/editing UI-critical path with bounded work.
+CCP2-153	CCP2-153-AC03	Obsolete responses cannot replace a newer report or a changed workspace/project selection.
+CCP2-153	CCP2-153-AC04	View models preserve denominators, uncertainty, missingness, maturity and source attribution.
+CCP2-153	CCP2-153-AC05	Branched journeys and owned/conditional diagnostic maps retain their actual scope and unknown states.
+CCP2-153	CCP2-153-AC06	Offline data is visibly stale and cloud failure does not disable local recording/editing/export.
+CCP2-153	CCP2-153-AC07	Cache writes/restores are atomic and retain no private service credentials.
+CCP2-153	CCP2-153-AC08	The actual desktop views and review commands are connected before this ticket is marked code complete.
+CCP2-154	CCP2-154-AC01	Recording, editing, project save and local export remain usable without cloud subscription or connectivity.
+CCP2-154	CCP2-154-AC02	Raw device credentials are resolved only through secure transport storage and never enter public/project/report artifacts.
+CCP2-154	CCP2-154-AC03	Every cloud request has explicit tenant/client scope, version and operation identity with server-side authorization.
+CCP2-154	CCP2-154-AC04	Consequential requests retain exact creator approval and do not inherit permission from subscription status alone.
+CCP2-154	CCP2-154-AC05	Offline queued intent is bounded and preserves schedule/source revision; expired intent is not silently executed.
+CCP2-154	CCP2-154-AC06	Revocation, insufficient scope, entitlement and transient failure produce distinct actionable states.
+CCP2-154	CCP2-154-AC07	Async completion is cancellation/generation aware and cannot mutate a different active project.
+CCP2-154	CCP2-154-AC08	Restored requests recheck permission and remote status before any external write.
+CCP2-155	CCP2-155-AC01	Every Phase 2 state class has an owner, serialized schema/version and authority classification.
+CCP2-155	CCP2-155-AC02	Desktop media/authored projects, cloud records, external video references and credentials remain distinct.
+CCP2-155	CCP2-155-AC03	Unknown schema versions and missing authored dependencies cannot silently produce a successful restore.
+CCP2-155	CCP2-155-AC04	Local Save/Auto-save/history paths include required new metadata/assets using the existing editor’s atomic mechanism.
+CCP2-155	CCP2-155-AC05	Cloud recovery preserves transactional cursor/outbox/assignment consistency and reconciles uncertain external operations.
+CCP2-155	CCP2-155-AC06	Exports filter by actual permission and exclude credentials or disallowed provider data.
+CCP2-155	CCP2-155-AC07	Deletion/expiry invalidates dependents and prevents silent resurrection through replay or restore.
+CCP2-155	CCP2-155-AC08	PROJECT_STATE_PERSISTENCE.md records actual support and omissions rather than claiming implemented coverage from this scaffold.
+CCP2-156	CCP2-156-AC01	Every accepted domain write/outbox group executes through actual transactional storage with CAS/uniqueness enforcement.
+CCP2-156	CCP2-156-AC02	Bounded fair workers use leases/fencing, explicit deadlines, cancellation and per-account/resource budgets.
+CCP2-156	CCP2-156-AC03	Supported external operations execute through real authenticated HTTP/MCP ports and return actual receipts.
+CCP2-156	CCP2-156-AC04	Ambiguous remote completion is reconciled or exposed without a universal exactly-once claim.
+CCP2-156	CCP2-156-AC05	Server API/callback routes invoke owning planners and enforce source/tenant authority before commit.
+CCP2-156	CCP2-156-AC06	Desktop direct upload/editor/report bindings and browser DOM/player/event bindings perform their actual host operations.
+CCP2-156	CCP2-156-AC07	Restart/shutdown preserves accepted durable work and prevents stale workers or obsolete UI generations from committing.
+CCP2-156	CCP2-156-AC08	Health/performance reporting distinguishes real measured processing from provider/network/business delays.
+CCP2-156	CCP2-156-AC09	Supporting runtime/port functions remain traceable to this ticket, and missing live wiring prevents code-complete claims.
+CCP2-157	CCP2-157-AC01	Tenant/client/site scope and verified principal are checked before protected payload access.
+CCP2-157	CCP2-157-AC02	Public site identifiers and browser observations cannot authorize private data access or payment assertions.
+CCP2-157	CCP2-157-AC03	Read, write, publish, analyze, export and model disclosure are evaluated as distinct capabilities.
+CCP2-157	CCP2-157-AC04	Exact source-use/retention permissions are enforced for player-derived and other restricted data.
+CCP2-157	CCP2-157-AC05	Role/revocation/consent/policy changes invalidate affected jobs, caches and evidence packets.
+CCP2-157	CCP2-157-AC06	Actual storage/query/effect adapters enforce structured scope and recheck current decisions before dispatch.
+CCP2-157	CCP2-157-AC07	Audit/denial records remain useful without leaking another tenant’s existence or private payload.
+CCP2-157	CCP2-157-AC08	Every relevant cloud/desktop/browser data path is wired before isolation and policy enforcement are declared complete.
+CCP2-158	CCP2-158-AC01	Original293 code-complete/end-to-end acceptance is an external required gate with explicit unresolved state when absent.
+CCP2-158	CCP2-158-AC02	Phase2 tasks, status totals and UAT records remain separate from the original293 baseline.
+CCP2-158	CCP2-158-AC03	Enabled features require actual full acceptance/integration evidence rather than stub/build/planner success.
+CCP2-158	CCP2-158-AC04	Provider permissions, supported outbound behavior and exact conditional data-use gates match the declared released scope.
+CCP2-158	CCP2-158-AC05	Deployment, migration, rollback and operational ownership evidence is tied to the frozen candidate.
+CCP2-158	CCP2-158-AC06	New paid-service deployment requires its own explicit authorization and is not inferred from desktop installer approval.
+CCP2-158	CCP2-158-AC07	Performance reports contain only comparable actual measurements with boundaries and raw evidence, or explicitly state NotMeasured.
+CCP2-158	CCP2-158-AC08	Pilot usefulness, paid commitment and business-effect claims retain their actual distinct evidence levels.
+CCP2-158	CCP2-158-AC09	Readiness, deployed state, code completion and human UAT remain separate and cannot be fabricated by the planner.

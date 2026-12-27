@@ -1,0 +1,161 @@
+{
+  "id": "CCP2-105",
+  "story_id": "CCP2-4",
+  "title": "Validate adapter capabilities, provider schemas and access gates",
+  "crate": "creator-cloud",
+  "module": "distribution",
+  "function": "evaluate_destination_capability",
+  "summary": "Create the capability decision used before showing a destination as publishable. A capability is specific to a reviewed adapter version, provider account, requested operation and evidence date. Separate image publication, outbound-link location, thumbnail control, scheduling, public URL retrieval, video hosting and player-data uses. The result must explain Unsupported, ApprovalRequired and AccountDependent states instead of treating possession of credentials as universal API access. This contract supports both conventional APIs and official MCP while preventing schema drift from silently changing an approved post.",
+  "prerequisites": [
+    "CCP2-104"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "## 5. Publication and scheduling without a media server",
+      "note": "Platform format and access matrix"
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Capability contract"
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### A. Publishing and acquisition — P0",
+      "note": "Operational metadata and direct routes"
+    }
+  ],
+  "capture_ids": [
+    "ANA-007"
+  ],
+  "input_fields": [
+    {
+      "name": "connection",
+      "type": "Snapshot",
+      "description": "Verified provider/account connection revision, granted scopes, roles and credential reference."
+    },
+    {
+      "name": "adapter_manifest",
+      "type": "Snapshot",
+      "description": "Reviewed adapter version, transport, schema/endpoint references, supported operations and policy evidence."
+    },
+    {
+      "name": "requested_operation",
+      "type": "Snapshot",
+      "description": "Specific format, destination behavior, schedule mode and asset requirements requested by the approved workflow."
+    },
+    {
+      "name": "provider_observations",
+      "type": "Vec<Snapshot>",
+      "description": "Actual discovery/account-role/tool-schema/entitlement observations with source and freshness."
+    },
+    {
+      "name": "observed_at_utc",
+      "type": "i64",
+      "description": "Evaluation time used for evidence freshness and expiry."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "capability_state",
+      "type": "CapabilityState",
+      "description": "Supported, Unsupported, ApprovalRequired or AccountDependent; the scaffold enum is a contract, not approval evidence."
+    },
+    {
+      "name": "capability_snapshot",
+      "type": "Snapshot",
+      "description": "Operation-specific decisions, limits, outbound route, account/schema versions and evidence references."
+    },
+    {
+      "name": "blocking_reasons",
+      "type": "Vec<String>",
+      "description": "Actionable access/schema/format blockers for the creator and scheduler."
+    },
+    {
+      "name": "valid_until_utc",
+      "type": "Option<String>",
+      "description": "Policy-defined revalidation deadline; absence must not mean perpetual permission."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Define capability dimensions independently",
+      "detail": "Represent publish_link, publish_image, external_link_location, thumbnail_override, native_schedule, staged_asset_expiry and public_permalink separately. Add upload_video only to the YouTube host profile and player collection/use as separately gated capabilities. A true image-publication flag must not imply a clickable outbound card or permission to collect audience metrics."
+    },
+    {
+      "title": "Load reviewed schema and policy evidence",
+      "detail": "Resolve the adapter manifest to a stable endpoint/schema version and its recorded authoritative documentation. For MCP, use actual discovered tool schemas and supported authorization metadata rather than guessed tool names. If a required schema or contractual approval is absent, return a blocker with its provenance; do not infer it from another API on the same platform."
+    },
+    {
+      "title": "Evaluate the connected account",
+      "detail": "Apply actual scope, Page/channel role, app approval, commercial entitlement and account-format observations to the requested operation. Keep account-dependent limits attached to that connection revision. A broad provider-level Supported entry cannot override a denied individual account or expired grant."
+    },
+    {
+      "title": "Evaluate the selected media and destination",
+      "detail": "Validate that the static image, approved link and expected tap behavior fit the provider format. Distinguish asset-fetch URLs from customer-page destinations, and direct-link-only destinations from shortlinks. For TikTok, photo acceptance remains separate from a verified outbound route; for Product Hunt, primary-link shortening is disallowed by the selected profile."
+    },
+    {
+      "title": "Freeze a reviewable capability snapshot",
+      "detail": "Return a deterministic snapshot with evidence dates, schema digest, account revision, limits and reason codes. Bind it to the publication preflight, but require revalidation at execution if freshness, scopes or schema have changed. Show the changed capability and ask for a revised approved manifest where the visible payload or route would change."
+    },
+    {
+      "title": "Handle drift without silently widening scope",
+      "detail": "When the provider removes a field, changes scheduling behavior or returns an unknown tool schema, quarantine the incompatible operation and retain prior evidence. The adapter review can create a new version; existing manifests continue referencing their original version until explicitly reapproved. Do not substitute a native video post or unrelated endpoint merely because the selected link format fails."
+    },
+    {
+      "title": "Connect UI, queue and effect boundaries",
+      "detail": "The destination picker and preview show the same capability reasons consumed by the scheduler. The effect executor rechecks the committed connection/capability revision before an outbound mutation. Persist operational discovery observations needed for recovery while excluding native audience counters and secret material from the registry."
+    }
+  ],
+  "pseudocode": "resolve reviewed adapter and actual account observations\nfor each requested capability: evaluate schema + grant + role + entitlement + format\nif evidence missing: ApprovalRequired or AccountDependent with reason\nif format forbidden/absent: Unsupported\nfreeze snapshot and evidence/connection revisions\nreturn only operations whose exact preconditions are met",
+  "failure_modes": [
+    {
+      "condition": "Provider tool or payload schema changes",
+      "behavior": "Block the incompatible operation until a reviewed adapter version exists."
+    },
+    {
+      "condition": "Account is authorized but lacks Page role",
+      "behavior": "Return account-specific denial instead of generic OAuth success."
+    },
+    {
+      "condition": "Provider can upload an image but outbound link behavior is unknown",
+      "behavior": "Keep outbound acquisition unavailable and expose the supported limited route."
+    },
+    {
+      "condition": "Evidence expires before scheduled execution",
+      "behavior": "Reevaluate and require reapproval if the user-visible payload/route changes."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "destination_capability_v1",
+      "fields": "provider/account/connection revision; adapter/schema version; operation; state; limits; outbound route; evidence refs; observed/valid-until times",
+      "migration": "Migrate capability dimensions explicitly; newly introduced permissions default unresolved rather than inheriting Supported.",
+      "save_restore": "Implementation pending: cloud snapshot and evidence survive restart; desktop caches include revision/freshness and are refreshed before dispatch. Project history retains the snapshot used for approval.",
+      "retention": "Retain policy/account observations as allowed; no provider secrets or audience analytics belong in this record."
+    }
+  ],
+  "acceptance_criteria": [
+    "Capability decisions are operation-, adapter-version- and account-specific.",
+    "Image publication never implies a verified clickable customer-page route.",
+    "Missing approval, schema or account entitlement is surfaced without fabricated support.",
+    "API and MCP routes use reviewed actual schema evidence rather than guessed provider operations.",
+    "Every approval manifest records the capability/connection revision used for preflight.",
+    "Execution revalidates changed or stale access and blocks incompatible mutations.",
+    "Destination UI and scheduler consume the same machine-readable capability decision.",
+    "Native social audience analytics remain outside the adapter capability set."
+  ],
+  "verification": [
+    "Before editing, run python3 tools/jira_index.py task CCP2-105 --workspace prod and read every mapped requirement, prerequisite and current progress entry.",
+    "After implementation, use cargo check --locked -p creator-cloud from prod/ and the existing index/planner consistency commands. A successful build establishes type/metadata consistency only.",
+    "Retain task-relevant evidence from an explicitly authorized existing workflow: sanitized operation IDs, state transitions, expected versus observed destination/state and remaining external gates. Do not create tests, test cases, synthetic fixtures or a new harness.",
+    "Update docs/PROJECT_STATE_PERSISTENCE.md and the progress/evidence register with actual implemented behavior. Keep unavailable credentials, missing live evidence and unfinished callers visible; record no benchmark result unless comparable measurements were actually made."
+  ],
+  "out_of_scope": [
+    "Automatic arbitrary-credential connector generation.",
+    "Circumventing provider approvals, roles or account limits.",
+    "Treating GraphQL and official MCP permissions as interchangeable."
+  ],
+  "handoff": "The connection registry supplies account evidence; publication preview and scheduler consume the result; the executor performs reviewed discovery reads and rejects stale mutations. This ticket is complete only when those paths share the same persisted capability decision and show real unresolved gates honestly."
+}

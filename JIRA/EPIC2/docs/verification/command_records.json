@@ -1,0 +1,67 @@
+{
+  "date_context": "2026-12-26 America/Chicago",
+  "python_version": "3.12.16",
+  "commands": [
+    {
+      "name": "task_lookup",
+      "command": [
+        "python3",
+        "tools/jira_index.py",
+        "task",
+        "CCP2-128",
+        "--workspace",
+        "prod"
+      ],
+      "exit_code": 0,
+      "stdout_characters": 12268,
+      "stderr_characters": 0,
+      "log": "docs/verification/task_lookup.txt"
+    },
+    {
+      "name": "task_with_sources",
+      "command": [
+        "python3",
+        "tools/jira_index.py",
+        "task",
+        "CCP2-117",
+        "--workspace",
+        "prod",
+        "--all-sources"
+      ],
+      "exit_code": 0,
+      "stdout_characters": 21313,
+      "stderr_characters": 0,
+      "log": "docs/verification/task_with_sources.txt"
+    },
+    {
+      "name": "find_requirements",
+      "command": [
+        "python3",
+        "tools/jira_index.py",
+        "find",
+        "unknown outcome"
+      ],
+      "exit_code": 0,
+      "stdout_characters": 42880,
+      "stderr_characters": 0,
+      "log": "docs/verification/find_requirements.txt"
+    },
+    {
+      "name": "read_archive_member",
+      "command": [
+        "python3",
+        "tools/jira_index.py",
+        "read",
+        "reference/archives/EPIC2.zip!EPIC2/Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+        "--start",
+        "1",
+        "--end",
+        "35"
+      ],
+      "exit_code": 0,
+      "stdout_characters": 3989,
+      "stderr_characters": 0,
+      "log": "docs/verification/read_archive_member.txt"
+    }
+  ]
+}

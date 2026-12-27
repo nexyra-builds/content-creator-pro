@@ -1,0 +1,176 @@
+{
+  "id": "CCP2-157",
+  "story_id": "CCP2-13",
+  "title": "Enforce tenant, retention and export permissions across data paths",
+  "crate": "creator-cloud",
+  "module": "governance",
+  "function": "evaluate_data_access",
+  "summary": "Enforce tenant/client identity, role, data-source, purpose, retention and export permissions consistently at every read, write, model and reporting boundary. A policy decision is evaluated before payload access and rechecked before external effects; frontend labels or possession of a public site ID cannot grant privileged authority.",
+  "prerequisites": [
+    "CCP2-101",
+    "CCP2-104",
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Cloud modules and durable records",
+      "note": "Source separation and query/model/export policy enforcement."
+    },
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Service responsiveness and resilience",
+      "note": "Tenant isolation, scoped roles, secrets and data controls."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "### Common event envelope",
+      "note": "Collection/use/retention provenance."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 8. Data supplied to the AI recommendation service",
+      "note": "Permission filtering before combined analysis."
+    }
+  ],
+  "capture_ids": [
+    "ANA-001",
+    "ANA-007",
+    "ANA-035",
+    "ANA-070",
+    "ANA-071",
+    "ANA-075"
+  ],
+  "input_fields": [
+    {
+      "name": "principal",
+      "type": "Snapshot",
+      "description": "Verified user/service/device/public-site identity, workspace memberships, role version and authentication receipt."
+    },
+    {
+      "name": "access_request",
+      "type": "Snapshot",
+      "description": "Action, tenant/client/site scope, source records/classes, purpose, destination and requested field set."
+    },
+    {
+      "name": "resource_metadata",
+      "type": "Vec<Snapshot>",
+      "description": "Record ownership, source class, collection eligibility, allowed use, retention expiry and correction/deletion state."
+    },
+    {
+      "name": "policy_snapshot",
+      "type": "Snapshot",
+      "description": "Versioned roles, connection scopes, exact provider permissions and approved export/model destinations."
+    },
+    {
+      "name": "context",
+      "type": "Snapshot",
+      "description": "Consent/authorization changes, revocation, active scope and independent verification receipts."
+    },
+    {
+      "name": "now_utc_ms",
+      "type": "i64",
+      "description": "Injected policy evaluation time for expiry and current authorization."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "decision",
+      "type": "String",
+      "description": "Allow, Deny, Redact, Expired, ReconnectRequired or ExactUseApprovalRequired."
+    },
+    {
+      "name": "permitted_fields",
+      "type": "Vec<String>",
+      "description": "Explicit minimal field set and source-bound operation constraints."
+    },
+    {
+      "name": "policy_receipt",
+      "type": "Snapshot",
+      "description": "Decision ID, policy/principal/resource revisions, purpose, expiry and redacted reason for audit/recheck."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Verify principal and requested resource scope",
+      "detail": "Accept only the authentication receipt from the appropriate server/host boundary, not a role string supplied by the browser. Resolve workspace membership and client/site ownership before any data lookup. Distinguish an agency administrator’s authorized clients, a creator device, a service worker and a public site collector so a public identifier cannot read private CRM or financial records."
+    },
+    {
+      "title": "Evaluate action and field permissions together",
+      "detail": "Map the requested action to a versioned capability and minimal field allowlist. Read, create, approve, publish, collect, analyze, export and disclose-to-model are separate purposes. A creator allowed to view a report does not automatically have permission to disclose all source records to an external model or modify a social account."
+    },
+    {
+      "title": "Apply source-specific use and retention rules",
+      "detail": "Check source class, collection eligibility, exact permitted operations, recipient/destination and retention deadline for every record. The baseline combined funnel uses independent website/business evidence; player-derived data requires its exact validated profile for collection, derivation, joining and disclosure. Missing or ambiguous provider permission yields a blocked/exact-use-required decision, not a permissive default."
+    },
+    {
+      "title": "Respect revocation, deletion and current consent state",
+      "detail": "Evaluate current membership, device/connection revocation and collection-purpose changes against the requested operation. A historical allow receipt or cached report does not grant perpetual access. Propagate policy changes to affected jobs, evidence packets, report caches and export manifests without erasing the distinction between known nonsuccess and now-unobservable data."
+    },
+    {
+      "title": "Return constrained query/write/export plans",
+      "detail": "Produce structured filters and explicit fields rather than executable SQL built from untrusted input. Enforce tenant/client predicates again in storage/API adapters, using the approved database authorization facilities where available. Restrict publicly collected events to configured site/schema purposes; they cannot assert an authenticated payment or set membership/approval fields."
+    },
+    {
+      "title": "Recheck before consequential side effects",
+      "detail": "Attach a short-lived revision-bound decision receipt to the planned operation and validate it again in156 immediately before dispatch. If role, source permission, approval or retention changed since planning, stop or replan. Credentials remain secret-store references, and request/response logs are redacted according to their actual source class."
+    },
+    {
+      "title": "Audit denials and permitted transformations without leaking payloads",
+      "detail": "Persist decision identity, principal/resource/policy revisions, action/purpose and a safe reason. An export records which fields/records were omitted and why at a non-sensitive level. Do not reveal another tenant’s record existence through detailed denial text, and do not retain full disallowed content merely to explain a rejected model request."
+    },
+    {
+      "title": "Integrate every data path and invalidate caches",
+      "detail": "Wire the same policy contract into collection, report reads, connector writes, player gates, recommendations, desktop cache reuse and export/deletion workflows. Cache decisions only with full scope/revision/expiry and invalidate on relevant changes. Update state documentation for policy/audit records and keep actual enforcement gaps visible until each server/host path is connected."
+    }
+  ],
+  "pseudocode": "verify_principal_receipt_and_workspace_client_site_scope()\naction_rule = resolve_versioned_capability_and_field_allowlist()\nfor resource in metadata:\n    require_owner_scope_and_current_source_purpose_permission()\n    require_not_expired_deleted_or_revoked()\n    intersect_allowed_fields_and_destination_constraints()\nif any_required_permission_missing: return explicit_denial_or_gate\nreturn_revision_bound_decision_receipt_and_structured_scope()\nexecutor_rechecks_receipt_before_external_dispatch()",
+  "failure_modes": [
+    {
+      "condition": "Requested object belongs to another client/tenant",
+      "behavior": "Deny before payload retrieval and return a non-disclosing reason."
+    },
+    {
+      "condition": "Player/data-export/model-use permission is absent or expired",
+      "behavior": "Block that exact use while preserving independently permitted functionality."
+    },
+    {
+      "condition": "Policy changes after a job was planned",
+      "behavior": "Invalidate the receipt/cache and re-evaluate before dispatch."
+    },
+    {
+      "condition": "Public browser event claims payment or privileged identity",
+      "behavior": "Reject the privileged assertion and keep public event authority limited to its declared class."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "data_access_policy, decision_receipt and permission_invalidation",
+      "fields": "principal/membership revision; resource/source/purpose metadata; action/fields/destination; expiry; allow/deny reason; affected job/cache references",
+      "migration": "Version policy schemas and decisions; unknown legacy permissions default to unavailable for the requested use, with explicit migration/review.",
+      "save_restore": "Not implemented in scaffold. Restore current policy/revocation/deletion metadata before resuming jobs or serving caches; old allow receipts do not bypass re-evaluation.",
+      "retention": "Bound audit retention and exclude unnecessary payloads/secrets; policy deletion/expiry propagates to relevant derived records and active disclosures."
+    }
+  ],
+  "acceptance_criteria": [
+    "Tenant/client/site scope and verified principal are checked before protected payload access.",
+    "Public site identifiers and browser observations cannot authorize private data access or payment assertions.",
+    "Read, write, publish, analyze, export and model disclosure are evaluated as distinct capabilities.",
+    "Exact source-use/retention permissions are enforced for player-derived and other restricted data.",
+    "Role/revocation/consent/policy changes invalidate affected jobs, caches and evidence packets.",
+    "Actual storage/query/effect adapters enforce structured scope and recheck current decisions before dispatch.",
+    "Audit/denial records remain useful without leaking another tenant’s existence or private payload.",
+    "Every relevant cloud/desktop/browser data path is wired before isolation and policy enforcement are declared complete."
+  ],
+  "verification": [
+    "Inspect actual route/store/connector/model/export enforcement call sites and record any remaining unwired path.",
+    "Use existing relevant checks without authoring security tests or synthetic tenants.",
+    "Retain redacted actual policy receipts and observed denied/allowed operation evidence only from authorized environments."
+  ],
+  "out_of_scope": [
+    "Frontend-only access control.",
+    "Assuming consent replaces provider permissions.",
+    "Cross-tenant learning or unrestricted combined player/CRM exports."
+  ],
+  "handoff": "101/104/124 supply principal, connection and source metadata;133/149/153/155 and every protected adapter consume this contract.156 enforces it again at real I/O boundaries. Policy objects alone do not secure a route that fails to invoke the decision before accessing data."
+}

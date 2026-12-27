@@ -1,0 +1,33 @@
+# Prepared lockfile for the local-only scaffold workspace.
+# Cargo verification requires an available Rust toolchain; no registry packages.
+version = 3
+
+[[package]]
+name = "creator-cloud"
+version = "0.1.0"
+dependencies = [
+ "creator-contracts",
+]
+
+[[package]]
+name = "creator-contracts"
+version = "0.1.0"
+
+[[package]]
+name = "creator-desktop-bridge"
+version = "0.1.0"
+dependencies = [
+ "creator-contracts",
+]
+
+[[package]]
+name = "creator-plan"
+version = "0.1.0"
+
+[[package]]
+name = "creator-web-sdk"
+version = "0.1.0"
+dependencies = [
+ "creator-contracts",
+]
+

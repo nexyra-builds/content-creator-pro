@@ -1,0 +1,169 @@
+{
+  "id": "CCP2-122",
+  "story_id": "CCP2-5",
+  "title": "Initialize the public website SDK and consent-aware configuration",
+  "crate": "creator-web-sdk",
+  "module": "bootstrap",
+  "function": "initialize_website_session",
+  "summary": "Specify and implement the installed website integration as a consent-aware browser state machine whose Rust core produces explicit effects. The initial delivered skeleton is not a working browser SDK. The engineer must supply the actual loader/WASM or supported JavaScript binding, connect customer consent callbacks and execute configuration/assignment requests without placing private workspace credentials on the page. Analytics initialization failure must leave the existing page, CTA and otherwise permitted provider playback usable.",
+  "prerequisites": [
+    "CCP2-119",
+    "CCP2-124"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "GA-style website installation",
+      "note": "Public site ID, async install, consent integration and accessible fallback."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "B. Independent website experience — P0",
+      "note": "Common initializer and configured rendition records."
+    },
+    {
+      "file": "Nexyra_Analytics_Capture_Catalog.csv",
+      "section": "ANA-017",
+      "note": "Initialization coverage boundary."
+    }
+  ],
+  "capture_ids": [
+    "ANA-015",
+    "ANA-016",
+    "ANA-017",
+    "ANA-070",
+    "ANA-071"
+  ],
+  "input_fields": [
+    {
+      "name": "public_installation",
+      "type": "Snapshot",
+      "description": "Public site/embed IDs, approved origin, loader version and customer consent integration mode; no private credential."
+    },
+    {
+      "name": "consent_snapshot",
+      "type": "Snapshot",
+      "description": "Effective purpose grants, policy version, timestamp, storage allowance and withdrawal state supplied by the customer integration."
+    },
+    {
+      "name": "browser_state",
+      "type": "Snapshot",
+      "description": "Current bootstrap generation, visible document, initialization phase and permitted existing session reference."
+    },
+    {
+      "name": "configuration_response",
+      "type": "Option<Snapshot>",
+      "description": "Resolved public configuration or classified fetch failure delivered by the effect executor."
+    },
+    {
+      "name": "now_monotonic_ms",
+      "type": "u64",
+      "description": "Explicit browser monotonic timestamp for deadlines; not a substitute for server policy time."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "next_browser_state",
+      "type": "Snapshot",
+      "description": "Versioned bootstrap state and generation token."
+    },
+    {
+      "name": "public_runtime_configuration",
+      "type": "Option<Snapshot>",
+      "description": "Only publishable configuration, selected assignment reference when available and allowed event vocabulary."
+    },
+    {
+      "name": "measurement_mode",
+      "type": "String",
+      "description": "Closed implemented set such as Disabled, SessionOnly, PermittedPersistent or PendingConsent."
+    },
+    {
+      "name": "initialization_observation",
+      "type": "Option<Snapshot>",
+      "description": "Allowed initialization success/failure record; absent when collection is disallowed."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Read the installation contract without secrets",
+      "detail": "Validate the public site/embed identifiers and loader configuration against the customer-origin registration. The backend must still authorize the requested site resources; an Origin header or public site ID is not a secret credential. Reject accidental private API keys, OAuth tokens or customer identity values from script attributes and browser-visible configuration."
+    },
+    {
+      "title": "Model initialization as explicit transitions",
+      "detail": "Use states such as Uninitialized, PendingConsent, LoadingConfiguration, Ready, Degraded and Disabled with a monotonically increasing generation token. Feed browser callbacks back into the core as input snapshots instead of mutating hidden global state. Discard a late configuration response for an earlier installation or consent generation so obsolete work cannot reactivate collection."
+    },
+    {
+      "title": "Apply consent before measurement and assignment",
+      "detail": "Translate the customer's configured consent interface into allowed purposes and permitted identifier storage. When consent is pending or denied, do not issue measurement identifiers, enqueue analytics or enter the randomized population; return only effects allowed by the page's independent playback settings. Session-only permission must remain session-only rather than triggering fingerprinting or arbitrary local-storage inspection."
+    },
+    {
+      "title": "Fetch public configuration through the real binding",
+      "detail": "The asynchronous browser loader must fetch the configured Nexyra endpoint, validate response schema and bind callbacks to the correct site/embed generation. The Rust core returns the request/effect description; the browser executor performs it and returns a structured result. Enforce configured deadline and byte limits, keep private assignment responses out of shared caches, and never pre-render video A before asking whether the assigned version is B."
+    },
+    {
+      "title": "Preserve direct and unlinked arrivals",
+      "detail": "Read only allowlisted campaign parameters and approved opaque link references; store the canonical page and sanitized referrer rather than an arbitrary query string. A Product Hunt direct route can initialize normally without a redirect identifier. Record unknown publication/source relationships as unknown and avoid reconstructing stripped tokens or hidden identity."
+    },
+    {
+      "title": "Hand eligibility to the assignment service",
+      "detail": "Once common initialization and required consent are complete, prepare the exact eligibility context required by CCP2-128. Include site/embed version and the permitted unit reference, keeping pre-treatment context separate from later interactions. Mount treatment-dependent content only after the assignment commit is confirmed; an approved fallback used before assignment is explicitly unassigned."
+    },
+    {
+      "title": "Implement failure and withdrawal behavior in the host",
+      "detail": "On analytics/configuration failure, keep the customer's ordinary CTA active and use only the approved independently permitted playback fallback. On withdrawal, cancel collection timers, clear unsent disallowed events and remove only SDK-owned storage required by the retention policy. Never convert withdrawn or unobserved people to zero-conversion observations, and do not claim the SDK can report its own complete absence when it never loaded."
+    },
+    {
+      "title": "Persist only permitted browser state",
+      "detail": "Store the minimal SDK/session/assignment references in the storage mode approved by the integration, with schema version and expiry. Restore only matching site/configuration records and purge expired or withdrawn entries. Document the loader asset, browser binding, WASM build if used, initialization callbacks and backend route as required supporting integration; this ticket is not complete at Rust compilation alone."
+    }
+  ],
+  "pseudocode": "validate_public_installation()\nstate = reconcile_generation_and_consent(previous_state, consent_snapshot)\nif measurement_not_allowed: return disabled_or_pending_state + permitted_fallback_effects\nif configuration_missing: return loading_state + bounded_fetch_command\nvalidate_response_for_current_generation()\nresolve_permitted_arrival_context()\nreturn ready_to_assign_context + permitted_initialization_observation",
+  "failure_modes": [
+    {
+      "condition": "Configuration timeout or SDK dependency unavailable",
+      "behavior": "Enter Degraded with explicit coverage status; keep normal page/CTA operation."
+    },
+    {
+      "condition": "Consent changes while a request is in flight",
+      "behavior": "Invalidate the generation and reject stale completion before collection or storage."
+    },
+    {
+      "condition": "No permitted persistent identifier",
+      "behavior": "Use the declared session unit or remain unassigned; never infer identity from device attributes."
+    },
+    {
+      "condition": "Host page is not the registered origin",
+      "behavior": "Reject private configuration access and show a non-sensitive installation diagnostic."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "website_bootstrap_state",
+      "fields": "public site/embed; generation; loader/schema version; permission mode; owned session/assignment refs; expiry",
+      "migration": "Version the small browser record; incompatible or expired state is discarded rather than interpreted as a different identity.",
+      "save_restore": "Implementation pending: permitted browser storage restores only SDK-owned state; cloud site configuration is durable and separate from desktop project saves.",
+      "retention": "Apply customer consent, expiry and withdrawal; unsent disallowed events are dropped with only permissible aggregate operational accounting."
+    }
+  ],
+  "acceptance_criteria": [
+    "The install snippet and every public response contain only public identifiers/configuration and no private workspace or provider credentials.",
+    "No experiment assignment occurs before common initialization and required consent complete.",
+    "Session-only consent never causes persistent identity creation or browser fingerprinting.",
+    "A stale response cannot reactivate a withdrawn or changed SDK generation.",
+    "Direct arrivals without a click identifier remain valid with unknown attribution.",
+    "The selected rendition is mounted only after confirmed assignment, with explicitly unassigned fallback on assignment failure.",
+    "The actual async browser loader/binding connects consent, configuration, assignment and fallback behavior; a Rust state transition alone is not completion.",
+    "Analytics failures and disabled collection leave the customer CTA and otherwise permitted playback usable."
+  ],
+  "verification": [
+    "Run existing Cargo checks for the Rust core and the existing browser build checks actually present in the host integration; report unavailable tooling.",
+    "Use an authorized installed customer page to retain actual initialization, consent-transition and fallback evidence; do not create new tests or synthetic fixtures.",
+    "Record browser/platform coverage and any missing integration surface explicitly."
+  ],
+  "out_of_scope": [
+    "Private API keys in embed code, arbitrary cookie/storage inspection or visitor login prompts.",
+    "Iframe DOM manipulation, control hiding hacks and automatic social audience collection.",
+    "New tests, speculative browser frameworks or a new customer form."
+  ],
+  "handoff": "The customer installation loader must invoke initialize_website_session and execute its effects through actual browser bindings. It connects CCP2-128 assignment, CCP2-123 own-page observation and CCP2-133 separately gated player permissions, while CCP2-156 supplies server-side effect execution. Shipping the Rust crate alone does not install or exercise an SDK on customer sites."
+}

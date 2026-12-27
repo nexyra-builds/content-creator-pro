@@ -1,0 +1,91 @@
+analytics_id	category	record_or_event	task_ids
+ANA-001	Contract	canonical_record_contract	CCP2-101, CCP2-124, CCP2-125, CCP2-126, CCP2-155, CCP2-157
+ANA-002	Content lineage	campaign_spec_snapshot	CCP2-106, CCP2-121, CCP2-140
+ANA-003	Content lineage	creative_variant_snapshot	CCP2-106, CCP2-107, CCP2-121
+ANA-004	Content lineage	source_video_manifest	CCP2-106, CCP2-108, CCP2-109, CCP2-121
+ANA-005	Content lineage	source_transcript_timing_snapshot	CCP2-121, CCP2-149
+ANA-006	Content lineage	edit_export_manifest	CCP2-106, CCP2-108, CCP2-121, CCP2-149, CCP2-151, CCP2-155
+ANA-007	Publication	destination_capability_snapshot	CCP2-104, CCP2-105, CCP2-112, CCP2-113, CCP2-114, CCP2-115, CCP2-116, CCP2-117, CCP2-118, CCP2-154, CCP2-157, CCP2-158
+ANA-008	Publication	publication_approved	CCP2-107, CCP2-112, CCP2-113, CCP2-114, CCP2-115, CCP2-116, CCP2-117
+ANA-009	Publication	publication_attempt_status	CCP2-110, CCP2-111, CCP2-112, CCP2-113, CCP2-114, CCP2-115, CCP2-116, CCP2-117, CCP2-156
+ANA-010	Publication	publication_reconciled	CCP2-110, CCP2-111, CCP2-112, CCP2-113, CCP2-114, CCP2-115, CCP2-116, CCP2-117, CCP2-156
+ANA-011	Shortlinks	shortlink_route_version	CCP2-119, CCP2-120
+ANA-012	Shortlinks	shortlink_request	CCP2-120
+ANA-013	Shortlinks	redirect_response_issued	CCP2-120
+ANA-014	Publication	direct_destination_route_registered	CCP2-116, CCP2-117, CCP2-119, CCP2-120
+ANA-015	Owned website	website_arrival	CCP2-119, CCP2-120, CCP2-122, CCP2-148
+ANA-016	Owned website	landing_context_snapshot	CCP2-122
+ANA-017	Owned website	sdk_initialization_status	CCP2-122, CCP2-154, CCP2-156
+ANA-018	Owned website	owned_element_rendered	CCP2-123
+ANA-019	Owned website	owned_element_exposure	CCP2-123, CCP2-148
+ANA-020	Owned website	page_visibility_interval	CCP2-123, CCP2-148
+ANA-021	Owned website	cta_activated	CCP2-123, CCP2-148
+ANA-022	Owned website	observed_navigation_or_exit	CCP2-123
+ANA-023	Experiment	experiment_spec_registered	CCP2-127
+ANA-024	Experiment	eligibility_decided	CCP2-127, CCP2-128
+ANA-025	Experiment	experiment_assignment	CCP2-128
+ANA-026	Experiment	allocation_configuration_snapshot	CCP2-127, CCP2-128, CCP2-155
+ANA-027	Experiment	variant_delivery_requested	CCP2-109, CCP2-128, CCP2-129
+ANA-028	Experiment	assigned_variant_rendered	CCP2-109, CCP2-129
+ANA-029	Experiment	variant_delivery_failed	CCP2-129
+ANA-030	Experiment	crossover_or_concurrent_exposure	CCP2-129
+ANA-031	Experiment	outcome_window_status	CCP2-130, CCP2-155
+ANA-032	Experiment	assignment_outcome_link	CCP2-130, CCP2-142
+ANA-033	Experiment	experiment_result_snapshot	CCP2-131, CCP2-148, CCP2-153, CCP2-158
+ANA-034	Experiment	experiment_monitoring_decision	CCP2-131
+ANA-035	Conditional player	player_collection_permission_record	CCP2-133, CCP2-157
+ANA-036	Conditional player	raw_player_api_observation	CCP2-134
+ANA-037	Conditional player	raw_player_position_sample	CCP2-134
+ANA-038	Conditional player	permitted_source_segment_mapping	CCP2-134
+ANA-039	Referral	share_intent	CCP2-135
+ANA-040	Referral	share_copy_result	CCP2-135
+ANA-041	Referral	share_handoff_result	CCP2-135
+ANA-042	Referral	referral_link_issued	CCP2-135
+ANA-043	Referral	referred_website_arrival	CCP2-135, CCP2-136
+ANA-044	Referral	referral_lineage_edge	CCP2-135, CCP2-136
+ANA-045	Referral	referral_dependency_snapshot	CCP2-136
+ANA-046	Optional poll	poll_configuration_snapshot	CCP2-137
+ANA-047	Optional poll	poll_presented	CCP2-137
+ANA-048	Optional poll	poll_response_or_dismissal	CCP2-137
+ANA-049	Business outcome	existing_authorized_identity_link	CCP2-142, CCP2-146, CCP2-147
+ANA-050	Business outcome	business_outcome_definition_snapshot	CCP2-127, CCP2-130, CCP2-141
+ANA-051	Business outcome	booking_status_changed	CCP2-144
+ANA-052	Business outcome	trial_lifecycle_changed	CCP2-144
+ANA-053	Business outcome	product_activation_achieved	CCP2-144
+ANA-054	Business outcome	qualification_status_changed	CCP2-144, CCP2-146
+ANA-055	Business outcome	opportunity_stage_changed	CCP2-144, CCP2-146
+ANA-056	Business outcome	deal_closed	CCP2-144, CCP2-146
+ANA-057	Business outcome	checkout_or_order_status_changed	CCP2-141
+ANA-058	Business outcome	payment_status_changed	CCP2-141, CCP2-143, CCP2-145
+ANA-059	Business outcome	financial_adjustment_recorded	CCP2-141, CCP2-143, CCP2-145
+ANA-060	Business outcome	subscription_lifecycle_changed	CCP2-143, CCP2-144
+ANA-061	Business outcome	variable_cost_recorded	CCP2-145
+ANA-062	Business outcome	new_payer_classification	CCP2-143, CCP2-145
+ANA-063	Business outcome	crm_record_reconciliation	CCP2-146, CCP2-155
+ANA-064	Business outcome	nurture_eligibility_state_changed	CCP2-147
+ANA-065	Business outcome	outcome_source_coverage_ledger	CCP2-130, CCP2-141, CCP2-143, CCP2-146, CCP2-148, CCP2-156, CCP2-158
+ANA-066	SEO	watch_page_seo_snapshot	CCP2-138, CCP2-140
+ANA-067	SEO	search_console_performance_snapshot	CCP2-139, CCP2-140, CCP2-148
+ANA-068	SEO	search_indexing_status_snapshot	CCP2-138
+ANA-069	SEO	organic_arrival_context	CCP2-139, CCP2-140
+ANA-070	Quality	consent_state_changed	CCP2-122, CCP2-133, CCP2-154, CCP2-155, CCP2-157
+ANA-071	Quality	collection_policy_evaluated	CCP2-118, CCP2-122, CCP2-133, CCP2-149, CCP2-155, CCP2-157
+ANA-072	Quality	bot_prefetch_classification	CCP2-120
+ANA-073	Quality	duplicate_replay_reconciliation	CCP2-111, CCP2-125, CCP2-126, CCP2-141, CCP2-155, CCP2-156
+ANA-074	Quality	connector_freshness_health	CCP2-104, CCP2-125, CCP2-132, CCP2-139, CCP2-146, CCP2-147, CCP2-153, CCP2-154, CCP2-156, CCP2-158
+ANA-075	Quality	pipeline_integrity_check	CCP2-124, CCP2-125, CCP2-126, CCP2-132, CCP2-156, CCP2-157, CCP2-158
+ANA-076	Quality	sample_ratio_mismatch_check	CCP2-132, CCP2-148
+ANA-077	Quality	instrumentation_balance_check	CCP2-132, CCP2-148, CCP2-153, CCP2-156, CCP2-158
+ANA-078	Quality	missing_outcome_status	CCP2-130, CCP2-132, CCP2-142, CCP2-148, CCP2-153
+ANA-079	Quality	monetary_reporting_policy_snapshot	CCP2-145, CCP2-148, CCP2-155
+ANA-080	Recommendation loop	recommendation_evidence_snapshot	CCP2-131, CCP2-140, CCP2-149, CCP2-150, CCP2-153, CCP2-158
+ANA-081	Recommendation loop	actionable_recommendation_generated	CCP2-140, CCP2-150, CCP2-152
+ANA-082	Recommendation loop	recommendation_reviewed	CCP2-151, CCP2-152
+ANA-083	Recommendation loop	recommended_edit_applied	CCP2-151, CCP2-152, CCP2-155
+ANA-084	Recommendation loop	recommendation_experiment_linked	CCP2-152
+ANA-085	Recommendation loop	evidence_based_adoption_decision	CCP2-152, CCP2-153, CCP2-158
+ANA-086	Recommendation loop	subsequent_video_performance_review	CCP2-152, CCP2-153, CCP2-158
+ANA-087	Owned website	owned_content_interaction	CCP2-123, CCP2-148
+ANA-088	Business outcome	campaign_cost_recorded	CCP2-145, CCP2-158
+ANA-089	Referral	referral_business_outcome_link	CCP2-136
+ANA-090	Optional poll	poll_eligibility_or_suppression	CCP2-137

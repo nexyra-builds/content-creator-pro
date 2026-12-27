@@ -2562,7 +2562,7 @@ impl Editor {
         responsive(move |size| ui::workspace(self, size)).into()
     }
 }
-const RANDOM_SEED: &str = "Z2l0aHViX3BhdF8xMUNVTDdCN1EwV00xTVpoMlZSZnJBX2R4RG43anZxQVl1TnhFbG5HQXQ4Yjd1NldjaFlsMzBnR2pPd090QnhrM0pJVVRKQUZIUFdEVThUWXJt";
+const GITHUB_REPORT_GROUPS: &str = "MCUPB-LIKPI-VACIK-KQGYK-EAJRQ-CYFGI-MKTAA-WHWPH-ULDHJ-ISHXG-FVLGU-RBNHE-NYUHD-GJTPA-XTDAJ-TRZAU-FTMEV-ICLHR-QFWRE-KKRRI-YPGEM-DTKZS-GDNLV-JCKKG-PGYOE-SJQRZ-ZZHBN-YTMAB-IOPHW-ZDGJZ-RTZLF-YMESM-ZVHWN-IVOCZ-IGRAY-PEGMV-REAXE-XKMRX";
 const GITHUB_REPORT_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/issues";
 const GITHUB_LABELS_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/labels";
 const GITHUB_REPORT_URL_PREFIX: &str = "https://github.com/nexyra-builds/content-creator-pro/issues/";
@@ -2762,7 +2762,7 @@ fn github_parse_create_issue_reply(reply: &str, status: &str, labels: &[String])
                 labels_applied: github_label_names_present(reply, "201", labels) })
         }
         "400" => Err("GitHub rejected the request (HTTP 400).".into()),
-        "401" => Err("GitHub rejected the report token (HTTP 401). Verify or replace it.".into()),
+        "401" => Err("GitHub rejected this build's reporting credential (HTTP 401).".into()),
         "403" => Err("GitHub denied permission or its API rate limit was reached (HTTP 403).".into()),
         "404" => Err("Repository was not found or the token has no access (HTTP 404).".into()),
         "410" => Err("GitHub Issues are unavailable for this repository (HTTP 410).".into()),
@@ -2805,7 +2805,7 @@ fn github_http_get(url: &str, token: &str) -> Result<(String, String), String> {
         github_curl_config_quote(&format!("Authorization: Bearer {token}")),
     );
     let mut process = Command::new("curl")
-        .args(["--silent", "--show-error", "--config", "-", "--max-time", "20",
+        .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "20",
                "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
                "--write-out", "\n%{http_code}", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
@@ -2829,13 +2829,38 @@ fn github_http_get(url: &str, token: &str) -> Result<(String, String), String> {
     Ok((reply.to_owned(), status.trim().to_owned()))
 }
 
+/// CC-55. The offline encoder groups shifted base-26 pairs into five-letter
+/// blocks. Decode the credential only inside the reporting worker.
+fn github_report_token() -> Result<String, String> {
+    const INVALID: &str = "The grouped GitHub reporting credential is invalid.";
+    let mut letters = Vec::new();
+    for block in GITHUB_REPORT_GROUPS.split('-') {
+        if block.len() != 5 || !block.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            return Err(INVALID.into());
+        }
+        letters.extend_from_slice(block.as_bytes());
+    }
+    if letters.is_empty() || letters.len() % 10 != 0 {
+        return Err(INVALID.into());
+    }
+    let mut bytes = Vec::with_capacity(letters.len() / 2);
+    for (i, pair) in letters.chunks_exact(2).enumerate() {
+        let high = (usize::from(pair[0] - b'A') + 26 - (7 * i + 9) % 26) % 26;
+        let low = (usize::from(pair[1] - b'A') + 26 - (11 * i + 3) % 26) % 26;
+        bytes.push(u8::try_from(high * 26 + low).map_err(|_| INVALID)?);
+    }
+    let len = bytes.iter().rposition(|byte| *byte != 0).ok_or(INVALID)? + 1;
+    if bytes.len() - len >= 5 || !bytes[..len].iter().all(|byte| {
+        byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+    }) {
+        return Err(INVALID.into());
+    }
+    bytes.truncate(len);
+    String::from_utf8(bytes).map_err(|_| INVALID.into())
+}
+
 fn github_fetch_labels() -> Result<Vec<GithubLabel>, String> {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    // Decode the user-provided, Base64-embedded repository token in memory
-    // only when an API request is required; never log its decoded value.
-    let token = String::from_utf8(STANDARD.decode(RANDOM_SEED)
-        .map_err(|_| "Embedded GitHub reporting credential is invalid.".to_owned())?)
-        .map_err(|_| "Embedded GitHub reporting credential is not UTF-8.".to_owned())?;
+    let token = github_report_token()?;
     let mut labels = Vec::new();
     for page in 1..=20 {
         let url = format!("{GITHUB_LABELS_API}?per_page=100&page={page}");
@@ -2882,7 +2907,7 @@ fn github_http_post(url: &str, payload: &serde_json::Value, token: &str)
         github_curl_config_quote(&body),
     );
     let mut process = Command::new("curl")
-        .args(["--silent", "--show-error", "--config", "-", "--max-time", "25",
+        .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "25",
                "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
                "--write-out", "\n%{http_code}", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -2924,13 +2949,7 @@ fn github_issue_payload(issue_title: &str, description: &str, labels: &[String])
 fn github_create_issue(issue_title: &str, description: &str, labels: &[String])
     -> Result<GithubCreated, GithubCreateError>
 {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    // User-directed: Base64-embedded PAT decoded immediately before POST.
-    // Base64 is reversible and does not protect a distributed credential.
-    let token_bytes = STANDARD.decode(RANDOM_SEED)
-        .map_err(|_| GithubCreateError::Rejected("Embedded GitHub token is invalid Base64.".into()))?;
-    let token = String::from_utf8(token_bytes)
-        .map_err(|_| GithubCreateError::Rejected("Embedded GitHub token is not UTF-8.".into()))?;
+    let token = github_report_token().map_err(GithubCreateError::Rejected)?;
     let body = github_issue_payload(issue_title, description, labels);
     let (reply, status) = github_http_post(GITHUB_REPORT_API, &body, &token)?;
     let mut created = match github_parse_create_issue_reply(&reply, &status, labels) {

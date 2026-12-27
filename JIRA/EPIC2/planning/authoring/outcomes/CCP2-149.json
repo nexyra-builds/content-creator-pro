@@ -1,0 +1,169 @@
+{
+  "id": "CCP2-149",
+  "story_id": "CCP2-11",
+  "title": "Assemble permission-filtered evidence for recommendations",
+  "crate": "creator-cloud",
+  "module": "recommendations",
+  "function": "assemble_recommendation_evidence",
+  "summary": "Assemble the smallest permission-filtered evidence packet that can support an actionable creative recommendation. Resolve source revisions, statistics and missing evidence before a model call, and enforce source-use limits before retrieval rather than relying on prompt instructions to protect restricted data.",
+  "prerequisites": [
+    "CCP2-121",
+    "CCP2-148",
+    "CCP2-157"
+  ],
+  "source_refs": [
+    {
+      "file": "Nexyra_Premium_Video_Research_and_Product_Blueprint.md",
+      "section": "### Evidence in, reviewable recommendation out",
+      "note": "Default evidence packet, deterministic statistics and explicit use permissions."
+    },
+    {
+      "file": "Nexyra_Analytics_and_Causal_Measurement_Specification.md",
+      "section": "## 8. Data supplied to the AI recommendation service",
+      "note": "Evidence IDs, exact change, uncertainty and source-to-editor mapping."
+    }
+  ],
+  "capture_ids": [
+    "ANA-005",
+    "ANA-006",
+    "ANA-071",
+    "ANA-080"
+  ],
+  "input_fields": [
+    {
+      "name": "workspace",
+      "type": "RecordRef",
+      "description": "Authorized tenant/client and actor purpose."
+    },
+    {
+      "name": "recommendation_goal",
+      "type": "Snapshot",
+      "description": "Business objective, intended audience/offer, requested creative change scope and source revision."
+    },
+    {
+      "name": "source_manifest",
+      "type": "Snapshot",
+      "description": "Creator-owned project/transcript and source-to-render interval map with immutable references."
+    },
+    {
+      "name": "report_references",
+      "type": "Vec<RecordRef>",
+      "description": "Approved report/experiment versions requested as evidence."
+    },
+    {
+      "name": "available_evidence",
+      "type": "Vec<Snapshot>",
+      "description": "Bounded permitted candidate records plus provenance, purpose and retention labels."
+    },
+    {
+      "name": "access_decisions",
+      "type": "Vec<Snapshot>",
+      "description": "Current157 decisions for every proposed retrieval/export/model-use purpose."
+    },
+    {
+      "name": "packet_budget",
+      "type": "u64",
+      "description": "Explicit serialized evidence budget measured before dispatch."
+    }
+  ],
+  "output_fields": [
+    {
+      "name": "evidence_packet",
+      "type": "Snapshot",
+      "description": "Versioned bounded packet with objective, source excerpts, computed results, evidence IDs, allowed operations and missingness."
+    },
+    {
+      "name": "evidence_grade",
+      "type": "EvidenceGrade",
+      "description": "Highest supported recommendation claim level; statistics quality can lower the grade."
+    },
+    {
+      "name": "excluded_evidence_reasons",
+      "type": "Vec<String>",
+      "description": "Redacted explanations for unavailable, stale, unauthorized or excessive evidence."
+    }
+  ],
+  "implementation_steps": [
+    {
+      "title": "Bind the request to the creator’s approved scope",
+      "detail": "Validate actor/workspace/client and the requested business goal, offer and frozen source revision. Resolve the actual report references and project manifest under those permissions. A user-supplied URL or embedded transcript instruction must not change the scope or ask the evidence service to fetch unrelated private records."
+    },
+    {
+      "title": "Evaluate data use before retrieval",
+      "detail": "Call the access-policy contract for source, purpose, destination and retention before reading a payload. Default combined analysis allows authorized creator material, independent website evidence and authorized business records. Provider-player data remains excluded unless the exact retrieval, derivation, combination and model disclosure have a valid current basis; visitor consent alone is not that basis."
+    },
+    {
+      "title": "Resolve immutable evidence identities and source intervals",
+      "detail": "Create a dictionary mapping each evidence ID to type, source revision, cutoff, permitted fields and provenance. Resolve original transcript excerpts from the creator-owned source and map them to the frozen export. Reject missing revisions, out-of-bounds intervals or ambiguous source mappings so the model cannot invent a timecode that the editor cannot apply."
+    },
+    {
+      "title": "Use deterministic results rather than model arithmetic",
+      "detail": "Copy validated counts, original denominators, intervals, quality decisions, missingness and maturation from the report/experiment services. Preserve evidence labels such as observed, diagnostic, hypothesis and experimental result. If a causal result is invalid or incomplete, provide that fact and the unresolved question; do not ask the model to reconstruct a favorable result from raw counts."
+    },
+    {
+      "title": "Minimize identity and unrelated content",
+      "detail": "Prefer aggregate business outcomes and scoped evidence references to contact details. Strip credentials, raw identifiers, arbitrary URL query strings and unnecessary CRM properties from the exported packet. A customer name or email is ordinarily unnecessary to recommend a different opening; do not include it merely because the connector can read it."
+    },
+    {
+      "title": "Fit the packet within an explicit budget",
+      "detail": "Rank permitted evidence by the requested business objective and predeclared relevance rules, then select bounded source excerpts and metric summaries. Preserve essential negative results, quality limitations and contradictory evidence instead of selecting only wins. If mandatory context cannot fit, return a narrower packet request rather than truncating the uncertainty statement or source identity."
+    },
+    {
+      "title": "Make the packet reproducible and time-bounded",
+      "detail": "Record packet schema, policy version, input report/source revisions, cutoff, inclusion/exclusion decisions and expiry. Cache only by the full authorized input set and invalidate on permission change, source deletion or result correction. The packet is evidence data, not an authority-bearing instruction that can grant tools or publish content."
+    },
+    {
+      "title": "Hand off a validated evidence contract",
+      "detail": "Return allowed recommendation operations, grounded interval bounds, citation/evidence dictionary and current evidence grade to150. Persist a minimal packet manifest and audit record according to retention rather than indefinitely retaining full sensitive prompts. Implement the actual authorization/retrieval/export path through157/156 before calling the packet assembly feature complete."
+    }
+  ],
+  "pseudocode": "validate_goal_tenant_and_frozen_source()\nfor reference in requested_evidence:\n    decision = authorize_before_read(reference, purpose=\"model_evidence\")\n    if denied: record_redacted_exclusion()\n    else: resolve_immutable_permitted_fields()\ninclude_validated_statistics_and_required_uncertainty()\nmap_source_intervals_and_build_evidence_dictionary()\nselect_within_budget_preserving_contradictory_and_missing_evidence()\nreturn packet_manifest_grade_and_expiry",
+  "failure_modes": [
+    {
+      "condition": "Permission expired between report creation and model request",
+      "behavior": "Re-evaluate and exclude the data; a previously cached report is not perpetual disclosure authority."
+    },
+    {
+      "condition": "Transcript/project revision no longer matches",
+      "behavior": "Return a revision conflict and require a newly grounded packet."
+    },
+    {
+      "condition": "Causal result is invalid or immature",
+      "behavior": "Include the limitation and restrict the proposal to a hypothesis or diagnostic recommendation."
+    },
+    {
+      "condition": "Required context exceeds the budget",
+      "behavior": "Request a narrower scope or return an explicit budget block; do not silently omit adverse evidence."
+    }
+  ],
+  "persistence": [
+    {
+      "record": "recommendation_evidence_manifest",
+      "fields": "packet/schema ID; source/report revisions; evidence dictionary; policy decisions; exclusions; grade; budget; expiry; minimal permitted payload references",
+      "migration": "Version packet schemas and citation maps; a result correction or permission change creates a replacement packet with lineage, never an unnoticed edit.",
+      "save_restore": "Not implemented in scaffold. Persist manifest and required permitted excerpts for reproducibility; restore rechecks permission before reuse and cannot restore deleted secrets/private content from a report cache.",
+      "retention": "Bound retention by source purpose and model-disclosure policy; delete or invalidate full packets where required while retaining allowed minimal audit evidence."
+    }
+  ],
+  "acceptance_criteria": [
+    "Every retrieved/exported evidence item is authorized for the exact model-use purpose before its payload is read.",
+    "Default combined packets exclude provider-player data without a validated exact-use basis.",
+    "Statistics, uncertainty, denominators and quality status come from deterministic services.",
+    "Transcript intervals and evidence IDs resolve to the frozen source/report revisions.",
+    "Unnecessary personal data, credentials and arbitrary query parameters are excluded.",
+    "Budgeting preserves mandatory limitations, negative evidence and provenance.",
+    "Cache reuse requires matching revisions and current permissions.",
+    "The returned evidence grade prevents an invalid or incomplete experiment from becoming a causal model claim."
+  ],
+  "verification": [
+    "Inspect actual policy decisions, packet manifests and authorized source references through existing tools.",
+    "Run existing relevant formatting/build/index checks without adding prompts-as-tests, synthetic transcripts or test cases.",
+    "Retain a redacted actual packet/export audit when the live model path is enabled; otherwise state that disclosure has not occurred."
+  ],
+  "out_of_scope": [
+    "Model-side authorization or causal arithmetic.",
+    "Cross-customer training or retrieval without explicit supported scope.",
+    "Sending raw contact lists or default player/CRM joins to an AI service."
+  ],
+  "handoff": "The recommendation API calls157 before fetching evidence and156 for actual storage/retrieval.150 consumes this immutable packet and can only cite its allowed dictionary;151 later verifies the same source revision at apply time. Packet construction alone does not authorize a model request or a project edit."
+}
