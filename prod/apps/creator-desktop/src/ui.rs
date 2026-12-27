@@ -22,6 +22,7 @@ type El<'a> = Element<'a, M>;
 struct MenuKeys<'a> {
     content: El<'a>,
     active: bool,
+    rename_bounds: Option<Rectangle>,
 }
 impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
     fn size(&self) -> Size<iced::Length> { self.content.as_widget().size() }
@@ -50,6 +51,22 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
         layout: iced::advanced::Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer,
         clipboard: &mut dyn iced::advanced::Clipboard, shell: &mut iced::advanced::Shell<'_, M>,
         viewport: &Rectangle) -> iced::event::Status {
+        if let Some(bounds) = self.rename_bounds {
+            let finish = match &event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(bounds) => Some(true),
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {key:iced::keyboard::Key::Named(key), ..}) =>
+                    match key {
+                        iced::keyboard::key::Named::Escape => Some(false),
+                        iced::keyboard::key::Named::Enter | iced::keyboard::key::Named::Tab => Some(true),
+                        _ => None,
+                    },
+                _ => None,
+            };
+            if let Some(save) = finish {
+                shell.publish(M::EndRename(save));
+                return iced::event::Status::Captured;
+            }
+        }
         if self.active && let iced::Event::Keyboard(event) = &event {
             if let iced::keyboard::Event::KeyPressed { key, modifiers, .. } = event {
                 shell.publish(M::KeyPressed(key.clone(), *modifiers));
@@ -602,6 +619,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                 // Do not pin a second strong reference in a cached page.
                 // That would force the next import to clone every existing asset.
                 let items = std::sync::Arc::downgrade(&e.session.items);
+                let cuts = e.session.splices.clone();
                 tiles = tiles.push(w::lazy(key, move |(_, _, indices, selection)| {
                     let mut page = w::Column::new().width(Fill).spacing(6);
                     let Some(items) = items.upgrade() else {
@@ -619,7 +637,9 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                                     text(label).size(12),
                                     hint(if creator_probe::is_still(&a.format) { "Still image".into() } else { clock(a.duration_ms) }),
                                     hint(a.unavailable.unwrap_or(if a.inspected {
-                                        "Ready"
+                                        if cuts.as_ref().is_some_and(|list| !list.iter().any(|p| Some(p.source)==a.source_id)) {
+                                            "Add to timeline"
+                                        } else { "On timeline" }
                                     } else {
                                         "Needs verification"
                                     }))
@@ -772,7 +792,7 @@ fn clock(n: u64) -> String {
 }
 /// CC-50.01–02, CC-52. Keep the empty viewer's SVG outside the media composition.
 fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
-    if e.recorder.commands.is_some() {
+    if e.recorder.commands.is_some() && e.recorder.check != Some(creator_ipc::capture::Check::Narration) {
         let content: El = if let Some(image) = &e.recorder.image {
             w::image(image.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Contain).into()
         } else {
@@ -793,7 +813,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
     // representative still is for an untouched input only. Do not resurrect
     // it after seeking, losing media, reaching the endpoint or pausing.
     let active = selected.filter(|a| a.inspected && a.unavailable.is_none());
-    let video = active.filter(|a| a.width > 0 && a.height > 0);
+    let video = active.filter(|a| !view.closed && (view.sequence || a.width > 0 && a.height > 0));
     let duration = active.map_or(0, |a| {
         if let Some(t) = view.duration {
             return t;
@@ -815,7 +835,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         format!("{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000)
     };
     let handle = view.picture.as_ref().or_else(|| {
-        if view.generation == 0 && view.status.is_none() && !view.playing {
+        if !view.closed && !view.sequence && view.generation == 0 && view.status.is_none() && !view.playing {
             e.perf.result.as_ref()?.cover.as_ref()
         } else {
             None
@@ -826,10 +846,12 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             .width(inner_width * 0.60)
             .height((inner_width * 0.60 * 156. / 2488.).max(32.))
             .content_fit(iced::ContentFit::Contain)),
+        (Some(_), None) if view.sequence && view.status == Some("Video gap") =>
+            container(Space::new(Fill, Fill)).style(|_| container::Style::default().background(Color::BLACK)).into(),
         (Some(a), None) => column![
             glyph("Video").width(36).height(36),
-            text(short(&a.name(), (inner_width / 13.).min(50.) as usize)).size(15),
-            hint(format!("{}   ·   {} × {}", a.format, a.width, a.height))
+            text(if view.sequence {"Timeline".to_string()} else {short(&a.name(), (inner_width / 13.).min(50.) as usize)}).size(15),
+            hint(if view.sequence {"Preparing preview".into()} else {format!("{}   ·   {} × {}", a.format, a.width, a.height)})
         ]
         .align_x(Center)
         .spacing(8)
@@ -905,7 +927,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 reason
             } else if !a.inspected {
                 "Missing source · Import to reconnect"
-            } else if creator_probe::is_still(&a.format) {
+            } else if !view.sequence && creator_probe::is_still(&a.format) {
                 "Image"
             } else if view.playing {
                 "Playing"
@@ -914,7 +936,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             }
         })
     });
-    if let Some(reason) = status {
+    if let Some(reason) = status.filter(|_|!view.closed) {
         // Keep range feedback in the overlay so setting an endpoint never
         // moves the scrubber beneath the pointer, even in a narrow drawer.
         let detail = if !bounded {
@@ -968,16 +990,50 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 .padding(6),
         );
     }
+    let volume = e.volume.load(std::sync::atomic::Ordering::Acquire);
+    if duration > 0 && view.volume_open {
+        let slider = w::vertical_slider(0u8..=100, volume, M::Volume)
+            .width(24)
+            .height((height - 145.).clamp(45., 112.))
+            .style(|theme, state| {
+                let mut track = w::slider::default(theme, state).with_circular_handle(6);
+                let aqua = tone(theme, CYAN);
+                track.rail.width = 5.;
+                track.rail.backgrounds = (
+                    Background::Gradient(
+                        gradient::Linear::new(Degrees(180.))
+                            .add_stop(0., aqua)
+                            .add_stop(1., tone(theme, iced::color!(0x1263ff)))
+                            .into(),
+                    ),
+                    tone(theme, iced::color!(0x304a62)).into(),
+                );
+                track.handle.background = aqua.into();
+                track
+            });
+        let dial = column![slider, text(format!("{volume}%")).size(11)]
+            .align_x(Center)
+            .spacing(5);
+        stage = stage.push(
+            container(opaque(container(dial).padding([10, 5]).center_x(42).style(|t| {
+                face(tone(t, iced::color!(0x0c2135)), tone(t, LINE), 20., 1.)
+            })))
+            .align_right(Fill)
+            .align_bottom(Fill)
+            .padding(iced::Padding::new(0.).right(if inner_width >= 575. { 41. } else { 33. })),
+        );
+    }
     // CC-40.02 / CC-52.01–02. Keep the 48 kHz integer clock in the
     // dispatcher. The scrubber is relative to the selection, including the
     // exclusive stop. A narrow viewer wraps controls without losing any.
     let bar: El = if duration > 0 {
-        static GLYPHS: std::sync::LazyLock<[svg::Handle; 4]> = std::sync::LazyLock::new(|| {
+        static GLYPHS: std::sync::LazyLock<[svg::Handle; 7]> = std::sync::LazyLock::new(|| {
             let paths = [
                 "M5 5V19 M19 5L10 12L19 19Z",
                 "M8 5V19M16 5V19",
                 "M19 5V19 M5 5L14 12L5 19Z",
                 "M3 9H7L12 5V19L7 15H3Z M16 9L22 15M22 9L16 15",
+                "M6 4L20 12L6 20Z", "M5 5H19V19H5Z", "M5 5L19 19M5 19L19 5",
             ];
             paths.map(|d| {
                 let icon = format!(
@@ -987,18 +1043,71 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             })
         });
         let transport = |index: usize, name: &'static str, msg: M, on: bool| -> El<'static> {
+            let push = matches!(index, 1 | 4..=6);
+            let pressure = e
+                .pulse
+                .filter(|(i, _, _)| *i == if index == 4 { 1 } else { index })
+                .map_or(0., |(_, _, value)| value);
+            let size = if push {
+                26.
+            } else if index == 3 {
+                30.
+            } else {
+                21.
+            };
             let icon = svg(GLYPHS[index].clone())
-                .width(17)
-                .height(17)
+                .width(15. - pressure * 2.)
+                .height(15. - pressure * 2.)
                 .style(|t, _| svg::Style {
                     color: Some(tone(t, INK)),
                 });
             tooltip(
-                button(container(icon).center_x(30).center_y(30))
+                button(container(icon).center_x(size).center_y(size))
                     .padding(0)
-                    .style(move |t, s| style(t, if on { 2 } else { 0 }, s))
+                    .style(move |t, s| {
+                        let mut face = style(t, if on { 2 } else { 0 }, s);
+                        if push && !mono(t) {
+                            let depth = if matches!(s, button::Status::Pressed) {
+                                1.
+                            } else {
+                                pressure
+                            };
+                            let highlight = if matches!(s, button::Status::Hovered) {
+                                CYAN
+                            } else if on {
+                                iced::color!(0x169bed)
+                            } else {
+                                iced::color!(0x32618a)
+                            };
+                            let base = if on {
+                                iced::color!(0x2758e7)
+                            } else {
+                                iced::color!(0x112841)
+                            };
+                            face.background = Some(Background::Gradient(
+                                gradient::Linear::new(Degrees(155.))
+                                    .add_stop(0., highlight)
+                                    .add_stop((0.95 - depth * 0.72).clamp(0.1, 1.), base)
+                                    .into(),
+                            ));
+                            face.border = Border::default()
+                                .rounded(20)
+                                .width(1.)
+                                .color(highlight.scale_alpha(0.6));
+                            face.shadow = iced::Shadow {
+                                color: Color::BLACK.scale_alpha(0.46),
+                                offset: iced::Vector::new(0., 2. - 3. * depth),
+                                blur_radius: 4. - depth * 3.,
+                            };
+                        }
+                        face
+                    })
                     .on_press(msg),
-                text(name).size(12),
+                text(match name {
+                    "Play" => "Play  ·  Space",
+                    "Pause" => "Pause  ·  Space",
+                    _ => name,
+                }).size(12),
                 tooltip::Position::Top,
             )
             .gap(3)
@@ -1009,17 +1118,19 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         let play = if view.playing {
             transport(1, "Pause", M::PlayPause, true)
         } else {
-            tool("Play", M::PlayPause, true, 30.)
+            transport(4, "Play", M::PlayPause, true)
         };
-        let sound = if view.muted {
-            transport(3, "Unmute", M::Mute, true)
+        let sound = if volume == 0 {
+            transport(3, "Volume", M::VolumePanel, view.volume_open)
         } else {
-            tool("Volume", M::Mute, false, 30.)
+            tool("Volume", M::VolumePanel, view.volume_open, 30.)
         };
         let steps = row![
             transport(0, "Previous frame", M::Step(-1), false),
             play,
+            transport(5, "Stop", M::StopViewer, false),
             transport(2, "Next frame", M::Step(1), false),
+            transport(6, "Close viewer", M::CloseViewer, false),
         ]
         .spacing(2)
         .align_y(Center);
@@ -1041,8 +1152,8 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         // different widths replace one another during a drag.
         let total = stamp(duration);
         let label = text(format!("{}  /  {total}", stamp(cursor)))
-            .size(12)
-            .width(156. + 16. * total.len().saturating_sub(9) as f32)
+            .size(11)
+            .width(133. + 16. * total.len().saturating_sub(9) as f32)
             .wrapping(text::Wrapping::None);
         let seek = w::slider(
             0.0..=(end - start) as f64,
@@ -1087,7 +1198,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 .push(row![label, seek].align_y(Center).spacing(8))
                 .into()
         }
-    } else if active.is_some_and(|a| creator_probe::is_still(&a.format)) {
+    } else if !view.sequence && active.is_some_and(|a| creator_probe::is_still(&a.format)) {
         row![hint("Still image"), horizontal_space(),
             tool("Full screen", M::ViewerFullscreen, view.fullscreen, 30.)]
             .height(30).align_y(Center).into()
@@ -1406,6 +1517,150 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
         P::Export => {
             list = list.push(export_page::view(e));
         }
+        P::Action("Record narration", "CC-119") => {
+            use crate::recording::Action as A;
+            use creator_ipc::capture::{Check, Control, Update};
+            let r = &e.recorder;
+            let at = if r.commands.is_some() {
+                r.narration_at.unwrap_or_default()
+            } else {
+                e.viewer.position
+            }.max(0) as u64 / 48;
+            list = list.push(title("Record narration"))
+                .push(hint(format!("Narration  ·  Start at {}.{:03}", clock(at), at % 1000)));
+            if let Some(status) = &r.status {
+                top = w::Row::new();
+                if r.pending.is_some() || matches!(status, Update::Finalizing) {
+                    list = list.push(hint("Finishing narration…"));
+                } else {
+                    if let Update::Live { millis, .. } = status {
+                        list = list.push(text(format!("Recording  ·  {}", clock(*millis))).size(18))
+                            .push(hint(if r.peaks[0] > 0.0001 { "Microphone" } else { "Microphone · silent" }))
+                            .push(w::progress_bar(0.0..=1.0, r.peaks[0].sqrt()).height(6))
+                            .push(pill("Stop and add", M::Record(A::Command(Control::Stop)), 2).width(Fill));
+                    } else {
+                        list = list.push(hint("Connecting to microphone…"));
+                    }
+                    list = list.push(pill("Discard", M::Record(A::Command(Control::Cancel)), 1).width(Fill));
+                    if r.mic_silent_since.is_some_and(|t| t.elapsed() >= std::time::Duration::from_secs(1)) {
+                        let mic = r.sources.microphones.get(r.selected[1])
+                            .map(|(_, name)| name.as_str()).unwrap_or("the selected microphone");
+                        list = list.push(text(format!("No audible signal from {mic}. Check mute or choose another microphone."))
+                            .size(14).color(iced::Color::from_rgb8(255, 191, 115)));
+                    }
+                }
+            } else if e.busy {
+                list = list.push(hint("Updating timeline…"));
+            } else {
+                if !r.note.is_empty() { list = list.push(hint(&r.note)); }
+                if !r.allowed[0] {
+                    list = list.push(pill("Allow microphone", M::Record(A::Access(0, true)), 2).width(Fill));
+                } else if r.scanning {
+                    list = list.push(hint("Finding microphones…"));
+                } else {
+                    let labels: Vec<_> = r.sources.microphones.iter().enumerate()
+                        .map(|(i, (_, name))| format!("{}. {}", i + 1, name)).collect();
+                    if labels.is_empty() {
+                        list = list.push(hint("Connect a microphone and refresh."));
+                    } else {
+                        let current = labels.get(r.selected[1]).cloned();
+                        list = list.push(w::pick_list(labels, current, |label: String| {
+                            let i = label.split('.').next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
+                            M::Record(A::Select(1, i.saturating_sub(1)))
+                        }).text_size(12).width(Fill).padding(7))
+                        .push(pill("Start narration", M::Record(A::Test(Check::Narration)), 2).width(Fill))
+                        .push(hint("Stop and add replaces overlapping narration. Undo restores it."));
+                    }
+                    list = list.push(pill("Refresh devices", M::Record(A::Refresh), 1).width(Fill));
+                }
+            }
+        }
+        P::Action("Combine", "CC-119") => {
+            list = list.push(title("Combine layers"));
+            let v = &e.viewer;
+            if !v.sequence {
+                list = list.push(hint("Add two audio layers or select video and audio together."));
+                if e.session.splices.is_some() {
+                    list = list.push(pill("Timeline", M::Sequence, 1));
+                }
+            } else {
+                let clip = e
+                    .session
+                    .splices
+                    .iter()
+                    .flat_map(|s| s.iter())
+                    .find(|p| Some(p.id) == v.piece);
+                let whole = v.range.is_none() && clip.is_none() && v.start == 0 && v.end == 0;
+                let (start, end) = v
+                    .range
+                    .map(|(a, b, _)| (a, b))
+                    .or_else(|| clip.map(|p| (p.start, p.start + p.len)))
+                    .unwrap_or((v.start, if v.end > 0 { v.end } else { v.duration.unwrap_or(0) }));
+                let time = |t: i64| format!("{}.{:03}", clock((t / 48) as u64), (t / 48) % 1000);
+                let scope = if whole {
+                    "Full tracks"
+                } else if clip.is_some() {
+                    "Clip range"
+                } else {
+                    "Selection"
+                };
+                list = list
+                    .push(hint(format!("{scope}  ·  {}", time(end - start))))
+                    .push(hint(format!("{} – {}", time(start), time(end))));
+                let mut counts = std::collections::BTreeMap::<u64, usize>::new();
+                for p in e
+                    .session
+                    .splices
+                    .iter()
+                    .flat_map(|s| s.iter())
+                    .filter(|p| p.start < end && p.start + p.len > start)
+                {
+                    for (mask, base) in [(1, 1), (2, 2), (4, 0)] {
+                        if p.lanes & mask != 0 {
+                            let row = p.track.map_or(base, |t| 2 + u64::from(t));
+                            *counts.entry(row).or_default() += 1;
+                        }
+                    }
+                }
+                let mut checked = 0;
+                let mut mask = 0;
+                for &(track, ref name, kind) in e.session.rows.iter() {
+                    let Some(&count) = counts.get(&track) else {
+                        continue;
+                    };
+                    let selected = e.layers.contains(&track);
+                    if selected {
+                        checked += 1;
+                        mask |= match kind {
+                            "Video" => 1,
+                            "Graphics" => 4,
+                            _ => 2,
+                        };
+                    }
+                    list = list.push(
+                        w::checkbox(
+                            format!("{name}  ·  {count} {}", if count == 1 { "clip" } else { "clips" }),
+                            selected,
+                        )
+                        .on_toggle(move |on| M::ToggleLayer(track, on))
+                        .size(17)
+                        .text_size(14),
+                    );
+                }
+                if e.busy {
+                    list = list.push(hint("Updating timeline…"));
+                } else if mask & 3 == 3 {
+                    list = list.push(hint("One MP4 with the checked picture, graphics and sound. Undo restores the layers."))
+                        .push(pill("Combine into MP4",M::Combine,2).width(Fill));
+                } else if mask == 2 && checked >= 2 {
+                    list = list
+                        .push(hint("One lossless stereo clip. Undo restores the layers."))
+                        .push(pill("Combine audio", M::Combine, 2).width(Fill));
+                } else {
+                    list = list.push(hint("Select video and audio for an MP4, optionally with graphics. For audio only, select two or more sound layers."));
+                }
+            }
+        }
         P::Action(name, id) => {
             list = list
                 .push(title(name))
@@ -1436,56 +1691,259 @@ struct Tracks(
     creator_analysis::Live,
     // CC-52.02 / .05. The live cursor and playback range in 48 kHz ticks.
     (i64, i64, i64),
+    Option<std::sync::Arc<Vec<creator_contracts::domain::Splice>>>,
+    Option<(i64, i64, u8)>,
+    Option<u64>,
+    i64,
+    std::sync::Arc<Vec<super::session::Asset>>,
+    std::sync::Arc<std::collections::BTreeMap<[u8; 32], creator_analysis::Live>>,
+    // Scroll extent, first visible grouped row, audio paste target.
+    (u32, f32, u32),
+    bool,
+    Vec<(u64,String,&'static str)>,
+    Option<u64>,
+    bool,
+    // Frozen independently of the audio paste target.
+    u32,
 );
 // CC-49. The timeline is independent of the cursor and of editor controls.
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
 #[derive(Default)]
 struct TrackCache {
+    last_press: Option<(u64,std::time::Instant)>,
     dragging: bool,
+    shift: bool,
+    // Lock Shift gestures to the scope at press, even if Shift is released first.
+    anchor: Option<(i64, u8, u32, bool)>,
+    moving: Option<(u64, i64, i64)>,
+    press_x: f32,
     geometry: canvas::Cache,
+    overlays: canvas::Cache,
+    last_move: std::cell::Cell<Option<(u64, i64, i64)>>,
     last: std::cell::RefCell<Option<(Tracks, bool, Color)>>,
 }
 /// CC-49 / CC-53. Draw empty, labelled lanes without fabricating a sequence.
 impl canvas::Program<M> for Tracks {
     type State = TrackCache;
 
+    // CC-52.01 / CC-58.04. Use the same hit test for the hand, hover
+    // treatment and button press, even over a clip. Shift reserves range selection.
+    fn mouse_interaction(&self, cache: &TrackCache, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if cache.dragging && cache.anchor.is_none() && cache.moving.is_none() {
+            return mouse::Interaction::Grabbing;
+        }
+        if !cache.dragging && !cache.shift && self.0.unwrap_or(0) > 0 && self.7 > 0
+            && let Some(p) = cursor.position_in(bounds)
+        {
+            let left = (bounds.width * 0.09).clamp(86., 114.);
+            let width = (bounds.width - left - 14.).max(1.);
+            let at = left + width * (self.3.0 as f64 / self.7 as f64).clamp(0., 1.) as f32;
+            if p.y >= 17. && (p.x - at.round()).abs() <= 11. {
+                return mouse::Interaction::Grab;
+            }
+        }
+        mouse::Interaction::default()
+    }
+
     // CC-40.02 / CC-52.01. Hit-test against the same inset and clock as draw.
     fn update(
-        &self, cache: &mut TrackCache, event: canvas::Event, bounds: Rectangle,
+        &self,
+        cache: &mut TrackCache,
+        event: canvas::Event,
+        bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> (canvas::event::Status, Option<M>) {
         use canvas::event::Status::{Captured, Ignored};
         use mouse::Event::*;
-        let canvas::Event::Mouse(event) = event else { return (Ignored, None) };
+        if let canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(keys)) = &event {
+            cache.shift = keys.shift();
+        }
+        let canvas::Event::Mouse(event) = event else {
+            return (Ignored, None);
+        };
         let left = (bounds.width * 0.09).clamp(86., 114.);
         let width = (bounds.width - left - 14.).max(1.);
         let start_drag = matches!(event, ButtonPressed(mouse::Button::Left));
+        let (scroll_max, fraction, _) = self.10;
+        let line = ((bounds.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
+        let lane = |y: f32| {
+            if y < 32. { return (0,0); }
+            self.12.get(((y-32.)/line + fraction) as usize).map_or((0,0), |(id,_,role)| {
+                let mask = match *role { "Graphics" => 4, "Video" => 1, _ => 2 };
+                (mask, id.saturating_sub(2) as u32)
+            })
+        };
+        let time = |x: f32| {
+            ((self.7 as f64 * f64::from(((x - left) / width).clamp(0., 1.))).round() as i64)
+                .clamp(0, self.7)
+        };
         let x = match event {
+            WheelScrolled { delta } if scroll_max > 0 && cursor.is_over(bounds) && !cache.dragging => {
+                // Apply each event relatively. Multiple wheel messages can
+                // arrive before the next view is built. Respect pixel deltas.
+                let (rows, precise) = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => (-y, false),
+                    mouse::ScrollDelta::Pixels { y, .. } => (-y / line, true),
+                };
+                return (Captured, (rows != 0.).then_some(M::ScrollTracks(rows, precise)));
+            }
+            ButtonPressed(mouse::Button::Right) => {
+                let Some(p) = cursor.position_in(bounds) else {
+                    return (Ignored, None);
+                };
+                let (row, track) = lane(p.y);
+                if row == 0 || cache.dragging {
+                    return (Ignored, None);
+                }
+                let at = if p.x < left { self.3.0 } else { time(p.x) };
+                if row != 2 || !self.11 || p.x < left {
+                    return (Captured, Some(M::Layer(row, track, at)));
+                }
+                if let Some(list) = &self.4 {
+                    if let Some(clip) = list.iter().find(|q| {
+                        q.lanes & 2 != 0
+                            && q.track.unwrap_or_default() == track
+                            && at >= q.start
+                            && at < q.start + q.len
+                    }) {
+                        return (Captured, Some(M::ClipLevel(clip.id, clip.gain.unwrap_or(100))));
+                    }
+                } else if track == 0 && self.7 > 0 {
+                    return (Captured, Some(M::ClipLevel(1, 100)));
+                }
+                return (Captured, Some(M::Layer(row, track, at)));
+            }
             ButtonPressed(mouse::Button::Left) => {
                 cache.dragging = false;
-                let Some(p) = cursor.position_in(bounds) else { return (Ignored, None) };
+                cache.anchor = None;
+                cache.moving = None;
+                let Some(p) = cursor.position_in(bounds) else {
+                    return (Ignored, None);
+                };
+                if self.mouse_interaction(cache, bounds, cursor) == mouse::Interaction::Grab {
+                    cache.dragging = true;
+                    // Preserve the pointer's offset so picking up the edge
+                    // of the target does not jump the preview by several frames.
+                    cache.press_x = p.x - left - width * (self.3.0 as f64 / self.7 as f64).clamp(0., 1.) as f32;
+                    return (Captured, Some(M::Scrub(self.3.0)));
+                }
+                cache.press_x = 0.;
+                let (row, track) = lane(p.y);
+                if p.x < left && row != 0 && self.14 {
+                    let index = ((p.y - 32.) / line + fraction) as usize;
+                    let (id, name, _) = &self.12[index];
+                    let double = cache.last_press.take().is_some_and(|(last, time)| {
+                        last == *id && time.elapsed().as_millis() < 440 && self.13 == Some(*id)
+                    });
+                    if !double {
+                        cache.last_press = Some((*id, std::time::Instant::now()));
+                    }
+                    let rect = Rectangle {
+                        x: bounds.x,
+                        y: bounds.y + 32. + line * (index as f32 + 0.5 - fraction) - 13.,
+                        width: left - 2.,
+                        height: 26.,
+                    };
+                    return (
+                        Captured,
+                        Some(M::PickLayer(*id, name.clone(), double.then_some(rect))),
+                    );
+                }
+                cache.last_press = None;
                 if p.x < left - 5. || self.0.unwrap_or(0) == 0 {
                     return (Captured, Some(M::Show(P::Chooser)));
                 }
                 cache.dragging = true;
+                let at = time(p.x);
+                // 7 is a selection mask for every row, including offscreen audio.
+                // Only individual media lane masks are stored in the project.
+                if row != 0 || cache.shift {
+                    let row = if row == 0 { 7 } else { row };
+                    if !cache.shift
+                        && let Some(piece) = self.4.iter().flat_map(|v| v.iter()).find(|q| {
+                            q.lanes & row != 0
+                                && q.track.unwrap_or_default() == track
+                                && at >= q.start
+                                && at < q.start + q.len
+                        })
+                    {
+                        cache.press_x = p.x;
+                        cache.moving = Some((piece.id, at - piece.start, piece.start));
+                        return (Captured, Some(M::PickPiece(piece.id, at)));
+                    }
+                    cache.anchor = Some((at, row, track, cache.shift));
+                    return (Captured, Some(M::SetSelection(at, at, row, track)));
+                }
                 p.x
             }
-            CursorMoved { position } if cache.dragging => position.x - bounds.x,
+            CursorMoved { position } if cache.dragging => {
+                let at = time(position.x - bounds.x);
+                if let Some((id, offset, _)) = cache.moving {
+                    let dest = if (position.x - bounds.x - cache.press_x).abs() < 4. {
+                        time(cache.press_x) - offset
+                    } else {
+                        at - offset
+                    };
+                    cache.moving = Some((id, offset, dest.max(0)));
+                    return (Captured, None);
+                }
+                if let Some((from, row, track, locked)) = cache.anchor {
+                    return (
+                        Captured,
+                        Some(M::SetSelection(
+                            from.min(at),
+                            from.max(at),
+                            if !locked && row != 4 && track == 0 && matches!(lane(position.y - bounds.y), (1 | 2, 0)) {
+                                row | lane(position.y - bounds.y).0
+                            } else {
+                                row
+                            },
+                            track,
+                        )),
+                    );
+                }
+                position.x - bounds.x - cache.press_x
+            }
             ButtonReleased(mouse::Button::Left) | CursorLeft if cache.dragging => {
                 cache.dragging = false;
+                let movement = cache.moving.take();
+                let anchor = cache.anchor.take();
+                if matches!(event, CursorLeft) || cursor.position_in(bounds).is_none() {
+                    return (Captured, anchor.map(|(from, row, track, _)| M::SetSelection(from, from, row, track)));
+                }
+                if let Some((id, _, at)) = movement {
+                    return (Captured, Some(M::MovePiece(id, at)));
+                }
+                if let Some((from, row, track, locked)) = anchor {
+                    if locked && let Some(p) = cursor.position_in(bounds) {
+                        let at = time(p.x);
+                        if at != from {
+                            return (Captured, Some(M::SetSelection(from.min(at), from.max(at), row, track)));
+                        }
+                        return (Captured, Some(M::SetSelection(from, from, row, track)));
+                    }
+                    if self.5.is_none() {
+                        return (Captured, Some(M::Scrub(from)));
+                    }
+                }
                 return (Captured, None);
             }
             _ => return (Ignored, None),
         };
-        let duration = self.0.unwrap_or(0).saturating_mul(48).min(i64::MAX as u64) as i64;
+        let duration = self.7;
         let (position, lo, end) = self.3;
         let hi = if end == 0 { duration } else { end };
-        if hi <= lo { return (Captured, None); }
+        if hi <= lo {
+            return (Captured, None);
+        }
         let ratio = f64::from(((x - left) / width).clamp(0., 1.));
         // Select the last visible frame at the right edge, never the exclusive end.
         let raw = ((duration as f64 * ratio) as i64).min(hi - 1);
         let tick = (raw / 800 * 800).max(lo);
-        (Captured, (start_drag || tick != position).then_some(M::Scrub(tick)))
+        (
+            Captured,
+            (start_drag || tick != position).then_some(M::Scrub(tick)),
+        )
     }
 
     fn draw(
@@ -1494,7 +1952,7 @@ impl canvas::Program<M> for Tracks {
         r: &Renderer,
         theme: &Theme,
         b: Rectangle,
-        _: mouse::Cursor,
+        pointer: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         use std::sync::Arc;
         let dark = mono(theme);
@@ -1504,18 +1962,43 @@ impl canvas::Program<M> for Tracks {
             *matte == dark
                 && *text == ink
                 && self.0 == old.0
+                && self.7 == old.7
+                && self.10 == old.10 && self.12 == old.12 && self.13 == old.13
+                && self.4.as_ref().map(Arc::as_ptr) == old.4.as_ref().map(Arc::as_ptr)
+                && Arc::ptr_eq(&self.9, &old.9)
+                && Arc::ptr_eq(&self.8, &old.8)
                 && self.1.as_ref().map(Arc::as_ptr) == old.1.as_ref().map(Arc::as_ptr)
                 && self.2.motion.as_ref().map(Arc::as_ptr) == old.2.motion.as_ref().map(Arc::as_ptr)
                 && self.2.peaks.as_ref().map(Arc::as_ptr) == old.2.peaks.as_ref().map(Arc::as_ptr)
         });
-        if !unchanged {
+        if !unchanged || last.as_ref().is_none_or(|(old, _, _)| {
+            old.6 != self.6 || (old.3.1, old.3.2) != (self.3.1, self.3.2)
+        }) || cache.last_move.get() != cache.moving {
+            cache.last_move.set(cache.moving);
+            cache.overlays.clear();
             *last = Some((self.clone(), dark, ink));
+        }
+        if !unchanged {
             cache.geometry.clear();
         }
         // Iced invalidates the cached geometry automatically when the canvas resizes.
         let left = (b.width * 0.09).clamp(86., 114.);
         let available = (b.width - left - 14.).max(1.);
+        let target = self.10.2;
+        let line = ((b.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
+        let top = |index: usize| 32. + (index as f32 - self.10.1) * line;
+        let row_for = |lane:u8,track:u32| {
+            let id=if track != 0 { 2+u64::from(track) } else { match lane {4=>0,2=>2,_=>1} };
+            self.12.iter().position(|r|r.0==id)
+        };
         let lanes = cache.geometry.draw(r, b.size(), |f| {
+            if let Some(index)=self.12.iter().position(|r|Some(r.0)==self.13) {
+                let y = top(index).max(32.);
+                let height = (top(index+1).min(b.height) - y).max(0.);
+                let accent=tone(theme,CYAN);
+                f.fill_rectangle(Point::new(0.,y),Size::new(b.width,height),accent.scale_alpha(0.16));
+                f.fill_rectangle(Point::new(0.,y),Size::new(3.,height),accent);
+            }
             let mut label = |s: String, x: f32, y: f32, c: Color| {
                 f.fill_text(canvas::Text {
                     content: s,
@@ -1527,22 +2010,21 @@ impl canvas::Program<M> for Tracks {
                     ..Default::default()
                 });
             };
-            let rows = [
-                ("Graphics", iced::color!(0xc58afe)),
-                ("Video", CYAN),
-                (
-                    if self.1.is_some() || self.2.peaks.is_some() {
-                        "Audio"
-                    } else {
-                        "Voice"
-                    },
-                    iced::color!(0xf2a688),
-                ),
-                ("Music", iced::color!(0x87aaff)),
-            ];
-            let line = (b.height - 32.) / 4.;
-            for (i, (name, c)) in rows.into_iter().enumerate() {
-                label(name.into(), 12., 32. + line * (i as f32 + 0.5) - 8., c);
+            for (index,(id,name,role)) in self.12.iter().enumerate() {
+                let c = match *role {
+                    "Graphics" => iced::color!(0xc58afe),
+                    "Video" => CYAN,
+                    "Audio" => iced::color!(0xf2a688),
+                    "Music" => iced::color!(0x87aaff),
+                    "Narration" => iced::color!(0x5be6ab),
+                    _ => iced::color!(0xffcf72),
+                };
+                let marker = if Some(*id) == self.13 || *id == 2 + u64::from(target) && self.4.is_some() { "• " } else { "" };
+                let name = &format!("{marker}{name}");
+                let y = top(index) + line * 0.5 - 8.;
+                if y >= 32. && y + 15. <= b.height {
+                    label(short(name,((left-15.)/7.5) as usize),12.,y,c);
+                }
             }
             let steps = ((available / 112.).floor().max(1.) as usize)
                 .min((self.0.unwrap_or(u64::MAX) / 1000).max(1) as usize);
@@ -1563,10 +2045,15 @@ impl canvas::Program<M> for Tracks {
             // canvas clip can otherwise erase narrow peaks at large offsets.
             let mut bar = |x: f32, y: f32, width: f32, height: f32, c: Color| {
                 let c = if theme.palette().primary == RED {
-                    if c == LINE || c == iced::color!(0x163348) { RED_EDGE }
-                    else if c == iced::color!(0x0d394a) { Color::BLACK }
-                    else if c == CYAN || c == iced::color!(0xffc96b) { tone(theme, c) }
-                    else { RED }
+                    if c == LINE || c == iced::color!(0x163348) {
+                        RED_EDGE
+                    } else if c == iced::color!(0x0d394a) {
+                        Color::BLACK
+                    } else if c == CYAN || c == iced::color!(0xffc96b) {
+                        tone(theme, c)
+                    } else {
+                        RED
+                    }
                 } else if mono(theme) {
                     if c == LINE || c == iced::color!(0x163348) {
                         EDGE
@@ -1588,14 +2075,8 @@ impl canvas::Program<M> for Tracks {
                     c,
                 )
             };
-            for i in 0..4 {
-                bar(
-                    0.,
-                    32. + i as f32 * line,
-                    b.width,
-                    1.,
-                    iced::color!(0x163348),
-                );
+            for i in 0..self.12.len() {
+                bar(0., top(i).max(32.), b.width, 1., iced::color!(0x163348));
             }
             for i in 0..=steps * 10 {
                 let x = left + available * i as f32 / (steps * 10) as f32;
@@ -1607,6 +2088,85 @@ impl canvas::Program<M> for Tracks {
                     LINE,
                 );
             }
+            let mut bar = |x: f32, y: f32, width: f32, height: f32, color| {
+                let bottom = (y + height).min(b.height);
+                let y = y.max(32.);
+                if bottom > y { bar(x, y, width, bottom - y, color); }
+            };
+            // The cached layer is independent of playhead ticks. Reduce each
+            // visible source interval to at most one maximum per screen pixel.
+            if let Some(list) = &self.4 {
+                let scale = available as f64 / self.7.max(1) as f64;
+                for piece in list.iter() {
+                    let Some(a) = self
+                        .8
+                        .iter()
+                        .find(|a| a.source_id.or_else(|| a.identity.map(|id| id.0)) == Some(piece.source))
+                    else {
+                        continue;
+                    };
+                    let Some(data) = a.identity.and_then(|id| self.9.get(&id.0)) else {
+                        continue;
+                    };
+                    let total = a.duration_ms.max(1) as f64 * 48.;
+                    let x = left + (piece.start as f64 * scale) as f32 + 3.;
+                    let width = (piece.len as f64 * scale) as f32 - 5.;
+                    if width < 1. {
+                        continue;
+                    }
+                    for (mask, series) in [(1, data.motion.as_deref()), (2, data.peaks.as_deref())] {
+                        let Some(series) = series.filter(|v| !v.is_empty()) else {
+                            continue;
+                        };
+                        let track = piece.track.unwrap_or_default();
+                        if piece.lanes & mask == 0 { continue; }
+                        let Some(row) = row_for(mask,track) else {continue;};
+                        let base = top(row + 1) - 6.;
+                        let room = (line - if line >= 35. && width > 56. { 26. } else { 12. }).max(1.);
+                        let n = series.len();
+                        let bins = piece.len as f64 * n as f64 / total;
+                        let offset = piece.offset as f64 * n as f64 / total;
+                        let count = width.ceil().min(bins.ceil() as f32).max(1.) as usize;
+                        let stride = width / count as f32;
+                        if mask == 2 {
+                            bar(x, base - room * 0.5, width, 1., iced::color!(0xd4987e));
+                        }
+                        for i in 0..count {
+                            let lo = (offset + bins * i as f64 / count as f64).floor() as usize;
+                            let hi = (offset + bins * (i + 1) as f64 / count as f64).ceil() as usize;
+                            let value = series[lo.min(n)..hi.min(n)].iter().copied().fold(0f32, f32::max);
+                            if value <= 0. {
+                                continue;
+                            }
+                            let at = x + i as f32 * stride;
+                            if mask == 1 {
+                                let height = (value.sqrt() * room).max(2.).min(room);
+                                let sample = available / (self.0.unwrap_or(0) as f32 * 0.004).max(1.);
+                                bar(
+                                    at,
+                                    base - height,
+                                    (stride.max(sample) * 0.85).min(x + width - at).max(1.),
+                                    height,
+                                    CYAN,
+                                );
+                            } else {
+                                let peak =
+                                    (value * piece.gain.unwrap_or(100) as f32 / 100.).min(1.).sqrt() * room;
+                                if peak > 0. {
+                                    bar(
+                                        at,
+                                        base - (room + peak) * 0.5,
+                                        (stride * 0.8).max(1.),
+                                        peak.max(1.),
+                                        iced::color!(0xffbe94),
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             // CC-44 / CC-119 / CC-142. All lanes are drawn from the same
             // time-domain bins. These are read-only summaries, never fake edits.
             {
@@ -1614,10 +2174,7 @@ impl canvas::Program<M> for Tracks {
                 let video = report.and_then(|r| r.video.as_ref());
                 let audio = report.and_then(|r| r.audio.as_ref());
                 let w = available / creator_analysis::BINS as f32;
-                if let Some(motion) = video
-                    .map(|v| v.motion.as_slice())
-                    .or(self.2.motion.as_deref())
-                {
+                if let Some(motion) = video.map(|v| v.motion.as_slice()).or(self.2.motion.as_deref()) {
                     let top = 32. + line * 1.15;
                     bar(left, top, available, line * 0.70, iced::color!(0x0d394a));
                     for (i, &diff) in motion.iter().enumerate().filter(|(_, v)| **v > 0.) {
@@ -1642,10 +2199,7 @@ impl canvas::Program<M> for Tracks {
                         );
                     }
                 }
-                if let Some(peaks) = audio
-                    .map(|a| a.peaks.as_slice())
-                    .or(self.2.peaks.as_deref())
-                {
+                if let Some(peaks) = audio.map(|a| a.peaks.as_slice()).or(self.2.peaks.as_deref()) {
                     let center = 32. + line * 2.5;
                     bar(left, center - 0.5, available, 1., iced::color!(0x906456));
                     for (i, &peak) in peaks.iter().enumerate() {
@@ -1665,60 +2219,244 @@ impl canvas::Program<M> for Tracks {
         });
         // CC-40.05 / CC-52.02, .05. Update only the playhead and selection
         // marks. Keep expensive waveform geometry cached across clock ticks.
-        let mut cursor = canvas::Frame::new(r, b.size());
         let (position, start, end) = self.3;
-        let duration = (self.0.unwrap_or(0) as f64 * 48.).max(1.);
+        let duration = self.7.max(1) as f64;
         let x = |ticks: i64| left + available * (ticks as f64 / duration).clamp(0., 1.) as f32;
-        if start > 0 || end > 0 && (end as f64) < duration {
-            let from = x(start);
-            let to = if end == 0 { left + available } else { x(end) };
-            let color = tone(theme, iced::color!(0xffc96b));
-            cursor.fill_rectangle(
-                Point::new(from, 29.),
-                Size::new((to - from).max(1.), 3.),
-                color,
-            );
-            for edge in [from, to] {
-                cursor.fill_rectangle(Point::new(edge.round(), 23.), Size::new(2., 12.), color);
+        let overlays = cache.overlays.draw(r, b.size(), |cursor| {
+            if start > 0 || end > 0 && (end as f64) < duration {
+                let from = x(start);
+                let to = if end == 0 { left + available } else { x(end) };
+                let color = tone(theme, iced::color!(0xffc96b));
+                cursor.fill_rectangle(Point::new(from, 29.), Size::new((to - from).max(1.), 3.), color);
+                for edge in [from, to] {
+                    cursor.fill_rectangle(Point::new(edge.round(), 23.), Size::new(2., 12.), color);
+                }
+            }
+            let colors = [
+                0x40dde5, 0x958bff, 0xffad72, 0x48d5a3, 0x609eff, 0xf78fc8, 0xf3d073, 0x45bbfd, 0xc78eff,
+                0x80e399, 0xf08b72, 0x78abff, 0xff80aa, 0xd2dc68,
+            ]
+            .map(|c: u32| tone(theme, Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)));
+            for piece in self.4.iter().flat_map(|v| v.iter()) {
+                let color = colors[piece.id as usize % colors.len()];
+                let selected = self.6 == Some(piece.id);
+                let start = cache
+                    .moving
+                    .filter(|m| m.0 == piece.id)
+                    .map_or(piece.start, |m| m.2);
+                let width = (x(start + piece.len) - x(start) - 1.).max(1.);
+                let mut caption = format!("#{}", piece.id);
+                if width > 104.
+                    && let Some(source) = self.8.iter().find(|a| a.source_id == Some(piece.source))
+                {
+                    caption.push_str("   ");
+                    caption.push_str(&short(&source.name(), ((width - 48.) / 8.).min(48.) as usize));
+                }
+                for lane in [1, 2, 4] {
+                    if piece.lanes & lane == 0 {
+                        continue;
+                    }
+                    let track = piece.track.unwrap_or_default();
+                    let Some(row) = row_for(lane,track) else {continue;};
+                    let y = (top(row) + 3.).max(32.);
+                    let h = (top(row+1) - 3.).min(b.height) - y;
+                    if h <= 0. { continue; }
+                    let edge = if selected { ink } else { color };
+                    cursor.fill_rectangle(
+                        Point::new(x(start), y),
+                        Size::new(width, h),
+                        color.scale_alpha(if selected { 0.53 } else { 0.24 }),
+                    );
+                    if top(row) + 3. >= 32. {
+                        cursor.fill_rectangle(Point::new(x(start), y), Size::new(width, h.min(2.)), edge);
+                    }
+                    cursor.fill_rectangle(Point::new(x(start), y), Size::new(2., h), edge);
+                    if width > 56. && h >= 29. && top(row) + 3. >= 32. {
+                        cursor.fill_text(canvas::Text {
+                            content: if lane == 2 && piece.gain.is_some() {
+                                format!("#{}   {}%", piece.id, piece.gain.unwrap_or(100))
+                            } else {
+                                caption.clone()
+                            },
+                            position: Point::new(x(start) + 6., y + 3.),
+                            size: 11.into(),
+                            font: super::UI_FONT,
+                            color: ink,
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        });
+        let mut cursor = canvas::Frame::new(r, b.size());
+        // Range movement only touches this small foreground pass. Clip
+        // captions and waveforms stay cached throughout the drag.
+        if let Some((from, to, mask)) = self.5 {
+            let shade = tone(theme, iced::color!(0xd6ff36));
+            let width = (x(to) - x(from)).max(1.);
+            for (index, &(id, _, role)) in self.12.iter().enumerate() {
+                let lane = match role { "Graphics" => 4, "Video" => 1, _ => 2 };
+                let selected = mask == 7 || mask & lane != 0 && id.saturating_sub(2) == u64::from(self.15);
+                if !selected { continue; }
+                let y = top(index).max(32.);
+                let line = top(index+1).min(b.height) - y;
+                if line <= 0. { continue; }
+                cursor.fill_rectangle(
+                    Point::new(x(from), y),
+                    Size::new(width, (line - 1.).max(1.)),
+                    if cache.dragging { shade.scale_alpha(0.58) } else { tone(theme, iced::color!(0xbad934)) },
+                );
+                // Canvas text is drawn above geometry. Keep a contrasting
+                // band in the caption area without measuring text per tick.
+                if self.4.is_some() && line >= 35. {
+                    cursor.fill_rectangle(
+                        Point::new(x(from), y + 4.),
+                        Size::new(width, 17.),
+                        tone(theme, iced::color!(0x526414)),
+                    );
+                }
+                for edge in [x(from), x(from) + (width - 2.).max(0.)] {
+                    cursor.fill_rectangle(Point::new(edge, y), Size::new(width.min(2.), line), shade);
+                }
             }
         }
         let at = x(position).round();
         let color = tone(theme, CYAN);
-        cursor.fill_rectangle(Point::new(at, 26.), Size::new(1.5, b.height - 26.), color);
-        cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 6.), color);
-        vec![lanes, cursor.into_geometry()]
+        let hand = self.mouse_interaction(cache, b, pointer);
+        if matches!(hand, mouse::Interaction::Grab | mouse::Interaction::Grabbing) {
+            let active = hand == mouse::Interaction::Grabbing;
+            let halo = if active { 14. } else { 10. };
+            cursor.fill_rectangle(
+                Point::new(at - halo / 2., 26.),
+                Size::new(halo, (b.height - 26.).max(0.)),
+                color.scale_alpha(if active { 0.33 } else { 0.21 }),
+            );
+            let highlight = tone(theme, iced::color!(0xaffaff));
+            cursor.fill_rectangle(Point::new(at - 1., 26.), Size::new(3., (b.height - 26.).max(0.)), highlight);
+            cursor.fill_rectangle(Point::new(at - 8., 19.), Size::new(17., 9.), color);
+            cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 3.), highlight);
+        } else {
+            cursor.fill_rectangle(Point::new(at, 26.), Size::new(1.5, (b.height - 26.).max(0.)), color);
+            cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 6.), color);
+        }
+        vec![lanes, overlays, cursor.into_geometry()]
     }
 }
 fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     let msg = M::Show(P::Chooser);
-    let side = ((h - 66.) / 5.).clamp(21., 32.);
+    let side = ((h - 68.) / 6.).clamp(17., 32.);
     let rail = column![
         tool("Select", msg.clone(), true, side),
         tool("Snap", open("Snap", "CC-81"), false, side),
         tool("Split", open("Split", "CC-82"), false, side),
         tool("Measure", msg.clone(), false, side),
-        tool("Link", open("Link", "CC-86"), false, side)
+        tool("Link", open("Link", "CC-86"), false, side),
+        tool("Combine", open("Combine", "CC-119"), e.panel==P::Action("Combine","CC-119"),side)
     ]
     .spacing(2);
 
+    let sequence = e.viewer.sequence;
+    let ticks = e.viewer.duration.unwrap_or_else(|| {
+        loaded(e).map_or(0, |a| {
+            a.duration_ms.saturating_mul(48).min(i64::MAX as u64) as i64
+        })
+    });
+    // Page the grouped rows together. Hit testing and paint use the same IDs.
+    let scroll_max = if sequence { e.session.rows.len().saturating_sub(6) as u32 } else { 0 };
+    let offset = e.track_scroll.min(scroll_max as f32);
+    let first = offset.floor() as usize;
+    let fraction = offset.fract();
+    let rows: Vec<_> = if sequence {
+        e.session.rows.iter().skip(first).take(if fraction > 0. { 7 } else { 6 }).cloned().collect()
+    } else {
+        vec![(0,"Graphics".into(),"Graphics"),(1,"Video".into(),"Video"),
+             (2,if ticks == 0 {"Voice".into()} else {"Audio".into()},"Audio"),(3,"Music".into(),"Music")]
+    };
+    let editing = e.rename_layer.as_ref().and_then(|(value, _)| {
+        let (id, _) = e.selected_layer.as_ref()?;
+        let index = rows.iter().position(|r| r.0 == *id)?;
+        Some((value.clone(), index, rows.len()))
+    });
     let area = w::mouse_area(
         w::Canvas::new(Tracks(
-            loaded(e).map(|a| a.duration_ms),
-            e.perf.result.clone(),
-            e.perf.live.clone(),
+            (ticks > 0).then_some((ticks as u64).div_ceil(48)),
+            if sequence { None } else { e.perf.result.clone() },
+            if sequence {
+                Default::default()
+            } else {
+                e.perf.live.clone()
+            },
             (e.viewer.position, e.viewer.start, e.viewer.end),
+            if sequence { e.session.splices.clone() } else { None },
+            e.viewer.range,
+            e.viewer.piece,
+            ticks,
+            e.session.items.clone(),
+            e.perf.bars.clone(),
+            if sequence {
+                (scroll_max, fraction, e.audio_target)
+            } else {
+                (0, 0., 0)
+            },
+            sequence
+                || (e.session.splices.is_none()
+                    && loaded(e).is_some_and(|a| a.streams.iter().any(|s| s.kind == "audio"))),
+            rows,
+            e.selected_layer.as_ref().map(|s|s.0),
+            sequence || e.session.splices.is_none(),
+            e.viewer.range_track,
         ))
         .width(Fill)
         .height(Fill),
     )
     .interaction(mouse::Interaction::Pointer);
+    let mut area = stack![area];
+    if let Some((value, index, count)) = editing {
+        area = area.push(w::responsive(move |size| {
+            let line = ((size.height - 32.) / count.min(6) as f32).max(1.);
+            let top = (32. + line * (index as f32 + 0.5 - fraction) - 13.).clamp(32., (size.height - 26.).max(32.));
+            let field = text_input("Layer name", &value)
+                .id(w::text_input::Id::new("row-name"))
+                .on_input(M::LayerText)
+                .on_submit(M::EndRename(true))
+                .padding([4, 6])
+                .size(13)
+                .width((size.width * 0.09).clamp(86., 114.) - 2.);
+            container(opaque(field))
+                .padding(iced::Padding::new(0.).top(top))
+                .into()
+        }));
+    }
+    if let Some((id, gain)) = e.viewer.level {
+        let card = column![
+            row![
+                text(format!("Clip #{id}  ·  Volume   {gain}%")).size(14),
+                horizontal_space(),
+                pill("×", M::DismissLevel, 1).width(30).height(24)
+            ]
+            .align_y(Center),
+            w::slider(0..=200u16, gain, move |g| M::ClipLevel(id, g)).step(1u16),
+            row![
+                pill("Mute", M::ClipLevel(id, 0), 1),
+                pill("100%", M::ClipLevel(id, 100), 1),
+                pill("Apply", M::ApplyLevel, 2)
+            ]
+            .spacing(8)
+        ]
+        .spacing(7);
+        area = area.push(
+            container(opaque(container(card).padding(10).width(272).style(quiet)))
+                .align_right(Fill)
+                .align_bottom(Fill),
+        );
+    }
     // CC-49 / CC-53 / CC-54. Keep the timeline stable while a job changes
     // state. Show its controls here without reserving a permanent footer.
     let progress = e.perf.status();
     let status = if e.busy && e.file_navigation {
         if e.history.loading { "Reading project history…" } else { "Saving project…" }
     } else if e.busy {
-        "Waiting for local file operation…"
+        if e.panel == P::Action("Combine","CC-119") && e.file_operation == Some("timeline-edit") { "Combining layers…" } else { "Waiting for local file operation…" }
     } else {
         progress.as_deref().unwrap_or(e.info.as_str())
     };
@@ -1736,8 +2474,11 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         let id = asset.source_id.or_else(|| asset.identity.map(|pair| pair.0))?;
         Some(e.session.trade_show.get(&id) == Some(&stream.index))
     });
-    let compact = width < if cleanup.is_some() { 710. } else { 520. };
-    let mut head = row![title("Timeline")]
+    let editing = ticks>0 || e.session.splices.is_some();
+    let browsing = !sequence && e.session.splices.is_some();
+    let space = if editing { 362. } else { 98. };
+    let compact = width-space < if cleanup.is_some() { 710. } else { 520. };
+    let mut head = row![title(if browsing {"Source"} else {"Timeline"})]
         .spacing(if compact { 6. } else { 14. })
         .align_y(Center);
     let mut notice = None;
@@ -1747,7 +2488,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         let available = if compact {
             width - 30.
         } else {
-            width - 252. - if cleanup.is_some() { 195. } else { 0. } - if action.is_some() { 86. } else { 0. }
+            width - space - 252. - if cleanup.is_some() { 195. } else { 0. } - if action.is_some() { 86. } else { 0. }
         };
         let label = short(status, (available / 8.).max(1.) as usize);
         let detail = if let Some(view) = &e.perf.result {
@@ -1779,16 +2520,58 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         } else {
             head = head.push(message);
         }
-    } else if width >= 624. {
+    } else if width - space >= 770. {
         head = head.push(hint(if loaded(e).is_some_and(|asset| asset.duration_ms > 0) {
-            "Click or drag to scrub"
+            "Shift-drag the ruler for all layers or a row for one"
         } else {
             "Click the timeline to choose an action"
         }));
     }
     head = head.push(horizontal_space());
+    {
+        if browsing {
+            head = head.push(pill("Timeline", M::Sequence, 2).height(28));
+        }
+        if !browsing {
+            head = head.push(
+                w::pick_list(
+                    vec!["Video", "Audio", "Music", "Narration", "Effects", "Graphics"],
+                    None::<&'static str>,
+                    M::AddTrack,
+                )
+                .placeholder("+ Track")
+                .width(98)
+                .padding([5, 9])
+                .text_size(13)
+                .style(|theme: &Theme, status| {
+                    let state = if matches!(status, w::pick_list::Status::Active) {
+                        button::Status::Active
+                    } else {
+                        button::Status::Hovered
+                    };
+                    let pill = style(theme, 1, state);
+                    w::pick_list::Style {
+                        text_color: pill.text_color,
+                        placeholder_color: pill.text_color,
+                        handle_color: pill.text_color,
+                        background: pill.background.unwrap_or(Color::TRANSPARENT.into()),
+                        border: pill.border,
+                    }
+                }),
+            );
+        }
+    }
+    if editing {
+        for (name,action,help) in [
+            ("Copy",M::CopyRange,"Drag on video, audio or across both. Shift-drag inside a splice."),
+            ("Paste",M::PasteRange,"Insert both tracks at the playhead or replace one row."),
+            ("Delete",M::DeleteRange,"Shift-drag the ruler for all layers or a row for one. Confirm to delete the selection."),
+        ] {
+            head = head.push(tooltip(pill(name,action,1).width(if compact {53} else {64}).height(28),text(help).size(12),tooltip::Position::Top).style(quiet));
+        }
+    }
     if let Some(enabled) = cleanup {
-        let label = if width < 520. { "Trade show" } else { "Trade show · 100% mix" };
+        let label = if width - space < 520. { "Trade show" } else { "Trade show · 100% mix" };
         let mut toggle = w::checkbox(label, enabled).size(16).text_size(13);
         if !e.busy && !e.project_processing() {
             toggle = toggle.on_toggle(|_| M::TradeShow);
@@ -2215,6 +2998,47 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .spacing(10),
         )
         .into()
+    } else if let Some(Intent::DeleteTime { from, to, mask, track, splice, .. }) = &e.confirm {
+        let time = |tick: i64| format!("{}.{:03}", clock((tick / 48) as u64), tick / 48 % 1000);
+        let layer = |id| {
+            e.session.rows.iter().find(|r| r.0 == id).map(|r|r.1.clone()).unwrap_or_else(|| match id {
+                0 => "Graphics".to_owned(),
+                1 => "Video".into(),
+                2 => "Audio".into(),
+                3 => "Music".into(),
+                4 => "Narration".into(),
+                5 => "Effects".into(),
+                n => format!("Audio {}", n - 1),
+            })
+        };
+        let scope = match mask {
+            7 => "all layers, including hidden rows".into(),
+            3 => format!("“{}” and “{}”", layer(1), layer(2)),
+            _ if *track != 0 => format!("“{}”", layer(2 + u64::from(*track))),
+            4 => format!("“{}”", layer(0)),
+            2 => format!("“{}”", layer(2 + u64::from(*track))),
+            _ => format!("“{}”", layer(1)),
+        };
+        let impact = if splice.is_some() && *mask != 3 {
+            "Other clips stay in place."
+        } else if *mask == 7 {
+            "Later clips move left on all layers to close the gap."
+        } else {
+            "Later clips move left on the selected layers only."
+        };
+        column![
+            title(if splice.is_some() { "Delete clip?" } else { "Delete time range?" }),
+            text(format!("Delete {} – {} from {scope}?", time(*from), time(*to))),
+            hint(impact),
+            row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
+        ].spacing(16).into()
+    } else if let Some(Intent::DeleteLayer(_,name)) = &e.confirm {
+        column![
+            title("Delete layer?"),
+            text(format!("Are you sure you want to delete layer “{name}”?")),
+            hint("This removes its clips from the timeline. The source files stay in your project."),
+            row![pill("Cancel", M::Cancel, 1),pill("Delete layer", M::Discard, 2)].spacing(10),
+        ].spacing(16).into()
     } else if e.confirm.is_some() {
         column![
             title("Save your project?"),
@@ -2254,6 +3078,117 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             pill("Defaults", M::ShortcutDefaults, 1),
             pill("Save", M::ShortcutApply, 2)
         ].spacing(8)).into()
+    } else if e.menu == Some("Recent") {
+        // CC-50/51. Keep filenames and locations readable against the
+        // light flyout. The last folder distinguishes repeated draft names.
+        let recent_row = |_: &Theme, status: button::Status| button::Style {
+            background: match status {
+                button::Status::Hovered => Some(iced::color!(0xcfe6ff).into()),
+                button::Status::Pressed => Some(iced::color!(0xb4d7fa).into()),
+                _ => None,
+            },
+            text_color: if status == button::Status::Disabled {
+                iced::color!(0x526074)
+            } else {
+                Color::BLACK
+            },
+            border: Border::default().rounded(6),
+            ..Default::default()
+        };
+        let mut list = column![
+            button(
+                row![
+                    glyph("Back").width(16).height(16).style(|_, _| svg::Style {
+                        color: Some(Color::BLACK)
+                    }),
+                    text("Open Recent").size(15)
+                ]
+                .align_y(Center)
+                .spacing(10)
+            )
+            .padding([9, 10])
+            .width(Fill)
+            .style(recent_row)
+            .on_press(M::File),
+            container(Space::new(Fill, 1))
+                .style(|_| container::Style::default().background(iced::color!(0xc4d4e5))),
+        ]
+        .spacing(4);
+        let notice = |value: String| container(text(value).size(13).color(Color::BLACK)).padding([10, 12]);
+        match &e.recent_projects {
+            None => list = list.push(notice("Loading recent projects…".into())),
+            Some(Err(reason)) => list = list.push(notice(reason.clone())),
+            Some(Ok(paths)) if paths.is_empty() => list = list.push(notice("No recent projects yet.".into())),
+            Some(Ok(paths)) => {
+                for path in paths {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    let folder = path
+                        .parent()
+                        .unwrap_or_else(|| std::path::Path::new(""))
+                        .display()
+                        .to_string();
+                    let abbreviated = folder.chars().count() > 46;
+                    let location = if abbreviated {
+                        let tail: String = folder.chars().rev().take(43).collect();
+                        let tail = tail.chars().rev().collect::<String>();
+                        let from = tail.find(std::path::MAIN_SEPARATOR).unwrap_or(0);
+                        format!("…{}", &tail[from..])
+                    } else {
+                        folder
+                    };
+                    let item = button(
+                        row![
+                            glyph("Media").width(17).height(17).style(|_, _| svg::Style {
+                                color: Some(iced::color!(0x185aa8))
+                            }),
+                            column![
+                                text(short(&name, 36)).size(14),
+                                text(location).size(12).wrapping(w::text::Wrapping::Glyph),
+                            ]
+                            .spacing(3)
+                        ]
+                        .spacing(10)
+                        .align_y(Center),
+                    )
+                    .width(Fill)
+                    .padding([9, 10])
+                    .style(recent_row)
+                    .on_press_maybe(
+                        (!e.busy).then(|| M::MenuCommand(Box::new(M::Intent(Intent::OpenPath(path.clone()))))),
+                    );
+                    list = if abbreviated || name.chars().count() > 36 {
+                        list.push(
+                            tooltip(
+                                item,
+                                container(
+                                    text(path.display().to_string())
+                                        .size(12)
+                                        .wrapping(w::text::Wrapping::Glyph),
+                                )
+                                .max_width(340),
+                                tooltip::Position::Right,
+                            )
+                            .padding(8)
+                            .gap(12)
+                            .style(|_| {
+                                container::Style::default()
+                                    .background(iced::color!(0xeaf4ff))
+                                    .color(Color::BLACK)
+                                    .border(
+                                        Border::default()
+                                            .rounded(6)
+                                            .width(1)
+                                            .color(iced::color!(0x9cbbd7)),
+                                    )
+                            }),
+                        )
+                    } else {
+                        list.push(item)
+                    };
+                }
+            }
+        }
+        list.into()
     } else if e.menu == Some("Versions") {
         // CC-32 / CC-36 / CC-51. Keep cached full labels on one line. A
         // horizontal scroller preserves long operation names on small windows.
@@ -2379,6 +3314,9 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         let mut entries = column![
             menu_item("New project", shortcut("new"), M::Intent(Intent::New), !e.busy),
             menu_item("Open project…", shortcut("open"), M::Intent(Intent::Open), !e.busy),
+            button(row![text("Open Recent").size(13).width(Fill), text("›").size(13)])
+                .padding([7, 10]).width(Fill).style(|theme, status| style(theme, 0, status))
+                .on_press(M::Menu("Recent")),
             w::horizontal_rule(1),
             menu_item("Save", shortcut("save"), M::Save, !e.busy),
             menu_item("Save As…", save_as.into(), M::SaveAs, !e.busy),
@@ -2425,6 +3363,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         378.
     } else if e.menu == Some("Versions") {
         680.
+    } else if e.menu == Some("Recent") {
+        362.
     } else {
         330.
     });
@@ -2434,13 +3374,26 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
     } else {
         iced::Shrink
     };
-    let flyout = !modal && (e.file || matches!(e.menu, Some("Help" | "Versions")));
-    let card = container(scroll_area(container(menu).padding(if flyout { 5 } else { 18 }).width(Fill)).height(height))
+    let flyout = !modal && (e.file || matches!(e.menu, Some("Help" | "Versions" | "Recent")));
+    let recent = flyout && e.menu == Some("Recent");
+    let card = container(scroll_area(container(menu).padding(if recent { 7 } else if flyout { 5 } else { 18 }).width(Fill)).height(height))
         .width(w)
         .height(height)
         .max_height(room)
         .clip(modal)
         .style(move |theme| {
+            if recent {
+                return container::Style {
+                    text_color: Some(Color::BLACK),
+                    background: Some(iced::color!(0xeef7ff).scale_alpha(0.97).into()),
+                    border: Border::default().rounded(10).width(1).color(iced::color!(0xacc6dc)),
+                    shadow: iced::Shadow {
+                        color: Color::BLACK.scale_alpha(0.43),
+                        offset: iced::Vector::new(0., 7.),
+                        blur_radius: 16.,
+                    },
+                };
+            }
             let mut appearance = panel(theme);
             if flyout { appearance.border = appearance.border.rounded(7.); }
             appearance
@@ -2769,6 +3722,9 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     // scroll positions, text selections and cached media widgets survive.
     let background = if e.report_open || project_dialog {
         modal_card::inert(content, e.modal.waiting)
+    } else if e.menu == Some("Recent") {
+        // Suppress tooltips from the logo and editor behind the open list.
+        modal_card::inert(content, true)
     } else { content };
     let mut layers = stack![background];
     if e.report_open || project_dialog {
@@ -2820,6 +3776,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     } else { Space::new(Fill, Fill).into() };
     Element::new(MenuKeys {
         content: stack![app, auto_save].width(Fill).height(Fill).into(),
-        active: e.file || matches!(e.menu, Some("Help" | "Versions")),
+        rename_bounds: e.rename_layer.as_ref().map(|r|r.1),
+        active: e.file || matches!(e.menu, Some("Help" | "Versions" | "Recent")),
     })
 }

@@ -124,8 +124,8 @@ fn allowed(stage: Stage, backend: &Backend) -> bool {
         Backend::Metal => cfg!(target_os = "macos") && matches!(stage, Draw | Compose | Speech),
         Backend::VideoToolbox => cfg!(target_os = "macos") && matches!(stage, Encode | Decode),
         Backend::Graphics(name) if stage == Encode => {
-            (name == "h264_amf" && cfg!(all(target_os="windows", target_arch="x86_64")))
-                || (name == "h264_vaapi" && cfg!(all(target_os="linux", target_arch="x86_64")))
+            (matches!(name.as_str(), "h264_amf" | "hevc_amf") && cfg!(all(target_os="windows", target_arch="x86_64")))
+                || (matches!(name.as_str(), "h264_vaapi" | "hevc_vaapi") && cfg!(all(target_os="linux", target_arch="x86_64")))
         }
         Backend::Graphics(_) => matches!(stage, Draw | Compose),
     }

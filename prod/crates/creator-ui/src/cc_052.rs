@@ -29,12 +29,17 @@ pub struct ViewerGrant {
 /// the blocking preview owner. Never store handles in a project. The
 /// owner serializes seeks so no two demuxers share a descriptor offset.
 pub struct Preview<'a> {
+    /// CC-119. Feed the same trimmed graph as export into the bounded playback queues.
+    pub timeline: Option<&'a mut dyn FnMut(bool, u32) -> Result<std::process::Command, String>>,
+    pub timeline_audio: bool,
+    /// First live microphone block, compensated for captured sample time.
+    pub narration_origin: Option<std::time::Instant>,
     pub trade_show: bool,
     pub source: &'a FileRecord,
     pub metadata: &'a MediaMetadata,
     pub budget: ResourceBudget,
     pub grant: &'a mut Option<ViewerGrant>,
-    pub mute: Arc<AtomicBool>,
+    pub volume: Arc<std::sync::atomic::AtomicU8>,
     pub owner: Arc<TaskContext>,
     pub publish: &'a mut dyn FnMut(i64, Option<VideoFrame>, Option<&'static str>),
 }
@@ -183,7 +188,7 @@ pub fn apply_viewer_navigation(
     let half = (next.zoom - 1.).max(0.) * 0.5;
     next.pan.x = next.pan.x.clamp(-rect.width * half, rect.width * half);
     next.pan.y = next.pan.y.clamp(-rect.height * half, rect.height * half);
-    let Some(output) = preview else {
+    let Some(mut output) = preview else {
         return Ok(next);
     };
     let bounds = selection.ok_or(BAD)?;
@@ -207,6 +212,7 @@ pub fn apply_viewer_navigation(
     }
     // CC-52.04. The grant is a live handle. Reuse its digest and track
     // probe only while both the open file and the selected path still match.
+    let sequence = output.timeline.is_some();
     let current = output.source;
     let video = meta.width > 0;
     let playing = state.playing;
@@ -356,7 +362,7 @@ pub fn apply_viewer_navigation(
         if cancelled() {
             return Err(CANCEL);
         }
-        if playing && has_sound.is_none() {
+        if playing && !sequence && has_sound.is_none() {
             // A paused scrub never opens a sound device or waits for a
             // track probe. Ask for a single numeric stream index. The reply cannot grow
             // with media duration, tags, captions or the number of streams.
@@ -440,6 +446,7 @@ pub fn apply_viewer_navigation(
         }
         let display_end = u128::from(meta.duration_ms) * 48;
         let end = match *measured_end {
+            _ if sequence => end,
             Some(actual) if end as u128 == display_end => actual,
             Some(actual) => actual.min(end),
             None => end,
@@ -451,7 +458,7 @@ pub fn apply_viewer_navigation(
             start: bounds.start,
             end_exclusive: stamp(end),
         });
-        let sound = playing && *has_sound == Some(true);
+        let sound = playing && if sequence { output.timeline_audio } else { *has_sound == Some(true) };
         if !playing && !video {
             return Ok(());
         }
@@ -469,7 +476,7 @@ pub fn apply_viewer_navigation(
         // Large jumps and the first seek request only the target.
         let delta = last_seek.map_or(0, |previous| begin - previous);
         *last_seek = (!playing).then_some(begin);
-        let extra = if !playing && delta.unsigned_abs() <= 3200 {
+        let extra = if !playing && !sequence && delta.unsigned_abs() <= 3200 {
             limit.saturating_sub(1).min(3) as i64
         } else {
             0
@@ -490,6 +497,7 @@ pub fn apply_viewer_navigation(
             .saturating_sub(fixed)
             .saturating_sub((cache.len() * frame_bytes) as u64);
         if !playing
+            && !sequence
             && video
             && let Some(index) = cache
                 .iter()
@@ -597,12 +605,12 @@ pub fn apply_viewer_navigation(
                 config.buffer_size = cpal::BufferSize::Fixed((rate / 200).clamp(min, max));
             }
             let mut emitted = 0u64;
-            let (alive, failed, failed_stream, fence, mute, token) = (
+            let (alive, failed, failed_stream, fence, volume, token) = (
                 stop.clone(),
                 broken.clone(),
                 broken.clone(),
                 decoded.clone(),
-                output.mute.clone(),
+                output.volume.clone(),
                 output.owner.clone(),
             );
             let width = ty.sample_size();
@@ -627,14 +635,14 @@ pub fn apply_viewer_navigation(
                         // waiting for video, send silence without consuming PCM.
                         let first = emitted;
                         let limit = fence.load(Ordering::Acquire).min(samples);
-                        let silent = mute.load(Ordering::Acquire);
+                        let gain = volume.load(Ordering::Relaxed) as f32 / 100.;
                         for frame in block.chunks_exact_mut(channels * width) {
                             if emitted >= limit {
                                 break;
                             }
                             let Ok([l, r]) = read.pop() else { break };
                             emitted += 1;
-                            if silent {
+                            if gain == 0. {
                                 continue;
                             }
                             for (i, channel) in frame.chunks_exact_mut(width).take(2).enumerate() {
@@ -645,7 +653,7 @@ pub fn apply_viewer_navigation(
                                 } else {
                                     r
                                 };
-                                let v = val.clamp(-1., 1.);
+                                let v = (val * gain).clamp(-1., 1.);
                                 match ty {
                                     F32 => channel.copy_from_slice(&v.to_ne_bytes()),
                                     F64 => channel.copy_from_slice(&(v as f64).to_ne_bytes()),
@@ -687,7 +695,10 @@ pub fn apply_viewer_navigation(
         // a delayed track needs packets beyond a full video queue. Use
         // independent seekable cursors. A cloned descriptor shares offsets.
         let decoder = executable("ffmpeg")?;
-        let prepare = |input_file: &mut File, visual: bool| -> Result<Command, &'static str> {
+        let mut prepare = |input_file: &mut File, visual: bool| -> Result<Command, &'static str> {
+            if let Some(make) = output.timeline.as_mut() {
+                return make(visual, rate).map_err(|_| "Cannot stream timeline · Check sources and disk space");
+            }
             let mut cmd = Command::new(&decoder);
             input(&mut cmd, input_file)?;
             let team = if visual { threads } else { 1 }.to_string();
@@ -962,7 +973,7 @@ pub fn apply_viewer_navigation(
                                     // playback samples for reversing on the same source.
                                     let tick = first_picture + (i * 800) as i64;
                                     next_frame += 1;
-                                    if limit > 0 && (!playing || i % 8 == 0) {
+                                    if !sequence && limit > 0 && (!playing || i % 8 == 0) {
                                         cache.retain(|(t, _)| *t != tick);
                                         cache.truncate(limit - 1);
                                         if !playing && tick != begin {
@@ -1002,7 +1013,7 @@ pub fn apply_viewer_navigation(
                         if let Some(stream) = &stream {
                             stream.play().map_err(|_| AUDIO)?;
                         }
-                        timeline = Some(Instant::now());
+                        timeline = Some(output.narration_origin.unwrap_or_else(Instant::now));
                         progress = Instant::now();
                     }
                     let buffering = timeline.is_none()
@@ -1079,8 +1090,15 @@ pub fn apply_viewer_navigation(
                             begin + next_frame.saturating_mul(800).min((end - begin) as u64) as i64;
                         // Keep timer rounding in the next interval. Rebasing on
                         // every late wake adds that delay to every silent frame.
-                        let position = target.min(limit).min(edge.saturating_add(799));
-                        if target > position {
+                        // During a voice-over the microphone keeps recording
+                        // while the decoder primes. Catch up to that clock using
+                        // the newest decoded picture, never rebase the take.
+                        let position = if output.narration_origin.is_some() {
+                            target.min(limit)
+                        } else {
+                            target.min(limit).min(edge.saturating_add(799))
+                        };
+                        if target > position && output.narration_origin.is_none() {
                             timeline = now.checked_sub(Duration::from_secs_f64(
                                 (position - begin) as f64 / 48000.,
                             ));

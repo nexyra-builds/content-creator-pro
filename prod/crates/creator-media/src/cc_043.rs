@@ -213,7 +213,7 @@ pub fn build_indexed_proxy(
                 "-protocol_whitelist",
                 "fd",
                 "-format_whitelist",
-                "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,aac,wav,aiff,flac,gif,apng",
+                creator_probe::DEMUXERS,
                 "-threads",
                 "1",
             ]);

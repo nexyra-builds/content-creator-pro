@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-82.md
 //! Prerequisites: CC-29, CC-81
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use creator_contracts::domain::Splice;
 
 /// CC-82 · Implement precise trims and magnetic assembly
 ///
@@ -23,12 +23,55 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn plan_magnetic_trim(
-    ctx: &TaskContext,
-    snapshot: &ProjectSnapshot,
-    selection: &Selection,
-    operation: TrimKind,
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-82")
+    pieces: &[Splice],
+    from: i64,
+    to: i64,
+    lanes: u8,
+    shift: i64,
+    track: u32,
+) -> Vec<Splice> {
+    // CC-82.01–03. Split only the targeted lanes. Split linked sound
+    // from picture when an edit affects just one side of the pair.
+    let mut kept = Vec::new();
+    let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
+    for p in pieces {
+        let end = p.start + p.len;
+        // An all-layer ripple reaches every audio row. A paired range
+        // targets only picture and primary audio, never Music or Narration.
+        if (lanes != 7 && p.track.unwrap_or_default() != track)
+            || p.lanes & lanes == 0 || end <= from || (p.start >= to && shift == 0) {
+            kept.push(*p);
+            continue;
+        }
+        if p.start >= to && p.lanes & lanes == p.lanes {
+            kept.push(Splice {
+                start: p.start + shift,
+                ..*p
+            });
+            continue;
+        }
+        let mut id = p.id;
+        for (lo, hi, mask, delta) in [
+            (p.start, end, p.lanes & !lanes, 0),
+            (p.start, from.min(end), p.lanes & lanes, 0),
+            (to.max(p.start), end, p.lanes & lanes, shift),
+        ] {
+            if lo < hi && mask != 0 {
+                kept.push(Splice {
+                    id,
+                    offset: p.offset + (lo - p.start),
+                    start: lo + delta,
+                    len: hi - lo,
+                    lanes: mask,
+                    gain: if mask & 2 != 0 { p.gain } else { None },
+                    ..*p
+                });
+                next = next.saturating_add(1);
+                id = next;
+            }
+        }
+    }
+    kept.sort_by_key(|p| (p.start, p.id));
+    kept
 }

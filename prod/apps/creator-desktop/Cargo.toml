@@ -12,6 +12,7 @@ publish = false
 gpu-ui = ["iced/wgpu"]
 
 [dependencies]
+rayon = "1.12"
 getrandom = "=0.4.4"
 iced = {version="=0.13.1", default-features=false, features=["tiny-skia","tokio","svg","image-without-codecs","canvas","advanced","lazy"]}
 # CC-08 / CC-47. Enable the local pinned shell's first-window startup mode.
@@ -39,6 +40,8 @@ creator-platform = {path = "../../crates/creator-platform"}
 creator-contracts = {path = "../../crates/creator-contracts"}
 # CC-30 / CC-32. Canonical project snapshots identify retained history states.
 creator-core = {path = "../../crates/creator-core"}
+creator-timeline = {path = "../../crates/creator-timeline"}
+creator-media = {path = "../../crates/creator-media"}
 creator-storage = {path = "../../crates/creator-storage"}
 creator-delivery = {path = "../../crates/creator-delivery"}
 # CC-51.04 / CC-182. Browse and index the authorized local library from a
@@ -52,6 +55,7 @@ tempfile = "3"
 # CC-45 CC-131 CC-133 CC-142
 creator-resources = {path="../../crates/creator-resources"}
 creator-analysis = {path="../../workers/creator-analysis"}
+sysinfo = { version = "=0.40.5", default-features = false, features = ["system", "gpu"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

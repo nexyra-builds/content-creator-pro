@@ -16,7 +16,10 @@ pub const PROTOCOL: &str = "CCP-PROBE/2";
 pub const HEALTH: &str =
     "CCP-PROBE/2 ready metadata=media-streams,images,safe-svg render=unavailable";
 /// CC-84. No playlists, URL demuxers, concat scripts or image-sequence paths.
-pub const DEMUXERS: &str = "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,aac,wav,aiff,flac,gif,apng,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,bmp_pipe,avif,image2pipe";
+pub const DEMUXERS: &str = "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,aac,wav,aiff,flac,gif,apng,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,bmp_pipe,avif,image2pipe,\
+    asf,asf_o,flv,live_flv,kux,mxf,nut,rm,dv,gxf,wtv,ivf,yuv4mpegpipe,m4v,mpegvideo,mpegtsraw,mjpeg,h261,h263,h264,hevc,av1,obu,vvc,vc1,dirac,dnxhd,avs2,avs3,\
+    w64,caf,au,amr,amrnb,amrwb,ac3,eac3,ac4,dts,dtshd,truehd,mlp,ape,wv,tak,tta,shn,mpc,mpc8,dsf,oma,voc,qcp,gsm,loas,sox,spdif,xwma,mmf,nistsphere,ircam,avr,bonk,codec2,ilbc,qoa,aptx,aptx_hd,sbc,\
+    4xm,3dostr,anm,bink,binka,bmv,cine,cdxl,dhav,dsicin,dxa,ea,film_cpk,filmstrip,flic,gdv,hnm,idcin,iff,ipmovie,iv8,lvf,lxf,mtv,mxg,nsv,nuv,psxstr,pva,r3d,roq,rpl,ser,smjpeg,smk,thp,ty,vivo,vmd,wsvqa,xmv,yop";
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct StreamInfo {

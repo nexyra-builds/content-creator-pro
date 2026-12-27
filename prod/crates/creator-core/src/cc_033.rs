@@ -150,6 +150,20 @@ pub fn commit_reversible_edit(
         }
         // CC-30 / CC-33. Settings are a single reversible document edit,
         // subject to the same revision check as a timeline operation.
+        (EditAction::PlaceMedia(settings, source), None) => {
+            if !matches!(request.scope, Selection::WholeVideo)
+                || source.id.0 != source.original.sha256 || source.original.path.as_os_str().is_empty()
+                || source.streams.is_empty()
+                || !settings.intent.splices.iter().flatten().any(|p| p.source == source.id.0)
+                || project.media.iter().any(|m| m.id == source.id)
+            {
+                return Err(INVALID);
+            }
+            let mut draft = crate::cc_030::snapshot_project_v2(ctx,project,&project.settings).map_err(domain_error)?;
+            draft.media.push(source.clone());
+            draft.settings = settings.clone();
+            draft
+        }
         (EditAction::Settings(settings), None) => {
             if !matches!(request.scope, Selection::WholeVideo) {
                 return Err(INVALID);
@@ -586,7 +600,10 @@ pub fn commit_reversible_edit(
     let settings_changed = project.settings != candidate.settings;
     let audio_changed = project.settings.audio_rate != candidate.settings.audio_rate
         || saved.ducking != next.ducking
-        || saved.trade_show != next.trade_show;
+        || saved.trade_show != next.trade_show
+        || saved.audio_rows != next.audio_rows
+        || saved.track_types != next.track_types
+        || saved.splices != next.splices;
     if (audio_changed && audio_locked)
         || (settings_changed
             && matches!(request.action, EditAction::Undo | EditAction::Redo)

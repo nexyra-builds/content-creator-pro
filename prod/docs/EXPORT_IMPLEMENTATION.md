@@ -6,15 +6,45 @@ remain authoritative.
 
 ## Update for 2026-12-27
 
-CC-213/214/214-sub-1/221. Unchanged compatible SDR H.264 recordings can
-retain their video and source cadence in High Quality. The user can force
-the requested output cadence. For eligible single-source material the
+CC-214. With CPU only selected, choosing Maximum Quality (4K) defaults
+compression effort to Fast (x264 veryfast) at the existing CRF 16. Choosing
+Smallest still requests slow encoding. This can trade file size for speed.
+For HD to UHD software upscaling with eight or more available threads,
+two decode the source and the encoder takes the remaining budget after
+filtering and audio. The x264 route stages compressed AAC separately so
+video lookahead can advance while the Trade show filter waits for audio.
+This temporary file stays in the export job directory. CUDA processing,
+device probes and hardware preset defaults are unchanged by this fix.
+
+CC-213/214/214-sub-1/221. High Quality and Maximum Quality retain compatible
+SDR H.264 video at matching dimensions and cadence after checking that every
+presentation timestamp occurs once on the requested grid. Missing or irregular
+timing, or an oversized packet report, falls back to encoding. Edited audio
+is processed independently. For eligible single-source material the
 alternative path streams native YUV through the selected encoder. The
-verified output cache retains one result up to the lesser of 32 MiB and
-1/32 of the admitted memory budget. It binds to the frozen project, inputs,
+verified output cache retains up to eight results totaling at most 256 MiB or
+1/32 of the admitted memory budget, whichever is smaller. It binds to the frozen project, inputs,
 settings and device policy. All publication paths recheck originals and
 verify staged media. Compositing and other edits still use the shared CPU
 renderer. [Measured results and scope](measurements/recording-2026-12-27/README.md).
+
+CC-51/64/133/214/214-sub-1/216. The streaming route accepts all preset and
+custom output profiles for an eligible single H.264 SDR recording. It fits
+the picture inside a changed aspect ratio with black bars, rounds the output
+frame count up at a partial final frame and keeps the source audio interval.
+Bitrate and estimated target size use the requested rate budget. VP9 and
+explicit CRF use software. H.264 and HEVC can use NVENC, AMD AMF or VAAPI,
+or VideoToolbox. On eligible machines Auto splits a bounded thread budget
+between two Rayon tasks with separate handles checked against the authorized
+original. It projects one startup plus the remaining frame cost using sample
+progress. Without independent handles or resource headroom the probes run
+sequentially. Final decode checks still apply to the selected output.
+
+The desktop can run playback, analysis, capture preview and export together.
+Export uses the original frozen revision. A live take can be added only
+after finalization. One device worker owns capture and one operation at a
+time can replace the project. An export already in progress keeps its
+original settings and destination.
 
 CC-118. Trade show can retain the compatible picture while processing the
 selected audio before AAC encoding. The shared mixer handles voice cleanup
@@ -193,3 +223,99 @@ The command routes and container/codec constraints use the official
 [FFprobe documentation](https://ffmpeg.org/ffprobe.html), and
 [fd protocol documentation](https://ffmpeg.org/ffmpeg-protocols.html#fd). Capabilities still
 depend on the exact installed build; documentation alone is not qualification.
+
+### Finalizing the export · 2026-12-27
+
+CC-213/214/221. CPU, GPU, Apple and cached outputs enter the same
+**Writing file to disk** panel. Encoding streams to a private file on the
+target volume. The panel shows seven stages, with a live decoded-frame
+counter on fresh playback checks. The bar measures stage and frame
+completion. It cannot estimate the drive's remaining physical writes.
+
+Writeback uses a writable handle, including on Windows. It overlaps the
+staged digest and original rechecks within the available worker budget.
+Multiple independent large originals can share up to three bounded Rayon
+workers. Final verification populates eligible cache entries in the same
+read. Memory limits and digest checks still apply. The initial single-source
+cache key excludes only the transient project ID at revision zero. Job
+ownership, the saved canonical revision and grants retain the full ID.
+
+For H.264 MP4 at 1920 by 1080 or larger with 600 to 250,000 frames, six
+available threads or more and acceleration permitted, a bounded packet
+scan checks a complete uniform presentation grid. An eligible sync sample
+near the middle splits playback validation between CPU and NVDEC on Windows
+or Linux, or CPU and VideoToolbox on Apple silicon. Separate handles read
+the same staged file. Both frame counts must match the split. Cancellation
+stops outstanding child processes. An unsupported split or decoder failure
+returns to the full software check. Independent audio coverage is checked
+across the whole output. Other profiles use the common software verification
+and concurrent writeback. The encoder routes are unchanged. Apple MLX
+processing and VideoToolbox media decoding are separate operations.
+
+A successful verification still precedes atomic publication. The app
+does not concatenate independently encoded fragments or hold uncompressed
+UHD batches. See the [Linux measurements](measurements/recording-2026-12-27/README.md).
+
+## Authored sequence delivery on December 27
+
+CC-213, CC-214, CC-214-sub-1 and CC-221. The splice graph previously
+always requested a software encoder and sent only start and finish events.
+It now reports FFmpeg frame counts and actual encoder progress. For H.264
+and HEVC the edited sequence can try NVENC on Linux and Windows x64, AMD
+VAAPI on AMD render nodes, AMF on Windows x64 or hardware-only VideoToolbox
+on Apple silicon. CPU preference, Advanced CRF and VP9 use software.
+Failed hardware attempts retain verified originals and retry with a fresh
+output, ending with at most one software attempt. The existing single-source
+CUDA and MLX encoder path is unchanged. Native AMD and Apple behavior and
+device-loss recovery still need qualification.
+
+Edits and audio mixing use the frozen CPU graph. If the largest native
+canvas matches the requested aspect and is smaller than the output, with
+no larger overlays and matching video aspects, the NVIDIA path tries a
+single upload followed by CUDA Lanczos scaling into NVENC. Other sizes
+use output-resolution composition. Unsupported CUDA scaling can retry
+NVENC with host scaling. No preview proxy is exported.
+
+An idle authored sequence can start preparing after 700 ms in the Export
+panel. The editor cancels obsolete jobs and transfers matching work to the
+confirmed export. The temporary storage cost includes staged originals and
+one encoded output. This is whole-output reuse. Arbitrary H.264 cuts,
+overlays and continuous audio cannot generally be appended as independent
+file bytes. The application binds preparation to the frozen document,
+profile, options, quality policy and device mode. Pending work uses a
+single-result channel. Completed files can move into the destination's
+staging directory on the same volume or stream in 1 MiB blocks across
+volumes. The source recheck, independent playback record keyed by output
+bytes and delivery contract, final digest, cancellation and guarded
+replacement still apply. Only the confirmed operation publishes a user
+destination. Preparation time counts toward overall processing time.
+
+### CC-213.04 · Readings in the export panel
+
+After choosing the destination, the native editor samples process counters
+and compatible device counters on a blocking worker about every 800 ms.
+The encoder never waits for a sample. A bounded channel drops stale readings
+under pressure. Stopping the job disconnects the sampler. The job identifier
+prevents late updates from changing another export.
+
+The compact strip shows logical core equivalents and summed resident bytes
+for the editor, children and grandchildren. Shared pages may count more than
+once. This includes other active editor work. GPU total is device-wide usage
+when a single matching NVIDIA, AMD or Apple adapter reports it. It cannot
+isolate MLX work or measure occupancy of the dedicated video engine.
+Unmatched, unavailable and ambiguous readings show a dash. Hovering the
+strip shows the requested policy, processing route and active check.
+The progress bar switches from video progress to the seven file stages.
+During idle preparation only a short preparation message is shown.
+
+### CC-85 / CC-119 / CC-214 · Shared layered picture
+
+Scrub selects the highest occupied video row. Playback, Combine and
+delivery resolve its visible intervals with a sorted boundary sweep before
+opening decoders. A covered video keeps its linked audio. Graphics composite
+in track order above video. Combine selects by stable row ID and trims
+only checked lanes in the requested range. A mixed selection uses the
+largest selected moving picture dimensions, project frame rate, H.264 and
+stereo AAC. The project keeps the exact cut length even if the last encoded
+frame ends later. Sound alone uses the float WAV path. An MP4 is opaque
+including picture gaps inside the selected mix. Unchecked rows stay editable.

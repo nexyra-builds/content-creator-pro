@@ -5,6 +5,23 @@ feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
 
+## Open Recent and concurrent preview
+
+CC-50/51/64/214. Open Recent stores up to five distinct absolute UTF-8 document
+paths per local profile in `recent-projects-v1.sqlite3` alongside
+`performance.json`. The SQLite table `recent(id INTEGER PRIMARY KEY, path TEXT
+UNIQUE NOT NULL)` orders newest first by descending ID. Successful opens,
+Save, Save As and Auto Save update it. First use creates an empty list with
+no migration or filesystem search. Snapshot creation and historical restore
+do not promote their internal files. Opening a recent path uses normal project
+validation and the unsaved-changes prompt. The list does not travel in project
+packets, historical revisions or portable archives.
+
+Live previews, the temporary pending take path, encoder timings and delivery
+progress are session state. A finalized take waiting for a file operation
+remains local until import and project save. Reopening a project does not
+resume that queue. No change to authored media schemas.
+
 ## Timeline Trade show speech processing
 
 CC-30/32/33/36/38/41/52/118/214. The optional canonical revision field
@@ -142,3 +159,183 @@ omission must remain explicit until the owning implementation closes it.
 
 See [version-history implementation and evidence](../prod/docs/PROJECT_VERSION_HISTORY.md)
 and [packet integration](../prod/docs/CCPRO_PROJECTS.md).
+
+### CC-81, CC-82 and CC-85 · Row edits
+
+The project intent in the CC-32 canonical JSON document now includes an optional
+`splices_v1` array. Each occurrence stores an unsigned 64-bit `id`, a `source`
+referencing the project's 32-byte source ID, and signed integer `offset` in
+the original, `start` on the timeline and positive `len`, all at 48,000 ticks
+per second with exclusive ends. The `lanes` mask carries picture (1), sound
+(2), a linked pair (3), or a still overlay (4). Color is derived from the occurrence ID.
+Absent means legacy behavior, including a selected source when no sequence
+exists. An empty array explicitly clears the assembled timeline. No database
+migration is needed. Earlier builds do not understand this field.
+
+The CC-30 validator checks source metadata, available lanes, unique occurrence
+IDs and nonoverlap within each lane. The edit uses CC-33 whole-project
+settings transactions including undo and redo. Save, Save As, Auto-save and
+State Manager snapshots use the same canonical document and existing packet
+media inventory. Each referenced original, its digest, byte length, duration
+and stream descriptors are required. The packet includes approved source
+files, including recordings with their composited background. Reopening or
+restoring a packet rebuilds the sequence from the validated settings and
+the reauthorized media. A legacy reference alone cannot grant playback.
+These row edits cannot be combined with separately authored scene layers.
+
+The monitor gain, open slider, closed viewer, source selection, transient
+range and clipboard, animation state and decoded seek frames stay local to the editor.
+They are excluded from saved revisions and restored packets. The output
+renderer reads the original media and does not apply monitor gain.
+
+### CC-119 · Clip levels and additional audio rows
+
+The same canonical intent stores optional `audio_rows_v1` (unsigned 32-bit
+count beyond Audio and Music). Each `splices_v1` entry can include `track`
+(unsigned 32-bit audio row, zero-based) and `gain` (unsigned 16-bit linear
+percent, 0–200). Absent fields mean no extra rows, main audio and 100%.
+Defaults are omitted to preserve older document digests. There is no SQL
+migration. Narration, Effects and subsequent numbered rows use indices 2,
+3 and up. Only audio-only occurrences may use a nonzero index. Ordinary
+deletion preserves empty rows. Per-row intervals cannot overlap, but
+different audio rows can sound together.
+
+Apply and Add Track commit via CC-33 and the CC-32 settings journal. Save,
+Save As, Auto-save and historical snapshots use the same document and
+existing approved media inventory. Open and historical restore reconstruct
+row count, assignments and levels from that intent. Separate automation,
+historical restore and migration of these edits back to older builds have
+not been qualified. Level edits need no additional files. The open volume
+panel, unapplied slider value, paste target, scroll position, motion and
+peak summaries, scratch copies of approved originals and playback filter
+scripts are transient. Reopening rebuilds previews from the originals.
+
+### CC-33, CC-41 and CC-119 · Combine audio
+
+Combine creates a stereo 48 kHz float32 WAV in a unique `ccpro-mix-*`
+directory beside the working database. Its media record has a SHA-256 ID,
+path, byte count, sampled fingerprint, audio stream descriptor, display name
+and duration. The new splice references it at unity level on the first
+checked row. Its exact tick length excludes any sub-millisecond storage
+padding. The operation trims only checked audio intervals, leaves the
+original media in the project and removes trailing checked rows that became
+empty. A matching authorized source can be reused. No new packet schema is
+needed. The original files and the active mixed asset must remain available
+to save a complete packet.
+
+The media record and replacement spans commit as one revision. Undo
+restores the previous head. The workspace keeps the WAV for Redo. Save,
+Save As, Auto-save and State Manager use the existing media inventory and
+canonical revision. The inspector checkbox state is local. A reopened
+packet starts its own history. It does not carry the live undo stack.
+Linux desktop checks covered Undo, Redo, automatic saving and reopening the
+mixed packet. Separate Save As and historical restore were not exercised
+with the new WAV.
+
+### Right-click layer placement and narration · 2026-12-27
+
+CC-30/32/33/36/64/84/85/119. The audio worker produces Narration.flac in a
+private take directory. Stop and add validates this original, then journals
+the media reference and replacement span as one edit. Images, video and
+sound picked for other layers use the same media inventory and transaction.
+The canonical project document in the working SQLite store retains source
+ID, original path, byte length, SHA-256, sampled relink digest when present,
+display name, stream descriptors, geometry and duration. The existing ccpro
+packet includes inventoried original bytes. A working store still needs
+access to the originals until packing.
+
+The existing splices_v1 array uses 48,000 ticks per second for start,
+offset and length. Video uses lanes 1, sound 2, linked A/V 3 and a timed
+still over the picture uses 4. Stills have zero native duration. The
+occurrence supplies the hold. Narration uses audio track 2. Music is 1
+and the first audio row defaults to 0. Additional rows use audio_rows_v1.
+The optional clip gain is unchanged. No rewrite of older documents is
+needed. Older readers restricted to masks 1 through 3 cannot read mask 4.
+
+Save, Save As, Auto-save and historical snapshots use the same canonical
+revision and inventory. Linux checks covered Undo and Redo, automatic and
+explicit saving, and reopening a packet with FLAC and PNG. Save As and
+restoring an independent historical snapshot with these additions were
+not separately exercised. Pending microphone blocks, discarded takes,
+the picker, selections, render progress, analysis and timing indexes,
+decoded overlays and the verified export cache are transient. They are
+not additional project dependencies. An unfinished take is not embedded.
+
+### CC-30, CC-32, CC-33 and CC-119 · Timeline layer names and removal
+
+The canonical v2 settings.intent object may include layer_labels_v1. This
+is a JSON object keyed by decimal row ID. Graphics is 0, Video is 1 and
+each audio track uses its zero-based track number plus 2. A nonempty value
+overrides the display name. Names are trimmed, single-line strings of at
+most 64 Unicode scalar values. The empty string marks a retired row.
+Deleting a row removes only its lane bits from splices_v1, drops occurrences
+with no lanes left and leaves the source inventory intact. A later placement
+on a retired role restores its default label. Renaming Narration preserves
+the recording action. Missing keys retain their original names and roles.
+
+No companion files are added. Empty maps are omitted, preserving older
+canonical bytes. Older builds that do not know the map may reject a changed
+document during canonical verification. Settings and placements share one
+revision, inverse operation and journal entry. Save, Save As, Auto-save and
+historical packets use that same document. In the Linux preview a renamed
+row and the removal of another row survived Auto-save and a fresh reopen.
+Undo and Redo are session actions. Save As and independent historical
+restore with these names were not separately exercised. Row focus, pending
+text, deletion prompts, precomputed media, device sessions and validation
+reports remain transient. They are never required to reopen the project.
+
+### CC-81 and CC-82 · Range deletion
+
+A Shift-drag on the ruler includes every layer, even scrolled audio rows.
+Starting on a row fixes the selection to that row. Confirmation commits
+the resulting placements through the same edit journal and `splices_v1`
+representation. Split pieces carry their adjusted 48 kHz source offsets,
+placement times, lengths, lane, track and gain. No schema migration, extra
+assets or packet members are needed. The all-layer mask (7), selection,
+pending confirmation and clipboard scope live only in memory. The mask is
+never written as a placement. Save, Save As, Auto-save and history use
+the ordinary project document. Linux Auto-save and in-session Undo/Redo
+were exercised. Separate Save As and historical restore of the new range
+edit were not exercised. The export resource readings are transient.
+
+### CC-30, CC-32, CC-33, CC-84, CC-85 and CC-119 · Shared timeline and typed rows
+
+This supersedes the audio-only row restriction above. The canonical intent
+adds optional `track_types_v1`, a JSON object mapping decimal track indices
+from 2 upward to Video, Graphics, Audio, Music, Narration or Effects.
+`audio_rows_v1` remains the additional row count across all types. Missing
+type entries retain the earlier Narration, Effects and numbered Audio roles.
+Absent maps are omitted. No database migration is needed. Older clients
+without typed row support cannot safely edit a typed project.
+`layer_labels_v1` keeps IDs 0 and 1 for primary Graphics and Video and
+2 + track for everything else. Empty names retire rows. Clip track indices
+select matching lanes in `splices_v1`. Linked picture and sound share index
+zero. Other rows can refer to separate lanes of the same media ID.
+
+An older media-only project with multiple timed originals and no authored
+sequence or other scene content derives a shared edit from saved media order.
+Opening it does not write a revision. A timeline edit commits the derived
+placements. An explicit empty sequence stays empty. Media removed from
+an authored sequence stays in the bin until explicitly added again.
+
+Combine journals the selected replacements and the new original together.
+The original is an H.264/AAC MP4 for video plus sound, optionally with stills,
+or stereo float WAV for audio alone. Source IDs, paths, digests, sizes and
+stream metadata follow the existing media inventory. Save, Save As,
+Auto-save and historical snapshots use the same document and packet
+inventory. Linux checks exercised saving, reopening and undo/redo.
+Independent historical restore and Save As with these additions were
+not separately exercised. Group ordering, default colors, scroll, selection,
+input cache, drop queue and decoder work are derived or transient.
+
+### Narration transport and timeline scrolling · 2026-12-27
+
+CC-49/52/64/119. The playhead at Start narration determines the existing
+48 kHz clip start. Only successfully attached takes enter the project via
+the existing FLAC inventory and splice edit. Rejected silent files remain
+local and outside the packet. The playback clock, level warning, pending
+start and vertical scroll offset are session state. Save, Save As, Auto-save
+and historical snapshots use the existing schema without a migration and
+do not restore those transient values. The latest check observed the new
+clip and project save. Independent snapshot restore and Save As were not
+repeated in this pass.

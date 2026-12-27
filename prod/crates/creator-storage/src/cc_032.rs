@@ -330,6 +330,18 @@ pub fn save_transactional_snapshot(
                 "preferred":i.preferred,"ducking":i.ducking,"burn_in":i.burn_in,
                 "caption_style":i.caption_style,"audio_locked":i.audio_locked});
             // Omit bypassed processing to preserve legacy canonical documents.
+            if !i.track_types.is_empty() {
+                value["track_types_v1"] = json!(i.track_types);
+            }
+            if !i.layer_labels.is_empty() {
+                value["layer_labels_v1"] = json!(i.layer_labels);
+            }
+            if i.audio_rows != 0 {
+                value["audio_rows_v1"] = json!(i.audio_rows);
+            }
+            if let Some(pieces) = &i.splices {
+                value["splices_v1"] = json!(pieces);
+            }
             if !i.trade_show.is_empty() {
                 let mut entries = Vec::with_capacity(i.trade_show.len());
                 for (id, index) in &i.trade_show {
@@ -592,6 +604,18 @@ pub fn save_transactional_snapshot(
             intent.burn_in = field!(i, "burn_in");
             intent.caption_style = field!(i, "caption_style");
             intent.audio_locked = field!(i, "audio_locked");
+            if i.get("track_types_v1").is_some() {
+                intent.track_types = field!(i, "track_types_v1");
+            }
+            if i.get("layer_labels_v1").is_some() {
+                intent.layer_labels = field!(i, "layer_labels_v1");
+            }
+            if i.get("audio_rows_v1").is_some() {
+                intent.audio_rows = field!(i, "audio_rows_v1");
+            }
+            if i.get("splices_v1").is_some() {
+                intent.splices = Some(field!(i, "splices_v1"));
+            }
             if let Some(entries) = i.get("trade_show_v1") {
                 for entry in entries.as_array().ok_or(INVALID)? {
                     check()?;
@@ -1677,7 +1701,7 @@ pub fn save_transactional_snapshot(
                 history_target = Some(target);
                 Some(validated(&document, id, &revision)?.0)
             }
-            EditAction::Apply(_) | EditAction::Relink(_) | EditAction::Settings(_) => None,
+            EditAction::Apply(_) | EditAction::Relink(_) | EditAction::Settings(_) | EditAction::PlaceMedia(..) => None,
             _ => return Err(INVALID_EDIT),
         };
         let mut staged =

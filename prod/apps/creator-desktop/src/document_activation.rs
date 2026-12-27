@@ -293,6 +293,7 @@ pub fn register() -> Result<String, String> {
         }
         // CC-08.06. Notify Explorer about this user's association/icon update;
         // UserChoice and unrelated extension registrations remain untouched.
+        #[expect(unsafe_code, reason = "Windows shell file association notification ABI")]
         #[link(name = "shell32")]
         unsafe extern "system" {
             fn SHChangeNotify(
@@ -302,7 +303,8 @@ pub fn register() -> Result<String, String> {
                 second: *const std::ffi::c_void,
             );
         }
-        // SHCNE_ASSOCCHANGED + SHCNF_IDLIST require both unused pointers null.
+        // SAFETY: SHCNE_ASSOCCHANGED + SHCNF_IDLIST require both unused pointers null.
+        #[expect(unsafe_code, reason = "Notify Explorer after explicit document registration")]
         unsafe {
             SHChangeNotify(0x0800_0000, 0, std::ptr::null(), std::ptr::null());
         }

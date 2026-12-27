@@ -134,6 +134,7 @@ pub struct Sources {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Check {
+    Narration,
     Mic,
     Replay,
     Speaker,

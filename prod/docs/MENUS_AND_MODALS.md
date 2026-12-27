@@ -213,3 +213,26 @@ macOS, modal transitions and human UAT remain unverified.
 See [ACCELERATORS.md](ACCELERATORS.md) for separately researched AMD ROCm/HIP
 integration, CPU/RAM policy and the existing NVIDIA/MLX routes. That document
 does not claim an implemented AMD adapter.
+
+## CC-50, CC-51, CC-81 and CC-82 · December 27
+
+File → Open Recent places up to five projects on a light elevated panel.
+Black filenames, compact folder tails and blue hover fills distinguish
+drafts. A tooltip shows the full location. The workspace behind the list
+does not accept pointer actions or show its own tooltips.
+
+Shift-drag the numbered ruler to select time on every layer, including
+scrolled rows. Shift-drag inside a row to select just that layer. Drag
+in either direction and release to keep the yellow-green highlight.
+Delete, Backspace and the Delete button request confirmation. Cancel
+keeps the selection. Escape outside the prompt clears a range. Confirming
+a range removes time and shifts later clips on the selected layers.
+Deleting one unlinked clip leaves surrounding clips in place. Clicking
+a name selects the entire layer for a separate named confirmation.
+Double-click to rename. Enter or leaving the field commits a nonempty
+name and Escape cancels.
+
+CC-40, CC-52 and CC-55 use the same Play/Pause command for Space and
+the viewer controls. A held Space toggles once. Input fields consume
+typed spaces. The shortcut is inactive during recording, settings, open
+menus or modal prompts.

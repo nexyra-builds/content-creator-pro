@@ -9,6 +9,10 @@ pub use history::Version;
 /// Serialization and storage stay on the blocking executor.
 type Assets = Arc<Vec<Asset>>;
 
+// Only verified, transient probe data. The key conveys no path or read grant.
+pub(super) static INSPECTED: std::sync::Mutex<std::collections::VecDeque<(([u8;32], u64), creator_probe::MediaInfo)>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Asset {
     pub path: PathBuf,
@@ -60,6 +64,13 @@ pub struct Session {
     /// Derived from the same committed snapshot as the media cards. Export
     /// still checks the live revision and source grants before encoding.
     pub sequence_seconds: Option<f64>,
+    pub audio_rows: u32,
+    pub track_types: Arc<std::collections::BTreeMap<u32, String>>,
+    /// Ordered (stable ID, display name, role) cached once per committed head.
+    pub rows: Arc<Vec<(u64, String, &'static str)>>,
+    pub implicit: bool,
+    pub layer_labels: Arc<std::collections::BTreeMap<u64,String>>,
+    pub splices: Option<Arc<Vec<creator_contracts::domain::Splice>>>,
     pub trade_show: Arc<std::collections::BTreeMap<[u8; 32], u32>>,
     pub active_version: Option<u64>,
     /// CC-32 / CC-36. Validated authored-document digest -> portable digest.
@@ -228,6 +239,15 @@ fn read_list(path: PathBuf) -> Reply {
         ..Session::default()
     }))
 }
+/// CC-119. Freeze the range when the inspector applies the edit. Keep
+/// verified input files alive independently of subsequent viewer changes.
+pub struct CombineSelection {
+    pub start: i64,
+    pub end: i64,
+    pub layers: std::collections::BTreeSet<u64>,
+    pub inputs: Arc<std::sync::Mutex<Option<crate::export::TimelineInputs>>>,
+}
+
 pub enum Job {
     Import(Option<PathBuf>, Session),
     /// CC-36 / CC-78. Import only the finalized HD composite, even in an unnamed draft.
@@ -250,6 +270,9 @@ pub enum Job {
     /// CC-32 / CC-36 / CC-50. Publish a named packet without dropping live history.
     SaveAs(Session),
     TradeShow(Session),
+    // Target lane, audio row, 48 kHz insertion point, optional range end and completed mic take.
+    Layer(Session, u8, u32, i64, Option<i64>, Option<PathBuf>),
+    Splices(Session, Vec<creator_contracts::domain::Splice>, Option<CombineSelection>),
     Undo(Session),
     Redo(Session),
     /// CC-35. Preview first; only an explicit Apply writes the project.
@@ -291,6 +314,22 @@ pub async fn handle(
         }
         job => job,
     };
+    let (job, placement) = match job {
+        Job::Layer(active, lanes, track, at, end, path) => {
+            let kind = match lanes {
+                1 => "video",
+                2 => "audio",
+                4 => "image",
+                _ => return Err("Choose one timeline row.".into()),
+            };
+            let job = match path {
+                Some(file) => Job::Import(Some(file), active),
+                None => Job::Upload(kind, active),
+            };
+            (job, Some((lanes, track, at, end)))
+        }
+        other => (other, None),
+    };
     let (job, take) = match job {
         Job::Take(path, active) => (Job::Import(Some(path), active), true),
         other => (other, false),
@@ -299,19 +338,24 @@ pub async fn handle(
     let mut draft_directory = None;
     let f = dialog.clone();
     let pick = |h: rfd::FileHandle| h.path().to_owned();
+    // CC-84. Filters are hints only. Ogg and WebM can carry either medium.
+    let video = &["mp4", "mov", "qt", "mkv", "avi", "webm", "mpeg", "mpg", "mpe", "m4v", "mts", "m2ts", "ts", "m2t", "m2v", "vob", "ogg", "ogv", "ogx", "3gp", "3g2", "3gpp", "3gpp2", "mxf", "wmv", "asf", "flv", "f4v", "dv", "dif", "gxf", "nut", "rm", "rmvb", "y4m", "ivf", "mj2", "mjpeg", "mjpg", "h264", "h265", "hevc", "av1", "wtv", "divx", "m1v", "m2p", "mod", "tod", "mk3d", "m4s", "mpv", "mpegts", "fli", "flc", "smk", "bik", "mpeg4"];
+    let audio = &["mp3", "mp2", "mp1", "wav", "wave", "bwf", "w64", "aac", "adts", "latm", "loas", "flac", "ogg", "oga", "ogx", "opus", "spx", "m4a", "m4b", "m4r", "aif", "aiff", "aifc", "alac", "wma", "asf", "mka", "weba", "webm", "caf", "au", "snd", "amr", "awb", "ac3", "eac3", "ec3", "ac4", "dts", "dtshd", "thd", "truehd", "mlp", "ape", "wv", "tak", "tta", "shn", "mpc", "ra", "rm", "dsf", "oma", "voc", "qcp", "gsm", "3ga", "3gp", "mpa", "aax", "xwma", "sox"];
+    let images = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"];
     let target = match &job {
+        Job::Layer(..) => unreachable!(),
         Job::Import(Some(path), _) | Job::Take(path, ..) => Some(path.clone()),
         Job::Import(None, _) => f
             .set_title("Import Media")
-            .add_filter("Media", &["mp4", "mov", "mkv", "avi", "webm", "mpeg", "mpg", "m4v", "mts", "m2ts", "ts", "mp3", "wav", "aac", "flac", "ogg", "m4a", "aif", "aiff", "opus", "png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"])
+            .add_filter("Media", &[video.as_slice(), audio.as_slice(), images.as_slice()].concat())
             .add_filter("All files", &["*"])
             .pick_file()
             .await
             .map(pick),
         Job::Upload(kind, _) => match *kind {
-            "video" => f.set_title("Upload Video").add_filter("Video", &["mp4", "mov", "mkv", "avi", "webm", "mpeg", "mpg", "m4v", "mts", "m2ts", "ts"]),
-            "audio" => f.set_title("Upload Sound File").add_filter("Sound", &["mp3", "wav", "aac", "flac", "ogg", "m4a", "aif", "aiff", "opus"]),
-            "image" => f.set_title("Upload Image").add_filter("Image", &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"]),
+            "video" => f.set_title("Upload Video").add_filter("Video", video),
+            "audio" => f.set_title("Upload Sound File").add_filter("Sound", audio),
+            "image" => f.set_title("Upload Image").add_filter("Image", images),
             _ => return Err("Unknown media upload type.".into()),
         }.add_filter("All files", &["*"]).pick_file().await.map(pick),
         Job::SaveAs(active) => {
@@ -361,7 +405,7 @@ pub async fn handle(
             draft_directory = Some(folder);
             Some(path)
         }
-        Job::TradeShow(active) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
+        Job::Splices(active, ..) | Job::TradeShow(active) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
         Job::Restore(..) => return Err("Invalid nested version restore.".into()),
         Job::Undo(active) | Job::Redo(active) => active.file.clone(),
         Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
@@ -392,6 +436,8 @@ pub async fn handle(
     let upload_kind = match &job { Job::Upload(kind, _) => Some(*kind), _ => None };
     let job = match job {
         Job::OpenPath(_) | Job::OpenSnapshot(_) => Job::Open,
+        Job::Upload(_, active) | Job::Import(_, active) if placement.is_some() =>
+            Job::Splices(active, Vec::new(), None),
         Job::Upload(kind, active) => {
             if !matches!(kind, "video" | "audio" | "image") { return Err("Unknown media upload type.".into()); }
             Job::Import(Some(path.clone()), active)
@@ -435,7 +481,7 @@ pub async fn handle(
         Vec::new()
     };
 
-    tokio::task::spawn_blocking(move || {
+    let reply = tokio::task::spawn_blocking(move || {
         let ctx = context.as_ref();
         let check = || {
             if ctx.cancelled.load(Ordering::Acquire) {
@@ -446,9 +492,10 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
+            Job::Layer(..) => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
-            | Job::TradeShow(s) | Job::Undo(s) | Job::Redo(s)
+            | Job::Splices(s, ..) | Job::TradeShow(s) | Job::Undo(s) | Job::Redo(s)
             | Job::Locate(s, _) | Job::RelinkFolder(s) | Job::ApplyRelink(s, _)
             | Job::Consolidate(s, _) => s.clone(),
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
@@ -466,66 +513,203 @@ pub async fn handle(
             if !before.is_file() || before.len() == 0 {
                 return Err(unreadable.into());
             }
-            let mut asset = match previous {
-                Some(a) => a.clone(),
-                None => {
-                    let Change::Imported(a) = inspect(path.to_owned())? else {
-                        return Err(unreadable.into());
-                    };
-                    a
-                }
-            };
-            if let Some(kind) = upload_kind {
-                let image = creator_probe::is_still(&asset.format) || matches!(asset.format.as_str(), "GIF" | "APNG");
-                let matches = match kind {
-                    "image" => image,
-                    "video" => !creator_probe::is_still(&asset.format) && asset.width > 0,
-                    "audio" => asset.width == 0 && asset.height == 0,
-                    _ => false,
+            let probe = || -> Result<Asset, String> {
+                let asset = match previous {
+                    Some(a) => a.clone(),
+                    None => {
+                        let Change::Imported(a) = inspect(path.to_owned())? else {
+                            return Err(unreadable.into());
+                        };
+                        a
+                    }
                 };
-                if !matches { return Err("The selected file's actual media type does not match this upload action. Your project was kept.".into()); }
-            }
-            let mut hash = Sha256::new();
-            let mut block = vec![0; 256 * 1024];
-            let mut remaining = before.len();
-            while remaining != 0 {
-                check()?;
-                let n = remaining.min(block.len() as u64) as usize;
-                file.read_exact(&mut block[..n]).map_err(|_| unreadable)?;
-                hash.update(&block[..n]);
-                remaining -= n as u64;
-            }
-            // CC-35.03. Persist the same bounded sample fingerprint used by
-            // relinking. Old documents without it retain full-digest checks.
-            let window = before.len().min(65_536);
-            let mut offsets = [0, (before.len() - window) / 2, before.len() - window].to_vec();
-            offsets.sort_unstable();
-            offsets.dedup();
-            let mut sample = Sha256::new();
-            sample.update(b"ccp-media-samples/1\0");
-            sample.update(before.len().to_le_bytes());
-            for offset in offsets {
-                check()?;
-                file.seek(SeekFrom::Start(offset)).map_err(|_| unreadable)?;
-                file.read_exact(&mut block[..window as usize]).map_err(|_| unreadable)?;
-                sample.update(offset.to_le_bytes());
-                sample.update(window.to_le_bytes());
-                sample.update(&block[..window as usize]);
-            }
+                if let Some(kind) = upload_kind && previous.is_none() {
+                    let image = creator_probe::is_still(&asset.format) || matches!(asset.format.as_str(), "GIF" | "APNG");
+                    let matches = match kind {
+                        "image" => image,
+                        "video" => !creator_probe::is_still(&asset.format) && asset.width > 0,
+                        "audio" => asset.streams.iter().any(|s| s.kind == "audio") && (placement.is_some() || asset.width == 0),
+                        _ => false,
+                    };
+                    if !matches { return Err("The selected file's actual media type does not match this upload action. Your project was kept.".into()); }
+                }
+                Ok(asset)
+            };
+            let mut fingerprint = || -> Result<_, String> {
+                let mut hash = Sha256::new();
+                let mut block = vec![0; 256 * 1024];
+                let mut remaining = before.len();
+                while remaining != 0 {
+                    check()?;
+                    let n = remaining.min(block.len() as u64) as usize;
+                    file.read_exact(&mut block[..n]).map_err(|_| unreadable)?;
+                    hash.update(&block[..n]);
+                    remaining -= n as u64;
+                }
+                // CC-35.03. Persist the same bounded sample fingerprint used by
+                // relinking. Old documents without it retain full-digest checks.
+                let window = before.len().min(65_536);
+                let mut offsets = [0, (before.len() - window) / 2, before.len() - window].to_vec();
+                offsets.sort_unstable();
+                offsets.dedup();
+                let mut sample = Sha256::new();
+                sample.update(b"ccp-media-samples/1\0");
+                sample.update(before.len().to_le_bytes());
+                for offset in offsets {
+                    check()?;
+                    file.seek(SeekFrom::Start(offset)).map_err(|_| unreadable)?;
+                    file.read_exact(&mut block[..window as usize]).map_err(|_| unreadable)?;
+                    sample.update(offset.to_le_bytes());
+                    sample.update(window.to_le_bytes());
+                    sample.update(&block[..window as usize]);
+                }
+                Ok((hash, sample))
+            };
+            // CC-84. Overlap independent decode validation and streaming I/O.
+            // Keep hash order deterministic and stay within the CPU preference.
+            static INGEST: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+            let pool = if previous.is_none()
+                && before.len() >= 1024 * 1024
+                && creator_resources::Hardware::detect()
+                    .budget(&creator_resources::Settings::load().unwrap_or_default())
+                    .threads
+                    >= 2
+            {
+                INGEST
+                    .get_or_init(|| rayon::ThreadPoolBuilder::new().num_threads(2).build().ok())
+                    .as_ref()
+            } else {
+                None
+            };
+            let (asset, fingerprints) = if let Some(pool) = pool {
+                pool.join(probe, fingerprint)
+            } else {
+                (Ok(probe()?), fingerprint())
+            };
+            let mut asset = asset?;
+            let (hash, sample) = fingerprints?;
             let after = path.metadata().map_err(|_| unreadable)?;
             if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
                 return Err("Media changed during import. Select it again.".into());
             }
             let identity = (hash.finalize().into(), before.len());
             if asset.identity.is_some_and(|stored| stored != identity) {
-                return Err(
-                    "An imported source changed. Import that file again before saving.".into(),
-                );
+                return Err("An imported source changed. Import that file again before saving.".into());
             }
             asset.identity = Some(identity);
             asset.source_id = Some(asset.source_id.unwrap_or(identity.0));
             asset.sampled_sha256 = Some(sample.finalize().into());
             asset.unavailable = None;
+            if previous.is_none()
+                && let Ok(mut memo) = INSPECTED.lock()
+            {
+                memo.retain(|(id, _)| *id != identity);
+                memo.truncate(31);
+                memo.push_front((
+                    identity,
+                    creator_probe::MediaInfo {
+                        duration_ms: asset.duration_ms,
+                        width: asset.width,
+                        height: asset.height,
+                        format: asset.format.clone(),
+                        streams: asset.streams.clone(),
+                    },
+                ));
+            }
+            // CC-84 / CC-214. Speculatively index just one approved movie.
+            // A miss, timeout or busy pool leaves export's normal probe intact.
+            static INDEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            if let Some(pool) = pool
+                && asset
+                    .streams
+                    .first()
+                    .is_some_and(|s| s.codec == "h264" && s.kind == "video")
+                && asset.duration_ms >= 1000
+                && creator_delivery::cc_214::TIMING
+                    .lock()
+                    .is_ok_and(|m| !m.iter().any(|(id, ..)| *id == identity))
+                && file.rewind().is_ok()
+            {
+                let clock = (asset.streams[0].time_base_num, asset.streams[0].time_base_den);
+                pool.spawn(move || {
+                    let Ok(_permit) = INDEX.try_lock() else {
+                        return;
+                    };
+                    let index = || -> Option<_> {
+                        use creator_delivery::cc_214::{capture, tool};
+                        let mut command = std::process::Command::new(tool("ffprobe").ok()?);
+                        command
+                            .stdin(std::process::Stdio::from(file.try_clone().ok()?))
+                            .args([
+                                "-v",
+                                "error",
+                                "-threads",
+                                "1",
+                                "-protocol_whitelist",
+                                "fd",
+                                "-f",
+                                "mov",
+                                "-select_streams",
+                                "v:0",
+                                "-show_entries",
+                                "packet=pts,duration,flags",
+                                "-of",
+                                "csv=p=0",
+                                "-i",
+                                "fd:",
+                            ]);
+                        let raw = capture(
+                            &TaskContext::default(),
+                            command,
+                            4 << 20,
+                            std::time::Duration::from_secs(8),
+                            None,
+                        )
+                        .ok()?;
+                        let after = file.metadata().ok()?;
+                        if after.len() != before.len() || after.modified().ok()? != before.modified().ok()? {
+                            return None;
+                        }
+                        let rows = std::str::from_utf8(&raw).ok()?;
+                        let count = rows.lines().count();
+                        if !(1..=200_000).contains(&count) {
+                            return None;
+                        }
+                        let mut present = vec![false; count];
+                        let mut keys = Vec::new();
+                        let mut step = 0;
+                        for row in rows.lines() {
+                            let mut fields = row.split(',');
+                            let ticks = fields.next()?.parse::<u64>().ok()?;
+                            let duration = fields.next()?.parse::<u64>().ok()?;
+                            if step == 0 {
+                                step = duration;
+                            }
+                            if step == 0 || duration != step || ticks % step != 0 {
+                                return None;
+                            }
+                            let frame = usize::try_from(ticks / step).ok()?;
+                            if std::mem::replace(present.get_mut(frame)?, true) {
+                                return None;
+                            }
+                            if fields.next()?.starts_with('K') {
+                                if keys.len() >= 8192 {
+                                    return None;
+                                }
+                                keys.push(frame as u32);
+                            }
+                        }
+                        keys.sort_unstable();
+                        Some((identity, clock, step, count as u64, keys))
+                    };
+                    if let Some(entry) = index()
+                        && let Ok(mut memo) = creator_delivery::cc_214::TIMING.lock()
+                    {
+                        memo.truncate(15);
+                        memo.push_front(entry);
+                    }
+                });
+            }
             Ok(asset)
         };
 
@@ -717,7 +901,28 @@ pub async fn handle(
         if matches!(job, Job::History(_)) {
             return history::refresh(ctx, active, None).map(Change::History);
         }
-        let new_take = (take || matches!(job, Job::TradeShow(_))) && active.project.is_none();
+        // CC-84/85. Route a verified import through the same atomic placement
+        // as a row drop. Preserve the original single-video delivery shortcut.
+        let mut imported_first = None;
+        let mut layer_asset = None;
+        let job = match job {
+            Job::Import(_, _) if active.project.is_some() || active.file.is_none() => {
+                let asset = verified_source(&path, None)?;
+                if active.items.is_empty()
+                    && active.splices.is_none()
+                    && asset.width > 0
+                    && !creator_probe::is_still(&asset.format)
+                {
+                    imported_first = Some(asset);
+                    job
+                } else {
+                    layer_asset = Some(asset);
+                    Job::Splices(active.clone(), Vec::new(), None)
+                }
+            }
+            other => other,
+        };
+        let new_take = (take || matches!(job, Job::TradeShow(_) | Job::Splices(..))) && active.project.is_none();
         if matches!(job, Job::Snapshot(..)) || new_take {
             if active.project.is_none() {
                 // An unnamed project can have independent historical versions
@@ -1518,7 +1723,50 @@ pub async fn handle(
             }
         }
 
-        if matches!(job, Job::TradeShow(_)) {
+        if placement.is_some() {
+            layer_asset = Some(verified_source(&path, None)?);
+        }
+        // Build the default edit from ordered metadata only. The three clocks
+        // let soundtrack and graphics start at zero independently of video.
+        let originals = |items: &[Asset]| -> Option<Vec<Splice>> {
+            let mut ends = [0i64; 3];
+            let mut cuts = Vec::with_capacity(items.len());
+            for a in items {
+                let still = creator_probe::is_still(&a.format);
+                let sound = a.streams.iter().any(|s| s.kind == "audio");
+                let (index, lanes) = if still {
+                    (2, 4)
+                } else if a.width > 0 {
+                    (0, if sound { 3 } else { 1 })
+                } else if sound {
+                    (1, 2)
+                } else {
+                    return None;
+                };
+                let len = if still {
+                    240000
+                } else {
+                    i64::try_from(a.duration_ms).ok()?.checked_mul(48)?
+                };
+                if len <= 0 {
+                    return None;
+                }
+                cuts.push(Splice {
+                    id: cuts.len() as u64 + 1,
+                    source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
+                    start: ends[index],
+                    offset: 0,
+                    len,
+                    lanes,
+                    track: (lanes == 2).then_some(1),
+                    gain: None,
+                });
+                ends[index] = ends[index].checked_add(len)?;
+            }
+            cuts.sort_by_key(|p| (p.start, p.id));
+            Some(cuts)
+        };
+        if matches!(job, Job::TradeShow(_) | Job::Splices(..)) {
             path = active.file.clone().ok_or("Open the project before editing audio.")?;
         }
         let mut imported = None;
@@ -1529,7 +1777,10 @@ pub async fn handle(
                 // grants a legacy entry playback access. Stored paths do not.
                 return verified_source(&path, None).map(Change::Imported);
             }
-            let asset = verified_source(&path, None)?;
+            let asset = match imported_first {
+                Some(asset) => asset,
+                None => verified_source(&path, None)?,
+            };
             let identity = asset
                 .identity
                 .ok_or("Could not verify the selected source.")?;
@@ -1577,7 +1828,350 @@ pub async fn handle(
             let expected = Revision(ctx.revision.ok_or("Open the project before editing.")?);
             let plan;
             let mut settings;
+            let mut mix_dir = None;
+            let mut mix_source = None;
             let action = match &job {
+                Job::Splices(_, pieces, combine) => {
+                    let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
+                        .map_err(|_| "Cannot read the timeline.")?
+                        .project;
+                    if snapshot.revision != expected
+                        || !snapshot.clips.is_empty()
+                        || !snapshot.audio.is_empty()
+                        || !snapshot.settings.intent.locked.is_empty()
+                        || snapshot.settings.intent.audio_locked
+                    {
+                        return Err("Timeline changed or contains locked or unsupported tracks.".into());
+                    }
+                    settings = snapshot.settings;
+                    if active.implicit && settings.intent.splices.is_none() {
+                        settings.intent.splices = active.splices.as_deref().cloned();
+                    }
+                    let result = if let Some(asset) = layer_asset.as_ref() {
+                        let base = match settings.intent.splices.take() {
+                            Some(cuts) => cuts,
+                            None => originals(&active.items).ok_or("Reconnect the original before adding media.")?,
+                        };
+                        let (lanes, track, at, end) = if let Some(dest) = placement {
+                            dest
+                        } else {
+                            let cut = originals(std::slice::from_ref(asset))
+                                .and_then(|mut cuts| cuts.pop())
+                                .ok_or("No playable media.")?;
+                            let at = base
+                                .iter()
+                                .filter(|p| p.track == cut.track && p.lanes & cut.lanes != 0)
+                                .map(|p| p.start + p.len)
+                                .max()
+                                .unwrap_or(0);
+                            (cut.lanes, cut.track.unwrap_or_default(), at, None)
+                        };
+                        // CC-84/85. Probe first, then journal the original and the
+                        // row-local replacement together, including on a new draft.
+                        let still = creator_probe::is_still(&asset.format);
+                        let valid = match lanes {
+                            1 | 3 => !still && asset.width > 0,
+                            2 => asset.streams.iter().any(|s| s.kind == "audio"),
+                            4 => still,
+                            _ => false,
+                        };
+                        if !valid || at < 0 || end.is_some_and(|to| to <= at) {
+                            return Err("Choose a compatible video, audio file or still image for this row.".into());
+                        }
+                        let identity = asset.identity.ok_or("Cannot verify the timeline original.")?;
+                        let source_id = if let Some(existing) = active.items.iter().find(|a| {
+                            a.identity == Some(identity)
+                                && a.inspected
+                                && a.unavailable.is_none()
+                                && active.approved.get(&a.path) == Some(&identity)
+                        }) {
+                            existing.source_id.unwrap_or(identity.0)
+                        } else {
+                            Arc::make_mut(&mut active.approved).insert(asset.path.clone(), identity);
+                            mix_source = Some(source(asset)?);
+                            identity.0
+                        };
+                        if placement.is_none() && base.iter().any(|p| p.source == source_id) {
+                            return Err("Already on the timeline. Select its card to jump to it.".into());
+                        }
+                        let len = if still {
+                            end.map_or(5 * 48000, |to| to - at)
+                        } else {
+                            let ticks = i64::try_from(asset.duration_ms)
+                                .ok()
+                                .and_then(|v| v.checked_mul(48))
+                                .ok_or("Source too long.")?;
+                            end.map_or(ticks, |to| ticks.min(to - at))
+                        };
+                        if len <= 0 || at.checked_add(len).is_none() {
+                            return Err("No playable media in this range.".into());
+                        }
+                        let incoming = Splice {
+                            id: 1,
+                            source: source_id,
+                            start: 0,
+                            offset: 0,
+                            len,
+                            lanes,
+                            track: (track != 0).then_some(track),
+                            gain: None,
+                        };
+                        creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], false)
+                    } else if let Some(selection) = combine {
+                        let (from, to, layers) = (selection.start, selection.end, &selection.layers);
+                        // CC-41 / CC-85 / CC-119. A checked row is a stable ID,
+                        // independent of scroll, sorting and display name.
+                        let current = settings
+                            .intent
+                            .splices
+                            .as_ref()
+                            .ok_or("Open the timeline first.")?;
+                        if from < 0 || from >= to || Some(current) != active.splices.as_deref() {
+                            return Err("The selected layers changed. Select them again.".into());
+                        }
+                        let mut rows = std::collections::BTreeMap::new();
+                        let mut selected = Vec::new();
+                        for p in current.iter().filter(|p| p.start < to && p.start + p.len > from) {
+                            let track = p.track.unwrap_or_default();
+                            let mut part = *p;
+                            part.lanes = 0;
+                            for (mask, base) in [(1, 1), (2, 2), (4, 0)] {
+                                let row = if track == 0 { base } else { 2 + u64::from(track) };
+                                if p.lanes & mask != 0 && layers.contains(&row) {
+                                    part.lanes |= mask;
+                                    rows.insert(row, (mask, track));
+                                }
+                            }
+                            if part.lanes != 0 {
+                                if part.lanes & 2 == 0 {
+                                    part.gain = None;
+                                }
+                                selected.push(part);
+                            }
+                        }
+                        // Use the primary row when possible so a complete
+                        // picture + sound mix remains a single linked occurrence.
+                        let video = rows.values().filter(|r| r.0 == 1).map(|r| r.1).min();
+                        let target = rows
+                            .values()
+                            .filter(|r| r.0 == 2)
+                            .map(|r| r.1)
+                            .min()
+                            .ok_or("Choose a layer with sound.")?;
+                        if rows.len() < 2 || video.is_none() && rows.values().any(|r| r.0 == 4) {
+                            return Err("Choose video with audio, or two sound layers.".into());
+                        }
+                        let start = selected
+                            .iter()
+                            .map(|p| p.start)
+                            .min()
+                            .ok_or("Choose a range with sound.")?
+                            .max(from);
+                        let end = selected
+                            .iter()
+                            .map(|p| p.start + p.len)
+                            .max()
+                            .unwrap_or(to)
+                            .min(to);
+                        let mut mix = active.clone();
+                        mix.splices = Some(Arc::new(if video.is_some() {
+                            creator_timeline::cc_081::resolve_selection_drag(&selected, start, end, 7, 0)
+                        } else {
+                            selected
+                        }));
+                        let dir = tempfile::Builder::new()
+                            .prefix("ccpro-mix-")
+                            .tempdir_in(path.parent().ok_or("Missing project directory.")?)
+                            .map_err(|_| "Cannot reserve project mix storage.")?;
+                        let output = dir.path().join(if video.is_some() {
+                            "Combined.mp4"
+                        } else {
+                            "Combined audio.wav"
+                        });
+                        // Clone only the file index, never the media. Use a separate
+                        // script directory so Play and Combine can run concurrently.
+                        // A cold or busy cache falls back to verified staging.
+                        let paths = selection
+                            .inputs
+                            .try_lock()
+                            .ok()
+                            .and_then(|cache| cache.as_ref().map(|(_, paths)| paths.clone()))
+                            .unwrap_or_default();
+                        let mut inputs = (
+                            tempfile::tempdir().map_err(|_| "Cannot reserve input storage.")?,
+                            paths,
+                        );
+                        let perf = creator_resources::Settings::load().unwrap_or_default();
+                        let budget = creator_resources::Hardware::detect().budget(&perf);
+                        use creator_delivery::cc_214::{available_encoders, capture};
+                        if video.is_some() {
+                            let mut preset = crate::export::State::default();
+                            preset.compression = "Fast";
+                            let (mut profile, options) = preset.configuration()?;
+                            let canvas = mix
+                                .splices
+                                .iter()
+                                .flat_map(|cuts| cuts.iter())
+                                .filter(|p| p.lanes & 1 != 0)
+                                .filter_map(|p| mix.items.iter().find(|a| a.source_id == Some(p.source)))
+                                .max_by_key(|a| u64::from(a.width) * u64::from(a.height))
+                                .ok_or("Reconnect the selected video.")?;
+                            if let Some(v) = &mut profile.video {
+                                v.width = canvas.width.max(16).next_multiple_of(2);
+                                v.height = canvas.height.max(16).next_multiple_of(2);
+                                v.fps = settings.timeline_rate;
+                            }
+                            let mut encoders = Vec::new();
+                            if perf.mode != creator_resources::Mode::Cpu {
+                                let installed = available_encoders(ctx).unwrap_or_default();
+                                for (supported, name) in [
+                                    (
+                                        cfg!(all(target_arch = "aarch64", target_os = "macos")),
+                                        "h264_videotoolbox",
+                                    ),
+                                    (
+                                        cfg!(any(target_os = "linux", target_os = "windows")),
+                                        "h264_nvenc",
+                                    ),
+                                    (cfg!(target_os = "windows"), "h264_amf"),
+                                ] {
+                                    if supported && installed.contains(name) {
+                                        encoders.push(name);
+                                    }
+                                }
+                            }
+                            let software = options.video_encoder(&profile)?;
+                            encoders.push(software);
+                            for encoder in encoders {
+                                check()?;
+                                let cmd = crate::export::render_splices(
+                                    ctx,
+                                    &mix,
+                                    Some(&output),
+                                    budget.threads,
+                                    Some((&profile, &options, encoder, None, None)),
+                                    None,
+                                    &mut inputs,
+                                )?;
+                                match capture(
+                                    ctx,
+                                    cmd,
+                                    1024,
+                                    std::time::Duration::from_secs(86400),
+                                    Some(&|_| {}),
+                                ) {
+                                    Ok(_) => break,
+                                    Err(err) if encoder == software => return Err(err),
+                                    Err(_) => {
+                                        let _ = std::fs::remove_file(&output);
+                                    }
+                                }
+                            }
+                        } else {
+                            let cmd = crate::export::render_splices(
+                                ctx,
+                                &mix,
+                                Some(&output),
+                                budget.threads,
+                                None,
+                                Some((false, start, end, 48000)),
+                                &mut inputs,
+                            )?;
+                            capture(ctx, cmd, 1024, std::time::Duration::from_secs(86400), None)?;
+                        }
+                        check()?;
+                        let asset = verified_source(&output, None)?;
+                        let identity = asset.identity.ok_or("Cannot verify the combined clip.")?;
+                        if !asset.streams.iter().any(|s| s.kind == "audio")
+                            || (asset.width > 0) != video.is_some()
+                            || asset.duration_ms.saturating_mul(48) < (end - start) as u64
+                        {
+                            return Err("The combined clip is incomplete. Original tracks were kept.".into());
+                        }
+                        let source_id = if let Some(existing) = active.items.iter().find(|a| {
+                            a.identity == Some(identity)
+                                && a.inspected
+                                && a.unavailable.is_none()
+                                && active.approved.get(&a.path) == Some(&identity)
+                        }) {
+                            existing.source_id.unwrap_or(identity.0)
+                        } else {
+                            std::fs::File::options()
+                                .write(true)
+                                .open(&output)
+                                .and_then(|f| f.sync_all())
+                                .map_err(|_| "Cannot save the combined clip.")?;
+                            Arc::make_mut(&mut active.approved).insert(output, identity);
+                            mix_source = Some(source(&asset)?);
+                            mix_dir = Some(dir);
+                            identity.0
+                        };
+                        let mut kept = current.clone();
+                        for &(lane, track) in rows.values() {
+                            kept = creator_timeline::cc_082::plan_magnetic_trim(&kept, start, end, lane, 0, track);
+                        }
+                        let id = current.iter().chain(&kept).map(|p| p.id).max().unwrap_or(0) + 1;
+                        let linked = video == Some(0) && target == 0;
+                        let clip = Splice {
+                            id,
+                            source: source_id,
+                            start,
+                            offset: 0,
+                            len: end - start,
+                            lanes: if linked { 3 } else { 2 },
+                            track: (target != 0).then_some(target),
+                            gain: None,
+                        };
+                        kept.push(clip);
+                        if !linked && let Some(track) = video {
+                            kept.push(Splice {
+                                id: id + 1,
+                                lanes: 1,
+                                track: (track != 0).then_some(track),
+                                ..clip
+                            });
+                        }
+                        kept.sort_by_key(|p| (p.start, p.id));
+                        for (&row, &(_, track)) in &rows {
+                            if track >= 2 && !kept.iter().any(|p| p.track == Some(track)) {
+                                Arc::make_mut(&mut active.layer_labels).insert(row, String::new());
+                            }
+                        }
+                        kept
+                    } else {
+                        pieces.clone()
+                    };
+                    // Keep the original role indexes for remaining rows. A
+                    // paste into a retired role makes that role visible again.
+                    let mut labels = (*active.layer_labels).clone();
+                    labels.retain(|row, _| *row <= u64::from(active.audio_rows) + 3);
+                    if !labels.is_empty() {
+                        for p in &result {
+                            let row = p.track.filter(|t| *t != 0).map(|t| 2 + u64::from(t));
+                            for (mask, row) in [
+                                (1, row.unwrap_or(1)),
+                                (4, row.unwrap_or(0)),
+                                (2, row.unwrap_or(2)),
+                            ] {
+                                if p.lanes & mask != 0 && labels.get(&row).is_some_and(String::is_empty) {
+                                    labels.remove(&row);
+                                }
+                            }
+                        }
+                    }
+                    settings.intent.track_types = (*active.track_types).clone();
+                    settings
+                        .intent
+                        .track_types
+                        .retain(|track, _| *track <= active.audio_rows.saturating_add(1));
+                    settings.intent.layer_labels = labels;
+                    settings.intent.audio_rows = active.audio_rows;
+                    settings.intent.splices = Some(result);
+                    match &mix_source {
+                        Some(media) => EditAction::PlaceMedia(&settings, media),
+                        None => EditAction::Settings(&settings),
+                    }
+                }
                 Job::TradeShow(_) => {
                     let asset = active.selected.and_then(|i| active.items.get(i))
                         .ok_or("Select a recording or narration first.")?;
@@ -1631,7 +2225,12 @@ pub async fn handle(
                 retention: HistoryRetention::KeepAll,
             };
             check()?;
-            save_transactional_snapshot(ctx, ProjectCommand::Edit(&request), &path)
+            let result=save_transactional_snapshot(ctx, ProjectCommand::Edit(&request), &path);
+            if result.is_ok() && let Some(dir)=mix_dir {
+                // Keep the immutable WAV or MP4 across undo and redo.
+                let _=dir.keep();
+            }
+            result
         };
         let update = result.map_err(|error| match error {
             Failure::Unavailable("CC-33") if matches!(job, Job::Undo(_) | Job::Redo(_)) => {
@@ -1654,6 +2253,45 @@ pub async fn handle(
         active.project = Some((id, project.revision.0));
         active.versions_loaded = None;
         active.trade_show = Arc::new(project.settings.intent.trade_show.clone());
+        active.audio_rows = project.settings.intent.audio_rows;
+        active.layer_labels = Arc::new(project.settings.intent.layer_labels.clone());
+        active.track_types = Arc::new(project.settings.intent.track_types.clone());
+        active.splices = project.settings.intent.splices.clone().map(Arc::new);
+        active.implicit = false;
+        let mut rows = Vec::new();
+        let mut counts = [0; 6];
+        for id in 0..=3 + u64::from(active.audio_rows) {
+            let role = if id < 4 {
+                id as usize
+            } else {
+                match active.track_types.get(&((id - 2) as u32)).map(String::as_str) {
+                    Some("Graphics") => 0,
+                    Some("Video") => 1,
+                    Some("Music") => 3,
+                    Some("Narration") => 4,
+                    Some("Effects") => 5,
+                    None if id == 4 || id == 5 => id as usize,
+                    _ => 2,
+                }
+            };
+            let kind = ["Graphics", "Video", "Audio", "Music", "Narration", "Effects"][role];
+            counts[role] += 1;
+            let label = active.layer_labels.get(&id).cloned().unwrap_or_else(|| {
+                if counts[role] == 1 {
+                    kind.to_owned()
+                } else if role == 2 && id > 5 && active.track_types.range(..=((id - 2) as u32)).next().is_none()
+                {
+                    format!("Audio {}", id - 1)
+                } else {
+                    format!("{kind} {}", counts[role])
+                }
+            });
+            if !label.is_empty() {
+                rows.push((role, (id, label, kind)));
+            }
+        }
+        rows.sort_by_key(|(role, (id, ..))| (*role, if *role < 2 { u64::MAX - id } else { *id }));
+        active.rows = Arc::new(rows.into_iter().map(|(_, row)| row).collect());
         active.sequence_seconds = (!project.clips.is_empty()).then(|| {
             project.clips.iter().map(|clip| clip.sequence.end_exclusive)
                 .chain(project.audio.iter().map(|track| track.scope.end_exclusive))
@@ -1661,6 +2299,9 @@ pub async fn handle(
                     / end.rate.numerator.get() as f64)
                 .fold(0., f64::max)
         });
+        if let Some(pieces) = &active.splices {
+            active.sequence_seconds = Some(pieces.iter().map(|p|p.start+p.len).max().unwrap_or(0) as f64/48000.);
+        }
         // A new/opened/edited head must earn its own exact canonical key.
         active.history_fingerprint = None;
         // CC-34.03–04. Only inspect job metadata here. Reclaiming an
@@ -1773,16 +2414,35 @@ pub async fn handle(
                 format: metadata.map_or_else(String::new, |m| m.format),
             });
         }
-        // CC-50.06. Opening a document never selects an arbitrary source.
+        // CC-50.06. A shared timeline chooses its own transport on open.
         // A successful history change may keep the previous selection.
         active.selected = if matches!(job, Job::Open | Job::New | Job::ResolvePortable(_)) {
             None
         } else {
             selection.or_else(|| items.len().checked_sub(1))
         };
+        if items.len() > 1
+            && active.splices.is_none()
+            && project.clips.is_empty()
+            && project.audio.is_empty()
+            && project.graphics.is_empty()
+            && project.attachments.is_empty()
+            && project.maps.is_empty()
+            && project.settings.layouts.is_empty()
+            && let Some(cuts) = originals(&items)
+        {
+            active.implicit = true;
+            active.sequence_seconds = cuts
+                .iter()
+                .map(|p| p.start + p.len)
+                .max()
+                .map(|t| t as f64 / 48000.);
+            active.splices = Some(Arc::new(cuts));
+        }
         active.items = Arc::new(items);
         match job {
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
+            Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Drag a splice to move it.")),
             Job::TradeShow(_) => Ok(Change::Edited(active, "Trade show setting updated. Play to compare or undo to revert.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),
             Job::Redo(_) => Ok(Change::Edited(active, "Edit restored")),
@@ -1792,5 +2452,27 @@ pub async fn handle(
         }
     })
     .await
-    .map_err(|_| "Project operation interrupted. Reopen to verify the last commit.".to_owned())?
+    .map_err(|_| "Project operation interrupted. Reopen to verify the last commit.".to_owned())?;
+    // CC-50/51. Keep public document names local to this user. Never offer
+    // an extracted workspace, failed operation or historical snapshot.
+    if !restoring && let Ok(Change::Reopened(s) | Change::Saved(s)) = &reply
+        && let Some(path) = s.document.clone().or_else(|| s.file.clone().filter(|_| s.workspace.is_none()))
+    {
+        let saved = tokio::task::spawn_blocking(move || -> Option<()> {
+            let path = std::path::absolute(path).ok()?;
+            let database = creator_resources::Settings::path().ok()?.with_file_name("recent-projects-v1.sqlite3");
+            std::fs::create_dir_all(database.parent()?).ok()?;
+            let mut db = rusqlite::Connection::open(database).ok()?;
+            db.busy_timeout(std::time::Duration::from_millis(250)).ok()?;
+            let tx = db.transaction().ok()?;
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS recent(id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL)").ok()?;
+            tx.execute("INSERT OR REPLACE INTO recent(path) VALUES (?1)", [path.to_str()?]).ok()?;
+            tx.execute("DELETE FROM recent WHERE id NOT IN (SELECT id FROM recent ORDER BY id DESC LIMIT 5)", []).ok()?;
+            tx.commit().ok()
+        }).await;
+        if !matches!(saved, Ok(Some(()))) {
+            eprintln!("CC-51 · Could not update recent projects.");
+        }
+    }
+    reply
 }

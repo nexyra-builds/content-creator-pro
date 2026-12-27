@@ -12,11 +12,74 @@ pub(super) fn view(e: &Editor) -> El<'static> {
     let select=|label: &'static str, key: &'static str, choices: Vec<&'static str>, value: &'static str| -> El<'static> {
         column![text(label).size(13),pick_list(choices,Some(value),move|v|M::Export(Msg::Select(key,v))).width(Fill).padding(9)].spacing(4).into()
     };
-    let mut page=column![text("Export video").size(23),hint(s.scope.clone())].spacing(12).width(Fill);
+    let title = if s.busy && s.writing { "Writing file to disk" } else { "Export video" };
+    let mut page=column![text(title).size(23),hint(s.scope.clone())].spacing(12).width(Fill);
+    if e.recorder.commands.is_some() {
+        page=page.push(button("Back to recording controls").on_press(M::Show(P::Record)))
+            .push(hint("Export uses the saved timeline or selected source. A live take is available after you stop recording."));
+    }
     if s.busy {
-        page=page.push(progress_bar(0.0..=1.0,s.progress)).push(text(s.status.clone()));
-        if let Some(left)=s.remaining {page=page.push(hint(format!("Estimated video rendering remaining: {}m {}s · audio and verification follow",left.as_secs()/60,left.as_secs()%60)));}
-        return page.push(button("Cancel export").on_press(action(Msg::Cancel))).into();
+        let route = if s.route.is_empty() { "Preparing…" } else { s.route };
+        let step = if s.writing { s.file_step } else { "" };
+        let gpu = if route.contains("NVENC") || step.contains("NVDEC") {
+            Some(0)
+        } else if route.contains("AMD") {
+            Some(1)
+        } else if route.contains("VideoToolbox") || step.contains("VideoToolbox") {
+            Some(2)
+        } else {
+            None
+        };
+        let (cores, ram, load) = if let Some((cores, bytes, load)) = s.usage {
+            let ram = if bytes < 1_000_000_000 {
+                format!("{} MB", bytes / 1_000_000)
+            } else {
+                format!("{:.1} GB", bytes as f64 / 1e9)
+            };
+            (format!("{cores:.1}"), ram, gpu.and_then(|i| load[i]))
+        } else {
+            ("—".into(), "—".into(), None)
+        };
+        let value = load.map_or_else(|| "—".to_owned(), |n| format!("{n}%"));
+        let metric = |label: &'static str, value: String| {
+            column![
+                hint(label).size(11.5).wrapping(text::Wrapping::None),
+                text(value).size(16).wrapping(text::Wrapping::None)
+            ].spacing(3).width(Fill)
+        };
+        let divider = || container(Space::new(1, 30)).style(|t| {
+            container::Style::default().background(tone(t, LINE))
+        });
+        let resources = container(row![
+            metric("CPU cores", cores), divider(), metric("App RAM", ram), divider(), metric("GPU total", value)
+        ].align_y(Center).spacing(9)).padding([10, 12]).width(Fill).style(quiet);
+        let step = if step.is_empty() { String::new() } else { format!("\n{step}") };
+        let details = format!(
+            "Requested  ·  {}\nProcessing  ·  {route}{step}\n\nCPU shows average logical cores in use. RAM adds resident memory for the editor and its workers, including shared pages. GPU load covers the whole device, including other apps. A dash means no reading or no applicable device.",
+            s.requested
+        );
+        page = page
+            .push(row![
+                text(s.status.clone()).size(14).width(Fill),
+                text(format!("{:.0}%", (100. * s.progress).floor())).size(14)
+                    .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
+            ].align_y(Center).spacing(6))
+            .push(progress_bar(0.0..=1.0, s.progress).height(7).style(|t| progress_bar::Style {
+                background: tone(t, LINE).into(),
+                bar: blend(tone(t, iced::color!(0x3877ff)), tone(t, CYAN)),
+                border: Border::default().rounded(4),
+            }))
+            .push(tooltip(resources, container(text(details).size(12)).max_width(275).padding(6),
+                tooltip::Position::Left).style(quiet));
+        if let Some(left) = s.remaining {
+            let left = if left.as_secs() < 60 {
+                format!("{}s", left.as_secs().max(1))
+            } else {
+                format!("{}m {:02}s", left.as_secs() / 60, left.as_secs() % 60)
+            };
+            page = page.push(hint(format!("About {left} left for video. Audio and file checks follow.")));
+        }
+        return page.push(pill("Cancel export", action(Msg::Cancel), 1)).into();
     }
     let recording=s.preset==PRESETS[1] && e.session.sequence_seconds.is_none()
         && e.session.selected.and_then(|i|e.session.items.get(i)).is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
@@ -61,21 +124,26 @@ pub(super) fn view(e: &Editor) -> El<'static> {
     }
     page=page.push(input("Still-image duration (seconds)","still",&s.still_duration))
         .push(hint(s.size_estimate()))
-        .push(hint(match e.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default(){
+        .push_maybe(e.session.splices.is_some().then(||container(hint(s.preparation.clone())).height(36)))
+        .push(hint(if s.rate_control=="Advanced CRF" || s.codec=="VP9" {
+            "CPU encoder · Uses the selected codec and compression settings."
+        } else { match e.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default(){
             creator_resources::Mode::Cpu=>"CPU only · Compatible recordings can reuse encoded video.",
-            creator_resources::Mode::Auto=>"Automatic · Compares encoders for compatible H.264 sources. Layered edits use the CPU compositor.",
-            creator_resources::Mode::Accelerated=>"Prefer device · Checks hardware encoders for compatible H.264 sources. Layered edits use the CPU compositor.",
-        }));
+            creator_resources::Mode::Auto=>"Automatic · Chooses an available encoder for this video.",
+            creator_resources::Mode::Accelerated=>"Prefer device · Uses hardware encoding when available, with CPU fallback.",
+        }}));
     let error=s.configuration().err();
     if let Some(error)=&error{page=page.push(text(error.clone()));}
     if !s.error.is_empty(){page=page.push(text(s.error.clone()));}
-    if !s.status.is_empty(){page=page.push(text(s.status.clone()));}
+    if !s.status.is_empty() {
+        page = page.push(text(s.status.clone()));
+    }
     let ready = e.session.sequence_seconds.is_some_and(|s| s.is_finite() && s > 0.)
         || e.session.selected.and_then(|i| e.session.items.get(i))
             .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()
                 && asset.identity.is_some_and(|(_, bytes)| bytes > 0));
-    page=page.push(button("Export…").on_press_maybe((ready && error.is_none() && !e.busy
-        && !e.project_processing()).then_some(action(Msg::Start))).padding(12));
+    page=page.push(button("Export…").on_press_maybe((ready && error.is_none()
+        && !e.closing && e.recorder.check.is_none()).then_some(action(Msg::Start))).padding(12));
     if let Some(path)=&s.output{
         page=page.push(hint(path.to_string_lossy().into_owned())).push(row![button("Play output").on_press(action(Msg::OpenOutput(false))),button("Open folder").on_press(action(Msg::OpenOutput(true)))].spacing(8));
     }

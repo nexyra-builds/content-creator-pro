@@ -42,6 +42,7 @@ pub fn glyph(id: &str) -> svg::Svg<'static> {
         "Close" => "M6 6L18 18M6 18L18 6",
         "Back" => "M15 5L8 12L15 19",
         "Snap" => "M4 4V13Q4 21 12 21Q20 21 20 13V4H15V13Q15 16 12 16Q9 16 9 13V4Z M4 8H9 M15 8H20",
+        "Combine" => "M3 4H7C12 4 11 12 16 12H21M3 20H7C12 20 11 12 16 12M17 8L21 12L17 16",
         "Link" => "M9 15L15 9M8 11L5 14Q0 21 9 20L12 17M12 7L15 4Q24 2 20 10L17 13",
         "Tools" | "Graphic" => "M3 4H12V13H3Z M21 15A6 6 0 1 1 9 15A6 6 0 1 1 21 15",
         "Shape" => "M4 4H20V20H4Z",

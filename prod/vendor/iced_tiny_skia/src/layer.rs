@@ -220,6 +220,16 @@ impl Layer {
                 Item::Live(primitive) => vec![primitive.visible_bounds()],
                 // CC-49 / CC-53. Invalidate the clipped timeline as one
                 // region, including all of its ticks and waveform bars.
+                // CC-49/52. A moving playhead is a small group of fills.
+                // Damage both positions without repainting every timeline row.
+                Item::Group(shapes, bounds, transformation)
+                    if shapes.len() <= 4 && shapes.iter().all(|p| matches!(p, Primitive::Fill { .. })) =>
+                {
+                    shapes.iter().filter_map(|p| {
+                        (p.visible_bounds() * *transformation).expand(2.0)
+                            .intersection(&(*bounds * *transformation))
+                    }).collect()
+                }
                 Item::Group(_, bounds, transformation)
                 | Item::Cached(_, bounds, transformation) => {
                     vec![*bounds * *transformation]

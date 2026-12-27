@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-119.md
 //! Prerequisites: CC-41, CC-82
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use creator_contracts::domain::Splice;
 
 /// CC-119 · Arrange music and effects using editable waveform lanes
 ///
@@ -23,12 +23,11 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
-pub fn place_waveform_clip(
-    ctx: &TaskContext,
-    selection: &Selection,
-    audio: &AudioTrack,
-    fades: &GainEnvelope,
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-119")
+pub fn place_waveform_clip(clip: &mut Splice, track: u32, gain: u16) -> Result<(), &'static str> {
+    if gain > 200 || clip.lanes & 2 == 0 || (track != 0 && clip.lanes != 2) {
+        return Err("Choose an audio clip and a level between 0 and 200%.");
+    }
+    clip.track = (track != 0).then_some(track);
+    clip.gain = (gain != 100).then_some(gain);
+    Ok(())
 }

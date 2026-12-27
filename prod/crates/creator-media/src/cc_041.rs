@@ -2,6 +2,7 @@
 //! Assignment: planning/tickets/CC-41.md
 //! Prerequisites: CC-38, CC-39
 
+pub use creator_audio::cc_119::place_waveform_clip;
 pub use creator_audio::cc_118::TRADE_SHOW_FILTER;
 
 use creator_contracts::{Failure, TaskContext, domain::*};

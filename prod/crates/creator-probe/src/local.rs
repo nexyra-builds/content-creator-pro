@@ -631,6 +631,9 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         "avi" => "AVI",
         "mpeg" => "MPEG",
         "mpegts" => "MPEG-TS",
+        // New local A/V families share the same bounded stream validation
+        // and initial decode. No extension can opt into another demuxer.
+        name if DEMUXERS.split(',').any(|allowed| allowed == name) => name,
         _ => return Err("This container is not supported for safe local import.".into()),
     }
     .to_owned();

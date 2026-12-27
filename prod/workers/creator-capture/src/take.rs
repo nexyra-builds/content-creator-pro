@@ -353,6 +353,79 @@ pub fn record(
         owner,
         req.check.is_none(),
     );
+    // CC-64 / CC-119. Stream the microphone directly to a project take.
+    // Unlike a device audition this has no fixed duration or in-memory replay.
+    if req.check == Some(Check::Narration) {
+        if !enabled.microphone || enabled.system || enabled.camera {
+            return Err("Narration requires only a microphone.".into());
+        }
+        let mut encoder = None;
+        let mut rate = 0;
+        loop {
+            match rx.recv_timeout(Duration::from_millis(4)) {
+                Ok(Control::Stop) => break,
+                Ok(Control::Cancel) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(false),
+                _ => {}
+            }
+            if let Ok((_, reason)) = failures.try_recv() {
+                return Err(reason);
+            }
+            if last[0].elapsed() > Duration::from_secs(10) {
+                return Err("No microphone samples. Check access and refresh devices.".into());
+            }
+            for (_, block, _) in audio.try_iter().take(64) {
+                last[0] = Instant::now();
+                if encoder.is_none() {
+                    rate = block.sample_rate.get();
+                    encoder = Some(Process::encoder(tool, &req.folder, "Narration.flac", None, rate, 1)?);
+                }
+                if block.channels != 2 || rate != block.sample_rate.get() {
+                    return Err("Microphone format changed during narration.".into());
+                }
+                let samples = if enhanced && rate == 48000 {
+                    enhance_narration(&mut narration, &block.samples, tuning, false, &mut processed);
+                    processed.as_slice()
+                } else {
+                    &block.samples[..]
+                };
+                encoder.as_mut().unwrap().write(bytemuck::cast_slice(samples))?;
+                frames += (block.samples.len() / 2) as u64;
+                // Meter the audio actually written, including noise reduction.
+                const FLAC_STEP: f32 = 1. / 8_388_608.;
+                peaks[0] = samples.iter().fold(peaks[0], |m, x| m.max(x.abs()));
+                signal[1] |= peaks[0] >= FLAC_STEP;
+                if !signal[0] && !signal[1] {
+                    signal[0] = block.samples.iter().any(|x| x.abs() >= FLAC_STEP);
+                }
+                if Instant::now() >= next_report {
+                    report(Update::Live {
+                        millis: frames * 1000 / u64::from(rate),
+                        paused: false,
+                        camera_gap: false,
+                    }, peaks, None)?;
+                    peaks[0] = 0.;
+                    next_report = Instant::now() + Duration::from_millis(60);
+                }
+            }
+        }
+        drop(live_inputs);
+        report(Update::Finalizing, [0.; 2], None)?;
+        let mut encoder = encoder.ok_or("No microphone samples received.")?;
+        if enhanced && rate == 48000 {
+            enhance_narration(&mut narration, &[], tuning, true, &mut processed);
+            encoder.write(bytemuck::cast_slice(&processed))?;
+            signal[1] |= processed.iter().any(|x| x.abs() >= 1. / 8_388_608.);
+        }
+        encoder.finish()?;
+        if !signal[1] {
+            return Err(if signal[0] {
+                "Audio processing silenced this take. Reduce noise reduction and try again. Timeline unchanged."
+            } else {
+                "No microphone signal. Check mute or choose another microphone. Timeline unchanged."
+            }.into());
+        }
+        return Ok(true);
+    }
     // CC-64.03. Device auditions never request a display, never publish
     // a take and keep at most ten seconds of microphone data in memory.
     if let Some(check) = req.check {

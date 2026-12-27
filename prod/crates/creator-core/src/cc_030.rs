@@ -323,6 +323,63 @@ pub fn snapshot_project_v2(
     // CC-30.02–05. Validate authored preferences against the stage contract,
     // independently of the capabilities measured on the machine opening it.
     let intent = &settings.intent;
+    for (&track, kind) in &intent.track_types {
+        if track < 2 || track > intent.audio_rows.saturating_add(1)
+            || !matches!(kind.as_str(), "Graphics" | "Video" | "Audio" | "Music" | "Narration" | "Effects")
+        { return Err(INVALID); }
+    }
+    if (intent.audio_rows > 0 || !intent.layer_labels.is_empty()) && intent.splices.is_none() {
+        return Err(INVALID);
+    }
+    for (&row, name) in &intent.layer_labels {
+        if row > u64::from(intent.audio_rows) + 3 || name.trim() != name
+            || name.chars().count() > 64 || name.chars().any(char::is_control)
+        { return Err(INVALID); }
+    }
+    if let Some(pieces) = &intent.splices {
+        if !project.clips.is_empty() || !project.audio.is_empty() || !project.graphics.is_empty()
+            || !project.maps.is_empty() || !project.attachments.is_empty() || !settings.layouts.is_empty()
+        { return Err(INVALID); }
+        let sources: BTreeMap<_,_> = project.media.iter().map(|m| (m.id.0, m)).collect();
+        let mut ids = BTreeSet::new();
+        let mut ends = BTreeMap::new();
+        for p in pieces {
+            check()?;
+            let m = sources.get(&p.source).ok_or(INVALID)?;
+            let duration = m.metadata.as_ref().ok_or(INVALID)?.duration_ms;
+            let end = p.start.checked_add(p.len).ok_or(INVALID)?;
+            let source_end = p.offset.checked_add(p.len).ok_or(INVALID)?;
+            if !ids.insert(p.id) || p.id == 0 || p.id > u64::MAX / 2 || end > i64::MAX / 4 || !(1..=4).contains(&p.lanes)
+                || p.start < 0 || p.offset < 0 || p.len <= 0
+                || (p.lanes == 4) != (duration == 0)
+                || (p.lanes != 4 && source_end as u64 > duration.saturating_mul(48))
+            { return Err(INVALID); }
+            let track = p.track.unwrap_or_default();
+            let row = 2 + u64::from(track);
+            let lane = match intent.track_types.get(&track).map(String::as_str) {
+                Some("Video") => 1,
+                Some("Graphics") => 4,
+                _ => 2,
+            };
+            if track != 0 && intent.layer_labels.get(&row).is_some_and(String::is_empty)
+                || track == 0 && p.lanes & 1 != 0 && intent.layer_labels.get(&1).is_some_and(String::is_empty)
+                || p.lanes & 2 != 0 && intent.layer_labels.get(&(2 + u64::from(track))).is_some_and(String::is_empty)
+                || track == 0 && p.lanes == 4 && intent.layer_labels.get(&0).is_some_and(String::is_empty)
+            { return Err(INVALID); }
+            if track > intent.audio_rows.saturating_add(1) || track != 0 && p.lanes != lane
+                || p.gain.is_some_and(|gain| gain > 200 || p.lanes & 2 == 0)
+            { return Err(INVALID); }
+            for lane in 0..3 {
+                let last = ends.entry((lane, track)).or_insert(0);
+                if p.lanes & (1 << lane) != 0 {
+                    if p.start < *last || !m.streams.iter().any(|s| s.geometry.is_some() == (lane != 1)) {
+                        return Err(INVALID);
+                    }
+                    *last = end;
+                }
+            }
+        }
+    }
     let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
     let probability = |p: f32| (0.0..=1.0).contains(&p);
     if cleanup_streams != intent.trade_show.len()

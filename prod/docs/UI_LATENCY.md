@@ -143,3 +143,12 @@ were authored for this investigation.
 - [Modal draw control](../apps/creator-desktop/src/ui/modal_card.rs) and
   [workspace/modal composition](../apps/creator-desktop/src/ui.rs).
 - [Existing CC-59 aggregation contract](../crates/creator-ui/src/cc_059.rs).
+
+### Playback and paste · 2026-12-27
+
+CC-49/52/59. The moving cursor now has separate damage bounds from the
+cached lane and selection geometry. A video gap uses a black background
+confined to the viewer. A one-pixel scaled placeholder could leave stale
+black pixels across the toolbar. The [Linux playback traces](measurements/recording-2026-12-27/README.md)
+show software rendering and submission still dominate the frame budget.
+Physical input-to-display time and other operating systems remain unmeasured.

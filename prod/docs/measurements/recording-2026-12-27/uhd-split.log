@@ -1,0 +1,28 @@
+frame=1431
+fps=172.85
+stream_0_0_q=-0.0
+bitrate=N/A
+total_size=N/A
+out_time_us=23850000
+out_time_ms=23850000
+out_time=00:00:23.850000
+dup_frames=0
+drop_frames=0
+speed=2.88x
+progress=end
+frame=2000
+fps=223.54
+stream_0_0_q=-0.0
+bitrate=N/A
+total_size=N/A
+out_time_us=33333333
+out_time_ms=33333333
+out_time=00:00:33.333333
+dup_frames=0
+drop_frames=0
+speed=3.73x
+progress=end
+
+real	0m9.237s
+user	0m51.929s
+sys	0m1.814s

@@ -68,6 +68,8 @@ pub struct State {
     polling_audio: bool,
     pub commands: Option<mpsc::Sender<Control>>,
     pub pending: Option<Control>,
+    pub narration_at: Option<i64>,
+    pub pending_take: Option<(Option<(u128, u64)>, PathBuf, Option<i64>)>,
     preview_tuning: Option<Tuning>,
     start_when_ready: bool,
     pub status: Option<Update>,
@@ -75,7 +77,7 @@ pub struct State {
     pub peaks: [f32; 2],
     pub mic_silent_since: Option<std::time::Instant>,
     generation: u64,
-    project: Option<(u128, u64)>,
+    pub(super) project: Option<(u128, u64)>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,9 +118,10 @@ pub enum Action {
 
 impl Editor {
     pub fn record_action(&mut self, action: Action) -> Task<Message> {
-        let busy = self.busy || self.project_processing();
+        let narrating = self.panel == Panel::Action("Record narration", "CC-119") && !self.perf.open;
         let s = &mut self.recorder;
         let active = s.commands.is_some();
+        let narration_active = active && s.check == Some(Check::Narration);
         let worker = || {
             std::env::current_exe()
                 .map(|p| {
@@ -156,7 +159,7 @@ impl Editor {
                 }
                 // CC-64.04. Debounce quiet intervals. Missing streams have
                 // their own worker error and must not be reported as mute.
-                if s.enabled[0] && peaks[0] == 0.0
+                if s.recording_inputs[0] && (peaks[0] == 0.0 || (narration_active && peaks[0] <= 0.0001))
                     && matches!(update, Update::Preview { .. } | Update::Live { paused: false, .. }) {
                     s.mic_silent_since.get_or_insert_with(std::time::Instant::now);
                 } else {
@@ -168,9 +171,22 @@ impl Editor {
                     s.status = Some(update);
                     return self.record_action(Action::Command(Control::Start));
                 }
+                // Start exactly once on the first captured block. Device setup
+                // and permission waits must never advance the picture.
+                let origin = match &update {
+                    Update::Live { millis, paused: false, .. }
+                        if narration_active && !matches!(s.status, Some(Update::Live { .. })) =>
+                    {
+                        std::time::Instant::now().checked_sub(Duration::from_millis(*millis))
+                    }
+                    _ => None,
+                };
                 s.status = Some(update);
                 s.image = picture;
                 s.peaks = peaks;
+                if let Some(origin) = origin {
+                    return self.dispatch(Message::NarrationPlayback(origin));
+                }
             }
             Action::Finished(id, result) if id == s.generation && active => {
                 s.commands = None;
@@ -184,7 +200,12 @@ impl Editor {
                 match result {
                     Ok(Some(path)) => {
                         s.note = format!("Recording finished. Local source in {}", path.display());
-                        if !self.busy && s.project == self.session.project {
+                        if check == Some(Check::Narration) {
+                            s.pending_take = Some((s.project, path, s.narration_at));
+                        } else if self.busy && s.project == self.session.project {
+                            s.pending_take = Some((s.project, path, None));
+                            s.note = "Recording saved locally. Adding it after the project update…".into();
+                        } else if s.project == self.session.project {
                             s.note = "HD recording finished. Share the saved .ccpro project.".into();
                             self.media_drawer = false;
                             self.library = false;
@@ -198,6 +219,8 @@ impl Editor {
                             && s.mic_test.as_ref().is_some_and(|v| v.get().is_some())
                         {
                             "Mic test ready. Replay it with your current settings."
+                        } else if check == Some(Check::Narration) {
+                            "Narration discarded."
                         } else if check.is_some() {
                             "Device check ended."
                         } else {
@@ -217,7 +240,11 @@ impl Editor {
                 return self.record_action(Action::Command(control));
             }
             Action::Command(control) if active && s.pending.is_none() => {
-                if matches!(
+                if matches!(control, Control::Start) && s.pending_take.is_some() {
+                    s.note = "The previous take is still being added to the project.".into();
+                    return Task::none();
+                }
+                if (matches!(
                     (&s.status, control),
                     (Some(Update::Preview { .. }), Control::Start)
                         | (Some(Update::Live { paused: false, .. }), Control::Pause)
@@ -232,7 +259,8 @@ impl Editor {
                             ),
                             Control::Cancel
                         )
-                ) && s.commands.as_ref().unwrap().try_send(control).is_ok()
+                ) || (s.check == Some(Check::Narration) && matches!(s.status, Some(Update::Live { .. }))
+                    && matches!(control, Control::Cancel))) && s.commands.as_ref().unwrap().try_send(control).is_ok()
                 {
                     s.pending = Some(control);
                     if matches!(control, Control::Cancel | Control::Stop) {
@@ -465,7 +493,7 @@ impl Editor {
                 match action {
                     Action::ApplyAccess if self.perf.open && s.security => target = s.proposed,
                     Action::Access(i, true) if !active && i < 4 && !s.allowed[i] => {
-                        if self.perf.open && s.devices {
+                        if (self.perf.open && s.devices) || (narrating && i == 0) {
                             target[i] = true;
                         } else if i == 3 && !self.perf.open {
                             if s.allowed.iter().any(|&v| v) {
@@ -559,6 +587,9 @@ impl Editor {
                     if let Some(tx) = &s.commands {
                         let _ = tx.try_send(Control::Cancel);
                     }
+                }
+                if narrating && !active && target[0] {
+                    return self.record_action(Action::Refresh);
                 }
                 if !self.perf.open && !active && target[3] {
                     return self.dispatch(Message::Show(Panel::Record));
@@ -698,14 +729,14 @@ impl Editor {
             _ if (if self.perf.open {
                 !s.devices
             } else {
-                self.panel != Panel::Record
+                self.panel != Panel::Record && !narrating
             }) || self.report_open
                 || self.confirm.is_some()
                 || self.splash.is_some() =>
             {
                 ()
             }
-            _ if !s.allowed[3] && !self.perf.open => (),
+            _ if !s.allowed[3] && !self.perf.open && !narrating => (),
             Action::Refresh | Action::PollAudio => {
                 let poll = matches!(action, Action::PollAudio);
                 if poll {
@@ -718,10 +749,10 @@ impl Editor {
                     }
                     s.polling_audio = true;
                 } else {
-                    if s.scanning && s.scan_screen == (s.allowed[3] && !self.perf.open) {
+                    if s.scanning && s.scan_screen == (s.allowed[3] && !self.perf.open && !narrating) {
                         return Task::none();
                     }
-                    s.scan_screen = s.allowed[3] && !self.perf.open;
+                    s.scan_screen = s.allowed[3] && !self.perf.open && !narrating;
                     s.generation = s.generation.wrapping_add(1);
                     s.polling_audio = false;
                     s.scanning = true;
@@ -732,7 +763,7 @@ impl Editor {
                     .into_iter()
                     .enumerate()
                     .filter_map(|(i, c)| {
-                        (s.allowed[i] && (!poll || i < 2) && (i != 3 || !self.perf.open))
+                        (s.allowed[i] && (!narrating || i == 0) && (!poll || i < 2) && (i != 3 || !self.perf.open))
                             .then_some(c)
                     })
                     .collect();
@@ -815,12 +846,16 @@ impl Editor {
                 } else {
                     None
                 };
-                if check.is_some() != self.perf.open {
+                if check == Some(Check::Narration) {
+                    if !narrating || s.narration_at.is_none() || self.busy || s.pending_take.is_some() {
+                        return Task::none();
+                    }
+                } else if narrating || check.is_some() != self.perf.open {
                     return Task::none();
                 }
                 let enabled = match check {
                     Some(Check::Camera) => [false, false, true],
-                    Some(Check::Mic) => [true, false, false],
+                    Some(Check::Mic | Check::Narration) => [true, false, false],
                     Some(Check::Replay)
                         if !s.allowed[0]
                             || s.mic_test.as_ref().is_none_or(|v| v.get().is_none()) =>
@@ -835,8 +870,13 @@ impl Editor {
                     s.note = "Allow access in Settings → Security first.".into();
                     return Task::none();
                 }
-                if busy || self.viewer.owner.is_some() || self.closing {
-                    s.note="Pause playback and wait for the current job to finish, then preview again.".into();
+                // CC-63/64. The active worker guard owns devices independently
+                // of playback, analysis, export and project I/O.
+                if self.closing {
+                    return Task::none();
+                }
+                if s.start_when_ready && s.pending_take.is_some() {
+                    s.note = "The previous take is still being added to the project.".into();
                     return Task::none();
                 }
                 let screen = if check.is_some() {
@@ -913,6 +953,16 @@ impl Editor {
                 let mic_test = s.mic_test.clone();
                 s.check = check;
                 s.recording_inputs = enabled;
+                s.mic_silent_since = None;
+                if check == Some(Check::Narration) {
+                    // The user may have scrubbed since opening the recorder.
+                    s.narration_at = Some(self.viewer.position);
+                    if let Some(owner) = self.viewer.owner.take() {
+                        owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                    self.viewer.playing = false;
+                    self.viewer.status = None;
+                }
                 s.commands = Some(tx);
                 s.project = self.session.project;
                 s.note.clear();
@@ -928,7 +978,7 @@ impl Editor {
                             if let Some(key)=brand{Ok(Some(creator_resources::Settings::path()?.with_file_name(format!("camera-{key}.png"))))}else{Ok(None)}
                         }).await.map_err(|_|"Background lookup interrupted.")??;
                         let folder=tokio::task::spawn_blocking(move||{
-                            if check.is_some(){return tempfile::tempdir();}
+                            if check.is_some() && check!=Some(Check::Narration){return tempfile::tempdir();}
                             std::fs::create_dir_all(&root)?;
                             tempfile::Builder::new().prefix(&chrono::Local::now().format("Take %Y-%m-%d %H-%M-%S ").to_string()).tempdir_in(root)
                         }).await.map_err(|_|"Recording folder check interrupted.")?.map_err(|_|"Cannot write here. Choose another recording folder.")?;
@@ -986,7 +1036,7 @@ impl Editor {
                                     Update::Saved|Update::Cancelled=>{
                                         let status=tokio::time::timeout(Duration::from_secs(5),child.wait()).await.map_err(|_|ended)?.map_err(|_|ended)?;
                                         if !status.success(){return Err(ended.to_owned());}
-                                        return Ok(matches!(report.update,Update::Saved).then(||request.folder.join("Recording.mp4")));
+                                        return Ok(matches!(report.update,Update::Saved).then(||request.folder.join(if check==Some(Check::Narration) {"Narration.flac"} else {"Recording.mp4"})));
                                     }
                                     Update::MicSample{..}=>continue,
                                     Update::Error(e)=>return Err(e),
@@ -996,9 +1046,13 @@ impl Editor {
                         }.await;
                         if !matches!(run,Ok(Some(_))){
                             let path=request.folder.clone();
-                            let _=tokio::task::spawn_blocking(move||std::fs::remove_dir(path)).await;
+                            let discard=check==Some(Check::Narration) && matches!(run,Ok(None));
+                            let _=tokio::task::spawn_blocking(move||{
+                                if discard {let _=std::fs::remove_file(path.join("Narration.flac"));}
+                                std::fs::remove_dir(path)
+                            }).await;
                         }
-                        run.map_err(|e| if check.is_some() { e } else {format!("{e} Recording folder: {}",request.folder.display())})
+                        run.map_err(|e| if check.is_some() && check!=Some(Check::Narration) { e } else {format!("{e} Recording folder: {}",request.folder.display())})
                     }.await;
                     let _ = output
                         .send(Message::Record(Action::Finished(id, result)))
@@ -1006,6 +1060,22 @@ impl Editor {
                 }));
             }
             _ => (),
+        }
+        if narration_active
+            && (s.commands.is_none() || matches!(s.pending, Some(Control::Stop | Control::Cancel))
+                || matches!(s.status, Some(Update::Finalizing)))
+            && self.viewer.playing
+        {
+            if let Some(owner) = self.viewer.owner.take() {
+                owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+            }
+            self.viewer.playing = false;
+            self.viewer.status = None;
+        }
+        if narration_active && s.commands.is_none() && s.pending_take.is_none()
+            && s.project == self.session.project && let Some(at) = s.narration_at
+        {
+            return self.dispatch(Message::Scrub(at));
         }
         Task::none()
     }

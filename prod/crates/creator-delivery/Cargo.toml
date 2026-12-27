@@ -11,6 +11,7 @@ publish = false
 creator-compute = { path = "../creator-compute" }
 creator-resources = { path = "../creator-resources" }
 rayon = "1.12"
+same-file = "1.0.6"
 creator-contracts = { path = "../creator-contracts" }
 creator-core = { path = "../creator-core" }
 creator-media = { path = "../creator-media" }

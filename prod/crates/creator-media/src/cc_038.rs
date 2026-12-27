@@ -1608,7 +1608,7 @@ pub fn request_render_buffers<'a>(
                     .stdin(Stdio::from(file.try_clone().map_err(|_| Fault::MissingGrant)?))
                     .stdout(Stdio::piped()).stderr(Stdio::null()).env_remove("FFREPORT")
                     .args(["-v","error","-threads","1","-protocol_whitelist","fd",
-                        "-format_whitelist","mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,wav,aac,flac,aiff,asf,flv,nut,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,bmp_pipe,avif,gif",
+                        "-format_whitelist",creator_probe::DEMUXERS,
                         "-select_streams"])
                     .arg(id.to_string())
                     .args(["-show_entries",
@@ -2063,7 +2063,7 @@ pub fn request_render_buffers<'a>(
             // CC-38 / CC-84. Detect supported container bytes through the
             // granted fd; playlist/network/resource-opening formats stay excluded.
             command.args(["-format_whitelist",
-                "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,wav,aac,flac,aiff,asf,flv,nut,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,bmp_pipe,avif,gif"]);
+                creator_probe::DEMUXERS]);
             if let Some((_, _, _, _, width, height, ..)) = video {
                 // A separate original soundtrack still probes the original
                 // video stream. Its dimensions can exceed the proxy raster.

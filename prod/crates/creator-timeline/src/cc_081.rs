@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-81.md
 //! Prerequisites: CC-28, CC-33, CC-53, CC-55
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use creator_contracts::domain::Splice;
 
 /// CC-81 · Unify selection, snapping and drag interpretation
 ///
@@ -23,12 +23,22 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
-pub fn resolve_selection_drag(
-    ctx: &TaskContext,
-    snapshot: &ProjectSnapshot,
-    drag: &Drag,
-    anchors: &[Timestamp],
-) -> Result<Selection, Failure> {
-    ctx.pending("CC-81")
+pub fn resolve_selection_drag(pieces: &[Splice], from: i64, to: i64, lanes: u8, track: u32) -> Vec<Splice> {
+    // CC-81.01–04. Preserve gaps between pieces and trim at both edges.
+    let mut selected = Vec::new();
+    for p in pieces {
+        let start = p.start.max(from);
+        let end = (p.start + p.len).min(to);
+        if start < end && p.lanes & lanes != 0 && (lanes == 7 || p.track.unwrap_or_default() == track) {
+            selected.push(Splice {
+                start: start - from,
+                offset: p.offset + (start - p.start),
+                len: end - start,
+                lanes: p.lanes & lanes,
+                gain: if lanes & 2 != 0 { p.gain } else { None },
+                ..*p
+            });
+        }
+    }
+    selected
 }

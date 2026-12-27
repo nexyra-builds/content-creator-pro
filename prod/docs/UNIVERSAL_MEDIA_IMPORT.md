@@ -206,3 +206,37 @@ omitted when absent to preserve canonical old-document hashes. It never changes
 source identity, read authorization or extraction paths. Previously created
 packets that discarded the label cannot reconstruct it from their hashes.
 
+
+### Layer import and timing reuse · 2026-12-27
+
+CC-84/85. Right-click a row label for placement at the playhead or empty
+row space for placement at that time. A selection on the row takes
+precedence. Right-clicking an existing sound clip still adjusts its gain.
+Narration has Start narration, Stop and add, and Discard. Video takes picture only,
+Graphics takes a still, and sound rows take an audio stream. A still holds
+for the selection or five seconds. Short sources replace only the part
+they cover. The microphone uses the chosen start and the recorded duration.
+
+Use All files for an uncommon suffix. The shared local demuxer list in
+creator-probe covers Ogg including .ogx, ASF, FLV, MXF, DV, CAF, W64,
+lossless and elementary streams and other named containers. A valid
+duration, available decoder and supported stream layout are still required.
+No network playlists or automatic lossy conversion. The Linux exercise
+placed an Ogg Vorbis channel announcement named channel.ogx onto Music.
+
+The background importer overlaps fingerprinting with probing on files
+of at least 1 MiB if the CPU budget has two threads. One optional scan
+can index H.264 movie packet timing on that pool. It is limited to eight
+seconds, 4 MiB of probe output, 200,000 frames and 8,192 sync samples.
+Only uniform, complete grids qualify. At most 16 indexes and 32 verified
+media descriptions are memoized by original digest and size. Export
+checks original bytes before reuse and probes normally on a miss.
+
+### CC-84 / CC-85 · One project clock
+
+Import appends video with available sound, starts the first standalone
+sound on Music at zero and appends further sound to that row. Still images
+default to five seconds on Graphics. Right-click a row to place a specific
+lane at a chosen time. Project cards seek existing placements or explicitly
+add an unplaced original. See the Linux observations in
+[the recording log](measurements/recording-2026-12-27/README.md).

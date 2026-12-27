@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-85.md
 //! Prerequisites: CC-82, CC-84
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use creator_contracts::domain::Splice;
 
 /// CC-85 · Distinguish insert, replacement and picture-over-voice
 ///
@@ -23,12 +23,35 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn plan_media_placement(
-    ctx: &TaskContext,
-    source: &MediaSource,
-    selection: &Selection,
-    placement: PlacementMode,
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-85")
+    pieces: &[Splice],
+    at: i64,
+    incoming: &[Splice],
+    insert: bool,
+) -> Vec<Splice> {
+    // CC-85.01–04. Insert linked cuts in both rows. A one-row paste
+    // replaces only the chosen interval, preserving the other row.
+    if incoming.is_empty() {
+        return pieces.to_vec();
+    }
+    let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
+    let duration = incoming.iter().map(|p| p.start + p.len).max().unwrap_or(0);
+    let mut result = if insert {
+        crate::cc_082::plan_magnetic_trim(pieces, at, at, 7, duration, 0)
+    } else {
+        let mask = incoming.iter().fold(0, |mask, p| mask | p.lanes);
+        crate::cc_082::plan_magnetic_trim(pieces, at, at + duration, mask, 0, incoming[0].track.unwrap_or_default())
+    };
+    next = next.max(result.iter().map(|p| p.id).max().unwrap_or(0));
+    for p in incoming {
+        let start = at + p.start;
+        next = next.saturating_add(1);
+        result.push(Splice {
+            id: next,
+            start,
+            ..*p
+        });
+    }
+    result.sort_by_key(|p| (p.start, p.id));
+    result
 }

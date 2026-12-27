@@ -314,11 +314,37 @@ pub struct AutomationDecision {
     pub pinned: bool,
 }
 
+/// CC-81/82/85. Half-open source and destination spans in 48 kHz ticks.
+/// Bit 0 targets picture, bit 1 targets sound. A linked placement has both.
+/// Bit 2 alone is a still overlay on the Graphics row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Splice {
+    pub id: u64,
+    pub source: Digest,
+    pub offset: i64,
+    pub start: i64,
+    pub len: i64,
+    pub lanes: u8,
+    /// CC-119. Missing values preserve the original main row and unity gain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain: Option<u16>,
+}
+
 /// CC-30.02–05 / CC-185.05. Empty fields describe an earlier v2
 /// document with no explicit choice. Device probes, UI preferences and
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    /// CC-85 / CC-119. Historical high-water mark for additional rows.
+    pub audio_rows: u32,
+    /// Typed additions keyed by track index. Missing entries use legacy audio roles.
+    pub track_types: std::collections::BTreeMap<u32, String>,
+    /// Stable row IDs are 0 for graphics, 1 for video, 2 + track index.
+    /// Absent means the default label. An empty value retires an unoccupied row.
+    pub layer_labels: std::collections::BTreeMap<u64, String>,
+    pub splices: Option<Vec<Splice>>,
     /// CC-118. Original source and audio stream, absent when bypassed.
     pub trade_show: std::collections::BTreeMap<[u8; 32], u32>,
     pub delivery: Option<DeliveryProfile>,
@@ -428,6 +454,8 @@ pub struct EditPlan {
 pub enum EditAction<'a> {
     /// CC-30 / CC-33. Journal a project-owned settings change at the current revision.
     Settings(&'a ProjectSettings),
+    /// CC-33 / CC-119. One journal entry owns the original and its timeline placement.
+    PlaceMedia(&'a ProjectSettings, &'a MediaSource),
     Preview(&'a EditPlan),
     Apply(&'a EditPlan),
     /// CC-35.06. Change verified locations while retaining immutable identities.

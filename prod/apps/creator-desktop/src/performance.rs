@@ -120,6 +120,8 @@ pub struct State {
     pub active: Option<Arc<Progress>>,
     pub failed: bool,
     pub live: creator_analysis::Live,
+    pub bars: Arc<std::collections::BTreeMap<[u8;32],creator_analysis::Live>>,
+    pub analyzing: Option<[u8;32]>,
     generation: u64,
     pub client: Client,
     queued: bool,
@@ -163,6 +165,7 @@ impl State {
     pub fn invalidate(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.result = None;
+        self.analyzing = None;
         self.live = Default::default();
         self.failed = false;
         self.queued = false;
@@ -218,12 +221,31 @@ impl Editor {
     /// CC-34 / CC-45 / CC-84. Reopened metadata cannot grant permission to read a file.
     pub fn schedule(&mut self) -> Task<Message> {
         self.perf.invalidate();
-        let Some(asset) = self
-            .session
-            .selected
-            .and_then(|i| self.session.items.get(i))
-            .filter(|a| a.inspected)
-        else {
+        // CC-44 / CC-119. Keep one bounded analysis worker and one small
+        // immutable summary per original. Cuts and moves only change bin offsets.
+        let asset = if self.viewer.sequence {
+            let required: std::collections::BTreeSet<_> = self
+                .session
+                .splices
+                .iter()
+                .flat_map(|s| s.iter().filter(|p| p.lanes != 4).map(|p| p.source))
+                .collect();
+            self.session.items.iter().find(|a| {
+                a.inspected
+                    && a.unavailable.is_none()
+                    && a.identity.is_some_and(|id| {
+                        self.session.approved.get(&a.path) == Some(&id)
+                            && required.contains(&a.source_id.unwrap_or(id.0))
+                            && !self.perf.bars.contains_key(&id.0)
+                    })
+            })
+        } else {
+            self.session
+                .selected
+                .and_then(|i| self.session.items.get(i))
+                .filter(|a| a.inspected)
+        };
+        let Some(asset) = asset else {
             return Task::none();
         };
         if creator_probe::is_still(&asset.format) {
@@ -385,6 +407,7 @@ impl Editor {
         let budget = snap.hw.budget(&s);
         let p = Arc::new(Progress::default());
         self.perf.active = Some(p.clone());
+        self.perf.analyzing = asset.identity.map(|id|id.0);
         self.info.clear();
         let run = move || {
             // CC-34 / CC-36. Cancellation still persists its terminal state;
@@ -1015,6 +1038,18 @@ impl Editor {
                                 report.elapsed_ms
                             )
                         };
+                        if let Some(digest) = f.analyzing.take() {
+                            Arc::make_mut(&mut f.bars).insert(
+                                digest,
+                                creator_analysis::Live {
+                                    motion: report.video.as_ref().map(|v| v.motion.clone().into()),
+                                    peaks: report.audio.as_ref().map(|a| a.peaks.clone().into()),
+                                },
+                            );
+                            if self.viewer.sequence {
+                                return self.schedule();
+                            }
+                        }
                         f.result = Some(view);
                     }
                 }
