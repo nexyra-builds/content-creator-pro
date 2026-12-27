@@ -22,12 +22,112 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach the hardware and driver manifest, forced backend, input digest, raw measurements, fallback result and reproducible commands.
-#[allow(unused_variables)]
 pub fn activate_mlx_worker(
     ctx: &TaskContext,
     helper: &FileRecord,
     platform: Platform,
     signer: &SignerRef,
 ) -> Result<WorkerReport, Failure> {
-    ctx.pending("CC-143")
+    use sha2::{Digest as _, Sha256};
+    use std::{
+        process::{Command, Stdio},
+        sync::atomic::Ordering,
+        time::Instant,
+    };
+    let unavailable = || Failure::Unavailable("CC-143");
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-143"));
+    }
+    if !creator_ipc::WorkerKind::Mlx.eligible_target() || !matches!(platform, Platform::MacArm64) {
+        return Err(unavailable());
+    }
+    let exe = std::env::current_exe().map_err(|_| unavailable())?;
+    let contents = exe
+        .parent()
+        .and_then(Path::parent)
+        .filter(|path| path.ends_with("Contents"))
+        .ok_or_else(unavailable)?;
+    let app = contents
+        .parent()
+        .filter(|p| p.extension().is_some_and(|ext| ext == "app"))
+        .ok_or_else(unavailable)?;
+    if signer.0 != "anchor apple generic"
+        || helper.path != contents.join("MacOS/creator-mlx")
+        || !helper
+            .path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() == helper.bytes)
+    {
+        return Err(unavailable());
+    }
+    for file in ["libmlxc.dylib", "libmlx.dylib", "mlx.metallib"] {
+        if !contents
+            .join("Frameworks")
+            .join(file)
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file())
+        {
+            return Err(unavailable());
+        }
+    }
+    // Authenticate the containing bundle before passing any data to a
+    // sibling. The worker rechecks the seal before dynamic loading.
+    let mut command = Command::new("/usr/bin/codesign");
+    command
+        .args([
+            "--verify",
+            "--deep",
+            "--strict",
+            "--architecture",
+            "arm64",
+            "-R=anchor apple generic",
+        ])
+        .arg(app);
+    let mut hash = Sha256::new();
+    let mut file = std::fs::File::open(&helper.path).map_err(|_| unavailable())?;
+    let bytes = std::io::copy(&mut file, &mut hash).map_err(|_| unavailable())?;
+    if helper.bytes != bytes || helper.sha256 != <[u8; 32]>::from(hash.finalize()) {
+        return Err(unavailable());
+    }
+    // Empty input opens the actual GPU stream without passing user pixels.
+    // The caller still has to qualify the selected resolution and encoder.
+    let mut probe = Command::new(&helper.path);
+    probe.arg("--scale-1080p-2x");
+    let started = Instant::now();
+    for mut cmd in [command, probe] {
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| unavailable())?;
+        loop {
+            let cancelled = ctx.cancelled.load(Ordering::Acquire);
+            if !cancelled && started.elapsed() < Duration::from_secs(10) {
+                match child.try_wait() {
+                    Ok(Some(status)) if status.success() => break,
+                    Ok(Some(_)) => return Err(unavailable()),
+                    Ok(None) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(_) => {}
+                }
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(if cancelled {
+                Failure::Cancelled("CC-143")
+            } else {
+                unavailable()
+            });
+        }
+    }
+    Ok(WorkerReport {
+        version: creator_ipc::PROTOCOL_VERSION,
+        worker: WorkerKind::Mlx,
+        binary: helper.sha256,
+        ready: true,
+        capabilities: Vec::new(),
+    })
 }

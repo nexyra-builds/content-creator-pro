@@ -338,10 +338,16 @@ fn tool(id: &'static str, msg: M, active: bool, side: f32) -> El<'static> {
 fn open(title: &'static str, id: &'static str) -> M {
     M::Show(P::Action(title, id))
 }
-fn art(size: f32) -> w::Svg<'static> {
-    static ICON: std::sync::LazyLock<svg::Handle> =
-        std::sync::LazyLock::new(|| svg::Handle::from_memory(launch::ICON));
-    svg(ICON.clone()).width(size).height(size)
+static ICON: std::sync::LazyLock<svg::Handle> =
+    std::sync::LazyLock::new(|| svg::Handle::from_memory(launch::ICON));
+
+// CC-51.01 / .03. The compact icon and full wordmark share one destination.
+fn art(content: impl Into<El<'static>>) -> El<'static> {
+    tooltip(
+        button(content).padding(0).style(button::text).on_press(M::EditorHome),
+        text("Back to timeline").size(12),
+        tooltip::Position::Bottom,
+    ).gap(3).padding(7).style(quiet).into()
 }
 fn loaded(e: &Editor) -> Option<&super::session::Asset> {
     e.session.selected.and_then(|i| e.session.items.get(i))
@@ -378,7 +384,7 @@ fn scroll_area<'a>(content: impl Into<El<'a>>) -> w::Scrollable<'a, M> {
 }
 
 fn header_mark(width: f32, hidden: bool) -> f32 {
-    let reserved = if hidden { 874. } else { 825. };
+    let reserved = if hidden { 921. } else { 872. };
     let available = (width - reserved).min(width * 0.33).min(468.);
     if available >= 294. { available } else { 0. }
 }
@@ -406,10 +412,10 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
     let wordmark_width = header_mark(width, e.panel == P::Hidden);
     if wordmark_width >= 294. {
         items = items.push(
-            w::image(WORDMARK.clone())
+            art(w::image(WORDMARK.clone())
                 .width(wordmark_width)
                 .height(h * 0.56)
-                .content_fit(iced::ContentFit::Contain),
+                .content_fit(iced::ContentFit::Contain)),
         );
     }
     if width >= 842. {
@@ -489,6 +495,11 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
         "Settings",
         M::Performance(Perf::Open),
         e.perf.open,
+        side,
+    )).push(tool(
+        if e.fullscreen_titlebar.active { "Exit full screen" } else { "Full screen" },
+        M::EditorFullscreen,
+        false,
         side,
     ));
     items = if narrow {
@@ -811,11 +822,10 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         }
     });
     let center: El = match (video, handle) {
-        (None, _) => w::image(WORDMARK.clone())
+        (None, _) => art(w::image(WORDMARK.clone())
             .width(inner_width * 0.60)
-            .height(Fill)
-            .content_fit(iced::ContentFit::Contain)
-            .into(),
+            .height((inner_width * 0.60 * 156. / 2488.).max(32.))
+            .content_fit(iced::ContentFit::Contain)),
         (Some(a), None) => column![
             glyph("Video").width(36).height(36),
             text(short(&a.name(), (inner_width / 13.).min(50.) as usize)).size(15),
@@ -1313,6 +1323,10 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
                     }
                     Update::Finalizing => list = list.push(hint("Finishing video and checking audio…")),
                     _ => {}
+                }
+                if r.enabled[0] && r.mic_silent_since.is_some_and(|at| at.elapsed().as_secs() >= 2) {
+                    list = list.push(text("No microphone signal. Check the system mute, headset switch and selected input.")
+                        .color(Color::from_rgb8(255,180,84)));
                 }
                 for (i, label) in ["Microphone","Computer sound"].into_iter().enumerate(){
                     if r.enabled[i] {
@@ -1869,7 +1883,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .on_input(|v| M::Record(A::Pin(v)))
             .on_submit(M::Record(A::Allow));
         let mut card = column![
-            art(56.),
+            art(svg(ICON.clone()).width(56).height(56)),
             text("Confirm recording access").size(21).align_x(Center),
             text(changes.join("\n")).size(14).width(Fill).align_x(Center),
             text(format!("Enter {pin}")).size(14),
@@ -1897,11 +1911,11 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             let brand_width = ((window_size.width * 0.80)
                 .min((size.width - 16.).max(1.)) - 36.).clamp(1., 660.);
             let icon_size = (brand_width * 0.075).clamp(20., 44.);
-            let brand = row![
-                art(icon_size),
+            let brand = art(row![
+                svg(ICON.clone()).width(icon_size).height(icon_size),
                 w::image(WORDMARK.clone()).width((brand_width - icon_size - 12.).max(1.))
                     .height(icon_size).content_fit(iced::ContentFit::Contain),
-            ].spacing(12).align_y(Center);
+            ].spacing(12).align_y(Center));
             column![
                 container(brand).center_x(Fill),
                 container(w::image(REPORT_THANK_YOU.clone()).width(Fill).height(Fill)
@@ -2699,23 +2713,22 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     // Move the widgets themselves so hover/click targets follow the labels.
     let menus = container(row![file, versions, help].spacing(MENU_GAP).align_y(Center))
         .padding(iced::Padding::new(0.).left(MENU_INSET));
-    // CC-47 / CC-50. Follow the committed session on Open, Save As and New;
-    // an unsaved/unnamed project has the same default as the editor header.
+    // CC-47 / CC-50. Keep the clock separate from the committed project name.
     let project_name = e.session.document.as_ref()
         .or_else(|| if e.session.workspace.is_none() { e.session.file.as_ref() } else { None })
         .and_then(|path| path.file_stem())
         .and_then(|name| name.to_str())
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or("Untitled project");
-    let mut bar = row![art(20.), menus,
-        container(text(project_name).size(12)
-            .wrapping(w::text::Wrapping::None))
-            .center_x(Fill).clip(true),
-    ].spacing(6).align_y(Center).height(bar_height);
+        .unwrap_or("Untitled Project");
+    let title = if e.fullscreen_titlebar.active {
+        format!("{project_name}  |  {}", e.fullscreen_titlebar.clock)
+    } else {
+        project_name.to_owned()
+    };
+    let mut controls = row![].spacing(0).align_y(Center);
     if e.fullscreen_titlebar.active {
         // CC-47 / CC-50 / CC-55. Fullscreen omits system decorations;
         // these controls invoke the existing native window/guarded Quit routes.
-        let mut controls = row![].spacing(0).align_y(Center);
         for (label, command) in [
             ("−", M::TitlebarMinimize),
             ("□", M::TitlebarRestore),
@@ -2733,8 +2746,17 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                     ..button::Style::default()
                 }).on_press(command));
         }
-        bar = bar.push(controls);
     }
+    // Mirror the icon and menus on the right so the title stays centered
+    // across the entire bar even when native decorations take over.
+    let icon_size = 20.;
+    let gap = 6.;
+    let side_width = icon_size + gap + MENU_INSET + MENU_WIDTHS.iter().sum::<f32>() + 2. * MENU_GAP;
+    let bar = row![art(svg(ICON.clone()).width(icon_size).height(icon_size)), menus,
+        container(text(title).size(MENU_TEXT_SIZE).wrapping(w::text::Wrapping::None))
+            .center_x(Fill).clip(true),
+        container(controls).align_right(side_width),
+    ].spacing(gap).align_y(Center).height(bar_height);
     let bar = container(bar).padding([0, 8]).width(Fill).height(bar_height)
         .style(|t| container::Style::default()
             .background(Color::BLACK).color(tone(t, INK)));

@@ -30,7 +30,12 @@ restored the enabled state and the original MP4 digest. Save As and historical
 restore with this field have not been separately exercised. Preview uses the
 selected source. The project export mixer limits cleanup to voice lanes.
 The new export cadence checkbox and bounded recent result cache are session
-controls outside the authored revision.
+controls outside the authored revision. The directional seek cache, mic silence
+timer, export quality slider, MLX and encoder probes and last decoded inspection
+are transient. Save, Save As, Auto-save, history and restore retain the existing
+project schema and recording bytes. They omit these runtime values. No migration
+is needed. New two-device recordings preserve the active signal at its original
+mix level when the other device delivered only zeros. Existing mixes stay as saved.
 
 ## Project data that currently round-trips
 
@@ -65,6 +70,8 @@ alongside that packet.
 ## Recorded takes and device defaults
 
 CC-32/33/36/50/64/75/78/118/193. Record setup does not publish a file. Preview checks a unique directory and the desktop removes an empty directory on exit. Encoding starts after Start and the countdown. The default working location is `takes/` beside `performance.json`. A chosen working folder overrides it for this session. Existing take folders in Videos or Movies stay in place.
+
+CC-193 motion estimates, optical flow points, guided filter buffers and the current mask belong to the live capture worker. The composed video retains their visual result. Save, Save As, Auto-save, snapshots and restore use the same media bytes without serializing tracking history. Existing packets require no migration. The tracker adds no editable keyframes or matte corrections.
 
 Only a completed, probed HD `Recording.mp4` enters the project as normal media with SHA-256, byte count, stream metadata and display name. PiP, the fitted background and the audible mix are baked in. The editor retains the current project state, including unfinished edits. Saving does not render the timeline or search for siblings. These files remain local to the take directory.
 

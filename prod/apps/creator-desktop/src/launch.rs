@@ -120,10 +120,12 @@ impl Splash {
             tile(w, above, background),
             row![
                 tile(gutter, band_h, background),
-                image(logo)
+                iced::widget::button(image(logo)
                     .width(span)
                     .height(band_h)
-                    .content_fit(ContentFit::Fill),
+                    .content_fit(ContentFit::Fill))
+                    .padding(0).style(iced::widget::button::text)
+                    .on_press(Message::EditorHome),
                 tile(gutter, band_h, background)
             ],
             tile(w, above - bar - foot, background),

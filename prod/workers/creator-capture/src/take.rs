@@ -301,6 +301,7 @@ pub fn record(
     let mut last = [Instant::now(); 4];
     let mut audio_rates = [0u32; 2];
     let mut audio_counts = [0u64; 2];
+    let mut signal = [false; 2];
     let mut recording_at = None;
     let mut countdown_at = None;
     let mut prior = Duration::ZERO;
@@ -762,6 +763,10 @@ pub fn record(
                             .unwrap()
                             .write(bytemuck::cast_slice(&processed))?;
                     }
+                    if !signal[channel] {
+                        signal[channel] = block.samples[block.samples.len() - 2 * keep..]
+                            .iter().any(|&sample| sample != 0.0);
+                    }
                     audio_counts[channel] += keep as u64;
                 }
             }
@@ -1106,7 +1111,11 @@ pub fn record(
     }
     mux.args(["-map", "0:v:0", "-c:v", "copy"]);
     if inputs > 0 {
-        let filter = if inputs == 2 {
+        // A connected but digitally silent device must not consume
+        // half the mix headroom. Keep both local source files intact.
+        let filter = if inputs == 2 && !signal[0] {
+            "[2:a]apad[mix]"
+        } else if inputs == 2 && signal[1] {
             "[1:a][2:a]amix=inputs=2:duration=longest,apad[mix]"
         } else {
             "[1:a]apad[mix]"

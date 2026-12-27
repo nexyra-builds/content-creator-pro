@@ -155,3 +155,139 @@ DOCS_RS=1 cargo +stable check --locked --offline -p creator-capture --target aar
 ```
 
 No native Windows or macOS link, Swift build, installation, OS permission exercise, Intel Mac, Wayland session, physical device, noisy venue, human quality assessment or speed benchmark was performed. Windows uses whole-desktop gdigrab, DirectShow mic/camera and WASAPI loopback. A scoped Windows picker and Media Foundation camera path are outstanding. Mac uses ScreenCaptureKit and FFmpeg AVFoundation. Device timing, interruption recovery and long recordings need platform verification. There is no post-capture layer editor, local speaker identification, guaranteed speech separation or measured latency claim. Recording-specific automatic and history restore were not exercised independently. The final build rechecked the PIN and saved settings UI after the capture and relocation runs.
+
+### CC-193 and CC-11 · Native PiP refinement
+
+Linux x86-64 working tree based on `eaee948`, Rust 1.100.1 preview profile, CMake 3.31.6, libclang 21. OpenCV 4.12.0 core, imgproc and video were statically linked through [opencv-rust 0.102.0](https://github.com/twistedfall/opencv-rust). CMake reported Python disabled for the build. The worker's dynamic dependencies listed neither OpenCV nor Python. The feature adds no Python runtime or script. Existing installer staging tools are separate.
+
+Replayed the existing portrait fixture (SHA-256 `a6f11efaa834706db23f275b6115058fa87fc7f14362681e6abe14e82749de3e`) via a private PipeWire camera providing 640 × 360 BGRA at 30 fps. The virtual camera scaled a still to those dimensions. Used a private 1440 × 900 Xvfb display, an 800 × 500 Demo window, Library scene, mirrored bottom-right PiP and disabled audio. Preview showed the presenter in front of the scene in Devices and Record. Switching to Original and back, mirroring, starting from preview, stopping and replaying in the desktop succeeded. The recorded H.264 stream decoded without errors at 1920 × 1080, 246 frames over 8.2 seconds. The take's background.jpg matched the Library asset by SHA-256.
+
+Commands from the repository root, with the native source and build tree already cached and TAKE set to the private recording directory.
+
+```sh
+LIBCLANG_PATH=/usr/lib/llvm-21/lib cmake -DJOBS=8 -P tools/ci/opencv.cmake
+ldd prod/target/preview/creator-capture
+prod/target/preview/creator-capture --notices
+prod/target/preview/creator-capture --self-check
+prod/target/preview/creator-desktop --self-check
+(cd prod && cargo check --locked --profile preview -p creator-capture)
+ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration "$TAKE/Recording.mp4"
+ffmpeg -v error -xerror -i "$TAKE/Recording.mp4" -f null -
+sha256sum "$TAKE/background.jpg" prod/crates/creator-studio/assets/scenes/library.jpg
+```
+
+Capture worker SHA-256 `9c53b0f0a258f5ca3e6d652b88a6be65316dddfd36bc974ded2efdd41b60d956`. Composed MP4 SHA-256 `edd023a223c82b5add7896b128ae9c7675e20917d09075a3643a170f0ba30b87`.
+
+This checks integration with a static portrait. It does not measure movement accuracy, hair edges, bright-object rejection, low light, render speed or latency. No physical camera, native Windows or macOS build, installer or human acceptance check was performed. The plain Cargo fallback was compile-checked only.
+
+## 2026-12-27 follow-up · screen detail, sound and delivery
+
+CC-40, CC-52, CC-64, CC-75, CC-143, CC-213, CC-214, CC-214-sub-1 and CC-221.
+Working copies based on eaee94840c7210c5ee80a5850974e1cd5d3bdcb6. Same Linux
+host and GPU as above, FFmpeg 8.0.1. Measurements are single wall-clock
+observations with no averaging. No physical latency measurement. No personal
+media included here. User project copies were removed after measurement.
+
+### Bidirectional source scrub
+
+Existing isolated 1440 × 900 Xvfb exercise with export11.ccpro
+(44703b23fd74950cb4cb4b7eb29a6d4d6cb7d8245e5b75cc5beb30bbe51be097).
+One drag per fresh process, synthetic source already open. Executable SHA-256
+4f589abca0dd9bdcac4b8bff798f111366bcfe3ae52e28ead11ab9d67b3d5c86
+[before](scrub-old.png), 8f858468a3d816a826ab6da514e2d622ac94902eaa4e25c162c6aab35e4133e9
+[after](scrub-new.png). The existing gesture was `"$xd" mousemove 210 650 mousedown 1; for x in $(seq 220 10 1340) $(seq 1330 -10 340); do "$xd" mousemove "$x" 650; sleep .018; done; "$xd" mouseup 1`.
+At 2 Hz the viewer retained a picture in 10/10 samples, previously 0/10.
+This measures continuity only. The mostly static fixture cannot demonstrate
+frame accuracy at every cursor position. The viewer coalesces requests and
+caches up to three extra frames per short seek within the grant budget.
+
+### Desktop export timings
+
+One privately relocated 17.300 s 60 Hz 1080p H.264/AAC packet,
+SHA-256 11fd54fe21b49273bb9fbe77012a702b5b7de2c0593893f63b1bc39c43804af8.
+Source 0d70505b7db49a8879177c9d3c1ac5bf25d5ef98e021b16213d7e03abaf9e7ca.
+Preview profile built from prod with the native OpenCV configuration above
+and `cargo build --locked --workspace --profile preview --features creator-capture/opencv-pip`.
+On a private display and D-Bus session launch
+`dbus-run-session -- prod/target/preview/creator-desktop "$p/Untitled project.ccpro"`
+with a new HOME and XDG folders per run. Auto, CPU 79%, RAM 86%.
+Select Recording.mp4, Export, Maximum Quality (4K), 60 fps, stereo 48 kHz,
+AAC 256 kbps. Time from chooser Return to a nonempty published destination,
+including checking inputs, probes, rendering, inspection and replacement.
+Measurement command after entering the private destination in the chooser
+
+```bash
+date +%s.%N; "$xd" key Return; for i in {1..1800}; do if test -s "$p/result.mp4";then date +%s.%N;break;fi;sleep .02; done
+ffprobe -v error -show_entries stream=codec_name,color_space,width,height,sample_rate,channels,duration,bit_rate,nb_frames,r_frame_rate -of csv "$p/result.mp4"
+sha256sum "$p/result.mp4" "$p/Untitled project.ccpro"
+```
+
+Repeat with repeat.mp4 in the same editor and unchanged intent. OS page caches
+were uncontrolled. Both variants used CPU Lanczos and NVENC after a cold CUDA
+scaler timeout. All outputs had 1,038 frames, BT.709 UHD and 17.3 s stereo.
+Binaries and results are SHA-256.
+
+| Build | First run, empty app and CUDA caches | Repeat, warm app | Output for both |
+|---|---|---|---|
+| 066a8139e81a482e3a55f21ad6f236306b51952842da70cd67405bd24a57e2a7 · P4 CQ16 | 1798375179.379263085 to 1798375208.301120813 · 28.922 s | 1798375221.942678156 to 1798375227.780596671 · 5.838 s | 1503f98ba2972aaf7ec60002fb91d32e28c8b86af9baa7d0553e7a5504d232cb |
+| 7d868071535e92602de0f63a26394a9f7dc411ffc83c06f40af14bf6b407b1ba · P1 CQ14 | 1798375469.916945143 to 1798375497.287178553 · 27.370 s | 1798375515.662808462 to 1798375516.725752237 · 1.063 s | 74e8d3888e40c797d357432c100f5313440e3a4bfa1c9588dad5e9f812b8b8a7 |
+
+5.36% and 81.79% lower respectively. Encoder configuration and file sizes
+differ. These runs compare the same requested preset, not identical encoders.
+An earlier intermediate 8f858468 build with warm driver cache and empty editor
+cache selected CUDA and P4 NVENC in 24.074 s (1798374992.052571239 to
+1798375016.126526972). The original compositor job was stopped. Its ETA is
+not a measured baseline. The 10× first-run and 4× real-time goals remain unmet.
+The 24-frame CUDA scale probe alone took 18.323 s cold and 1.318 s warm
+with the following command, one run per state.
+
+```bash
+time ffmpeg -hide_banner -loglevel error -xerror -nostdin -threads 4 -i 'RECORDING.mp4' -vf 'format=yuv420p,hwupload_cuda,scale_cuda=3840:2160:interp_algo=lanczos,fps=60:start_time=0:round=up:eof_action=pass' -c:v h264_nvenc -preset p4 -tune hq -multipass disabled -rc vbr -cq 16 -b:v 0 -frames:v 24 -an -f mp4 -y "$p/test.mp4"
+```
+
+### 57-second UHD diagnosis and repair
+
+Source recording aee019a4297bbaddb9ac5805593df9b6fa891d19041bff9ba1d69d4473fd1bff,
+system track 6708b5094c0bd247872e21ff9bfd9a888d1a92690ffb1a07ed740b6400b12b44.
+The original export 68d82eef4a116967a0557f5f6af2b91710047c5ed5e554d972a52189303198cd
+had x264 CRF 51 in its encoder parameters and only 228129 bps video.
+`ffmpeg -hide_banner -nostdin -i "$f" -vn -af volumedetect -f null -` for each file
+showed −20.6 dB peak for computer audio and −26.6 dB in both mixed files.
+Mic-only `-af astats` showed −inf peak and RMS. System default source
+reported muted at inspection. The new capture branch preserves the nonzero
+stream's level when a second enabled device supplies only digital zeros.
+No new live microphone capture or hardware acceptance performed.
+
+Direct CUDA comparison on the first 240 frames, one warm-driver invocation each.
+The downscaled PSNR averages for P1 CQ14, P4 CQ16 and the damaged file were
+46.175882, 46.189131 and 30.587394 dB. The first two video-only encodes took
+2.816 and 3.445 s and produced 7025312 and 2753608 bytes. This is a source-size
+comparison and cannot establish native 4K quality.
+
+```bash
+for pair in p1:14 p4:16; do out="$d/${pair%:*}.mp4"; time ffmpeg -v error -xerror -nostdin -threads 4 -i "$f" -vf 'format=yuv420p,hwupload_cuda,scale_cuda=3840:2160:interp_algo=lanczos,fps=60:start_time=0:round=up:eof_action=pass' -c:v h264_nvenc -preset ${pair%:*} -tune hq -multipass disabled -rc vbr -cq ${pair#*:} -b:v 0 -frames:v 240 -an -f mp4 -n "$out"; ls -l "$out"; ffmpeg -hide_banner -threads 4 -i "$out" -threads 2 -i "$f" -filter_complex_threads 4 -filter_complex '[0:v]scale=1920:1080:flags=lanczos[hd];[hd][1:v]psnr=shortest=1' -an -f null - 2>&1|tail -1; done
+for out in "$d"/p{1,4}.mp4 "$original_export"; do ffmpeg -hide_banner -threads 4 -i "$out" -threads 2 -i "$f" -filter_complex_threads 4 -filter_complex '[0:v]trim=end_frame=240,scale=1920:1080:flags=lanczos[hd];[hd][1:v]psnr=shortest=1' -an -f null - 2>&1|grep 'PSNR'|tail -c 170; done
+```
+
+A separate direct repair using the original 1080p picture and computer FLAC
+took 19.471 s to encode and 15.684 s for full strict decoding, warm driver.
+This excludes desktop overhead. H.264 3840 × 2160, 3431 frames, 60/1, BT.709,
+13,391,055 bps, 57.183333 s, AAC stereo 48 kHz, −20.6 dB peak.
+SHA-256 74adf6d5a600ebf962c7ad5e10e456b9bf65961556091b811cb7fbc86c48d668.
+The original file was preserved. No mic signal could be reconstructed.
+
+```bash
+time ffmpeg -v error -xerror -nostdin -threads 4 -i "$p/Recording.mp4" -i "$p/computer.flac" -map 0:v:0 -map 1:a:0 -map_metadata -1 -map_chapters -1 -vf 'format=yuv420p,hwupload_cuda,scale_cuda=3840:2160:interp_algo=lanczos,fps=60:start_time=0:round=up:eof_action=pass' -color_primaries bt709 -colorspace bt709 -color_trc bt709 -color_range tv -c:v h264_nvenc -preset p1 -tune hq -multipass disabled -rc vbr -cq 14 -b:v 0 -af apad -c:a aac -ar 48000 -ac 2 -b:a 256k -t 57.183333333 -movie_timescale 720000 -movflags +faststart -n "$tmp/verified.mp4"
+time ffmpeg -v error -nostdin -err_detect explode -xerror -threads 8 -i "$tmp/verified.mp4" -map 0:v:0 -map 0:a:0 -fps_mode passthrough -stats_period 3600 -progress pipe:1 -f null - | grep ^frame=
+```
+
+### Build coverage
+
+Final Linux executable 53a81ed7fe94bb12e6b163fd41f8a7546f91ffb2986d65eeb512a60258a3b70a
+includes the mic warning, mixer and worker activation changes after the
+timings. Existing preview doctests passed via `cargo test --locked --profile preview -p creator-ui --doc cc_052`
+and `cargo test --locked --profile preview -p creator-media --doc cc_040`.
+For aarch64-apple-darwin and x86_64-pc-windows-gnu,
+`cargo +stable check --locked --offline --target "$target" -p creator-delivery -p creator-mlx`
+passed. `bash -n tools/ci/stage-mlx.sh` passed. No native Windows or Apple
+execution, signed packaging, MLX Metal measurements or human UAT.

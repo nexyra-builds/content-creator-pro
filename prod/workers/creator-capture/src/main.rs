@@ -28,6 +28,8 @@ fn main() -> ExitCode {
                 include_str!("../../../crates/creator-audio/NNNOISELESS-LICENSE.txt")
             )
         );
+        #[cfg(feature = "opencv-pip")]
+        print!("{}", include_str!("../OPENCV-NOTICES.txt"));
         return ExitCode::SUCCESS;
     }
     if mode.as_deref() == Some("--self-check") {

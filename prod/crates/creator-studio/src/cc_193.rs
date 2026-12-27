@@ -4,6 +4,13 @@
 
 use creator_contracts::{Failure, TaskContext, domain::*};
 use creator_ipc::capture::Scene;
+#[cfg(feature = "opencv-pip")]
+use opencv::{
+    core::{self, Mat, Point2f, Size, Vec2f, Vec4f, Vector},
+    imgproc,
+    prelude::*,
+    video,
+};
 
 /// CC-193. Scenes are composited into the portable recording.
 pub static SCENES: [(Scene, &[u8]); 10] = [
@@ -96,16 +103,211 @@ pub fn key_presenter_matte(
     let effect = options.backdrop;
     if effect != Backdrop::Original {
         let now = std::time::Instant::now();
-        if state.mirrored != options.mirror || state.effect == Backdrop::Original {
+        let reset = state.mirrored != options.mirror
+            || state.effect == Backdrop::Original
+            || state
+                .mask
+                .as_ref()
+                .is_none_or(|mask| mask.dimensions() != (width, height));
+        if reset {
             state.mask = None;
+            state.detected_at = None;
             state.mirrored = options.mirror;
         }
-        if state
-            .mask
-            .as_ref()
-            .is_none_or(|mask| mask.dimensions() != (width, height))
-            || state.last.is_none_or(|t| t.elapsed().as_millis() >= 80)
-        {
+        let refresh = reset || state.last.is_none_or(|t| t.elapsed().as_millis() >= 80);
+
+        // CC-193.03/.06. The screen can sample the same camera frame several
+        // times. Advance tracking only on a new camera timestamp. Never feed a
+        // warped edge back into the next solve or across a clock discontinuity.
+        #[cfg(feature = "opencv-pip")]
+        let new_frame = reset || state.presented != Some(frame.pts);
+        #[cfg(feature = "opencv-pip")]
+        let mut refresh = refresh && new_frame;
+        #[cfg(feature = "opencv-pip")]
+        let mut gray = Mat::default();
+        #[cfg(feature = "opencv-pip")]
+        let mut shift = None;
+        #[cfg(feature = "opencv-pip")]
+        if new_frame {
+            let discontinuity = reset
+                || state.presented.is_none_or(|prev| {
+                    prev.rate != frame.pts.rate
+                        || prev.ticks >= frame.pts.ticks
+                        || now
+                            .duration_since(state.received.unwrap_or(now))
+                            .as_millis()
+                            > 150
+                });
+            if discontinuity {
+                state.anchor = None;
+                state.velocity = None;
+                state.detected_at = None;
+                state.mask = None;
+                refresh = true;
+            }
+            state.received = Some(now);
+            state.presented = Some(frame.pts);
+
+            let result = (|| -> opencv::Result<Option<[f32; 2]>> {
+                // Keep the capture worker's other cores available to the
+                // recording pipes and encoder. OpenCV has its own pool.
+                static THREADS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                if !*THREADS.get_or_init(|| core::set_num_threads(1).is_ok()) {
+                    return Ok(None);
+                }
+                let bytes = Mat::from_slice(cam.as_raw())?;
+                let pixels = bytes.reshape(4, height as i32)?;
+                imgproc::cvt_color_def(&pixels, &mut gray, imgproc::COLOR_RGBA2GRAY)?;
+                imgproc::resize(
+                    &gray,
+                    &mut state.current,
+                    Size::new(256, 144),
+                    0.,
+                    0.,
+                    imgproc::INTER_AREA,
+                )?;
+                if refresh || !state.visible {
+                    return Ok(None);
+                }
+                let (Some((anchor, at)), Some(mask)) = (&state.anchor, &state.mask) else {
+                    return Ok(None);
+                };
+                let dt = frame.pts.ticks.saturating_sub(at.ticks) as f32
+                    * at.rate.denominator.get() as f32
+                    / at.rate.numerator.get() as f32;
+                if !(0.001..=0.15).contains(&dt) {
+                    return Ok(None);
+                }
+                let full =
+                    Mat::new_rows_cols_with_data(height as i32, width as i32, mask.as_raw())?;
+                let mut small = Mat::default();
+                imgproc::resize(
+                    &full,
+                    &mut small,
+                    Size::new(256, 144),
+                    0.,
+                    0.,
+                    imgproc::INTER_NEAREST,
+                )?;
+                let mut inside = Mat::default();
+                imgproc::threshold(&small, &mut inside, 220., 255., imgproc::THRESH_BINARY)?;
+                let mut features = Vector::<Point2f>::new();
+                imgproc::good_features_to_track(
+                    anchor,
+                    &mut features,
+                    72,
+                    0.015,
+                    6.,
+                    &inside,
+                    5,
+                    false,
+                    0.04,
+                )?;
+                if features.len() < 6 {
+                    return Ok(None);
+                }
+
+                // Estimate displacement relative to the last segmentation.
+                // Reject features that cannot make the round trip, then
+                // require majority support for translation of the presenter.
+                let mut next = Vector::<Point2f>::new();
+                let mut back = Vector::<Point2f>::new();
+                let mut forward = Vector::<u8>::new();
+                let mut reverse = Vector::<u8>::new();
+                let mut error = Vector::<f32>::new();
+                video::calc_optical_flow_pyr_lk_def(
+                    anchor,
+                    &state.current,
+                    &features,
+                    &mut next,
+                    &mut forward,
+                    &mut error,
+                )?;
+                video::calc_optical_flow_pyr_lk_def(
+                    &state.current,
+                    anchor,
+                    &next,
+                    &mut back,
+                    &mut reverse,
+                    &mut core::no_array(),
+                )?;
+                let mut offsets = Vec::with_capacity(features.len());
+                for i in 0..features.len() {
+                    if forward.get(i)? == 0 || reverse.get(i)? == 0 || error.get(i)? > 24. {
+                        continue;
+                    }
+                    let p = features.get(i)?;
+                    let q = next.get(i)?;
+                    let r = back.get(i)?;
+                    if (r.x - p.x).hypot(r.y - p.y) <= 1.0
+                        && (0.0..256.).contains(&q.x)
+                        && (0.0..144.).contains(&q.y)
+                    {
+                        offsets.push([q.x - p.x, q.y - p.y]);
+                    }
+                }
+                if offsets.len() < 5 {
+                    return Ok(None);
+                }
+                let mid = offsets.len() / 2;
+                let measured = [0, 1].map(|axis| {
+                    offsets
+                        .select_nth_unstable_by(mid, |a, b| a[axis].total_cmp(&b[axis]))
+                        .1[axis]
+                });
+                let [dx, dy] = measured;
+                let support = offsets
+                    .iter()
+                    .filter(|v| (v[0] - dx).hypot(v[1] - dy) < 1.6)
+                    .count();
+                if support * 2 <= features.len() || dx.hypot(dy) > 9. {
+                    return Ok(None);
+                }
+
+                // A constant-velocity Kalman estimate damps small jitter.
+                // Clamp the correction to half a proxy pixel and never
+                // extrapolate through occlusion or a sudden direction change.
+                if state.velocity.is_none() {
+                    let mut k = video::KalmanFilter::new_def(2, 2)?;
+                    k.set_measurement_matrix(Mat::eye(2, 2, core::CV_32F)?.to_mat()?);
+                    k.set_state_post(Mat::from_slice_2d(&[[dx / dt], [dy / dt]])?);
+                    state.velocity = Some(k);
+                }
+                let k = state.velocity.as_mut().unwrap();
+                k.predict_def()?;
+                let filtered = k.correct(&Mat::from_slice_2d(&[[dx / dt], [dy / dt]])?)?;
+                let v = filtered.data_typed::<f32>()?;
+                Ok(Some([0, 1].map(|i| {
+                    if measured[i].abs() < 0.15 {
+                        0.
+                    } else {
+                        measured[i] + (v[i] * dt - measured[i]).clamp(-0.5, 0.5)
+                    }
+                })))
+            })();
+            if result.is_err() || gray.empty() {
+                state.current = Mat::default();
+                state.velocity = None;
+                state.anchor = None;
+                gray = Mat::default();
+            }
+            match result {
+                Ok(Some(delta)) => shift = Some(delta),
+                Ok(None) if refresh || !state.visible => (),
+                _ => {
+                    state.velocity = None;
+                    state.anchor = None;
+                    // Limit retries on low-texture or very dark frames.
+                    refresh = state.last.is_none_or(|t| t.elapsed().as_millis() >= 32);
+                }
+            }
+        }
+        #[cfg(not(feature = "opencv-pip"))]
+        let new_frame = refresh;
+        if ctx.cancelled.load(Ordering::Relaxed) {
+            return Err(Failure::Cancelled("CC-193"));
+        }
+        if refresh {
             const N: usize = 256 * 144;
             // Adjust exposure only on the model input. Ignore tiny highlights
             // and black borders so a dim face still has usable contrast.
@@ -176,52 +378,143 @@ pub fn key_presenter_matte(
             }
             state.visible = detected
                 || (state.mask.is_some()
-                    && state
-                        .detected_at
-                        .is_some_and(|t| t.elapsed().as_millis() < 350));
+                    && state.detected_at.is_some_and(|t| {
+                        t.elapsed().as_millis()
+                            < if cfg!(feature = "opencv-pip") {
+                                100
+                            } else {
+                                350
+                            }
+                    }));
             if detected || !state.visible {
                 let mask = image::GrayImage::from_fn(256, 144, |x, y| {
+                    if !detected {
+                        return image::Luma([0]);
+                    }
                     let a = ((values[(y * 256 + x) as usize] - 0.18) / 0.64).clamp(0., 1.);
                     image::Luma([(a * a * (3. - 2. * a) * 255.) as u8])
                 });
-                let mut matte = imageops::resize(&mask, width, height, Triangle);
-                // CC-193.03. A bright wall or chair can get grouped with the
-                // head. Follow narrow, neutral highlights from known room
-                // pixels to the first color edge. Never key isolated whites
-                // (eyes, teeth, lettering) or cut through a broad light shirt.
-                let pitch = width as usize;
-                let reach = (pitch / 10).max(1);
-                for (row, pixels) in matte.as_mut().chunks_exact_mut(pitch).zip(cam.rows()) {
-                    let mut start = 0;
-                    let mut outside = 0;
-                    let mut peak = 0;
-                    let whites = pixels.map(|p| {
-                        let [r, g, b, _] = p.0;
-                        let lo = r.min(g).min(b);
-                        let hi = r.max(g).max(b);
-                        if hi - lo <= 38 { lo } else { 0 }
-                    });
-                    // Flush the last run at the right edge as well.
-                    for (x, light) in whites.chain([0]).enumerate() {
-                        if light >= 158 {
-                            if row[x] < 32 {
-                                outside += 1;
-                                peak = peak.max(light);
-                            }
-                            continue;
-                        }
-                        let inside = x - start - outside;
-                        if outside >= 2 && peak >= 185 && inside > 0 && inside <= reach {
-                            row[start..x].fill(0);
-                        }
-                        start = x + 1;
-                        outside = 0;
-                        peak = 0;
-                    }
+                state.mask = Some(imageops::resize(&mask, width, height, Triangle));
+            }
+            #[cfg(feature = "opencv-pip")]
+            {
+                state.anchor = (detected && !state.current.empty())
+                    .then(|| (std::mem::take(&mut state.current), frame.pts));
+                if !detected {
+                    state.velocity = None;
                 }
-                state.mask = Some(matte);
             }
             state.last = Some(now);
+        }
+        if new_frame {
+            #[cfg(feature = "opencv-pip")]
+            let matte = {
+                let base = state.mask.as_ref().ok_or(invalid.clone())?;
+                // CC-193.03. Fit alpha to the current luma edge with a local
+                // linear guided filter. Reuse the largest buffers per camera.
+                let mut matte = state.refined.take().unwrap_or_else(|| base.clone());
+                if matte.dimensions() != base.dimensions() {
+                    matte = base.clone();
+                }
+                let result = (|| -> opencv::Result<()> {
+                    if !state.visible || gray.empty() {
+                        return Ok(());
+                    }
+                    let rows = height as i32;
+                    let cols = width as i32;
+                    let mut warped = Mat::default();
+                    if let Some([dx, dy]) = shift {
+                        let source = Mat::new_rows_cols_with_data(rows, cols, base.as_raw())?;
+                        let transform = Mat::from_slice_2d(&[
+                            [1f32, 0., dx * width as f32 / 256.],
+                            [0., 1., dy * height as f32 / 144.],
+                        ])?;
+                        imgproc::warp_affine_def(
+                            &source,
+                            &mut warped,
+                            &transform,
+                            Size::new(cols, rows),
+                        )?;
+                    }
+                    let alpha = if warped.empty() {
+                        base.as_raw().as_slice()
+                    } else {
+                        warped.data_bytes()?
+                    };
+                    let luma = gray.data_bytes()?;
+                    let kernel = Size::new(9, 9);
+                    state.moments.clear();
+                    state.moments.extend(luma.iter().zip(alpha).map(|(&g, &m)| {
+                        let y = f32::from(g) / 255.;
+                        let a = f32::from(m) / 255.;
+                        Vec4f::from([y, a, y * y, y * a])
+                    }));
+                    let moments = Mat::new_rows_cols_with_data(rows, cols, &state.moments)?;
+                    imgproc::box_filter_def(&moments, &mut state.means, -1, kernel)?;
+                    state.coeffs.clear();
+                    state
+                        .coeffs
+                        .extend(state.means.data_typed::<Vec4f>()?.iter().map(|m| {
+                            let slope =
+                                (m[3] - m[0] * m[1]) / ((m[2] - m[0] * m[0]).max(0.) + 0.0025);
+                            Vec2f::from([slope, m[1] - slope * m[0]])
+                        }));
+                    let fields = Mat::new_rows_cols_with_data(rows, cols, &state.coeffs)?;
+                    imgproc::box_filter_def(&fields, &mut state.filtered, -1, kernel)?;
+                    let smooth = state.filtered.data_typed::<Vec2f>()?;
+                    for (((out, &a), &g), c) in
+                        matte.as_mut().iter_mut().zip(alpha).zip(luma).zip(smooth)
+                    {
+                        *out = if a == 0 || a == 255 {
+                            a
+                        } else {
+                            let fit = c[0] * f32::from(g) + 255. * c[1];
+                            ((0.75 * fit + 0.25 * f32::from(a) - 10.) * (255. / 235.)) as u8
+                        };
+                    }
+                    Ok(())
+                })();
+                if result.is_err() || gray.empty() || !state.visible {
+                    matte.as_mut().copy_from_slice(base.as_raw());
+                }
+                state.refined.insert(matte)
+            };
+            #[cfg(not(feature = "opencv-pip"))]
+            let matte = state.mask.as_mut().ok_or(invalid.clone())?;
+            // CC-193.03. A bright wall or chair can get grouped with the
+            // head. Follow narrow, neutral highlights from known room
+            // pixels to the first color edge. Never key isolated whites
+            // (eyes, teeth, lettering) or cut through a broad light shirt.
+            let pitch = width as usize;
+            let reach = (pitch / 10).max(1);
+            for (row, pixels) in matte.as_mut().chunks_exact_mut(pitch).zip(cam.rows()) {
+                let mut start = 0;
+                let mut outside = 0;
+                let mut peak = 0;
+                let whites = pixels.map(|p| {
+                    let [r, g, b, _] = p.0;
+                    let lo = r.min(g).min(b);
+                    let hi = r.max(g).max(b);
+                    if hi - lo <= 38 { lo } else { 0 }
+                });
+                // Flush the last run at the right edge as well.
+                for (x, light) in whites.chain([0]).enumerate() {
+                    if light >= 158 {
+                        if row[x] < 32 {
+                            outside += 1;
+                            peak = peak.max(light);
+                        }
+                        continue;
+                    }
+                    let inside = x - start - outside;
+                    if outside >= 2 && peak >= 185 && inside > 0 && inside <= reach {
+                        row[start..x].fill(0);
+                    }
+                    start = x + 1;
+                    outside = 0;
+                    peak = 0;
+                }
+            }
         }
         if effect == Backdrop::Blur {
             let small = imageops::resize(&cam, 32, 20, Triangle);
@@ -277,6 +570,9 @@ pub fn key_presenter_matte(
         }
     }
     state.effect = effect;
+    let mask = state.mask.as_ref();
+    #[cfg(feature = "opencv-pip")]
+    let mask = state.refined.as_ref().or(mask);
     let contrast = 1. + f32::from(options.contrast) * 0.01;
     for (x, y, p) in cam.enumerate_pixels_mut() {
         if x == 0 && ctx.cancelled.load(Ordering::Relaxed) {
@@ -288,7 +584,7 @@ pub fn key_presenter_matte(
             p[c] = value as u8;
         }
         if effect != Backdrop::Original {
-            let mask = state.mask.as_ref().ok_or(invalid.clone())?;
+            let mask = mask.ok_or(invalid.clone())?;
             if mask.dimensions() != (width, height) {
                 return Err(invalid);
             }
@@ -330,4 +626,24 @@ pub struct Presenter {
     last: Option<std::time::Instant>,
     effect: creator_ipc::capture::Backdrop,
     back: Option<image::RgbaImage>,
+    #[cfg(feature = "opencv-pip")]
+    current: Mat,
+    #[cfg(feature = "opencv-pip")]
+    anchor: Option<(Mat, Timestamp)>,
+    #[cfg(feature = "opencv-pip")]
+    presented: Option<Timestamp>,
+    #[cfg(feature = "opencv-pip")]
+    received: Option<std::time::Instant>,
+    #[cfg(feature = "opencv-pip")]
+    velocity: Option<video::KalmanFilter>,
+    #[cfg(feature = "opencv-pip")]
+    refined: Option<image::GrayImage>,
+    #[cfg(feature = "opencv-pip")]
+    moments: Vec<Vec4f>,
+    #[cfg(feature = "opencv-pip")]
+    means: Mat,
+    #[cfg(feature = "opencv-pip")]
+    coeffs: Vec<Vec2f>,
+    #[cfg(feature = "opencv-pip")]
+    filtered: Mat,
 }

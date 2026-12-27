@@ -78,7 +78,7 @@ impl State {
         let audio=match self.audio{"None"=>None,"AAC"=>Some("aac"),"Opus"=>Some("opus"),"Vorbis"=>Some("vorbis"),"PCM 16-bit"=>Some("pcm_s16le"),"PCM 24-bit"=>Some("pcm_s24le"),"ALAC"=>Some("alac"),_=>return Err("Select a supported audio codec.".into())};
         let profile=DeliveryProfile {container:container.into(),video:Some(VideoProfile{width:u32::try_from(parse(&self.width,"width")?).map_err(|_|"Width is too large.")?,height:u32::try_from(parse(&self.height,"height")?).map_err(|_|"Height is too large.")?,pixel_aspect:Rate{numerator:NonZeroU32::MIN,denominator:NonZeroU32::MIN},fps:rate,codec:codec.into(),color_space:"bt709".into(),alpha_mode:"opaque".into()}),audio_codec:audio.map(str::to_owned),audio_rate:audio.map(|_|self.audio_rate.parse::<u32>().ok().and_then(NonZeroU32::new).ok_or("Select an audio sample rate.")).transpose()?,bitrate:Some(parse(&self.bitrate,"video bitrate in kbps")?.checked_mul(1000).ok_or("Video bitrate is too large.")?)};
         let target=self.target_size.trim().parse::<f64>().ok().filter(|v|v.is_finite()&&*v>0.).map(|v|(v*1024.*1024.) as u64);
-        let options=EncodingOptions {rate_control:self.rate_control.into(),quality:u8::try_from(parse(&self.quality,"quality (0–51)")?).map_err(|_|"Quality must be between 0 and 51.")?,compression:match self.compression{"Fast"=>"veryfast","Balanced"=>"medium","Smallest"=>"slow",_=>return Err("Select a compression level.".into())}.into(),audio_bitrate:parse(&self.audio_bitrate,"audio bitrate in kbps")?.checked_mul(1000).ok_or("Audio bitrate is too large.")?,channels:if self.channels=="Mono"{1}else{2},audio_quality:u8::try_from(parse(&self.audio_quality,"Opus complexity (0–10)")?).map_err(|_|"Audio complexity must be 0–10.")?,target_bytes:target,project_digest:[0;32]};
+        let options=EncodingOptions {rate_control:if self.rate_control=="Advanced CRF" {"Quality"} else {self.rate_control}.into(),quality:u8::try_from(parse(&self.quality,"quality (0–51)")?).map_err(|_|"Quality must be between 0 and 51.")?,compression:match self.compression{"Fast"=>"veryfast","Balanced"=>"medium","Smallest"=>"slow",_=>return Err("Select a compression level.".into())}.into(),audio_bitrate:parse(&self.audio_bitrate,"audio bitrate in kbps")?.checked_mul(1000).ok_or("Audio bitrate is too large.")?,channels:if self.channels=="Mono"{1}else{2},audio_quality:u8::try_from(parse(&self.audio_quality,"Opus complexity (0–10)")?).map_err(|_|"Audio complexity must be 0–10.")?,target_bytes:target,project_digest:[0;32]};
         options.validate(&profile)?;
         if let Some(duration)=self.duration{options.video_bitrate(&profile,duration)?;}
         Ok((profile,options))
@@ -150,7 +150,10 @@ impl Editor {
                 self.export.preset=PRESETS[5];self.export.error.clear();
                 match field{
                     "container"=>{self.export.container=value;match value{"WebM"=>{self.export.codec="VP9";self.export.audio="Opus";self.export.audio_rate="48000";},"MOV"|"MP4"=>{self.export.codec="H.264";self.export.audio="AAC";},_=>()}},
-                    "codec"=>self.export.codec=value,"rate"=>self.export.rate_control=value,"compression"=>self.export.compression=value,"audio"=>self.export.audio=value,"sample"=>self.export.audio_rate=value,"channels"=>self.export.channels=value,
+                    "codec"=>self.export.codec=value,"rate"=>{
+                        if value=="Quality" {self.export.quality="16".into();}
+                        self.export.rate_control=value;
+                    },"compression"=>self.export.compression=value,"audio"=>self.export.audio=value,"sample"=>self.export.audio_rate=value,"channels"=>self.export.channels=value,
                     "resolution"=>match value{"4K UHD"=>{self.export.width="3840".into();self.export.height="2160".into();},"1440p"=>{self.export.width="2560".into();self.export.height="1440".into();},"1080p"=>{self.export.width="1920".into();self.export.height="1080".into();},"720p"=>{self.export.width="1280".into();self.export.height="720".into();},_=>()},
                     "aspect"=>{self.export.aspect=value;if let Some((n,d))=value.split_once(':').and_then(|(n,d)|Some((n.parse::<u32>().ok()?,d.parse::<u32>().ok()?))){if let Ok(width)=self.export.width.parse::<u32>(){self.export.height=((u64::from(width)*u64::from(d)/u64::from(n)/2)*2).max(16).to_string();}}},_=>()}
             }
@@ -362,7 +365,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     // policy. Cached bytes never skip original checks or final verification.
     let key:[u8;32]=Sha256::new().chain_update(options.project_digest)
         .chain_update(format!("{mode:?}/{high_quality}")).finalize().into();
-    let limit=(budget.ram_bytes/32).min(32<<20);
+    let limit=(budget.ram_bytes/32).min(256<<20);
     let hit=recent.lock().ok().and_then(|mut slot|{
         if slot.as_ref().is_some_and(|(k,b)|*k!=key||b.len() as u64>limit){*slot=None;}
         slot.as_ref().map(|(_,b)|b.clone())

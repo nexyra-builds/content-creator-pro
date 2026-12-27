@@ -63,8 +63,10 @@ enum Message {
     Tick(Instant),
     Density(f32),
     Window(window::Id, window::Event),
-    // CC-47 / CC-49 / CC-58. Fullscreen owns a transient, native-action
-    // titlebar. Pointer enter/leave events avoid a global high-rate mouse feed.
+    // CC-47. The shared bar shows local time in both window modes.
+    TitlebarClock(String),
+    EditorHome,
+    EditorFullscreen,
     TitlebarMinimize,
     TitlebarRestore,
     TitlebarQuit,
@@ -195,6 +197,9 @@ struct Viewer {
     restore: Option<(window::Id, window::Mode)>,
     picture: Option<iced::widget::image::Handle>,
     picture_tick: i64,
+    // CC-52.01/.05. One in-flight scrub, with position holding the
+    // latest requested tick. Motion never queues a task per pointer event.
+    scrub: Option<i64>,
     duration: Option<i64>,
     status: Option<&'static str>,
     zoom: f32,
@@ -205,9 +210,11 @@ struct Viewer {
 }
 // CC-47 / CC-49 / CC-58. Only window-control ownership changes by mode.
 // The File/Help bar remains visible and has no animation or hide timer.
-#[derive(Default)]
+const TITLEBAR_TIME: &str = "%b %-d   %-I:%M %p";
 struct FullscreenTitlebar {
     active: bool,
+    initial_restore: bool,
+    clock: String,
 }
 #[derive(Clone, Debug, serde::Deserialize)]
 struct GithubLabel {
@@ -239,6 +246,7 @@ struct Editor {
     start: Option<Instant>,
     elapsed: Duration,
     splash: Option<launch::Splash>,
+    home_after_startup: bool,
     // CC-08 / CC-54. Native startup waits for terminal preparation results;
     // the existing offscreen artwork exporter has no asynchronous bootstrap.
     startup_loading: bool,
@@ -326,7 +334,11 @@ impl Default for Editor {
         Self {
             modal: modal::State::default(),
             viewer: Viewer::default(),
-            fullscreen_titlebar: FullscreenTitlebar::default(),
+            fullscreen_titlebar: FullscreenTitlebar {
+                active: false,
+                initial_restore: true,
+                clock: chrono::Local::now().format(TITLEBAR_TIME).to_string(),
+            },
             preview_gate: Default::default(),
             appearance: accessibility::State::default(),
             window_size: Size::new(1440., 900.),
@@ -338,6 +350,7 @@ impl Default for Editor {
             start: None,
             elapsed: Duration::ZERO,
             splash: Some(Default::default()),
+            home_after_startup: false,
             startup_loading: false,
             shortcuts_ready: false,
             density: 1.,
@@ -991,6 +1004,10 @@ impl Editor {
     fn update(&mut self, message: Message) -> Task<Message> {
         let pin_waiting = self.recorder.challenge.is_some() && self.modal.waiting;
         let mut task = match message {
+            Message::TitlebarClock(clock) => {
+                self.fullscreen_titlebar.clock = clock;
+                return Task::none();
+            }
             Message::ModalTick(now) => { self.modal.tick(now); Task::none() }
             Message::ModalCaptured(owner, shot) => {
                 let dark = self.theme().palette().background == iced::Color::BLACK;
@@ -998,13 +1015,16 @@ impl Editor {
             }
             Message::ModalBlurred(owner, image) => { self.modal.blurred(owner, image); Task::none() }
             message => {
-                if matches!(&message, Message::TitlebarMinimize | Message::TitlebarRestore | Message::TitlebarQuit) {
+                if matches!(&message, Message::TitlebarMinimize | Message::TitlebarRestore | Message::TitlebarQuit | Message::EditorFullscreen) {
                     self.file = false;
                     if matches!(self.menu, Some("Help" | "Versions")) { self.menu = None; }
                 }
                 self.dispatch(message)
             }
         };
+        if self.splash.is_none() && std::mem::take(&mut self.home_after_startup) {
+            task = Task::batch([task, self.dispatch(Message::EditorHome)]);
+        }
         if pin_waiting && !self.modal.waiting && self.recorder.challenge.is_some() {
             task = Task::batch([task, iced::widget::text_input::focus(iced::widget::text_input::Id::new("record-pin"))]);
         }
@@ -1043,6 +1063,56 @@ impl Editor {
         use Message::*;
         use std::sync::atomic::Ordering;
         match message {
+            // CC-51.01. Navigate without replacing the project, cancelling a
+            // file job, or sending Escape to a live recording.
+            EditorHome => {
+                if self.splash.is_some() {
+                    self.home_after_startup = true;
+                    return Task::none();
+                }
+                if self.closing || self.perf.saving || self.appearance.saving || self.report_busy
+                    || self.confirm.is_some() || self.relink.is_some() || self.portable
+                    || self.portable_review.is_some() || self.dependency_issues.is_some()
+                {
+                    return Task::none();
+                }
+                let mut tasks = Vec::new();
+                if self.report_open {
+                    tasks.push(self.dispatch(ReportClose));
+                }
+                if self.recorder.challenge.is_some() {
+                    tasks.push(self.record_action(recording::Action::Dismiss));
+                }
+                if self.recorder.check.is_some() {
+                    tasks.push(self.record_action(recording::Action::End));
+                }
+                if self.perf.open {
+                    self.recorder.devices = false;
+                    self.recorder.security = false;
+                    self.appearance.editing = false;
+                    self.appearance.draft = self.appearance.active;
+                    tasks.push(self.performance(performance::Msg::Close));
+                }
+                if self.viewer.fullscreen {
+                    tasks.push(self.dispatch(ViewerFullscreen));
+                }
+                self.rail = 0;
+                self.library = false;
+                self.pan = false;
+                self.viewer.drag = None;
+                if self.recorder.commands.is_some() && self.recorder.check.is_none() {
+                    // Keep Stop and Save reachable during a take.
+                    self.show(Panel::Record);
+                } else {
+                    self.show(Panel::Tools);
+                    self.tools_drawer = false;
+                }
+                tasks.push(iced::widget::scrollable::snap_to(
+                    iced::widget::scrollable::Id::new("workspace-content"),
+                    iced::widget::scrollable::RelativeOffset::END,
+                ));
+                return Task::batch(tasks);
+            }
             Back | Cancel if self.recorder.challenge.is_some() => {
                 return self.record_action(recording::Action::Dismiss);
             }
@@ -1085,12 +1155,12 @@ impl Editor {
                 return self.record_action(recording::Action::End);
             }
             _ if self.recorder.commands.is_some() && !matches!(&message,
-                Window(..) | WindowSize(_) | Density(_) | TitlebarMinimize | TitlebarRestore
+                Window(..) | WindowSize(_) | Density(_) | TitlebarMinimize | TitlebarRestore | EditorFullscreen
                 | TitlebarMode(_) | KeyPressed(..) | MenuCommand(_) | AutoSaveDue(_)
                 | History(versions::Msg::Due(_)) | LibraryReady(..) | Present(..)
                 | Performance(performance::Msg::Completed(..))) => (),
             // The public update wrapper owns decoration completions.
-            ModalTick(_) | ModalCaptured(_, _) | ModalBlurred(_, _) => return Task::none(),
+            TitlebarClock(_) | ModalTick(_) | ModalCaptured(_, _) | ModalBlurred(_, _) => return Task::none(),
             // CC-55.01–04. Resolve before modal and performance guards so
             // Escape and Quit retain their original guarded dispatch paths.
             KeyPressed(key, modifiers) => {
@@ -1345,6 +1415,16 @@ impl Editor {
             TitlebarMinimize if self.fullscreen_titlebar.active => {
                 return window::get_oldest().and_then(|id| window::minimize(id, true));
             }
+            // CC-47 / CC-51. The application can fill the screen even with
+            // an empty timeline. ViewerFullscreen is for media inspection.
+            EditorFullscreen => {
+                if self.fullscreen_titlebar.active {
+                    return self.dispatch(TitlebarRestore);
+                }
+                return window::get_oldest().and_then(|id|
+                    window::change_mode(id, window::Mode::Fullscreen)
+                        .chain(window::get_mode(id).map(TitlebarMode)));
+            }
             TitlebarRestore if self.fullscreen_titlebar.active => {
                 // CC-08 / CC-47. The square restores ordinary resizable
                 // decorations at 150% of Iced's former 1024x768 default,
@@ -1356,9 +1436,30 @@ impl Editor {
                 self.viewer.fullscreen = false;
                 self.viewer.restore = None;
                 self.fullscreen_titlebar.active = false;
-                return window::get_oldest()
-                    .and_then(move |id| window::change_mode(id, window::Mode::Windowed)
-                        .chain(window::resize(id, size)));
+                // After the first restore the OS has real windowed bounds
+                // to return to, including any size chosen by the user.
+                let initial = std::mem::take(&mut self.fullscreen_titlebar.initial_restore);
+                let screen = self.window_size;
+                return window::get_oldest().and_then(move |id| {
+                    if !initial {
+                        return window::change_mode(id, window::Mode::Windowed);
+                    }
+                    // A window manager can place the oversized startup window
+                    // above the display. Use the current monitor's origin if
+                    // available. Wayland compositors own placement themselves.
+                    window::get_position(id).then(move |origin| {
+                        let task = window::change_mode(id, window::Mode::Windowed)
+                            .chain(window::resize(id, size));
+                        if let Some(origin) = origin {
+                            task.chain(window::move_to(id, iced::Point::new(
+                                origin.x + (screen.width - size.width) / 2.,
+                                origin.y + (screen.height - size.height) / 2.,
+                            )))
+                        } else {
+                            task
+                        }
+                    })
+                });
             }
             TitlebarQuit if self.fullscreen_titlebar.active => {
                 // CC-50 / CC-55. Reuse the guarded Quit flow: unsaved edits
@@ -1385,10 +1486,17 @@ impl Editor {
                 let frame = pending.take();
                 drop(pending);
                 if let Some((pos, image, status)) = frame
-                    && pos >= v.position
+                    && (v.scrub == Some(pos) || (v.scrub.is_none() && pos >= v.position))
                 {
-                    v.position = pos;
-                    v.status = status;
+                    // A scrub sample updates the picture, never the cursor.
+                    if v.scrub.is_none() {
+                        v.position = pos;
+                    }
+                    v.status = if pos != v.position && status.is_none() {
+                        Some("Scrubbing…")
+                    } else {
+                        status
+                    };
                     if let Some((pts, picture)) = image
                         && pts >= v.start
                         && pts <= pos
@@ -1410,8 +1518,15 @@ impl Editor {
                     }
                     v.owner = None;
                     v.playing = false;
+                    let requested = v.scrub.take();
                     if success {
                         v.status = None;
+                        if requested.is_some_and(|tick| tick != v.position) {
+                            // Dispatch synchronously so a queued seek cannot
+                            // outlive the selected clip or a new gesture.
+                            let latest = v.position;
+                            return self.dispatch(Scrub(latest));
+                        }
                     } else {
                         v.picture = None;
                         if v.status.is_none() || v.status == Some("Buffering…") {
@@ -2505,6 +2620,21 @@ impl Editor {
                     return Task::none();
                 }
                 let transport = view.transport.as_ref().unwrap();
+                let scrub = matches!(message, Scrub(_)) && asset.width > 0;
+                let target = transport.position.ticks;
+                if scrub && let Some(active) = v.scrub && v.owner.is_some() {
+                    // While moving in one direction let a useful decode finish.
+                    // On reversal retire a sample that would move the picture
+                    // the wrong way, including its pending presentation slot.
+                    let reversal = (v.position > active && target < v.position)
+                        || (v.position < active && target > v.position);
+                    if !reversal || target == active {
+                        v.position = target;
+                        v.status = Some("Scrubbing…");
+                        return Task::none();
+                    }
+                }
+                v.scrub = None;
                 if let Some(previous) = v.owner.take() {
                     previous.cancelled.store(true, Ordering::Release);
                 }
@@ -2524,7 +2654,7 @@ impl Editor {
                     }
                     return Task::none();
                 }
-                if v.picture_tick != v.position || !matches!(message, PlayPause) {
+                if !scrub && (v.picture_tick != v.position || !matches!(message, PlayPause)) {
                     v.picture = None;
                 }
                 let Some((sha256, bytes)) = asset.identity.filter(|id| {
@@ -2560,7 +2690,8 @@ impl Editor {
                     ..Default::default()
                 });
                 v.owner = Some(owner.clone());
-                v.status = Some("Buffering…");
+                v.scrub = scrub.then_some(target);
+                v.status = Some(if scrub { "Scrubbing…" } else { "Buffering…" });
                 let play = v.playing;
                 let mute = v.volume.clone();
                 let trade_show = asset.streams.iter().find(|s| s.kind == "audio")
@@ -2671,8 +2802,18 @@ impl Editor {
         if self.splash.is_some() && self.elapsed < launch::END {
             streams.push(iced::time::every(Duration::from_millis(16)).map(Message::Tick));
         }
-        // CC-58.05–06. The persistent bar needs no hover timer, animation
-        // subscription or idle redraws, including in reduced-motion mode.
+        // CC-47 / CC-58. Wake only at minute boundaries. Recalculate the
+        // delay each time so a late wake never shifts subsequent updates.
+        if self.fullscreen_titlebar.active {
+            streams.push(Subscription::run(|| iced::futures::stream::unfold(true, |first| async move {
+                if !first {
+                    let elapsed = chrono::Utc::now().timestamp_millis().rem_euclid(60_000);
+                    tokio::time::sleep(Duration::from_millis((60_000 - elapsed) as u64)).await;
+                }
+                let clock = chrono::Local::now().format(TITLEBAR_TIME).to_string();
+                Some((Message::TitlebarClock(clock), false))
+            })));
+        }
         // CC-64. Ask the worker only for audio routes while a relevant
         // chooser is open. Never disturb a running recording or audio check.
         if !self.closing && self.recorder.challenge.is_none()

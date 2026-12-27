@@ -576,12 +576,21 @@ pub fn encode_accelerated_mp4(
         return Ok(None);
     };
     let sd = v["color_space"].as_str().unwrap_or("smpte170m");
+    // CC-214.02 / CC-214-sub-1.03. A simple, full-frame resize can
+    // stay in the streaming YUV pipeline. Crops, bars and authored
+    // transforms still require the shared scene compositor.
+    let (Some(sw), Some(sh)) = (v["width"].as_u64(), v["height"].as_u64()) else {
+        return Ok(None);
+    };
+    let (dw, dh) = (u64::from(video.width), u64::from(video.height));
+    let resize = (sw, sh) != (dw, dh);
     if streams.len() != 1 + plan.mix.tracks.len()
         || clip.stream != 0
         || v["codec_name"] != "h264"
         || v["pix_fmt"] != "yuv420p"
-        || v["width"] != video.width
-        || v["height"] != video.height
+        || sw == 0 || sh == 0 || sw > 16384 || sh > 16384
+        || sw * dh != sh * dw
+        || budget.ram_bytes < sw * sh * 96
         || v["sample_aspect_ratio"]
             .as_str()
             .is_some_and(|r| r != "1:1")
@@ -609,6 +618,7 @@ pub fn encode_accelerated_mp4(
             .iter()
             .any(|m| m.id == clip.source && m.display_name.as_deref() == Some("Recording.mp4"));
     let copy = baked
+        && !resize
         && sd == "bt709"
         && v["r_frame_rate"] == fps
         && v["avg_frame_rate"] == fps
@@ -639,39 +649,55 @@ pub fn encode_accelerated_mp4(
     } else {
         None
     };
-    let cpu = ("libx264", "CPU · x264", Backend::Cpu);
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Scale { Standard, Cuda, Mlx }
+    let cpu = ("libx264", "CPU · x264", Backend::Cpu, Scale::Standard);
     let mut candidates = Vec::new();
     if !copy
         && mode != Mode::Cpu
-        && high_quality
         && options.quality == 16
-        && options.compression == "medium"
+        && matches!(options.compression.as_str(), "medium" | "slow")
     {
         if cfg!(all(
             target_arch = "x86_64",
             any(target_os = "linux", target_os = "windows")
         )) {
-            candidates.push(("h264_nvenc", "NVIDIA NVENC", Backend::Nvenc));
+            if resize {
+                candidates.push(("h264_nvenc", "CUDA scale · NVIDIA NVENC", Backend::Nvenc, Scale::Cuda));
+            }
+            // A cold CUDA compiler or missing scale_cuda filter needn't
+            // rule out the fixed-function encoder on the same card.
+            candidates.push(("h264_nvenc", if resize { "CPU scale · NVIDIA NVENC" } else { "NVIDIA NVENC" }, Backend::Nvenc, Scale::Standard));
             if amd.is_some() {
                 candidates.push((
                     "h264_vaapi",
                     "AMD VAAPI",
-                    Backend::Graphics("h264_vaapi".into()),
+                    Backend::Graphics("h264_vaapi".into()), Scale::Standard,
                 ));
             }
             if cfg!(target_os = "windows") {
-                candidates.push(("h264_amf", "AMD AMF", Backend::Graphics("h264_amf".into())));
+                candidates.push(("h264_amf", "AMD AMF", Backend::Graphics("h264_amf".into()), Scale::Standard));
             }
         } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            candidates.push(("h264_videotoolbox", "VideoToolbox", Backend::VideoToolbox));
+            if (sw, sh, dw, dh) == (1920, 1080, 3840, 2160) && sd == "bt709" {
+                candidates.push(("h264_videotoolbox", "MLX Metal · VideoToolbox", Backend::VideoToolbox, Scale::Mlx));
+            }
+            candidates.push(("h264_videotoolbox", "VideoToolbox", Backend::VideoToolbox, Scale::Standard));
         }
-        candidates.retain(|(codec, _, _)| available.contains(*codec));
+        candidates.retain(|(codec, _, _, _)| available.contains(*codec));
     }
-    // One demuxer and one continuous codec session. No RGBA round trip,
+    // One continuous video codec session. No RGBA round trip,
     // filesystem frame queue, segment boundaries or independent audio clocks.
-    let sample_frames = frames.min(if mode == Mode::Auto { 60 } else { 8 });
+    let sample_frames = frames.min(if mode != Mode::Auto {
+        8
+    } else if pixels >= 3840 * 2160 {
+        24
+    } else {
+        60
+    });
     let run = |codec: &str,
                label: &'static str,
+               scale: Scale,
                path: &Path,
                sample: bool|
      -> Result<u64, String> {
@@ -679,7 +705,7 @@ pub fn encode_accelerated_mp4(
         let start = Instant::now();
         let mut cmd = Command::new(&ffmpeg);
         let team = budget.threads.clamp(1, 32);
-        let filters = if sd == "bt709" {
+        let filters = if sd == "bt709" && (!resize || scale != Scale::Standard) {
             1
         } else {
             (team / 4).clamp(1, 4)
@@ -722,7 +748,53 @@ pub fn encode_accelerated_mp4(
             cmd.arg("-vaapi_device")
                 .arg(amd.as_ref().ok_or("No AMD render device.")?);
         }
-        cmd.args(["-protocol_whitelist", "fd", "-f", "mov", "-i", "fd:"]);
+        let mut upstream = Vec::<Command>::new();
+        let mut audio_index = "0:a:0";
+        // The helper is a raw YUV transform, never a codec. It receives
+        // neither file paths nor audio. Keep the original seekable grant
+        // single-owner (try_clone shares its cursor).
+        if scale == Scale::Mlx {
+            let exe = std::env::current_exe().map_err(|_| "Missing app location.")?;
+            let worker = exe.with_file_name("creator-mlx");
+            if sample {
+                if !worker.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                    return Err("Optional MLX worker unavailable.".into());
+                }
+                let mut binary=File::open(&worker).map_err(|_|"Cannot open the MLX helper.")?;
+                let mut hash=Sha256::new();
+                let bytes=std::io::copy(&mut binary,&mut hash).map_err(|_|"Cannot inspect the MLX helper.")?;
+                let helper=FileRecord{path:worker.clone(),sha256:hash.finalize().into(),bytes};
+                creator_compute::cc_143::activate_mlx_worker(ctx,&helper,Platform::MacArm64,
+                    &SignerRef("anchor apple generic".into())).map_err(|_|"MLX worker unavailable.")?;
+            }
+            cmd.args(["-f", "rawvideo", "-pix_fmt", "yuv420p", "-video_size", "3840x2160",
+                      "-framerate", &fps, "-i", "pipe:0"]);
+            if !sample && audio && !silent {
+                // Only remux the compressed audio. Apply any timeline
+                // filtering once below, exactly as for the direct pipeline.
+                let sound = path.with_extension("m4a");
+                let mut extract = Command::new(&ffmpeg);
+                extract.stdin(input()?).args(["-nostdin","-v","error","-xerror","-protocol_whitelist","fd",
+                    "-f","mov","-i","fd:","-map","0:a:0","-map_metadata","-1","-map_chapters","-1",
+                    "-c:a","copy","-n"]).arg(&sound);
+                capture(ctx, extract, 1024, Duration::from_secs(3600))?;
+                cmd.args(["-protocol_whitelist","file","-f","mov","-i"]).arg(sound);
+                audio_index = "1:a:0";
+            }
+            let mut decode = Command::new(&ffmpeg);
+            decode.env_remove("FFREPORT").stdin(input()?)
+                .args(["-nostdin","-v","error","-xerror","-threads"]).arg(dec.to_string())
+                .args(["-filter_threads","1","-protocol_whitelist","fd","-f","mov","-i","fd:",
+                    "-map","0:v:0","-an","-vf"])
+                .arg(format!("fps={fps}:start_time=0:round=up:eof_action=pass"))
+                .args(["-frames:v"]).arg(if sample {sample_frames} else {frames}.to_string())
+                .args(["-threads:v","1","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]);
+            let mut mlx = Command::new(worker);
+            mlx.arg("--scale-1080p-2x");
+            upstream.extend([decode, mlx]);
+        } else {
+            cmd.args(["-protocol_whitelist", "fd", "-f", "mov", "-i", "fd:"]);
+        }
         if silent && audio && !sample {
             cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
         }
@@ -744,11 +816,19 @@ pub fn encode_accelerated_mp4(
             if sd != "bt709" {
                 filter.push_str("colorspace=iall=bt601-6-625:all=bt709:fast=1:range=tv,");
             }
+            if resize && scale == Scale::Standard {
+                filter.push_str(&format!("scale={dw}:{dh}:flags=lanczos+accurate_rnd,"));
+            }
             filter.push_str(match codec {
                 "h264_vaapi" => "format=nv12,hwupload,",
                 "h264_nvenc" => "format=yuv420p,hwupload_cuda,",
                 _ => "format=yuv420p,",
             });
+            if scale == Scale::Cuda {
+                // Upload the smaller original once. The probe exercises this
+                // exact filter chain before selecting the hardware encoder.
+                filter.push_str(&format!("scale_cuda={dw}:{dh}:interp_algo=lanczos,"));
+            }
             filter.push_str(&format!("fps={fps}:start_time=0:round=up:eof_action=pass"));
             cmd.args([
                 "-vf",
@@ -773,8 +853,12 @@ pub fn encode_accelerated_mp4(
                 }
                 "h264_nvenc" => {
                     cmd.args([
-                        "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "16", "-b:v", "0",
+                        "-preset", if resize { "p1" } else { "p4" }, "-tune", "hq", "-rc", "vbr",
+                        "-cq", if resize { "14" } else { "16" }, "-b:v", "0",
                     ]);
+                    if resize {
+                        cmd.args(["-multipass", "disabled"]);
+                    }
                 }
                 "h264_vaapi" => {
                     cmd.args(["-rc_mode", "CQP", "-qp", "16"]);
@@ -795,7 +879,7 @@ pub fn encode_accelerated_mp4(
                 .arg(sample_frames.to_string());
         } else {
             if audio {
-                cmd.args(["-map", if silent { "1:a:0" } else { "0:a:0" }]);
+                cmd.args(["-map", if silent { "1:a:0" } else { audio_index }]);
                 let cleanup = plan.mix.tracks.first().is_some_and(|lane|
                     matches!(lane.role, AudioRole::Voice)
                     && plan.mix.trade_show.get(&lane.source.0) == Some(&lane.stream));
@@ -829,9 +913,24 @@ pub fn encode_accelerated_mp4(
             progress(0, frames, Duration::ZERO, label);
         }
         cmd.args(["-f", "mp4", "-n"]).arg(path);
-        let mut child = cmd.spawn().map_err(|_| "Cannot start the media encoder.")?;
+        // OS pipes bound the number of frames in flight. Drop parent
+        // copies immediately so EOF and cancellation reach every stage.
+        let mut children = Vec::<std::process::Child>::new();
+        for mut stage in upstream.into_iter().chain(std::iter::once(cmd)) {
+            if let Some(previous) = children.last_mut() {
+                stage.stdin(previous.stdout.take().unwrap());
+            }
+            match stage.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+                Ok(c) => children.push(c),
+                Err(_) => {
+                    for mut c in children { let _ = c.kill(); let _ = c.wait(); }
+                    return Err("Cannot start the media pipeline.".into());
+                }
+            }
+        }
+        let mut child = children.pop().unwrap();
         let pipe = child.stdout.take().unwrap();
-        let count = std::thread::scope(|scope| -> Result<u64, String> {
+        let result = std::thread::scope(|scope| -> Result<u64, String> {
             let monitor = scope.spawn(move || {
                 let mut count = 0;
                 for line in BufReader::new(pipe).lines().map_while(Result::ok) {
@@ -849,16 +948,21 @@ pub fn encode_accelerated_mp4(
             });
             loop {
                 if ctx.cancelled.load(Ordering::Acquire)
-                    || start.elapsed() > Duration::from_secs(if sample { 12 } else { 86400 })
+                    || start.elapsed() > Duration::from_secs(if !sample { 86400 }
+                        else if scale == Scale::Cuda { 3 } else { 12 })
+                    || children.iter_mut().any(|c| !c.try_wait().is_ok_and(|s| s.is_none_or(|status| status.success())))
                 {
                     let _ = child.kill();
                     let _ = child.wait();
                     check()?;
-                    return Err("The encoder timed out.".into());
+                    return Err("The media pipeline failed or timed out.".into());
                 }
                 match child.try_wait() {
                     Ok(None) => std::thread::sleep(Duration::from_millis(8)),
-                    Ok(Some(s)) if s.success() => break,
+                    Ok(Some(s)) if s.success() => {
+                        if children.iter_mut().all(|c| matches!(c.try_wait(), Ok(Some(_)))) { break; }
+                        std::thread::sleep(Duration::from_millis(8));
+                    }
                     Ok(Some(_)) => return Err(format!("{label} could not encode this video.")),
                     Err(_) => {
                         let _ = child.kill();
@@ -870,7 +974,14 @@ pub fn encode_accelerated_mp4(
             monitor
                 .join()
                 .map_err(|_| "The encoder progress reader stopped.".into())
-        })?;
+        });
+        let mut complete = result.is_ok();
+        for mut c in children.into_iter().rev() {
+            if !complete { let _ = c.kill(); } // Always reap a failed pipeline.
+            complete &= c.wait().is_ok_and(|status|status.success());
+        }
+        let count = result?;
+        if !complete { return Err("The MLX stream ended early.".into()); }
         if count != if sample { sample_frames } else { frames } {
             return Err(format!("{label} did not deliver every requested frame."));
         }
@@ -879,23 +990,30 @@ pub fn encode_accelerated_mp4(
 
     let mut selected = cpu.clone();
     if copy {
-        selected = ("copy", "Original H.264", Backend::Cpu);
+        selected = ("copy", "Original H.264", Backend::Cpu, Scale::Standard);
     } else if !candidates.is_empty() {
         progress(0, frames, Duration::ZERO, "Checking encoders");
         let mut probes = Vec::new();
         let mut preferred = None;
         // Compare the same original sample including upload, conversion and
         // session startup. A listed codec alone cannot select a live device.
-        for (index, (codec, label, backend)) in
+        for (index, (codec, label, backend, scale)) in
             candidates.iter().chain(std::iter::once(&cpu)).enumerate()
         {
             check()?;
+            // Keep only the successfully exercised scaler for this
+            // hardware backend. In Auto compare Apple scalers as well.
+            if probes.iter().any(|p: &Capability| &p.backend == backend)
+                && (mode != Mode::Auto || backend != &Backend::VideoToolbox) {
+                continue;
+            }
             let is_cpu = backend == &Backend::Cpu;
             let cost = if is_cpu && (mode != Mode::Auto || probes.is_empty()) {
                 None
             } else {
                 let sample = staging.with_file_name(format!("probe-{index}.mp4"));
-                let Ok(ns) = run(codec, label, &sample, true) else {
+                let Ok(ns) = run(codec, label, *scale, &sample, true) else {
+                    let _ = std::fs::remove_file(&sample);
                     continue;
                 };
                 let mut verify = Command::new(&probe);
@@ -961,7 +1079,9 @@ pub fn encode_accelerated_mp4(
         if let Ok(routes) =
             creator_compute::cc_133::choose_stage_routes(ctx, video, &probes, preference)
             && let Some(route) = routes.first()
-            && let Some(device) = candidates.into_iter().find(|c| c.2 == route.selected)
+            && let Some(best) = probes.iter().filter(|p| p.backend == route.selected)
+                .min_by_key(|p| p.median_ns)
+            && let Some(device) = candidates.into_iter().find(|c| c.2 == route.selected && c.1 == best.adapter)
         {
             selected = device;
         }
@@ -969,14 +1089,14 @@ pub fn encode_accelerated_mp4(
     check()?;
     let mut path = staging.with_file_name("stream.mp4");
     let mut label = selected.1;
-    if run(selected.0, label, &path, false).is_err() {
+    if run(selected.0, label, selected.3, &path, false).is_err() {
         check()?;
         if selected.0 == cpu.0 {
             return Ok(None);
         }
         label = "CPU · x264 fallback";
         path = staging.with_file_name("recovery.mp4");
-        run(cpu.0, label, &path, false)?;
+        run(cpu.0, label, cpu.3, &path, false)?;
     }
     progress(frames, frames, Duration::ZERO, label);
     let mut output = File::open(&path).map_err(|_| "The encoder produced no output.")?;

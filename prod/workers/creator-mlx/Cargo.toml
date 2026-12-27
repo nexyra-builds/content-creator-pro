@@ -1,4 +1,4 @@
-# CC-08 CC-143 · Diagnostic entry point
+# CC-08 CC-143 CC-214-sub-1 · Isolated Apple silicon worker
 [package]
 name = "creator-mlx"
 version = "0.3.0"
@@ -10,3 +10,6 @@ publish = false
 
 [dependencies]
 creator-ipc = { path = "../../crates/creator-ipc" }
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "macos"))'.dependencies]
+creator-accelerate = { path = "../../crates/creator-accelerate" }

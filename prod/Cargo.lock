@@ -878,7 +878,9 @@ name = "creator-compute"
 version = "0.3.0"
 dependencies = [
  "creator-contracts",
+ "creator-ipc",
  "creator-media",
+ "sha2",
 ]
 
 [[package]]
@@ -989,6 +991,7 @@ dependencies = [
 name = "creator-mlx"
 version = "0.3.0"
 dependencies = [
+ "creator-accelerate",
  "creator-ipc",
 ]
 

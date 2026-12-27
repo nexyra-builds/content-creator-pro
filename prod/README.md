@@ -29,6 +29,8 @@ cargo run --locked -p creator-desktop -- --analyze docs/media/uhd.mp4 --cpu --cp
 
 The two nine-second references are HD and UHD. The second HD request above reuses the session cache. The last command temporarily lowers the work budgets. The first Cargo build can fetch dependencies. Once they are cached, add `--offline`.
 
+For the same native PiP tracking as installer builds, run `cmake -P ../tools/ci/opencv.cmake` from this directory and launch `target/preview/creator-desktop` directly. The script needs CMake 3.22+, a C++ compiler and libclang. It checks the pinned OpenCV source archive, builds static core, imgproc and video libraries and enables `creator-capture/opencv-pip`. Set `LIBCLANG_PATH` to the directory containing libclang if detection fails. The plain Cargo workspace commands below rebuild the worker with the simpler presenter mask.
+
 For a smooth development preview, use the optimized profile. The workspace step matters because running the desktop package alone does not build the other executables.
 
 ```console

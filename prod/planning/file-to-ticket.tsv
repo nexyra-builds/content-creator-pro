@@ -16,7 +16,7 @@ apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/performance.rs	CC-04, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-44, CC-45, CC-50, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
-apps/creator-desktop/src/recording.rs	CC-51, CC-63	Shared Rust implementation
+apps/creator-desktop/src/recording.rs	CC-51, CC-63, CC-64	Shared Rust implementation
 apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-84	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
 apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-84, CC-119, CC-142, CC-182	Shared Rust implementation
@@ -43,7 +43,7 @@ crates/creator-accelerate/Cargo.toml	CC-132, CC-133, CC-135, CC-142, CC-143, CC-
 crates/creator-accelerate/src/cuda.rs	CC-132, CC-135, CC-139, CC-142	Shared Rust implementation
 crates/creator-accelerate/src/lib.rs	CC-132, CC-133, CC-135, CC-139, CC-142, CC-142-sub-1, CC-143, CC-144	Engine::mean_abs_diff() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker; Engine::open() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker
 crates/creator-accelerate/src/linux.rs	CC-132, CC-135	Shared Rust implementation
-crates/creator-accelerate/src/mlx.rs	CC-135, CC-143, CC-144	Shared Rust implementation
+crates/creator-accelerate/src/mlx.rs	CC-135, CC-143, CC-144, CC-214-sub-1	Shared Rust implementation
 crates/creator-accelerate/src/windows.rs	CC-132, CC-135	Shared Rust implementation
 crates/creator-animation/Cargo.toml	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Cargo package or workspace manifest
 crates/creator-animation/src/cc_146.rs	CC-146	archive_animation_revision() · Persist versioned animation source and complete replay metadata
@@ -682,6 +682,8 @@ docs/measurements/recording-2026-12-27/scene-before	CC-07, CC-11, CC-30, CC-32, 
 docs/measurements/recording-2026-12-27/scene-preflight.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/scene-replay.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/scene-timing.jsonl	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scrub-new.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/scrub-old.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/security-batch.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/security-final.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/seek14.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
@@ -1176,10 +1178,11 @@ workers/creator-analysis/src/supervisor.rs	CC-04, CC-44, CC-45, CC-54, CC-131, C
 workers/creator-animation/Cargo.toml	CC-08, CC-146	Cargo package or workspace manifest
 workers/creator-animation/src/main.rs	CC-08, CC-146	Native executable entry point
 workers/creator-capture/Cargo.toml	CC-08, CC-63	Cargo package or workspace manifest
+workers/creator-capture/OPENCV-NOTICES.txt	CC-02	Shared project material for requirements review
 workers/creator-capture/src/main.rs	CC-63	Native executable entry point
 workers/creator-capture/src/sources.rs	CC-63, CC-64, CC-67, CC-69, CC-72	Shared Rust implementation
 workers/creator-capture/src/take.rs	CC-63, CC-64, CC-75	Shared Rust implementation
-workers/creator-mlx/Cargo.toml	CC-08, CC-143	Cargo package or workspace manifest
+workers/creator-mlx/Cargo.toml	CC-08, CC-143, CC-214-sub-1	Cargo package or workspace manifest
 workers/creator-mlx/src/main.rs	CC-08, CC-143	Native executable entry point
 workers/creator-render/Cargo.toml	CC-08, CC-38, CC-84	Cargo package or workspace manifest
 workers/creator-render/src/headers.rs	CC-84	Shared Rust implementation

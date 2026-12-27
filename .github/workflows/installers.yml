@@ -86,7 +86,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config clang libclang-dev \
+            ca-certificates curl git build-essential pkg-config cmake clang libclang-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev \
             libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libfontconfig1-dev python3 python3-pil dpkg-dev binutils xz-utils \
@@ -99,8 +99,8 @@ jobs:
           path: |
             .ci-cache
             prod/target
-          key: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-${{ github.sha }}
-          restore-keys: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-
+          key: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-${{ github.sha }}
+          restore-keys: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-
       - name: Install the repository-pinned Rust toolchain
         run: |
           test "$(uname -m)" = x86_64
@@ -109,7 +109,7 @@ jobs:
           echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
       - name: Build the complete native workspace
         working-directory: prod
-        run: cargo build --locked --release --workspace --target x86_64-unknown-linux-gnu
+        run: cmake -DPROFILE=release -DTARGET_TRIPLE=x86_64-unknown-linux-gnu -P ../tools/ci/opencv.cmake
       - name: Stage and build the Debian installer
         run: |
           python3 tools/ci/stage_runtime.py --binaries prod/target/x86_64-unknown-linux-gnu/release \
@@ -158,8 +158,8 @@ jobs:
             ~/.cargo/git
             prod/target
             .ci-cache/media
-          key: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-${{ github.sha }}
-          restore-keys: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json') }}-
+          key: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-${{ github.sha }}
+          restore-keys: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-
       - name: Install native Rust toolchain
         shell: bash
         run: |
@@ -179,18 +179,23 @@ jobs:
         shell: bash
         run: |
           test "$(uname -m)" = arm64
-          brew install pkg-config ffmpeg@8
+          brew install pkg-config ffmpeg@8 llvm
+          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
           echo 'MACOSX_DEPLOYMENT_TARGET=15.0' >> "$GITHUB_ENV"
           echo 'RUSTFLAGS=-C link-arg=-Wl,-headerpad_max_install_names' >> "$GITHUB_ENV"
       - name: Build complete native workspace
         shell: bash
         working-directory: prod
-        run: cargo build --locked --release --workspace --target "$NATIVE_TARGET"
+        run: cmake -DPROFILE=release -DTARGET_TRIPLE="$NATIVE_TARGET" -P ../tools/ci/opencv.cmake
       - name: Stage native binaries and media tools
         shell: bash
         run: |
           python tools/ci/stage_runtime.py --binaries "prod/target/$NATIVE_TARGET/release" \
             --output build/payload --version "$VERSION" --source-sha "$GITHUB_SHA" --target "$NATIVE_TARGET"
+      - name: Stage native MLX and Metal for the signed Apple silicon bundle
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: bash tools/ci/stage-mlx.sh
       - name: Configure optional Windows publisher certificate
         if: matrix.platform == 'windows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         shell: pwsh

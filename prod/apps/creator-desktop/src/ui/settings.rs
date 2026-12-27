@@ -102,26 +102,38 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     let top = (size.height * 0.091).clamp(48., 78.);
     let gap = (size.height * 0.016).clamp(7., 18.);
     let content_height = (size.height - top - gap * 3. - 41.).max(1.);
-    let mut header = row![art((top * 0.59).clamp(28., 45.))]
-        .spacing(if compact { 6. } else { 12. })
+    let icon_size = (top * 0.59).clamp(28., 45.);
+    let header_gap = if compact { 6. } else { 12. };
+    let mut header = row![art(svg(ICON.clone()).width(icon_size).height(icon_size))]
+        .spacing(header_gap)
         .align_y(Center)
         .height(top);
+    // Keep the tab strip reachable before allocating space to the wordmark.
+    let show_label = width >= 900.;
+    let room = width - icon_size - 34. - 514. - 4. * header_gap
+        - if show_label { 126. } else { 0. };
     if width >= 746. {
         header = header.push(
-            w::image(WORDMARK.clone())
-                .width((width * 0.31).min(415.))
+            art(w::image(WORDMARK.clone())
+                .width((width * 0.31).min(415.).min(room))
                 .height(top * 0.5)
-                .content_fit(iced::ContentFit::Contain),
+                .content_fit(iced::ContentFit::Contain)),
         );
     }
     header = header.push(horizontal_space());
-    if width >= 540. {
+    if show_label {
         header = header.push(glyph("Settings")).push(hint(if first {
             "First setup"
         } else {
             "Settings"
         }));
     }
+    header = header.push(tool(
+        if e.fullscreen_titlebar.active { "Exit full screen" } else { "Full screen" },
+        M::EditorFullscreen,
+        false,
+        34.,
+    ));
     let tab = |name, access| {
         pill(
             name,
@@ -179,7 +191,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     })
     .style(quiet)
     .padding(3)
-    .width((width - 54.).clamp(
+    .width((width - icon_size - 34. - 3. * header_gap).clamp(
         1.,
         if capturing && e.recorder.check.is_none() {
             120.

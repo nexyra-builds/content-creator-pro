@@ -1,5 +1,5 @@
-//! CC-132, CC-133, CC-135, CC-139, CC-142–CC-144. Optional native video analysis.
-//! Only an isolated analysis worker may use this API. Neither backend decodes
+//! CC-132, CC-133, CC-135, CC-139, CC-142–CC-144. Optional native video processing.
+//! Only an isolated worker may use this API. Neither backend decodes
 //! nor encodes video. The controller owns timeout, qualification and CPU retry.
 //! No library is linked into the application at startup.
 #![deny(unsafe_op_in_unsafe_fn)]
@@ -15,6 +15,8 @@ mod backend;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 #[path = "mlx.rs"]
 mod backend;
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+pub use backend::scale_1080p_2x;
 #[cfg(not(any(
     all(
         target_arch = "x86_64",

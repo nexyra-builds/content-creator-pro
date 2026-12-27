@@ -29,8 +29,25 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         .push_maybe(recording.then(||iced::widget::checkbox("Keep recording rate (30 or 60 fps)",s.match_recording).on_toggle(|v|M::Export(Msg::MatchRecording(v)))))
         .push_maybe((!recording||!s.match_recording).then(||input("Frames per second (number or numerator/denominator)","fps",&s.fps)))
         .push(hint("Frame timing uses the original presentation timestamps. Higher frame rates repeat frames; interpolation is not available. Upscaling does not add source detail."))
-        .push(select("Rate control","rate",vec!["Quality","Bitrate","Target size"],s.rate_control));
-    if s.rate_control=="Quality"{page=page.push(input("Video quality (0–51, lower is higher quality)","quality",&s.quality));}
+        .push(select("Rate control","rate",vec!["Quality","Advanced CRF","Bitrate","Target size"],s.rate_control));
+    if s.rate_control=="Quality" {
+        let level = (36 - s.quality.parse::<i32>().unwrap_or(16)).clamp(2,20) / 2;
+        page=page.push(text(format!("Video quality   {level} / 10")))
+            .push(iced::widget::slider(1..=10,level,|v| M::Export(Msg::Text("quality",(36 - 2*v).to_string()))))
+            .push(row![hint("Smaller file"),iced::widget::horizontal_space(),hint("Best quality")]);
+    }
+    if s.rate_control=="Advanced CRF" {
+        page=page.push(input("CRF (0–51) · 16 recommended","quality",&s.quality));
+        if s.quality.parse::<u8>().is_ok_and(|crf|crf>=30) {
+            page=page.push(text("Heavy compression. Text and faces may break up. 51 is the lowest quality."));
+        }
+    }
+    if e.session.sequence_seconds.is_none()
+        && let Some(a)=e.session.selected.and_then(|i|e.session.items.get(i))
+        && a.width>0 && a.height>0
+        && (s.width.parse::<u32>().is_ok_and(|w| w>a.width) || s.height.parse::<u32>().is_ok_and(|h| h>a.height)) {
+        page=page.push(hint(format!("Upscaling {} × {} to {} × {}. Fine detail is limited by the source.",a.width,a.height,s.width,s.height)));
+    }
     if s.rate_control=="Bitrate"{page=page.push(input("Video bitrate (kbps)","bitrate",&s.bitrate));}
     if s.rate_control=="Target size"{page=page.push(input("Target file size (MiB; estimate)","target",&s.target_size)).push(hint("Target size derives a feasible average bitrate. Container overhead and content variation prevent an exact size guarantee."));}
     page=page.push(select("Compression effort","compression",vec!["Fast","Balanced","Smallest"],s.compression))
@@ -46,8 +63,8 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         .push(hint(s.size_estimate()))
         .push(hint(match e.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default(){
             creator_resources::Mode::Cpu=>"CPU only · Compatible recordings can reuse encoded video.",
-            creator_resources::Mode::Auto=>"Automatic · Compares compatible encoders for unchanged HD video. Edits use the CPU compositor.",
-            creator_resources::Mode::Accelerated=>"Prefer device · Checks hardware encoders for unchanged HD video. Edits use the CPU compositor.",
+            creator_resources::Mode::Auto=>"Automatic · Compares encoders for compatible H.264 sources. Layered edits use the CPU compositor.",
+            creator_resources::Mode::Accelerated=>"Prefer device · Checks hardware encoders for compatible H.264 sources. Layered edits use the CPU compositor.",
         }));
     let error=s.configuration().err();
     if let Some(error)=&error{page=page.push(text(error.clone()));}

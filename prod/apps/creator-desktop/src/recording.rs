@@ -73,6 +73,7 @@ pub struct State {
     pub status: Option<Update>,
     pub image: Option<Handle>,
     pub peaks: [f32; 2],
+    pub mic_silent_since: Option<std::time::Instant>,
     generation: u64,
     project: Option<(u128, u64)>,
 }
@@ -153,6 +154,14 @@ impl Editor {
                 {
                     s.preview_tuning = None;
                 }
+                // CC-64.04. Debounce quiet intervals. Missing streams have
+                // their own worker error and must not be reported as mute.
+                if s.enabled[0] && peaks[0] == 0.0
+                    && matches!(update, Update::Preview { .. } | Update::Live { paused: false, .. }) {
+                    s.mic_silent_since.get_or_insert_with(std::time::Instant::now);
+                } else {
+                    s.mic_silent_since = None;
+                }
                 if s.start_when_ready && matches!(update, Update::Preview { .. }) {
                     s.start_when_ready = false;
                     s.image = picture;
@@ -170,6 +179,7 @@ impl Editor {
                 s.status = None;
                 s.pending = None;
                 s.peaks = [0.; 2];
+                s.mic_silent_since = None;
                 let check = s.check.take();
                 match result {
                     Ok(Some(path)) => {

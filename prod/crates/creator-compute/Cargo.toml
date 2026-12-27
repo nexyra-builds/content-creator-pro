@@ -10,3 +10,5 @@ publish = false
 [dependencies]
 creator-media = {path="../creator-media"}
 creator-contracts = { path = "../creator-contracts" }
+creator-ipc = { path = "../creator-ipc" }
+sha2 = "0.10"

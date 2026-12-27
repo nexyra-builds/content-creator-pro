@@ -1,4 +1,4 @@
-//! CC-143, CC-144. Apple silicon analysis worker only. MLX-C 0.4.1 ABI.
+//! CC-143, CC-144. Isolated Apple silicon workers only. MLX-C 0.4.1 ABI.
 //! https://ml-explore.github.io/mlx-c/build/html/array.html
 //! https://ml-explore.github.io/mlx-c/build/html/ops.html
 //! Gate dynamic loading on a signed, complete application bundle. The release
@@ -95,6 +95,23 @@ table! {
     mean:mlx_mean(*mut Array,Array,bool,Stream)->i32,
     eval:mlx_array_eval(Array)->i32,
     scalar:mlx_array_item_float32(*mut f32,Array)->i32,
+    size:mlx_array_size(Array)->usize,
+    dtype:mlx_array_dtype(Array)->i32,
+    bytes:mlx_array_data_uint8(Array)->*const u8,
+    names:mlx_vector_string_new_value(*const c_char)->Names,
+    release_names:mlx_vector_string_free(Names)->i32,
+    args:mlx_vector_array_new_value(Array)->Arrays,
+    outputs:mlx_vector_array_new()->Arrays,
+    get:mlx_vector_array_get(*mut Array,Arrays,usize)->i32,
+    release_args:mlx_vector_array_free(Arrays)->i32,
+    kernel:mlx_fast_metal_kernel_new(*const c_char,Names,Names,*const c_char,*const c_char,bool,bool)->Kernel,
+    release_kernel:mlx_fast_metal_kernel_free(Kernel)->(),
+    config:mlx_fast_metal_kernel_config_new()->Config,
+    release_config:mlx_fast_metal_kernel_config_free(Config)->(),
+    output:mlx_fast_metal_kernel_config_add_output_arg(Config,*const i32,usize,i32)->i32,
+    grid:mlx_fast_metal_kernel_config_set_grid(Config,i32,i32,i32)->i32,
+    group:mlx_fast_metal_kernel_config_set_thread_group(Config,i32,i32,i32)->i32,
+    apply:mlx_fast_metal_kernel_apply(*mut Arrays,Kernel,Arrays,Config,Stream)->i32,
 }
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
 /// CC-135. Override MLX's process-global fatal default only in this worker.
@@ -191,4 +208,135 @@ impl Drop for Session {
             (self.api.free_stream)(self.stream);
         }
     }
+}
+
+// MLX-C opaque structs passed by value. A Handle owns exactly one
+// reference, including when reading a frame or running Metal fails.
+macro_rules! opaque {
+    ($name:ident) => {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct $name(*mut c_void);
+    };
+}
+opaque!(Names);
+opaque!(Arrays);
+opaque!(Kernel);
+opaque!(Config);
+struct Handle<T: Copy, R>(T, unsafe extern "C" fn(T) -> R);
+impl<T: Copy, R> Drop for Handle<T, R> {
+    fn drop(&mut self) {
+        // SAFETY: constructed with the matching destructor from the
+        // process-lifetime API. Copies passed to MLX are borrowed.
+        unsafe {
+            (self.1)(self.0);
+        }
+    }
+}
+
+/// CC-143 / CC-214-sub-1. Exactly one planar 8-bit 4:2:0 frame per iteration.
+/// CPU and Metal Lanczos paths clamp taps to the current plane. For a 2×
+/// stretch the two pixel-center phases have mirrored normalized weights.
+pub fn scale_1080p_2x() -> Result<(), String> {
+    use std::io::{Read, Write};
+    const INPUT: i32 = 1920 * 1080 * 3 / 2;
+    const OUTPUT: i32 = INPUT * 4;
+    const UINT8: i32 = 1;
+    let session = Session::open(INPUT as usize)?;
+    let api = session.api;
+    let mut src = std::io::stdin().lock();
+    let mut dst = std::io::stdout().lock();
+    let mut frame = vec![0u8; INPUT as usize];
+    let body = c"
+        int idx = int(thread_position_in_grid.x);
+        int base = idx < 8294400 ? 0 : (idx < 10368000 ? 8294400 : 10368000);
+        int w = base == 0 ? 1920 : 960;
+        int h = base == 0 ? 1080 : 540;
+        int x = (idx - base) % (2*w);
+        int y = (idx - base) / (2*w);
+        const float taps[6] = {0.030112285f,-0.133274636f,0.892770774f,
+                               0.271010568f,-0.067997263f,0.007378271f};
+        float sum = 0.0f;
+        for (int j=0;j<6;++j) {
+            int sy = clamp(y/2 - 3 + (y&1) + j, 0, h-1);
+            float row = 0.0f;
+            for (int i=0;i<6;++i) {
+                int sx = clamp(x/2 - 3 + (x&1) + i, 0, w-1);
+                row += float(pixels[base/4 + sy*w + sx]) * taps[(x&1) ? i : 5-i];
+            }
+            sum += row * taps[(y&1) ? j : 5-j];
+        }
+        scaled[idx] = uchar(clamp(round(sum),0.0f,255.0f));
+    ";
+    // SAFETY: static C strings, checked non-null handles, one-dimensional
+    // uint8 input copied from a full frame and an equal-size output grid.
+    // All handles belong to this worker and outlive GPU evaluation.
+    unsafe {
+        let inputs = Handle((api.names)(c"pixels".as_ptr()), api.release_names);
+        let outputs = Handle((api.names)(c"scaled".as_ptr()), api.release_names);
+        if inputs.0.0.is_null() || outputs.0.0.is_null() {
+            return Err("MLX names unavailable.".into());
+        }
+        let kernel = Handle(
+            (api.kernel)(
+                c"ccpro_lanczos".as_ptr(),
+                inputs.0,
+                outputs.0,
+                body.as_ptr(),
+                c"".as_ptr(),
+                true,
+                false,
+            ),
+            api.release_kernel,
+        );
+        let config = Handle((api.config)(), api.release_config);
+        if kernel.0.0.is_null() || config.0.0.is_null() {
+            return Err("MLX kernel unavailable.".into());
+        }
+        check((api.output)(config.0, &OUTPUT, 1, UINT8))?;
+        check((api.grid)(config.0, OUTPUT, 1, 1))?;
+        check((api.group)(config.0, 256, 1, 1))?;
+        loop {
+            if src.read(&mut frame[..1]).map_err(|_| "MLX input failed.")? == 0 {
+                break;
+            }
+            src.read_exact(&mut frame[1..])
+                .map_err(|_| "Incomplete MLX frame.")?;
+            let input = Owned(
+                api,
+                (api.from_data)(frame.as_ptr().cast(), &INPUT, 1, UINT8),
+            );
+            if input.1.0.is_null() {
+                return Err("MLX allocation failed.".into());
+            }
+            let args = Handle((api.args)(input.1), api.release_args);
+            let mut result = Handle((api.outputs)(), api.release_args);
+            if args.0.0.is_null() || result.0.0.is_null() {
+                return Err("MLX arguments unavailable.".into());
+            }
+            check((api.apply)(
+                &mut result.0,
+                kernel.0,
+                args.0,
+                config.0,
+                session.stream,
+            ))?;
+            let mut plane = Owned(api, (api.new)());
+            check((api.get)(&mut plane.1, result.0, 0))?;
+            check((api.eval)(plane.1))?;
+            check((api.sync)(session.stream))?;
+            if (api.size)(plane.1) != OUTPUT as usize || (api.dtype)(plane.1) != UINT8 {
+                return Err("Invalid MLX output shape.".into());
+            }
+            let data = (api.bytes)(plane.1);
+            if data.is_null() {
+                return Err("Missing MLX output.".into());
+            }
+            // The kernel allocates a contiguous 1-D array. Borrow its
+            // synchronized storage only while plane and result are alive.
+            dst.write_all(std::slice::from_raw_parts(data, OUTPUT as usize))
+                .map_err(|_| "MLX encoder disconnected.")?;
+        }
+    }
+    dst.flush().map_err(|_| "MLX write failed.".into())
 }

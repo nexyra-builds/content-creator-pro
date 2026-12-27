@@ -21,6 +21,7 @@ pub struct ViewerGrant {
     sound: Option<bool>,
     /// CC-40.05. Exact viewer grid end, independent of the header display label.
     pub end: Option<i64>,
+    last_seek: Option<i64>,
     pictures: std::collections::VecDeque<(i64, Vec<u8>)>,
 }
 
@@ -339,6 +340,7 @@ pub fn apply_viewer_navigation(
                 stat: before,
                 sound: None,
                 end: None,
+                last_seek: None,
                 pictures: VecDeque::new(),
             });
         }
@@ -347,6 +349,7 @@ pub fn apply_viewer_navigation(
             stat,
             sound: has_sound,
             end: measured_end,
+            last_seek,
             pictures: cache,
             ..
         } = output.grant.as_mut().ok_or(MISSING)?;
@@ -460,6 +463,28 @@ pub fn apply_viewer_navigation(
         let limit = usize::try_from((spare / 4).min(64 << 20)).unwrap_or(0) / frame_bytes;
         let limit = limit.min(256);
         cache.truncate(limit);
+        // CC-40.02 / CC-52.05. Use one seekable cursor. On short
+        // consecutive movements amortize demux and keyframe preroll
+        // over a few neighboring project frames in the travel direction.
+        // Large jumps and the first seek request only the target.
+        let delta = last_seek.map_or(0, |previous| begin - previous);
+        *last_seek = (!playing).then_some(begin);
+        let extra = if !playing && delta.unsigned_abs() <= 3200 {
+            limit.saturating_sub(1).min(3) as i64
+        } else {
+            0
+        };
+        let before = if delta < 0 {
+            extra.min((begin - bounds.start.ticks) / 800)
+        } else {
+            0
+        };
+        let after = if delta > 0 {
+            extra.min((end - 1 - begin) / 800)
+        } else {
+            0
+        };
+        let first_picture = begin - before * 800;
         let room = budget
             .ram_bytes
             .saturating_sub(fixed)
@@ -542,7 +567,7 @@ pub fn apply_viewer_navigation(
         let frames = if playing {
             ((end - begin) as u64).div_ceil(800)
         } else {
-            1
+            (1 + before + after) as u64
         };
         let capacity = if sound { (rate / 2) as usize } else { 1 };
         let (mut write, mut read) = rtrb::RingBuffer::<[f32; 2]>::new(capacity);
@@ -695,7 +720,11 @@ pub fn apply_viewer_navigation(
             // before a keyframe up to that keyframe. Keep a picture of
             // preroll for B-frame reordering. The filter still selects
             // the exact requested instant. Audio keeps its own cursor.
-            let seek = if visual { (begin - 800).max(0) } else { begin };
+            let seek = if visual {
+                (first_picture - 800).max(0)
+            } else {
+                begin
+            };
             if seek > 0 {
                 let us =
                     i64::try_from((seek as i128) * 1_000_000 / 48000).map_err(|_| UNSUPPORTED)?;
@@ -709,7 +738,7 @@ pub fn apply_viewer_navigation(
                 // 48 kHz cursor exactly, including 30000/1001 frames.
                 // Do not round source PTS to a sample before comparison.
                 let filter = format!(
-                    "settb=1/720000,setpts=PTS-{begin}*15,fps=60:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},scale={w}:{h}:flags=fast_bilinear,format=rgba"
+                    "settb=1/720000,setpts=PTS-{first_picture}*15,fps=60:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},scale={w}:{h}:flags=fast_bilinear,format=rgba"
                 );
                 cmd.args([
                     "-map",
@@ -731,7 +760,10 @@ pub fn apply_viewer_navigation(
                 let first = samples_at(begin);
                 let last = samples_at(end);
                 let cleanup = if output.trade_show {
-                    format!("aresample=48000,{},aresample={rate},", creator_media::cc_041::TRADE_SHOW_FILTER)
+                    format!(
+                        "aresample=48000,{},aresample={rate},",
+                        creator_media::cc_041::TRADE_SHOW_FILTER
+                    )
                 } else {
                     String::new()
                 };
@@ -915,7 +947,11 @@ pub fn apply_viewer_navigation(
                     }
                     let mut visible = None;
                     if video {
-                        let wanted = ((at - begin) as u64 / 800).min(frames - 1);
+                        let wanted = if playing {
+                            ((at - begin) as u64 / 800).min(frames - 1)
+                        } else {
+                            frames - 1
+                        };
                         while next_frame <= wanted {
                             match rx.try_recv() {
                                 Ok((i, pixels)) => {
@@ -924,21 +960,28 @@ pub fn apply_viewer_navigation(
                                     }
                                     // CC-52.05. Keep recent exact seek targets, plus sparse
                                     // playback samples for reversing on the same source.
+                                    let tick = first_picture + (i * 800) as i64;
+                                    next_frame += 1;
                                     if limit > 0 && (!playing || i % 8 == 0) {
-                                        let tick = begin + (i * 800) as i64;
                                         cache.retain(|(t, _)| *t != tick);
                                         cache.truncate(limit - 1);
+                                        if !playing && tick != begin {
+                                            cache.push_front((tick, pixels));
+                                            continue;
+                                        }
                                         cache.push_front((tick, pixels.clone()));
                                     }
                                     visible = Some(VideoFrame {
-                                        pts: stamp(begin + (i * 800) as i64),
+                                        pts: stamp(tick),
                                         size: [w, h],
                                         stride: w as usize * 4,
                                         format: "rgba8".into(),
                                         color_space: "sRGB".into(),
                                         pixels,
                                     });
-                                    next_frame += 1;
+                                    if !playing {
+                                        break;
+                                    }
                                 }
                                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                                 Err(_) => return Err(UNSUPPORTED),
@@ -983,8 +1026,12 @@ pub fn apply_viewer_navigation(
                             previous = at;
                         }
                     }
-                    if (!playing && delivered) || at == end {
+                    if (!playing && delivered && next_frame == frames) || at == end {
                         return Ok(());
+                    }
+                    if !playing {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
                     }
                     let Some(origin) = timeline else {
                         thread::sleep(Duration::from_millis(1));

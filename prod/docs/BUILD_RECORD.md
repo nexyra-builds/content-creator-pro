@@ -204,3 +204,11 @@ Verification performed:
 Native Windows/macOS and X11 window-manager presentation remain unqualified. Pinned winit defers X11 fullscreen until visibility; source changes alone cannot guarantee every X11 compositor's first frame. Human UAT is still pending. Preparing startup dependencies does not prove application-wide zero latency, eliminate later media decode work or establish real-time 4K playback. No comparable before/after latency benchmark was run.
 
 All register category counts remain unchanged: 32 CodeComplete, 36 Partial, 211 Remaining and 0 Human UAT, total 279. CC-47, CC-54, CC-55, CC-58, CC-61 and CC-133 retain their broader outstanding requirements.
+
+## CC-47 — Project title and local clock, 2026-12-27
+
+The shared desktop bar centers the project name, separator and local clock as one line. The clock is display-only and leaves saved project names unchanged. The locked preview build of creator-desktop and creator-capture with creator-capture/opencv-pip passed. In an isolated Linux Xvfb session, the title was centered at 1440×900 with fullscreen controls and at 820×600 after Restore. With no further input, the restored window advanced from Dec 27 8:31 AM to 8:32 AM. Windows, macOS and physical presentation remain unverified. No performance benchmark was run.
+
+## CC-47 / CC-51 — Timeline navigation and fullscreen, 2026-12-27
+
+The fullscreen-only clock supersedes the earlier windowed clock behavior. The locked preview build of creator-desktop and creator-capture with creator-capture/opencv-pip passed. In a private Linux Xvfb session with Fluxbox, the 1440 × 900 fullscreen editor restored to 1296 × 810 with the controls in view. After resizing to 820 × 570, the Settings toggle returned to fullscreen and the editor toggle restored the 820 × 570 window. The window manager confirmed fullscreen state. The centered title showed the date and time only in fullscreen. Logo navigation from Settings and the Export panel returned to the timeline and Tools. No active recording, submission, external monitor, Windows or macOS run was performed. No new tests, performance benchmark or human UAT.

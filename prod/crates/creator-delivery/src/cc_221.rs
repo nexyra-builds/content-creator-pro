@@ -73,6 +73,18 @@ pub fn publish_verified_output(
     let current=match destination.symlink_metadata(){Ok(_)=>{let r=record(&destination)?;Some((r.sha256,r.bytes))},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,Err(_)=>return Err("Cannot inspect the existing destination.".into())};
     if current!=previous{return Err("The destination changed since the export began. Its current contents were kept.".into());}
 
+    // CC-221. Reuse only this process's last independent playback result
+    // for byte-identical media with exactly the same delivery contract.
+    // Never trust a report on disk. Both file checks, cancellation, locking
+    // and guarded publication still run for every destination.
+    type Checked = ([u8;32], u64, DeliveryProfile, Duration, u16, Vec<u8>);
+    static LAST: std::sync::Mutex<Option<Checked>> = std::sync::Mutex::new(None);
+    let prior=LAST.lock().ok().and_then(|slot|{
+        slot.as_ref().filter(|(sha,bytes,profile,time,count,_)|
+            sha==&verified.sha256 && *bytes==verified.bytes && profile==expected && *time==duration && *count==channels
+        ).map(|(_,_,_,_,_,report)|report.clone())
+    });
+    let inspection=if let Some(report)=prior { report } else {
     // Independently decode the completed file. Container headers alone do
     // not establish frame count, sound decodability or timeline duration.
     let mut probe=Command::new(tool("ffprobe")?);
@@ -180,7 +192,8 @@ pub fn publish_verified_output(
         return Err(format!("Decoded {frame_count} frames, expected {planned_frames}. The previous destination was kept."));
     }
     json["streams"].as_array_mut().unwrap().iter_mut().find(|s|s["codec_type"]=="video").unwrap()["nb_read_frames"]=frame_count.to_string().into();
-    let inspection=serde_json::to_vec_pretty(&json).map_err(|_|"Cannot serialize the independent inspection.")?;
+    serde_json::to_vec_pretty(&json).map_err(|_|"Cannot serialize the independent inspection.")?
+    };
     let final_record=record(&staged.path)?;
     if final_record.sha256!=staged.sha256{return Err("The output changed after independent decoding.".into());}
     check()?;
@@ -202,5 +215,8 @@ pub fn publish_verified_output(
     if previous.is_some(){staged_path.persist(&destination).map_err(|_|"Cannot replace the output. The previous file was kept.")?;}else{staged_path.persist_noclobber(&destination).map_err(|_|"The output filename is now in use. Nothing was overwritten.")?;}
     // Publication is the commit point: a late cancellation cannot undo a valid file.
     #[cfg(unix)] {let _=File::open(&parent).and_then(|dir|dir.sync_all());}
+    if let Ok(mut slot)=LAST.lock() {
+        *slot=Some((verified.sha256, verified.bytes, expected.clone(), duration, channels, inspection));
+    }
     Ok(PublishedOutput{file:FileRecord{path:destination,sha256:staged.sha256,bytes:staged.bytes},profile:expected.clone(),inspection:inspection_record})
 }

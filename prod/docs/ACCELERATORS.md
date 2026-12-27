@@ -2,14 +2,28 @@
 
 ## 2026-12-27 delivery update
 
-CC-214-sub-1. The desktop has a constrained H.264 path with device sampling
-and CPU fallback for eligible unchanged HD material. Encoder candidates
-are NVENC, AMF on Windows, VAAPI for AMD on Linux and VideoToolbox on Apple
-silicon. Compute backends such as MLX and ROCm remain distinct from the
-hardware video encoder. Linux NVENC was exercised. AMD and Apple hardware,
-driver exhaustion, stage preferences and full quality parity need native
-qualification. See [measurements](measurements/recording-2026-12-27/README.md)
-and [backend references](measurements/recording-2026-12-27/SOURCES.md).
+CC-214-sub-1, CC-143. Compatible H.264 recordings retain matching encoded
+pictures or stream planar YUV directly. A same-aspect resize can use the
+hardware route. Auto compares qualified candidates with CPU. CPU only
+disables all device probes. A failed CUDA scaler can still use CPU Lanczos
+with NVENC. AMD candidates are AMF on Windows and AMD VAAPI on Linux.
+Layered sequences still use the shared compositor.
+
+Apple silicon selects Apple backends exclusively. The arm64 packaging step
+stages MLX-C 0.4.1 and MLX 0.30.1 with their Metal library. The signed
+helper processes one 1080p YUV420 frame at a time using a two-phase
+Lanczos-3 kernel on [MLX Metal](https://developer.apple.com/videos/play/wwdc2025/315/).
+No model or Python runtime participates. Only a matching BT.709 1080p to
+3840 × 2160 scale can request MLX. [VideoToolbox](https://developer.apple.com/documentation/videotoolbox/kvtvideoencoderspecification_requirehardwareacceleratedvideoencoder)
+encodes H.264 with software fallback disabled in the probe. Ordinary
+VideoToolbox and CPU remain available if MLX is missing or unqualified.
+An unsigned preview cannot authorize the MLX runtime. The installer still
+targets macOS 15.0 or later.
+
+Linux NVENC was exercised. Apple and AMD hardware, packaging, stage
+preferences, independent VTSession property inspection, driver exhaustion
+and quality parity still need native qualification. See the
+[measurements](measurements/recording-2026-12-27/README.md).
 The older scene-analysis notes below describe the earlier baseline.
 
 CC-45 · CC-131–CC-135 · CC-139 · CC-142–CC-144

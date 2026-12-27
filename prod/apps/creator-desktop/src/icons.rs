@@ -38,6 +38,7 @@ pub fn glyph(id: &str) -> svg::Svg<'static> {
         }
         "Volume" => "M3 9H7L12 5V19L7 15H3Z M15 8Q19 12 15 16M18 5Q25 12 18 19",
         "Full screen" => "M3 9V4H8 M16 4H21V9 M21 15V20H16 M8 20H3V15",
+        "Exit full screen" => "M3 9H8V4 M16 4V9H21 M21 15H16V20 M8 20V15H3",
         "Close" => "M6 6L18 18M6 18L18 6",
         "Back" => "M15 5L8 12L15 19",
         "Snap" => "M4 4V13Q4 21 12 21Q20 21 20 13V4H15V13Q15 16 12 16Q9 16 9 13V4Z M4 8H9 M15 8H20",
