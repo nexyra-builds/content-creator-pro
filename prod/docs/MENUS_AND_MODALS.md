@@ -61,16 +61,90 @@ documentation action remains unavailable until its HTTPS URL is configured.
 Typed upload commands have no invented platform shortcuts. Arrow-key row
 selection and native accessibility qualification remain outstanding.
 
-The bug/feature report card is 80% of the full application window width and
-66% of its height, measured in the same logical coordinates as the window.
-Its form scrolls inside those fixed bounds. Labels starts collapsed: `+`
-expands the accordion and `-` collapses it. Search, choices, status and selected
-label details are inside the accordion; its heading retains the selected count.
-Collapsing preserves both search text and selections and does not resize the
-card. Other dialogs and File/Help flyouts retain their existing dimensions.
-The sizing/accordion follow-up passed `cargo build --locked --offline -p
-creator-desktop --profile preview` without warnings; no tests were added and
-native interaction acceptance remains unrecorded.
+## Diagnostics and feedback · CC-52, CC-54, CC-55, CC-133, CC-135-sub-1
+
+Help → Report a bug or request a feature opens the original 80% × 66%
+form. Its manual title, type, description and labels stay separate from the
+Logs draft. Opening Help loads repository labels with the original five-minute
+cache. It never attaches logs, a system snapshot or an existing-issue target.
+
+Settings → Logs uses up to 94% of the window width and 90% of its height. The report
+stays on the right while users scroll the log list. A page contains up to
+20 entries from expanded groups. Search includes timestamps, messages, source
+locations, components, event codes and operation IDs. Dates use UTC and
+include both endpoints. Sorting applies within each group. Select page
+uses the current expanded page. All matching includes collapsed rows and
+other pages. Related logs selects or deselects the entire operation across
+filters. Refresh takes a new snapshot of the log list.
+
+Quitting while Logs is open restores the independent Help draft before
+the project save prompt. Canceling that prompt leaves both drafts available.
+Closing Logs clears any pending failure lookup and comment destination.
+Editing a reviewed draft, refreshing the table or changing repositories
+requires a fresh review before commenting on an existing issue. Only an
+issue selected from the current matches can receive a comment.
+
+The submission worker counts the Markdown heading toward the comment
+limit. A response can include the submitted text as escaped UTF-8 JSON,
+so transport byte limits are separate from draft character limits. Label
+pages are bounded at 256 KiB, issue lookups at 8 MiB and submission
+responses at 1 MiB. An uncertain POST still keeps its quota reservation.
+
+The desktop diagnostics worker inventories hardware once per process. The
+snapshot describes the machine at startup, even when exporting earlier
+failures. It may list shared GPU memory. Hardware inventory does not certify
+an active decoder. The CPU indicator describes parallel worker capacity
+under the current Performance budget. Scene analysis and the most recently
+observed scrub path are separate readings. Missing values are unknown.
+MLX scene scoring and VideoToolbox decoding have separate roles.
+
+The bounded queue feeds a local SQLite store. File work and scheduler
+context use a rolling minute of memory with at most 512 routine entries.
+Opening the list freezes the available entries for review. Failures and
+context explicitly selected for a draft can survive restart. Both expire
+after seven days by default. A shorter retention can be selected. A 4 MiB
+default failure payload budget excludes draft data, attachments and SQLite
+overhead. Rotation removes the oldest failures or, if disabled, rejects new
+failures at the ceiling. Panic recording is local, opt-in and best effort.
+A hard process exit can interrupt pending writes.
+
+Use the existing diagnostic macro for approved events. Supply a reviewed
+component, function, event code, operation ID and a description of what the
+caller attempted and how it recovered. Keep raw errors, media names,
+personal paths, credentials and project content out of events. The call
+site supplies the file and line. Avoid per-frame and audio callback events.
+This scope covers worker failures, a small amount of file context and
+CPU scheduling. No feature-wide tracing or periodic sampling is enabled.
+
+Log exports include the cached startup snapshot. Reports include only
+selected entries and optionally system information. The editable draft is
+stored locally as entered. Review the redacted Markdown before sharing.
+Pattern matching cannot identify every secret. Copy and file export work
+offline. Labels load on explicit request. A similarity check fetches up to
+100 recently updated open repository items and compares text locally.
+Selecting a match changes submission to a comment. The last submission
+status can be refreshed manually in Log settings.
+
+Linux verification on 2026-12-28 used the locked offline preview build
+of creator-desktop in an isolated 1440 × 900 Xvfb session. The initial build used a shared card.
+The corrected build reopened the compact Help draft after an independent
+Logs review with one scheduler entry. Network access was disabled for this check. Scrolling the table left the composer in place.
+Reopening restored the text, selection and system preference. The selected
+log export contained source, function and startup inventory. Changing
+checkboxes updated the review. A Markdown export without the system
+section contained the two selected scheduler events and redacted a sample
+home path. Selected messages can themselves describe the hardware in use.
+No live GitHub request was made. Windows, macOS, long retention, crash
+recovery, sustained log volume and human acceptance remain unverified.
+
+On 2026-12-28 the Linux preview was rebuilt with
+`cargo build --locked --offline --profile preview -p creator-desktop`.
+In an isolated 1440 × 900 Xvfb session with curl unavailable, canceling
+Quit from Logs on an unsaved project restored the original Help bug draft.
+The separate Logs feature request, selected scheduler entry and system
+information choice survived restart. Changing the repository returned the
+review to editing. No live submission, remote response sizes or comment
+delivery were exercised.
 
 Report submission now replaces the form with a centered indeterminate loading
 bar inside the same fixed card. It shows no invented percentage and requests
@@ -84,7 +158,7 @@ transparent [thank-you PNG](../assets/brand/report-thank-you.png). The message
 below the image thanks the user specifically for their bug report or feature
 request, centered at 24 logical pixels instead of 16. The image retains its
 aspect ratio and shares a stable embedded handle for renderer caching. The
-card retains its 80%-width/66%-height bounds and scrolls on short windows.
+card retains the same dimensions while acknowledging submission.
 It closes automatically after three seconds. This is a configured
 display-duration change, not a measured processing-speed improvement. A
 generation-bound, one-shot timer cannot close a subsequently opened dialog.
@@ -146,15 +220,11 @@ still apply. The flag accepts `--reduced-motion` in either order. Updated
 build, CLI help and documented Bash command syntax passed; no live issue was
 submitted to exercise the bypass.
 
-For direct GitHub reporting, place the raw reporting credential in the local
-`yoken` file at the repository root and run
-`python3 tools/encode_github_report_token.py` from that root. The encoder
-updates `GITHUB_REPORT_GROUPS` in `apps/creator-desktop/src/main.rs`. Build the
-normal desktop binary and package it for distribution. The reporting worker
-decodes the embedded five-letter groups in memory for label retrieval and
-issue creation. `yoken` is only an encoder input and can be removed after
-regenerating the source constant. Installations require no token setup. The
-grouped credential is reversible from the binary.
+Both paths use the same report submission handler, quota database,
+GitHub issue creation and acknowledgement. The original grouped credential
+is decoded by the worker only for the built-in repository. Grouping is
+reversible and provides no secret storage. Custom Logs destinations use
+their own NEXYRA_GITHUB_TOKEN. No live access was verified.
 
 The shared in-app layer covers reports, save confirmations, relinking, portable
 project dialogs, dependency notices and shortcut editing. It captures the

@@ -36,6 +36,15 @@ flattened pixels. The portable domain model currently persists stream index,
 codec, time base and geometry; additional probe fields are not all preserved
 through that model yet.
 
+CC-84.02/.06 · 2026-12-28. The mapped single-file importer computes the
+CC-35 sampled fingerprint in the same pass as the full digest. It also
+rejects duplicate stream indices and video tracks without dimensions.
+The editor retains its separate import path. The Linux preview check for
+`creator-timeline` and `creator-desktop` passed, as did the existing
+`cc_035` and `cc_035_history` storage suites and the PNG and SVG worker
+probes below. These checks exercise the relinker and worker independently.
+They do not directly invoke the mapped importer or verify multi-file drops.
+
 The still viewer uses the same decoder on its existing background owner and
 rejects cancelled or obsolete results. The normal viewer, analysis decoder and
 proxy builder no longer force every non-WAV input through the MOV demuxer.
@@ -211,7 +220,7 @@ packets that discarded the label cannot reconstruct it from their hashes.
 CC-84/85. Right-click a row label for placement at the playhead or empty
 row space for placement at that time. A selection on the row takes
 precedence. Right-clicking an existing sound clip still adjusts its gain.
-Narration has Start narration, Stop and add, and Discard. Video takes picture only,
+Narration has Start narration, Stop and add, and Discard. Video now brings available sound with the picture.
 Graphics takes a still, and sound rows take an audio stream. A still holds
 for the selection or five seconds. Short sources replace only the part
 they cover. The microphone uses the chosen start and the recorded duration.
@@ -309,3 +318,252 @@ An additional bidirectional drag on the last build returned to 9.833 s
 with the launch count still at 11. No physical input-to-present
 measurement was taken. The source's container and video both began
 at 2 ms. Different track origins still need separate qualification.
+
+### CC-52 · Random access and continuous scrubbing · 2026-12-28
+
+The native viewer uses the active grant's exact timestamp cache first, then
+the verified whole-clip MJPEG packet index if available. An eligible paused
+source that cannot fit in the decoded cache can request the temporary index
+on its first miss. The existing CPU, storage, recording and export gates
+still apply. The current derivative can use a 360p, 540p or 720p box
+depending on preview geometry and scratch space. It is disposable.
+
+During indexing, adjacent forward requests reuse a streaming decoder.
+The viewer caches the target and up to four previous frames for reversals.
+A forward miss outside the next 24 grid positions can reuse a frame already
+in the read-ahead queue. A more distant miss beyond the queue, a change
+of phase or a backward miss repositions the decoder. Source identity, bounds, budget and the active
+proxy owner gate reuse. An idle watcher releases the pipe, child and reader.
+
+Large timeline jumps signal the outgoing native seek generation so the
+latest coalesced position can run. The jump threshold is the larger of one
+second and 2% of the active span, to allow ordinary pointer motion on long
+clips. A paused eligible WebM can seek by cue and retry with decoder history
+if the cue fails. Playback, animated canvases and composited scenes retain
+their own decoding paths. Cold source authentication, decoder startup,
+long keyframe gaps, damaged cues and proxy generation can still delay
+a first visit. A fast drag can skip intermediate pointer positions.
+
+#### Linux verification of decoder launches
+
+Used the [existing bidirectional drag](measurements/recording-2026-12-27/README.md#bidirectional-source-scrub)
+with separate copies of export11.ccpro (11.367 s H.264, SHA-256
+44703b23fd74950cb4cb4b7eb29a6d4d6cb7d8245e5b75cc5beb30bbe51be097).
+One fresh process per binary on the i9-11950H, Linux x86-64, CPU UI,
+80% CPU and RAM settings, private D-Bus and Xvfb, 1440 × 900. The OS
+cache was uncontrolled. Used y=635 for the current ruler because the
+older y=650 selected a row. After selecting the media, the command was
+`"$xd" mousemove 210 635 mousedown 1; for x in $(seq 220 10 1340) $(seq 1330 -10 340); do "$xd" mousemove "$x" 635; sleep .018; done; "$xd" mouseup 1; sleep .8`.
+Used the same strace command as above. The updated binary was built over
+655a615 with `cargo build --locked --offline --profile preview -p creator-desktop`
+under prod. The existing baseline was the previously recorded container
+clock preview binary. Raw counts include the background encoder.
+
+| Desktop binary SHA-256 and gesture | FFmpeg execs before | FFmpeg execs after |
+| --- | ---: | ---: |
+| c578b2a163c967bf2bd2b7f7fb8f059a4a172399be7917e9a23a0c05d27b704c, first drag | 3 | 24 |
+| ca87f9ab59e20c6296433e3cbed59d177058cc5bd23b6bdc6cdc7ff1969a22b1, first drag | 3 | 19 |
+| Same updated process after index publication, clicks x=635, 799, 635 at y=635, 0.8 s waits | 19 | 19, 19, 19 |
+| Same updated process, repeat drag | 19 | 19 |
+
+Both fresh runs ended at 1.516 s and the input packet hashes were unchanged.
+These are single observations with no averaging. They establish process
+reuse only. The short fixture cannot establish cold random access at
+15:56, per-frame correctness, physical presentation latency or behavior
+on Windows or macOS. Indexed WebM fallback remains unqualified.
+
+#### CC-52.05 · Returning to the active seek
+
+The viewer remembers the initial timeline position while a generation is
+in flight. Returning to it withdraws the jump signal. If the reader already
+stopped for that jump and the signal was withdrawn during teardown, the
+paused worker can retry once. A cancelled owner cannot retry.
+
+Repeated the Linux exercise above on the same host, profile, fixture and
+settings with preview SHA-256
+`26f4a517d170ce788b2a1f729c3db56fdcf07ca7b220ec0fb7b138000c6b12ed`.
+One run, cumulative FFmpeg launches 3 to 18 on the first drag, then 18 at
+each of the three ruler clicks and 18 after the repeat drag. The viewer
+showed a paused picture at 1.516 s after each drag and 4.283 s after the
+click sequence. The packet digest was unchanged after exit. This exercise
+does not isolate cancellation during teardown or measure display latency.
+
+#### CC-52 / CC-140-sub-1 · Paused scrub and device preference, 2026-12-28
+
+The private disk index begins alongside the first eligible paused decoder.
+Its storage allowance now follows free space and duration. Publication still
+requires a complete verified derivative. The foreground reader can queue
+3–79 pictures depending on the RAM grant and preview size. A 60 Hz window
+contains at most 1.317 seconds of media. A ready forward jump can consume
+that queue without reopening FFmpeg. The initial implementation used a 1,330 ms no-picture guard. The
+progress checks described below supersede it.
+
+Settings → Performance owns the existing per-user mode and resource
+limits. Auto and Prefer device can run an independent decoder alongside
+software when the CPU and memory grant permits. Linux tries CUDA or VAAPI
+with render-node discovery, Windows tries D3D11VA and Apple tries
+VideoToolbox. The software path divides its worker allocation between
+FFmpeg codec and scaling threads with runtime SIMD dispatch. CPU only
+skips hardware startup. MLX remains eligible for analysis on Apple silicon.
+
+The ready queues carry exact timeline ticks. A device frame requires a
+real hardware download to NV12 and conversion to RGBA. Software can
+deliver immediately. There is no device startup timer. Auto uses observed
+first-picture costs to break ties and Prefer device favors a ready device.
+Late duplicates are discarded. The reader tracks transfer-inclusive
+startup using a moving average. The next cold request compares its arrival
+rate with actual startup or an interrupted trial's lower bound. Rapid jumps
+can skip unproductive probes. A slower cadence or new profile can retry.
+The settings view reports the last direct frame route separately from
+scene scoring. The API, raster and thread grant scope observations to
+one source. Grants, derivative and telemetry are session-only.
+
+Repeated the 11.367 s exercise above with the same project SHA, i9-11950H,
+Linux, RTX A3000 Laptop GPU, Xvfb size, private D-Bus, preview build command,
+80% CPU/RAM and Prefer device. Each binary ran in a private directory using
+`dbus-run-session -- strace -qq -f -ttt -s 150 -e trace=execve,openat -o "$d/trace" "$binary" --reduced-motion --open "$d/viewer.ccpro"`.
+The separate analysis worker was unavailable in this setup. OS cache was
+uncontrolled, application cache fresh. Single runs on working tree 655a615,
+no averaging. Raw cumulative FFmpeg exec counts including background work
+
+| Binary SHA-256 | Before | After first drag |
+| --- | ---: | ---: |
+| 26f4a517d170ce788b2a1f729c3db56fdcf07ca7b220ec0fb7b138000c6b12ed | 0 | 15 |
+| 1c013ef3149e1968e95159aea771e0008c89aa81f6aef54a07626724fe3229fa (430 ms trial, CPU recovery) | 0 | 17 |
+| 171bb37a444336e55599040ecccc0639e3b4476fe505ee7b96d272be655203a8 (850 ms trial, CUDA download confirmed) | 0 | 8 |
+| 2ebe5c2f4fa8b41783ba3896e847a36bb2c96ae1553367a0a67f89f91e522f1e (every cold seek raced, 11 device launches) | 0 | 23 |
+| 537a3e2c7aa9453f1dccf59ab2b59bb7dabf6d127d133c07dfbb614a1531b160 (adaptive, Prefer device, one device launch) | 0 | 16 |
+| Same adaptive binary, Auto, one device launch | 0 | 16 |
+| Same adaptive binary, CPU only, zero device launches | 0 | 15 |
+
+The baseline and all three adaptive runs displayed 1.516 s. The three
+ruler clicks and repeat drag in Prefer device held at 16, 16, 16, 16.
+The corresponding 850 ms and unconditional race runs held at 8 and 23
+respectively. The timed trials are historical. The adaptive drag showed
+an attempted CUDA launch, without a confirmed hardware presentation.
+The trace showed six software decode threads and two filter threads on
+this machine. Fewer launches can also reflect slower startup. This does
+not establish a speedup or physical latency on a 90-minute recording.
+
+For the final native check the adaptive binary ran from its build
+directory with its analysis worker, Prefer device and the same private
+11.367 s copy. After selecting the card, adjacent ruler clicks at
+(635,635) and (638,635) separated by a 0.53 s shell sleep produced
+`CC-140-sub-1 · cuda scrub frame downloaded as NV12 and converted to RGBA`.
+The viewer showed 4.316 s and the input packet digest remained unchanged.
+This verifies hardware frame use separately from the rapid-drag runs.
+No AMD, Apple or Windows hardware was exercised.
+
+Existing preview checks passed under `prod`
+
+- `cargo test --locked --offline --profile preview -p creator-ui --doc cc_052`
+- `cargo test --locked --offline --profile preview -p creator-media --doc cc_038`
+- `cargo test --locked --offline --profile preview -p creator-media --doc cc_043`
+- `cargo test --locked --offline --profile preview -p creator-storage --test cc_035_history`
+
+### CC-33 / CC-51 / CC-81 / CC-82 / CC-84 / CC-85 · Desktop media actions
+
+In the Linux native preview under Xvfb with a private working copy,
+a Project card menu opened the shared confirmation. Delete removed the
+card and Undo restored it. In the GTK portal, one Import selection of
+aurora.png and test.mp4 created both cards and their placements. One
+Undo removed both, Redo restored them and the saved copy reopened.
+The picker validates in order and rejects the batch on an invalid file.
+Typed row uploads advance sequentially within their destination. A range
+that runs out before the next file rejects the batch.
+
+Before the gesture update below, a stationary hold highlighted both Video rows.
+Moving the second linked picture there kept its sound on Audio. Dropping
+onto Audio kept the packet digest unchanged. Undo, redo and reopening
+the working copy preserved the observed row assignment. This manual
+exercise excludes the other typed row combinations and human acceptance.
+
+### CC-40 / CC-52 / CC-84 / CC-85 · Sound on Video rows
+
+Main Import and direct Video-row placement include sound when the probe
+finds an audio stream. On the primary row a linked cut carries picture
+and sound. A secondary video or a conflict with separate primary audio
+uses an available Audio row, adding one if necessary. The two placements
+share source, start, offset and length in the import transaction. They
+can be edited independently afterward. An exact existing aligned sound
+occurrence is retained. A silent file adds no sound. The existing clip
+level control can silence an unwanted soundtrack. No changes are applied
+retroactively to stored cuts. To add sound to an earlier picture-only
+placement, right-click Audio at its start and select the original via
+All files. Account for any source trims when aligning existing edits.
+
+Play starts sound from the current timeline position. Ruler or slider
+dragging interrupts playback and releases the sound device. Release
+resumes only if playback was running. Clicking Stop or losing focus
+cancels automatic resumption. Video bars indicate changes in the picture.
+The separate audio waveform indicates peaks.
+
+In a private Linux desktop session under Xvfb, an MP4 with stereo AAC
+produced sound through the main Import path. Before the change, using
+Upload Video on a row with this same source left Audio empty and opened
+no editor playback stream. Placing its sound separately restored stereo.
+Afterward one Video-row picker selection of that MP4 and a silent VP8
+WebM produced a linked first clip and a picture-only second clip. During
+the ruler drag the private PipeWire sink lost both editor links. On release
+both reconnected and the output monitor measured a peak of −1.3 dB.
+The slider also resumed Play. Placing another instance on Video 2 over
+the first produced an aligned Audio 2 occurrence in the saved packet.
+Reopening that packet restored both sound rows and the silent WebM.
+These checks do not measure physical speaker output or latency.
+
+### CC-43 / CC-44 / CC-52 / CC-54 · Seeking and preparation
+
+The viewer reports file verification by bytes already hashed. It estimates
+the remaining time for the current file separately from timeline analysis.
+Timeline progress counts unique sources by duration and draws the live
+motion and peak summaries while they arrive. The estimate uses the current
+source's observed video or PCM rate after startup. It changes when the
+codec or workload changes. Verification and analysis remain cancellable.
+The separate indexing indicator runs until the temporary seek index
+finishes or fails. A complete timeline waveform does not guarantee a
+ready proxy.
+
+A Linux VP8 capture had only one marked keyframe across 242.88 seconds.
+A cold jump to 03:27.400 finished after the former fixed timeout without
+reporting a stall. The paused streaming reader now checks input offset
+and decoded picture progress, keeps the eight-second inactivity guard,
+and can switch to a newly verified index at the requested tick. The
+viewer rechecks up to three recent inactive handles when crossing cuts.
+Analysis scheduling leaves the active index alone. Proxy decoding can
+use up to four threads inside the spare CPU and memory allocation.
+Timeline dragging draws the presented picture and its actual timestamp
+without another decoder. The Linux exercise included a drag to 03:52.116
+after index publication. No physical latency, 90-minute workload or
+GPU versus CPU comparison was measured.
+
+A separate Linux reproduction started playback on the MP4, dragged to
+03:56.116 in the mixed project and released over the WebM. The timeline
+decoder previously reported a stall before producing a picture. During
+startup the viewer now checks the file position on the first staged
+sequential input of each playback process. Video decoding uses the
+available CPU and memory allowance across its inputs. After the change
+the same jump resumed playback. Cold decoding still takes seconds.
+Playback continues to use original media even when the paused index
+is ready. The playback monitor does not change export input selection.
+
+### CC-81 · Moving between rows
+
+Double-click the same segment and hold the second click to lift it.
+Only other rows of the same role receive the white-to-gray overlay at
+10% opacity. A single press retains normal same-row movement. The Linux
+preview moved a linked picture from Video to Video 2 with its audio still
+on Audio. Other role combinations require further qualification.
+
+## CC-43 and CC-52 · Temporary viewer segments
+
+Eligible inspected video uses a private, per-source MP4 cache. A bounded
+FFmpeg worker verifies the original digest, then builds 30 fps segments
+fitted within 1280 × 720 with keyframes every half second. Auto may reduce
+the displayed raster. A closed segment can serve paused seeks before the
+last segment is ready. Playback requires the requested span to be ready.
+Audio always uses the source. A high-resolution override, unavailable cache,
+unsupported input or insufficient resources keeps the existing source path.
+Stills and animated WebP retain dedicated handling. The viewer cache never
+enters delivery. A 30 fps proxy cannot expose every distinct 60 fps sample.
+See the [profile](measurements/scrub-2026-12-28/README.md) and
+[UAT checklist](VIEWER_UAT.md).

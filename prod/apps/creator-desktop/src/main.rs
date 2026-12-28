@@ -3,6 +3,8 @@
 //! Launch graphics never enter the asset list.
 #![cfg_attr(not(target_os = "windows"), forbid(unsafe_code))]
 #![cfg_attr(target_os = "windows", deny(unsafe_code))]
+#[macro_use]
+mod diagnostics;
 mod accessibility;
 mod document_activation;
 mod export;
@@ -39,6 +41,7 @@ enum Intent {
     Open,
     OpenPath(PathBuf),
     DeleteLayer(u64, String),
+    DeleteMedia(usize, String, u64),
     DeleteTime {
         project: Option<(u128, u64)>,
         from: i64,
@@ -58,6 +61,12 @@ enum Panel {
     Record,
     Action(&'static str, &'static str),
     Hidden,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum MonitorMenu {
+    Backdrop,
+    Quality,
+    Speed(u32, u64),
 }
 #[derive(Debug, Clone)]
 enum Message {
@@ -90,7 +99,8 @@ enum Message {
     MenuCommand(Box<Message>),
     // CC-55 / user-directed Help reporting. These messages only edit an
     // unsaved local draft; the restricted service alone may create GitHub issues.
-    ReportOpen,
+    Diagnostics(diagnostics::Action),
+    ReportOpen(bool),
     ReportClose,
     ReportKind(&'static str),
     ReportTitle(String),
@@ -137,6 +147,7 @@ enum Message {
     Discard,
     Cancel,
     Import(Option<PathBuf>),
+    DeleteMedia(usize, u64),
     // CC-35 / CC-36. All mutations follow a detached preview or a new-file action.
     Locate,
     RelinkFolder,
@@ -170,9 +181,17 @@ enum Message {
     Step(i32),
     TradeShow,
     Scrub(i64),
+    PointerScrub(i64),
+    ReleaseScrub,
     SetIn,
     SetOut,
     ClearRange,
+    MonitorHover(bool),
+    MonitorOptions(MonitorMenu),
+    PreviewQuality(Option<u32>),
+    PreviewBackdrop(Option<u8>),
+    SpeedInput(String),
+    ApplySpeed(u32, u32, u64),
     VolumePanel,
     Volume(u8),
     StopViewer,
@@ -191,8 +210,9 @@ enum Message {
     ClipLevel(u64, u16),
     ApplyLevel,
     DismissLevel,
-    PickPiece(u64, i64),
-    MovePiece(u64, i64),
+    PickPiece(u64, i64, Option<Instant>, bool),
+    EndPieceDrag,
+    MovePiece(u64, i64, u64, Option<(u8, u64)>),
     CopyRange,
     PasteRange,
     DeleteRange,
@@ -229,6 +249,11 @@ struct Viewer {
     generation: u64,
     playing: bool,
     volume_open: bool,
+    hovering: bool,
+    controls_alpha: f32,
+    controls_fade: Option<(Instant, f32)>,
+    options: Option<MonitorMenu>,
+    speed_input: String,
     closed: bool,
     sequence: bool,
     range: Option<(i64,i64,u8)>,
@@ -243,6 +268,8 @@ struct Viewer {
     // CC-52.01/.05. One in-flight scrub, with position holding the
     // latest requested tick. Motion never queues a task per pointer event.
     scrub: Option<i64>,
+    // CC-40 / CC-52. Only a playing transport interrupted by a pointer seek resumes.
+    resume_after_scrub: bool,
     duration: Option<i64>,
     status: Option<&'static str>,
     zoom: f32,
@@ -285,6 +312,8 @@ struct Editor {
     // CC-49. The viewport belongs to the editor, independent of decoder resets.
     track_scroll: f32,
     track_goal: f32,
+    piece_press: Option<Instant>,
+    lifting_piece: bool,
     audio_target: u32,
     visual_target: [u32; 2],
     narration_track: u32,
@@ -334,8 +363,11 @@ struct Editor {
     shortcut_draft: std::collections::BTreeMap<String, String>,
     // CC-55. Help reporting is independent of project/session state.
     // Explicit human-UAT launch option; never saved in user preferences.
+    diagnostics: diagnostics::State,
     report_unlimited: bool,
     report_open: bool,
+    // CC-55. Some only while Logs borrows the Help form and submit worker.
+    help_draft: Option<(&'static str, String, iced::widget::text_editor::Content)>,
     report_kind: &'static str,
     report_title: String,
     report_details: iced::widget::text_editor::Content,
@@ -357,6 +389,7 @@ struct Editor {
     /// CC-45 / CC-50 / CC-54. Packet work serializes edits, not media navigation.
     file_navigation: bool,
     /// CC-35 / CC-36. Cancellation belongs to this one file operation.
+    import_progress: Option<std::sync::Arc<std::sync::Mutex<session::ImportProgress>>>,
     file_context: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     relink: Option<std::sync::Arc<session::RelinkPreview>>,
     portable: bool,
@@ -376,6 +409,8 @@ struct Editor {
     panel: Panel,
     parents: Vec<Panel>,
     recorder: recording::State,
+    preview_height: Option<u32>,
+    preview_backdrop: Option<u8>,
     pan: bool,
 }
 impl Default for Editor {
@@ -396,7 +431,7 @@ impl Default for Editor {
             modal: modal::State::default(),
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
-            pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., track_goal: 0., audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), selected_layer: None, rename_layer: None, layers: Default::default(),
+            pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., track_goal: 0., piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
                 initial_restore: true,
@@ -436,8 +471,10 @@ impl Default for Editor {
             menu: None,
             shortcuts: std::sync::Arc::new(shortcuts.clone()),
             shortcut_draft: shortcuts,
+            diagnostics: Default::default(),
             report_unlimited: false,
             report_open: false,
+            help_draft: None,
             report_kind: "Bug",
             report_title: String::new(),
             report_details: iced::widget::text_editor::Content::new(),
@@ -456,6 +493,7 @@ impl Default for Editor {
             after_save: None,
             busy: false,
             file_navigation: false,
+            import_progress: None,
             file_context: None,
             relink: None,
             portable: false,
@@ -475,6 +513,8 @@ impl Default for Editor {
             panel: Panel::Tools,
             parents: vec![],
             recorder: Default::default(),
+            preview_height: None,
+            preview_backdrop: None,
             pan: false,
         }
     }
@@ -571,6 +611,10 @@ impl Editor {
         }
         let retired = std::mem::take(&mut self.viewer);
         self.perf.invalidate();
+        let chunks = std::mem::take(&mut self.perf.chunks);
+        for slot in chunks.values() {
+            slot.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
         let cache = std::mem::take(&mut self.perf.client);
         let old = std::mem::replace(&mut self.session, session);
         self.clipboard.clear();
@@ -629,7 +673,7 @@ impl Editor {
         } else { Task::none() };
         Task::batch([sequence, library, Task::perform(
             async move {
-                let _ = tokio::task::spawn_blocking(move || drop((cache, old, retired))).await;
+                let _ = tokio::task::spawn_blocking(move || drop((cache, old, retired, chunks))).await;
             },
             |_| Message::Performance(performance::Msg::Poll),
         )])
@@ -645,7 +689,8 @@ impl Editor {
         self.info.clear();
         self.file_operation = match &job {
             Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
-            Job::Layer(..) | Job::Splices(..) => Some("timeline-edit"),
+            Job::Retime(..) => Some("retime"),
+            Job::Layer(..) | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
             Job::Undo(_) => Some("undo-edit"),
             Job::Redo(_) => Some("redo-edit"),
             Job::ApplyRelink(..) => Some("media-relink"),
@@ -653,6 +698,30 @@ impl Editor {
             Job::Restore(..) => Some("version-restoration"),
             _ => None,
         };
+        let op = chrono::Utc::now().timestamp_micros();
+        self.diagnostics.job = op;
+        self.diagnostics.last_failure = None;
+        let component = self.file_operation.unwrap_or(match &job {
+            Job::AutoSave(_) => "Auto save",
+            Job::Save(_) | Job::SaveAs(_) => "Project save",
+            Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) => "Project open",
+            Job::History(_) | Job::Snapshot(..) => "Version history",
+            _ => "Project worker",
+        });
+        self.diagnostics.operation = component;
+        diagnostic!(
+            self.diagnostics,
+            7,
+            1,
+            component,
+            "Editor::begin",
+            "JOB_STARTED",
+            op,
+            format!(
+                "Staging {component} on the file worker. The editor retains the current project until the worker returns an accepted change. Media count {}.",
+                self.session.items.len()
+            )
+        );
         self.history.snapshot_in_flight = matches!(&job, Job::Snapshot(..));
         self.history.loading = matches!(&job, Job::History(_));
         self.history.restoring = matches!(&job, Job::Restore(..));
@@ -670,7 +739,9 @@ impl Editor {
         // CC-51 / CC-84. An unowned portal dialog can appear behind the
         // maximized editor. Configure its native parent on the window thread,
         // then continue the existing asynchronous import/save transaction.
-        let mut pending = Some((job, context));
+        self.import_progress = matches!(job, Job::Layer(..) | Job::Import(..) | Job::Take(..) | Job::Upload(..))
+            .then(Default::default);
+        let mut pending = Some((job, context, self.import_progress.clone()));
         window::get_latest()
             .then(|id| match id {
                 Some(id) => window::run_with_handles(id, |handles| {
@@ -679,9 +750,9 @@ impl Editor {
                 None => Task::done(Err("The application window is unavailable. Retry the file action.".to_owned())),
             })
             .then(move |dialog| {
-                let Some((job, context)) = pending.take() else { return Task::none(); };
+                let Some((job, context, progress)) = pending.take() else { return Task::none(); };
                 match dialog {
-                    Ok(dialog) => Task::perform(session::handle(job, context, dialog), Message::Done),
+                    Ok(dialog) => Task::perform(session::handle(job, context, dialog, progress), Message::Done),
                     Err(error) => Task::done(Message::Done(Err(error))),
                 }
             })
@@ -703,6 +774,13 @@ impl Editor {
             Intent::OpenPath(path) => self.begin(Job::OpenPath(path)),
             Intent::New => self.replace(Default::default()),
             confirmed @ Intent::DeleteTime { .. } => self.dispatch(Message::ConfirmedDelete(confirmed)),
+            Intent::DeleteMedia(index, _, revision) => {
+                if revision != self.media_revision || self.busy || self.export.busy || self.recorder.commands.is_some() {
+                    self.info = "Project changed or busy. Select the media again.".into();
+                    return Task::none();
+                }
+                self.begin(Job::DeleteMedia(self.session.clone(), index))
+            }
             Intent::DeleteLayer(id, _) => self.dispatch(Message::EditLayer(id, String::new())),
         }
     }
@@ -729,6 +807,24 @@ impl Editor {
                         (selected.source_id.is_some() && item.source_id == selected.source_id)
                             || (item.path == selected.path && item.identity == selected.identity)));
             }
+        }
+        let op = self.diagnostics.job;
+        let component = self.diagnostics.operation;
+        if result.is_err() {
+            self.diagnostics.last_failure = Some(op);
+            diagnostic!(
+                self.diagnostics,
+                7,
+                3,
+                component,
+                "Editor::finish",
+                "JOB_FAILED",
+                op,
+                format!(
+                    "The {component} worker returned an error after {} ms. No replacement session was applied. The editor will display the local error without including personal paths in this log.",
+                    (chrono::Utc::now().timestamp_micros() - op) / 1000
+                )
+            );
         }
         self.file_navigation = false;
         let operation = self.file_operation.take();
@@ -781,6 +877,7 @@ impl Editor {
         let next = self.after_save.take();
         self.busy = false;
         self.file_context = None;
+        self.import_progress = None;
         if let Ok(Change::Edited(session, _) | Change::Saved(session)) = &result
             && (self.session.file != session.file || self.session.project != session.project)
         {
@@ -943,7 +1040,7 @@ impl Editor {
                     self.viewer.generation = self.viewer.generation.wrapping_add(1);
                     self.viewer.status = None;
                 }
-                let show_sequence = (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
+                let show_sequence = session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
                     (self.viewer.sequence && self.session.trade_show != session.trade_show);
                 let refresh = previous != selected
                     || (self.perf.active.is_some()
@@ -973,7 +1070,13 @@ impl Editor {
                 } else {
                     message.into()
                 };
-                return if show_sequence { Task::batch([task,self.dispatch(Message::Sequence)]) } else {task};
+                if show_sequence {
+                    let resume = operation == Some("retime") && self.viewer.playing;
+                    let sequence = self.dispatch(Message::Sequence);
+                    let play = if resume { self.dispatch(Message::PlayPause) } else { Task::none() };
+                    return Task::batch([task, sequence, play]);
+                }
+                return task;
             }
         }
         Task::none()
@@ -1128,9 +1231,27 @@ impl Editor {
         {
             proxy.owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
         }
+        if self.recorder.commands.is_some() || self.export.busy {
+            use std::sync::atomic::Ordering;
+            for slot in self.perf.chunks.values() {
+                if !slot.complete.load(Ordering::Acquire) {
+                    slot.cancelled.store(true, Ordering::Release);
+                }
+            }
+        }
         let before = self.session.project;
         let pin_waiting = self.recorder.challenge.is_some() && self.modal.waiting;
+        let changed = matches!(
+            &message,
+            Message::ReportTitle(_)
+                | Message::ReportDetails(_)
+                | Message::ReportKind(_)
+                | Message::ReportLabelsLoaded(..)
+                | Message::ReportLabelToggle(_)
+                | Message::ReportFinished(Ok(_))
+        );
         let mut task = match message {
+            Message::Diagnostics(action) => self.diagnostics_action(action),
             Message::TitlebarClock(clock) => {
                 self.fullscreen_titlebar.clock = clock;
                 return Task::none();
@@ -1149,6 +1270,9 @@ impl Editor {
                 self.dispatch(message)
             }
         };
+        if changed && self.help_draft.is_some() {
+            self.save_draft();
+        }
         if self.splash.is_none() && std::mem::take(&mut self.home_after_startup) {
             task = Task::batch([task, self.dispatch(Message::EditorHome)]);
         }
@@ -1239,6 +1363,16 @@ impl Editor {
         if matches!(message, SpaceReleased | Window(_, window::Event::Unfocused)) {
             self.space_down = false;
         }
+        if matches!(message, Window(_, window::Event::Unfocused) | PlayPause | StopViewer
+            | CloseViewer | Sequence | Select(_) | Step(_) | Undo | Redo | Cancel | Back
+            | PickPiece(..) | SetSelection(..) | SetIn | SetOut | ClearRange | Intent(_))
+        {
+            self.viewer.resume_after_scrub = false;
+        }
+        if matches!(message, EndPieceDrag | MovePiece(..) | Window(_, window::Event::Unfocused)
+            | Sequence | Select(_) | Undo | Redo | Back | Cancel) {
+            self.piece_press = None;
+        }
         if matches!(message, PickLayer(..) | SetSelection(..) | PickPiece(..) | Layer(..) | ClipLevel(..) | Scrub(_)) {
             self.track_goal = self.track_scroll;
         }
@@ -1326,14 +1460,42 @@ impl Editor {
                     return self.record_action(recording::Action::Refresh);
                 }
             }
-            Export(message) => return self.export_action(message),
+            Export(message) => {
+                if let export::Msg::Finished(_, _, Err(_)) = &message {
+                    diagnostic!(
+                        self.diagnostics,
+                        7,
+                        3,
+                        "Export",
+                        "Editor::dispatch",
+                        "EXPORT_FAILED",
+                        chrono::Utc::now().timestamp_micros(),
+                        "The export worker returned an error during preparation, encoding or publication. No successful delivery was confirmed. The local export panel retains the error."
+                    );
+                }
+                return self.export_action(message);
+            }
             History(message) => return self.history_action(message),
             DocumentOpen(path) => {
                 if !self.pending_documents.contains(&path) {
                     self.pending_documents.push_back(path);
                 }
             }
-            Record(action) => return self.record_action(action),
+            Record(action) => {
+                if let recording::Action::Finished(_, Err(_)) = &action {
+                    diagnostic!(
+                        self.diagnostics,
+                        0,
+                        3,
+                        "Recording",
+                        "Editor::dispatch",
+                        "CAPTURE_FAILED",
+                        chrono::Utc::now().timestamp_micros(),
+                        "Capture ended with an error. The worker did not supply a finalized recording for automatic import."
+                    );
+                }
+                return self.record_action(action);
+            }
             Show(panel @ (Panel::Record | Panel::Export))
                 if self.recorder.commands.is_some() && self.recorder.check.is_none() && !self.perf.open => {
                 self.show(panel);
@@ -1368,6 +1530,10 @@ impl Editor {
                     match &key {
                         keyboard::Key::Character(c) if modifiers.command() && c.eq_ignore_ascii_case("c") => return self.dispatch(CopyRange),
                         keyboard::Key::Character(c) if modifiers.command() && c.eq_ignore_ascii_case("v") => return self.dispatch(PasteRange),
+                        keyboard::Key::Named(Named::Escape) if self.viewer.options.is_some() => {
+                            self.viewer.options = None;
+                            return Task::none();
+                        }
                         keyboard::Key::Named(Named::Delete | Named::Backspace) if self.selected_layer.is_some() && self.confirm.is_none() =>
                             return self.dispatch(DeleteRange),
                         keyboard::Key::Named(Named::Escape) if self.selected_layer.is_some() && self.confirm.is_none() => {
@@ -1452,16 +1618,16 @@ impl Editor {
             DocumentationOpened(result) => {
                 if let Err(reason) = result { self.info = reason; }
             }
-            ReportOpen if self.splash.is_none()
-                && self.confirm.is_none() && !self.report_open
-                && !matches!(self.after_save, Some(crate::Intent::Quit)) => {
+            ReportOpen(logs)
+                if self.splash.is_none()
+                    && self.confirm.is_none()
+                    && !self.report_open
+                    && !matches!(self.after_save, Some(crate::Intent::Quit)) =>
+            {
                 // CC-55: Reporting has its own worker and remains available
                 // during project file operations, unless a saved Quit is pending.
-                // Never collect project contents or logs.
                 self.file = false;
                 self.menu = None;
-                // Begin a fresh draft only on the next explicit Open. Retain
-                // the submitted content through the pending/thank-you states.
                 if self.report_submitted {
                     self.report_title.clear();
                     self.report_details = iced::widget::text_editor::Content::new();
@@ -1473,38 +1639,94 @@ impl Editor {
                 self.report_labels_open = false;
                 self.report_label_search.clear();
                 self.report_selected_extra_labels.clear();
-                if self.report_labels_loaded.is_some_and(|at| at.elapsed() < Duration::from_secs(300)) {
-                    return Task::none();
+                if !logs {
+                    // Help keeps the compact original workflow and sends only
+                    // the manually entered title, description and chosen labels.
+                    if self.report_labels_loaded.is_some_and(|at| at.elapsed() < Duration::from_secs(300)) {
+                        return Task::none();
+                    }
+                    return self.dispatch(ReportLabelsRetry);
                 }
-                self.report_labels_loading = true;
-                self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
-                return github_load_labels_task(self.report_labels_generation);
+                let draft = &self.diagnostics.profile.draft;
+                self.help_draft = Some((
+                    self.report_kind,
+                    std::mem::replace(&mut self.report_title, draft.title.clone()),
+                    std::mem::replace(&mut self.report_details,
+                        iced::widget::text_editor::Content::with_text(&draft.description)),
+                ));
+                self.report_kind = if draft.feature { "Feature request" } else { "Bug" };
+                self.report_selected_extra_labels = draft.labels.clone();
+                self.report_labels_loaded = None;
+                self.report_labels.clear();
+                if self.diagnostics.ready && self.diagnostics.sender.is_some() {
+                    self.diagnostics.status.clear();
+                }
+                self.diagnostics.preview = false;
+                self.diagnostics.attach = None;
+                self.diagnostics.similar.clear();
+                self.diagnostics.options = false;
+                self.diagnostics.clear = false;
+                if self.diagnostics.sender.is_some() {
+                    self.diagnostics.send(diagnostics::Command::Refresh);
+                }
             }
-            ReportLabelsRetry if self.report_open && !self.report_busy && !self.report_submitted
-                && !self.report_labels_loading => {
+            ReportLabelsRetry
+                if self.report_open
+                    && !self.report_busy
+                    && !self.report_submitted
+                    && !self.report_labels_loading =>
+            {
                 self.report_labels_error.clear();
                 self.report_labels_loading = true;
                 self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
-                return github_load_labels_task(self.report_labels_generation);
+                if self.help_draft.is_none() {
+                    return github_load_labels_task(self.report_labels_generation, diagnostics::DEFAULT_REPO.into());
+                }
+                if !self.diagnostics.profile.prefs.valid() {
+                    self.report_labels_loading = false;
+                    self.report_labels_error = "Use owner/repository.".into();
+                } else {
+                    return github_load_labels_task(
+                        self.report_labels_generation,
+                        self.diagnostics.profile.prefs.repo.clone(),
+                    );
+                }
             }
-            ReportLabelsLoaded(generation, result) if self.report_open
-                && generation == self.report_labels_generation => {
+            ReportLabelsLoaded(generation, result)
+                if self.report_open && generation == self.report_labels_generation =>
+            {
                 self.report_labels_loading = false;
                 match result {
                     Ok(labels) => {
                         self.report_labels_loaded = Some(Instant::now());
+                        if self.help_draft.is_some() && self.report_selected_extra_labels.is_empty() {
+                            let defaults = &self.diagnostics.profile.prefs.default_labels;
+                            self.report_selected_extra_labels.extend(
+                                labels
+                                    .iter()
+                                    .filter(|l| {
+                                        l.name != "bug"
+                                            && l.name != "enhancement"
+                                            && defaults.split(',').any(|n| n.trim() == l.name)
+                                    })
+                                    .map(|l| l.name.clone()),
+                            );
+                        }
                         self.report_labels = labels;
                         self.report_labels_error.clear();
-                        let available: std::collections::BTreeSet<String> = self.report_labels
-                            .iter().map(|label| label.name.clone()).collect();
-                        self.report_selected_extra_labels.retain(|selected|
-                            available.contains(selected));
+                        let available: std::collections::BTreeSet<String> = self
+                            .report_labels
+                            .iter()
+                            .map(|label| label.name.clone())
+                            .collect();
+                        self.report_selected_extra_labels
+                            .retain(|selected| available.contains(selected));
                     }
                     Err(reason) => {
                         self.report_labels_loaded = None;
                         self.report_labels_error = reason;
                         self.report_labels.clear();
-                        self.report_selected_extra_labels.clear();
+                        // Keep draft label choices across a transient network failure.
                     }
                 }
             }
@@ -1512,12 +1734,17 @@ impl Editor {
                 self.report_labels_open = !self.report_labels_open;
             }
             ReportLabelSearch(value) if self.report_open && !self.report_busy => {
-                if value.chars().count() <= 100 { self.report_label_search = value; }
+                if value.chars().count() <= 100 {
+                    self.report_label_search = value;
+                }
             }
-            ReportLabelToggle(name) if self.report_open && !self.report_busy && !self.report_submitted => {
+            ReportLabelToggle(name)
+                if self.report_open && !self.report_busy && !self.report_submitted =>
+            {
                 // A report always has exactly one type label. Other labels may
                 // be selected only from the fetched repository label list.
-                if name != "bug" && name != "enhancement"
+                if name != "bug"
+                    && name != "enhancement"
                     && self.report_labels.iter().any(|label| label.name == name)
                 {
                     if !self.report_selected_extra_labels.remove(&name) {
@@ -1525,32 +1752,82 @@ impl Editor {
                     }
                 }
             }
-            ReportKind(kind) if self.report_open && !self.report_busy && !self.report_submitted
-                && matches!(kind, "Bug" | "Feature request") => {
+            ReportKind(kind)
+                if self.report_open
+                    && !self.report_busy
+                    && !self.report_submitted
+                    && matches!(kind, "Bug" | "Feature request") =>
+            {
                 self.report_kind = kind;
                 self.report_selected_extra_labels.remove("bug");
                 self.report_selected_extra_labels.remove("enhancement");
                 self.report_status.clear();
             }
-            ReportTitle(value) if self.report_open && !self.report_busy && !self.report_submitted => {
-                if value.chars().count() <= 150 { self.report_title = value; }
+            ReportTitle(value)
+                if self.report_open && !self.report_busy && !self.report_submitted =>
+            {
+                if value.chars().count() <= 150 {
+                    self.report_title = value;
+                }
                 self.report_status.clear();
+                self.diagnostics.lookup += 1;
+                self.diagnostics.attach = None;
+                self.diagnostics.similar.clear();
             }
-            ReportDetails(action) if self.report_open && !self.report_busy && !self.report_submitted => {
+            ReportDetails(action)
+                if self.report_open && !self.report_busy && !self.report_submitted =>
+            {
                 // Edits are bounded before publication, not silently truncated.
                 self.report_details.perform(action);
                 self.report_status.clear();
             }
             ReportSubmit if self.report_open && !self.report_busy && !self.report_submitted => {
-                let title = self.report_title.trim().to_owned();
-                let description = self.report_details.text();
+                let logs = self.help_draft.is_some();
+                let (repo, attach, title, description) = if logs {
+                    if !self.diagnostics.preview || !self.diagnostics.profile.prefs.valid() {
+                        return Task::none();
+                    }
+                    let attach = self.diagnostics.attach;
+                    if attach.is_some_and(|number| {
+                        !self.diagnostics.similar.iter().any(|(id, _)| *id == number)
+                    }) {
+                        self.report_status = "Review the destination issue again.".into();
+                        return Task::none();
+                    }
+                    if attach.is_none() && (self.report_labels_loading
+                        || self.report_selected_extra_labels.iter().any(|name|
+                            !self.report_labels.iter().any(|label| &label.name == name)))
+                    {
+                        self.report_status = "Load the saved labels from GitHub before submitting.".into();
+                        return Task::none();
+                    }
+                    let (title, description) = self.diagnostics.review.as_ref().clone();
+                    (self.diagnostics.profile.prefs.repo.clone(), attach, title, description)
+                } else {
+                    (diagnostics::DEFAULT_REPO.to_owned(), None, self.report_title.trim().to_owned(),
+                        self.report_details.text())
+                };
                 let description = description.trim();
-                if title.is_empty() || description.is_empty() {
+                // Comments include the preview heading in their body.
+                let heading = if attach.is_some() {
+                    match github_report_issue_title(self.report_kind, &title) {
+                        Ok(subject) => subject.chars().count() + "# \n\n".len(),
+                        Err(reason) => {
+                            self.report_status = reason;
+                            return Task::none();
+                        }
+                    }
+                } else { 0 };
+                if title.is_empty() || self.report_details.text().trim().is_empty() {
                     self.report_status = "Enter a title and description before submitting.".into();
                 } else if title.chars().count() > 150 {
                     self.report_status = "Title must be 150 characters or fewer.".into();
-                } else if description.chars().count() > 4_000 {
+                } else if !logs && description.chars().count() > 4_000 {
                     self.report_status = "Description must be 4,000 characters or fewer.".into();
+                } else if description.chars().count() + heading > 65_536 {
+                    self.report_status =
+                        "Report exceeds 65,536 characters. Select fewer logs or export locally."
+                            .into();
                 } else {
                     self.report_busy = true;
                     self.report_status = "Submitting to GitHub…".into();
@@ -1560,46 +1837,102 @@ impl Editor {
                     // Copy only label names from the live repository response;
                     // the required type label is validated and added again in
                     // the submission routine, never supplied by arbitrary text.
-                    let labels: Vec<String> = self.report_selected_extra_labels.iter()
+                    let labels: Vec<String> = self
+                        .report_selected_extra_labels
+                        .iter()
                         .filter(|name| self.report_labels.iter().any(|label| &label.name == *name))
-                        .cloned().collect();
-                    return Task::perform(async move {
-                        tokio::task::spawn_blocking(move ||
-                            send_report_direct_to_github(kind, title, description, labels, unlimited)
-                        ).await.unwrap_or_else(|_| Err("Reporting worker could not complete.".into()))
-                    }, ReportFinished);
+                        .cloned()
+                        .collect();
+                    return Task::perform(
+                        async move {
+                            tokio::task::spawn_blocking(move || {
+                                send_report_direct_to_github(
+                                    kind,
+                                    title,
+                                    description,
+                                    labels,
+                                    unlimited,
+                                    &repo,
+                                    attach,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|_| Err("Reporting worker could not complete.".into()))
+                        },
+                        ReportFinished,
+                    );
                 }
             }
             ReportFinished(result) if self.report_open && self.report_busy => {
                 self.report_busy = false;
                 match result {
-                    Ok(_) => {
+                    Ok(url) => {
+                        if self.help_draft.is_some() {
+                            self.diagnostics.profile.submitted = url;
+                            self.diagnostics.profile.issue_state = "Submitted".into();
+                            self.diagnostics.attach = None;
+                            self.diagnostics.profile.draft = diagnostics::Draft::default();
+                            self.report_details = iced::widget::text_editor::Content::new();
+                            self.report_title.clear();
+                            self.report_selected_extra_labels.clear();
+                        }
                         self.report_status = if self.report_kind == "Bug" {
                             "Thank you for submitting your bug report."
                         } else {
                             "Thank you for submitting your feature request."
-                        }.into();
+                        }
+                        .into();
                         self.report_submitted = true;
                         self.report_labels_loading = false;
-                        self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
+                        self.report_labels_generation =
+                            self.report_labels_generation.wrapping_add(1);
                         // CC-55. Dismiss the confirmed acknowledgement after
                         // three seconds without polling or rebuilding the form.
                         // An old timer cannot dismiss a newer dialog.
                         let generation = self.report_labels_generation;
-                        return Task::perform(async move {
-                            tokio::time::sleep(Duration::from_secs(3)).await;
-                            generation
-                        }, ReportAutoClose);
+                        return Task::perform(
+                            async move {
+                                tokio::time::sleep(Duration::from_secs(3)).await;
+                                generation
+                            },
+                            ReportAutoClose,
+                        );
                     }
                     Err(reason) => self.report_status = reason,
                 }
             }
-            ReportAutoClose(generation) if self.report_open && self.report_submitted
-                && generation == self.report_labels_generation => {
+            ReportAutoClose(generation)
+                if self.report_open
+                    && self.report_submitted
+                    && generation == self.report_labels_generation =>
+            {
                 return self.update(ReportClose);
             }
             ReportClose | Back | Cancel if self.report_open => {
                 if !self.report_busy {
+                    if let Some((kind, title, details)) = self.help_draft.take() {
+                        self.diagnostics.lookup += 1;
+                        self.diagnostics.preview = false;
+                        self.diagnostics.pending_problem = None;
+                        self.diagnostics.attach = None;
+                        self.diagnostics.similar.clear();
+                        self.diagnostics.review = Default::default();
+                        if self.report_submitted {
+                            self.report_kind = if self.diagnostics.profile.prefs.default_feature {
+                                "Feature request"
+                            } else {
+                                "Bug"
+                            };
+                            self.save_draft();
+                        }
+                        self.report_submitted = false;
+                        self.report_kind = kind;
+                        self.report_title = title;
+                        self.report_details = details;
+                        self.report_labels_loaded = None;
+                        self.report_labels.clear();
+                        self.report_selected_extra_labels.clear();
+                    }
                     self.report_open = false;
                     self.report_labels_loading = false;
                     self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
@@ -1608,7 +1941,7 @@ impl Editor {
             // CC-55 / report modal: guarded arms above do not make this
             // match exhaustive. Ignore stale, invalid, or disabled report
             // actions instead of leaving a compile-time E0004 error.
-            ReportOpen | ReportClose | ReportKind(_) | ReportTitle(_)
+            Diagnostics(_) | ReportOpen(_) | ReportClose | ReportKind(_) | ReportTitle(_)
             | ReportDetails(_) | ReportLabelsLoaded(..) | ReportLabelsRetry
             | ReportLabelsToggleDropdown | ReportLabelSearch(_) | ReportLabelToggle(_)
             | ReportSubmit | ReportFinished(_) | ReportAutoClose(_) => (),
@@ -1616,11 +1949,10 @@ impl Editor {
                 if self.report_busy {
                     self.report_status = "Wait for the report submission to finish before quitting.".into();
                 } else {
-                    self.report_open = false;
-                    self.report_labels_loading = false;
-                    self.report_labels_generation = self.report_labels_generation.wrapping_add(1);
-                    // Preserve the existing save/discard/cancel flow.
-                    return self.update(Intent(crate::Intent::Quit));
+                    // Cancel in the subsequent save dialog may return to the
+                    // editor. Restore Help's draft and retire all Logs callbacks.
+                    let close = self.dispatch(ReportClose);
+                    return Task::batch([close, self.update(Intent(crate::Intent::Quit))]);
                 }
             }
             // A modal blocks editor input, not native window ownership or
@@ -1748,17 +2080,38 @@ impl Editor {
                     v.owner = None;
                     v.playing = false;
                     let requested = v.scrub.take();
+                    // A stale decode error must not swallow the final
+                    // pointer position, even on a different source.
+                    if requested.is_some_and(|tick| tick != v.position) {
+                        let latest = v.position;
+                        return self.dispatch(Scrub(latest));
+                    }
+                    if requested.is_some() && success {
+                        self.diagnostics.last_scrub =
+                            self.perf.proxy.as_ref().and_then(|(_, slot)| {
+                                slot.last_frame.try_lock().ok().and_then(|last| *last)
+                            });
+                    }
                     if success {
                         v.status = None;
-                        if requested.is_some_and(|tick| tick != v.position) {
-                            // Dispatch synchronously so a queued seek cannot
-                            // outlive the selected clip or a new gesture.
-                            let latest = v.position;
-                            return self.dispatch(Scrub(latest));
-                        }
                     } else {
+                        diagnostic!(
+                            self.diagnostics,
+                            0,
+                            3,
+                            "Viewer",
+                            "Editor::dispatch",
+                            "FRAME_FAILED",
+                            chrono::Utc::now().timestamp_micros(),
+                            format!(
+                                "The current viewer generation {} stopped before confirming presentation at tick {}. No newer seek is queued. Clearing the stale picture and offering retry.",
+                                v.generation, v.position
+                            )
+                        );
                         v.picture = None;
-                        if v.status.is_none() || matches!(v.status,Some("Buffering…" | "Scrubbing…")) {
+                        if v.status.is_none()
+                            || matches!(v.status, Some("Buffering…" | "Scrubbing…"))
+                        {
                             v.status = Some("Playback interrupted · Retry");
                         }
                     }
@@ -1876,8 +2229,75 @@ impl Editor {
                     && self.perf.open
                     && self.perf.config.is_some()
                     && self.appearance.draft != self.appearance.active;
+                let current =
+                    match &m {
+                        performance::Msg::Measured(token, _) => {
+                            (self.perf.open || self.startup_loading)
+                                && self.perf.measuring.as_ref().is_some_and(|(_, active)| {
+                                    std::sync::Arc::ptr_eq(active, token)
+                                })
+                                && !token.cancelled()
+                        }
+                        performance::Msg::Configured(..) => true,
+                        _ => false,
+                    };
+                let config = current
+                    && matches!(
+                        m,
+                        performance::Msg::Configured(Ok(_), _)
+                            | performance::Msg::Measured(_, Ok(_))
+                    );
+                if current && !config {
+                    diagnostic!(
+                        self.diagnostics,
+                        3,
+                        3,
+                        "Performance",
+                        "Editor::dispatch",
+                        "CONFIG_FAILED",
+                        chrono::Utc::now().timestamp_micros(),
+                        "The configuration worker failed to read settings or measure an acceleration profile. No new device performance result has been confirmed."
+                    );
+                }
                 let task = self.performance(m);
-                if self.splash.is_some() { self.advance(self.elapsed); }
+                if config && let Some(cfg) = &self.perf.config {
+                    let budget = cfg.hw.budget(&cfg.settings);
+                    let backend = diagnostics::redact(&cfg.route.selected);
+                    let changed = self.diagnostics.backend != backend;
+                    self.diagnostics.backend = backend;
+                    let parallel = budget.threads > 1;
+                    let (code, reason) = if parallel {
+                        ("HPC_ENABLED", "Parallel CPU scheduling available")
+                    } else if cfg.hw.threads <= 1 {
+                        ("HPC_SINGLE_THREAD", "Only one logical CPU is available")
+                    } else {
+                        ("HPC_BUDGET", "The Performance budget allows one worker")
+                    };
+                    self.diagnostics.hpc = format!(
+                        "{} threads · HPC {} · {reason}",
+                        budget.threads,
+                        if parallel { "on" } else { "off" }
+                    );
+                    let detail = format!(
+                        "{} of {} logical threads budgeted for CPU work. {reason}. Scene analysis selected {}. This does not establish the decoder used for a video frame.",
+                        budget.threads, cfg.hw.threads, cfg.route.selected
+                    );
+                    if !parallel || changed {
+                        diagnostic!(
+                            self.diagnostics,
+                            3,
+                            if parallel { 1 } else { 2 },
+                            "Scheduler",
+                            "Editor::dispatch",
+                            code,
+                            chrono::Utc::now().timestamp_micros(),
+                            detail
+                        );
+                    }
+                }
+                if self.splash.is_some() {
+                    self.advance(self.elapsed);
+                }
                 if resume_display {
                     self.perf.open = true;
                     let switch = self.appearance_action(accessibility::Action::Tab(true));
@@ -2068,7 +2488,7 @@ impl Editor {
                 // settings; project actions leave through the existing Close
                 // path so setup dismissal and cancellation remain consistent.
                 if self.perf.open && !matches!(&*command,
-                    ReportOpen | Documentation | AutoSaveToggle | Performance(performance::Msg::Open))
+                    ReportOpen(_) | Documentation | AutoSaveToggle | Performance(performance::Msg::Open))
                 {
                     let closing = self.performance(performance::Msg::Close);
                     if self.perf.open { return closing; }
@@ -2286,6 +2706,15 @@ impl Editor {
                     }).await.map_err(|_| "Documentation launcher failed.".to_owned())?
                 }, DocumentationOpened);
             }
+            DeleteMedia(index, revision) => {
+                if !self.busy && !self.export.busy && self.recorder.commands.is_none()
+                    && revision == self.media_revision && let Some(asset) = self.session.items.get(index)
+                {
+                    self.confirm = Some(crate::Intent::DeleteMedia(index, asset.name(), revision));
+                } else {
+                    self.info = "Project changed or busy. Select the media again.".into();
+                }
+            }
             Import(path) => return self.begin(Job::Import(path, self.session.clone())),
             Locate => {
                 if self.session.project.is_none() {
@@ -2327,6 +2756,8 @@ impl Editor {
                 let retired = std::mem::take(&mut self.viewer);
                 self.layers.clear();
                 self.viewer.inputs = retired.inputs.clone();
+                self.viewer.hovering = retired.hovering;
+                self.viewer.controls_alpha = if retired.hovering { 1. } else { 0. };
                 for (kind, target) in [
                     ("Video", &mut self.visual_target[0]),
                     ("Audio", &mut self.audio_target),
@@ -2355,7 +2786,17 @@ impl Editor {
                 if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                     runtime.spawn_blocking(move || drop(retired));
                 }
+                // A same-source layer edit does not change the verified
+                // presentation index. Keep it only for still-approved media.
+                let keep = self.perf.proxy.as_ref().is_some_and(|(digest, _)| {
+                    self.session.items.iter().any(|a| {
+                        a.identity.is_some_and(|id| id.0 == *digest && self.session.approved.get(&a.path) == Some(&id))
+                            && a.inspected && a.unavailable.is_none()
+                    })
+                });
+                let proxy = if keep { self.perf.proxy.take() } else { None };
                 self.perf.invalidate();
+                self.perf.proxy = proxy;
                 if let Some(pieces) = &self.session.splices {
                     self.viewer.sequence = true;
                     let duration = pieces.iter().map(|p| p.start + p.len).max().unwrap_or(0);
@@ -2377,7 +2818,7 @@ impl Editor {
                     }
                     self.viewer.position = self.sequence_cursor.clamp(0, duration - 1);
                 }
-                return Task::batch([self.dispatch(Scrub(self.viewer.position)),self.schedule()]);
+                return Task::batch([self.schedule(), self.dispatch(Scrub(self.viewer.position))]);
             }
             Layer(lanes, track, clicked) => {
                 if self.busy || self.closing || self.recorder.challenge.is_some() {
@@ -2515,7 +2956,10 @@ impl Editor {
                 self.viewer.range_track = track;
                 self.viewer.range = (from < to).then_some((from, to, mask));
             }
-            PickPiece(id, clicked) => {
+            EndPieceDrag => (),
+            PickPiece(id, clicked, pressed, lifting) => {
+                self.piece_press = pressed;
+                self.lifting_piece = lifting;
                 self.viewer.level = None;
                 if let Some(p) = self
                     .session
@@ -2535,7 +2979,7 @@ impl Editor {
                 // when the clipboard belongs to another source.
                 return self.dispatch(Scrub(clicked));
             }
-            EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
+            ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
                 use creator_contracts::domain::Splice;
                 use creator_timeline::{
                     cc_081::resolve_selection_drag, cc_082::plan_magnetic_trim, cc_085::plan_media_placement,
@@ -2558,6 +3002,8 @@ impl Editor {
                         start: 0,
                         offset: 0,
                         len: i64::try_from(a.duration_ms).ok()?.checked_mul(48)?,
+                        source_len: None,
+                        paired_audio: None,
                         lanes,
                         track: None,
                         gain: None,
@@ -2608,6 +3054,36 @@ impl Editor {
                     v.range_track
                 } else { picked.and_then(|p| p.track).unwrap_or_default() };
                 let result = match message {
+                    ApplySpeed(target, milli, revision) => {
+                        if revision != self.media_revision || self.export.busy || !(250..=4000).contains(&milli)
+                            || (!v.sequence && self.session.splices.is_some())
+                        {
+                            self.info = "Select a video layer and a speed from 0.25× to 4×.".into();
+                            return Task::none();
+                        }
+                        // CC-87. Remain on the same original frame after the journal commit.
+                        let mut shift = 0;
+                        let mut changed = false;
+                        let mut cursor = v.position;
+                        for p in current.iter().filter(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default() == target) {
+                            let source = i128::from(p.source_len.unwrap_or(p.len));
+                            let len = ((source * 1000 + i128::from(milli) / 2) / i128::from(milli)).max((source + 3) / 4) as i64;
+                            changed |= len != p.len;
+                            if at >= p.start && at < p.start + p.len {
+                                cursor = p.start + shift
+                                    + (i128::from(at - p.start) * i128::from(len) / i128::from(p.len)) as i64;
+                            }
+                            shift += len - p.len;
+                        }
+                        self.viewer.options = None;
+                        if !changed { return Task::none(); }
+                        self.sequence_cursor = cursor;
+                        let rate = creator_contracts::domain::Rate {
+                            numerator: milli.try_into().unwrap(),
+                            denominator: 1000.try_into().unwrap(),
+                        };
+                        return self.begin(Job::Retime(self.session.clone(), raw, target, rate));
+                    }
                     EditLayer(id, name) if v.sequence || self.session.splices.is_none() => {
                         if self.selected_layer.as_ref().map(|s| s.0) != Some(id) {
                             return Task::none();
@@ -2762,23 +3238,47 @@ impl Editor {
                         }
                         next
                     }
-                    MovePiece(id, start) if v.sequence => {
-                        let Some(piece) = current.iter().find(|p| p.id == id) else {
+                    MovePiece(id, start, revision, target) if v.sequence => {
+                        // CC-81 / CC-82. Recheck the document and row roles
+                        // at release, even if grouping changed during the hold.
+                        if revision != self.media_revision || v.piece != Some(id)
+                            || self.export.busy || self.recorder.commands.is_some() {
                             return Task::none();
-                        };
-                        if piece.start == start {
+                        }
+                        let Some(mut piece) = picked.copied() else { return Task::none(); };
+                        let mut kept: Vec<_> = current.iter().filter(|p| p.id != id).copied().collect();
+                        if let Some((lane, dest)) = target {
+                            let from = piece.track.map_or(match lane { 4 => 0, 2 => 2, _ => 1 }, |t| 2 + u64::from(t));
+                            let role = |row| self.session.rows.iter().find(|r| r.0 == row).map(|r| r.2);
+                            if !matches!(lane, 1 | 2 | 4) || piece.lanes & lane == 0
+                                || role(from).is_none() || role(from) != role(dest) {
+                                return Task::none();
+                            }
+                            if dest != from {
+                                // A paired main-row clip has only one track field.
+                                // Retain the other component at its original time.
+                                if piece.lanes == 3 {
+                                    let next = current.iter().map(|p| p.id).max().unwrap_or(0) + 1;
+                                    kept.push(Splice {
+                                        id: next, lanes: 3 ^ lane,
+                                        paired_audio: (lane == 2 && piece.start == start).then_some(piece.id),
+                                        gain: if lane == 1 { piece.gain } else { None },
+                                        ..piece
+                                    });
+                                    piece.paired_audio = (lane == 1 && piece.start == start).then_some(next);
+                                    piece.lanes = lane;
+                                    if lane == 1 { piece.gain = None; }
+                                }
+                                piece.track = (dest > 2).then(|| (dest - 2) as u32);
+                            } else if piece.start == start {
+                                return Task::none();
+                            }
+                        } else if piece.start == start {
                             return Task::none();
                         }
                         at = start;
-                        let mut kept: Vec<_> = current.iter().filter(|p| p.id != id).copied().collect();
-                        kept = plan_magnetic_trim(
-                            &kept,
-                            at,
-                            at + piece.len,
-                            piece.lanes,
-                            0,
-                            piece.track.unwrap_or_default(),
-                        );
+                        kept = plan_magnetic_trim(&kept, at, at + piece.len, piece.lanes, 0,
+                            piece.track.unwrap_or_default());
                         let mut next = current.iter().chain(&kept).map(|p| p.id).max().unwrap_or(0);
                         for p in &mut kept {
                             if p.id == id {
@@ -2786,7 +3286,7 @@ impl Editor {
                                 p.id = next;
                             }
                         }
-                        kept.push(Splice { start: at, ..*piece });
+                        kept.push(Splice { start: at, ..piece });
                         kept.sort_by_key(|p| (p.start, p.id));
                         kept
                     }
@@ -2822,7 +3322,7 @@ impl Editor {
                             }
                             self.viewer.start = 0;
                             self.viewer.end = 0;
-                            return self.dispatch(PickPiece(id, at));
+                            return self.dispatch(PickPiece(id, at, None, false));
                         }
                         if asset.inspected && asset.unavailable.is_none() {
                             return self.begin(Job::Import(Some(asset.path.clone()), self.session.clone()));
@@ -3254,8 +3754,74 @@ impl Editor {
                 return window::change_mode(id, window::Mode::Fullscreen);
             }
             ViewerMode(..) | ViewerFullscreen => (),
-            VolumePanel => self.viewer.volume_open = !self.viewer.volume_open,
+            MonitorHover(over) => {
+                let v = &mut self.viewer;
+                if !over { v.options = None; }
+                v.hovering = over;
+                if self.modal.reduced {
+                    v.controls_alpha = if over { 1. } else { 0. };
+                    v.controls_fade = None;
+                } else {
+                    v.controls_fade = Some((Instant::now(), v.controls_alpha));
+                }
+            }
+            MonitorOptions(menu) => {
+                let v = &mut self.viewer;
+                v.volume_open = false;
+                v.speed_input.clear();
+                v.options = (v.options != Some(menu)).then_some(menu);
+            }
+            SpeedInput(value) => {
+                if value.len() <= 8 { self.viewer.speed_input = value; }
+            }
+            PreviewBackdrop(gray) => {
+                self.preview_backdrop = gray;
+                self.viewer.options = None;
+            }
+            PreviewQuality(height) => {
+                self.viewer.options = None;
+                if self.preview_height == height { return Task::none(); }
+                self.preview_height = height;
+                let v = &mut self.viewer;
+                v.scrub = None;
+                if v.playing {
+                    v.playing = false;
+                    return self.dispatch(PlayPause);
+                }
+                let tick = v.position;
+                let layer = self.selected_layer.take();
+                let task = self.dispatch(Scrub(tick));
+                self.selected_layer = layer;
+                return task;
+            }
+            VolumePanel => {
+                self.viewer.options = None;
+                self.viewer.volume_open = !self.viewer.volume_open;
+            }
             Volume(value) => self.volume.store(value.min(100), Ordering::Release),
+            PointerScrub(tick) => {
+                self.viewer.resume_after_scrub |= self.viewer.playing;
+                return self.dispatch(Scrub(tick));
+            }
+            ReleaseScrub => {
+                if std::mem::take(&mut self.viewer.resume_after_scrub)
+                    && !self.viewer.playing && !self.viewer.closed
+                {
+                    // The latest cursor already owns the requested tick. Play cancels
+                    // a pending picture and opens fresh audio at that same position.
+                    return self.dispatch(PlayPause);
+                }
+                // Retire a distant cold seek when a paused drag has settled.
+                // Nearby forward samples can still use the active decoder queue.
+                let v = &mut self.viewer;
+                if let Some(active) = v.scrub
+                    && (v.position < active || v.position - active >= 79 * 800)
+                {
+                    let tick = v.position;
+                    v.scrub = None;
+                    return self.dispatch(Scrub(tick));
+                }
+            }
             StopViewer => return self.dispatch(Scrub(self.viewer.start)),
             CloseViewer => {
                 if let Some(active) = self.viewer.owner.take() {
@@ -3272,6 +3838,12 @@ impl Editor {
                 }
             }
             Pulse => {
+                if let Some((started, initial)) = self.viewer.controls_fade {
+                    let progress = (started.elapsed().as_secs_f32() / 0.16).min(1.);
+                    let target = if self.viewer.hovering { 1. } else { 0. };
+                    self.viewer.controls_alpha = initial + (target - initial) * progress;
+                    if progress == 1. { self.viewer.controls_fade = None; }
+                }
                 let remaining = self.track_goal - self.track_scroll;
                 self.track_scroll = if remaining.abs() < 0.015 || self.modal.reduced {
                     self.track_goal
@@ -3575,11 +4147,13 @@ impl Editor {
                         height: input.height,
                     };
                     preview_asset = input;
-                    let pos = piece.offset + (target - piece.start);
+                    let source_len = piece.source_len.unwrap_or(piece.len);
+                    let pos = piece.offset + (i128::from(target - piece.start)
+                        * i128::from(source_len) / i128::from(piece.len)) as i64;
                     view.transport.as_mut().unwrap().position = at(pos);
                     span = Some(TimeSpan {
                         start: at(piece.offset),
-                        end_exclusive: at(piece.offset + piece.len),
+                        end_exclusive: at(piece.offset + source_len),
                     });
                 }
                 // CC-43 / CC-52. Keep one background derivative across scrub
@@ -3597,6 +4171,9 @@ impl Editor {
                     let slot = self.perf.proxy.get_or_insert_with(|| (source.sha256, Default::default()));
                     Some((slot.1.clone(), video.clone()))
                 } else { None };
+                let quality = self.preview_height;
+                let chunks = self.perf.chunks.clone();
+                let direct_chunks = chunks.get(&source.sha256).cloned();
                 let volume = self.volume.clone();
                 let trade_show = asset.streams.iter().find(|s| s.kind == "audio")
                     .is_some_and(|s| self.session.trade_show.get(&asset.source_id.unwrap_or(sha256)) == Some(&s.index));
@@ -3628,7 +4205,15 @@ impl Editor {
                         let Ok(mut cache) = grant.lock() else {
                             return (false, None);
                         };
-                        let budget = creator_resources::Hardware::detect().budget(&settings);
+                        // CC-45 / CC-52. Avoid probing the OS for every pointer sample.
+                        static HARDWARE: std::sync::Mutex<Option<(Instant, creator_resources::Hardware)>> = std::sync::Mutex::new(None);
+                        let budget = {
+                            let mut hw = HARDWARE.lock().unwrap_or_else(|e| e.into_inner());
+                            if !scrub || hw.as_ref().is_none_or(|(t,_)| t.elapsed() >= std::time::Duration::from_millis(500)) {
+                                *hw = Some((Instant::now(), creator_resources::Hardware::detect()));
+                            }
+                            hw.as_ref().unwrap().1.budget(&settings)
+                        };
                         let mut publish =
                             |pos, frame: Option<creator_contracts::domain::VideoFrame>, status| {
                                 if active.cancelled.load(Ordering::Acquire) {
@@ -3666,9 +4251,10 @@ impl Editor {
                                 .flat_map(|s| s.iter())
                                 .any(|p| p.lanes & 2 != 0 && p.start < hi && p.start + p.len > target)
                         });
+                        let height = quality.unwrap_or(720);
                         if timeline.is_some() {
-                            metadata.width = 640;
-                            metadata.height = 360;
+                            metadata.width = height * 16 / 9 / 2 * 2;
+                            metadata.height = height;
                             metadata.duration_ms = (total as u64).div_ceil(48);
                         }
                         let mut make = |visual, rate| {
@@ -3680,17 +4266,26 @@ impl Editor {
                                     Default::default(),
                                 ));
                             }
+                            let pixels = session.items.iter().map(|item| {
+                                u64::from(item.width) * u64::from(item.height)
+                            }).max().unwrap_or(0).max(1);
+                            let available = budget.memory_bytes.saturating_sub(budget.cache_bytes) as u64;
+                            let surfaces = (available / pixels / 8).saturating_sub(4).max(1);
                             export::render_splices(
                                 &active,
                                 session,
                                 None,
-                                budget.threads,
+                                budget.threads.min(surfaces as usize),
                                 None,
-                                Some((visual, target, if play { hi } else { hi.min(target + 800) }, rate)),
+                                Some((visual, target, if play { hi } else { hi.min(target + 800) }, rate, height, Some(&chunks))),
                                 cached.as_mut().unwrap(),
                             )
                         };
                         let preview = Preview {
+                            quality,
+                            chunks: direct_chunks,
+                            cpu_only: settings.mode == creator_resources::Mode::Cpu,
+                            prefer_device: settings.mode == creator_resources::Mode::Accelerated,
                             proxy,
                             timeline: if timeline.is_some() { Some(&mut make) } else { None },
                             timeline_audio: timeline_audio && narration_origin.is_none(),
@@ -3735,7 +4330,18 @@ impl Editor {
         streams.push(Subscription::run(|| iced::futures::stream::unfold((), |_| async {
             Some((Message::DocumentOpen(document_activation::next_path().await), ()))
         })));
-        if self.pulse.is_some() || self.track_goal != self.track_scroll {
+        // CC-81. A stationary press also needs a redraw. Release drops
+        // this subscription, including its pending sleep, without polling.
+        if self.lifting_piece && !self.modal.reduced && let Some(pressed) = self.piece_press {
+            streams.push(Subscription::run_with_id(("piece-lift", pressed),
+                iced::futures::stream::unfold(0u64, move |i| async move {
+                    if i > 10 { return None; }
+                    let delay = Duration::from_millis(i * 16);
+                    tokio::time::sleep(delay.saturating_sub(pressed.elapsed())).await;
+                    Some((Message::Pulse, i + 1))
+                })));
+        }
+        if self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_goal != self.track_scroll {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
         }
         if self.modal.animating() {
@@ -3800,7 +4406,10 @@ impl Editor {
                     })));
             }
         }
-        if !self.perf.open && self.perf.active.is_some() {
+        if !self.perf.open && (self.perf.active.is_some() || self.import_progress.is_some()
+            || self.perf.chunks.values().any(|s| !s.complete.load(std::sync::atomic::Ordering::Acquire) && !s.cancelled.load(std::sync::atomic::Ordering::Acquire))
+            || self.perf.proxy.as_ref().is_some_and(|(_, p)| p.indexing.load(std::sync::atomic::Ordering::Acquire)))
+        {
             streams.push(
                 iced::time::every(Duration::from_millis(180))
                     .map(|_| Message::Performance(performance::Msg::Poll)),
@@ -3817,10 +4426,6 @@ impl Editor {
     }
 }
 const GITHUB_REPORT_GROUPS: &str = "MCUPB-LIKPI-VACIK-KQGYK-EAJRQ-CYFGI-MKTAA-WHWPH-ULDHJ-ISHXG-FVLGU-RBNHE-NYUHD-GJTPA-XTDAJ-TRZAU-FTMEV-ICLHR-QFWRE-KKRRI-YPGEM-DTKZS-GDNLV-JCKKG-PGYOE-SJQRZ-ZZHBN-YTMAB-IOPHW-ZDGJZ-RTZLF-YMESM-ZVHWN-IVOCZ-IGRAY-PEGMV-REAXE-XKMRX";
-const GITHUB_REPORT_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/issues";
-const GITHUB_LABELS_API: &str = "https://api.github.com/repos/nexyra-builds/content-creator-pro/labels";
-const GITHUB_REPORT_URL_PREFIX: &str = "https://github.com/nexyra-builds/content-creator-pro/issues/";
-
 // CC-55. Map the two user-selected modal choices to GitHub repository labels.
 // These labels already exist in nexyra-builds/content-creator-pro.
 fn github_report_label(kind: &str) -> Result<&'static str, String> {
@@ -3995,16 +4600,19 @@ fn github_label_names_present(reply: &str, status: &str, expected: &[String]) ->
         .unwrap_or(false)
 }
 
-fn github_parse_create_issue_reply(reply: &str, status: &str, labels: &[String])
-    -> Result<GithubCreated, String>
-{
+fn github_parse_create_issue_reply(
+    repo: &str,
+    reply: &str,
+    status: &str,
+    labels: &[String],
+) -> Result<GithubCreated, String> {
     match status.trim() {
         "201" => {
             let response: serde_json::Value = serde_json::from_str(reply)
                 .map_err(|_| "GitHub created an issue but its response was malformed.".to_owned())?;
             let url = response.get("html_url").and_then(serde_json::Value::as_str)
                 .ok_or_else(|| "GitHub created an issue but did not return an issue URL.".to_owned())?;
-            let number_text = url.strip_prefix(GITHUB_REPORT_URL_PREFIX)
+            let number_text = url.strip_prefix(&format!("https://github.com/{repo}/issues/"))
                 .ok_or_else(|| "GitHub response did not identify the approved repository.".to_owned())?;
             if number_text.is_empty() || !number_text.bytes().all(|c| c.is_ascii_digit()) {
                 return Err("GitHub returned an invalid issue URL.".into());
@@ -4016,7 +4624,7 @@ fn github_parse_create_issue_reply(reply: &str, status: &str, labels: &[String])
                 labels_applied: github_label_names_present(reply, "201", labels) })
         }
         "400" => Err("GitHub rejected the request (HTTP 400).".into()),
-        "401" => Err("GitHub rejected this build's reporting credential (HTTP 401).".into()),
+        "401" => Err("GitHub rejected the configured reporting credential (HTTP 401).".into()),
         "403" => Err("GitHub denied permission or its API rate limit was reached (HTTP 403).".into()),
         "404" => Err("Repository was not found or the token has no access (HTTP 404).".into()),
         "410" => Err("GitHub Issues are unavailable for this repository (HTTP 410).".into()),
@@ -4027,7 +4635,7 @@ fn github_parse_create_issue_reply(reply: &str, status: &str, labels: &[String])
     }
 }
 
-// CC-55. Only POST to the fixed repository issue endpoint or that issue's
+// CC-55. Only POST to the selected GitHub issue, comment or repository
 // labels. A definitive GitHub rejection releases the reserved SQLite quota
 // slot. An uncertain transport result retains its reservation to avoid
 // duplicate issues on retries or simultaneous app windows.
@@ -4036,8 +4644,8 @@ enum GithubCreateError {
     Unknown(String),
 }
 
-// CC-55. Fetch label names, colors, and descriptions from GitHub on modal
-// open; users see the actual repository labels, not a hardcoded approximation.
+// CC-55. Fetch label names, colors, and descriptions from GitHub on explicit
+// request; users see the actual repository labels, not a hardcoded approximation.
 fn github_parse_labels(reply: &str) -> Result<Vec<GithubLabel>, String> {
     let mut labels: Vec<GithubLabel> = serde_json::from_str(reply)
         .map_err(|_| "GitHub returned an invalid repository label list.".to_owned())?;
@@ -4058,34 +4666,49 @@ fn github_http_get(url: &str, token: &str) -> Result<(String, String), String> {
          header = \"{}\"\n",
         github_curl_config_quote(&format!("Authorization: Bearer {token}")),
     );
+    // A page of issue bodies is larger than a page of repository labels.
+    let limit = if url.contains("/labels?") {
+        262_144
+    } else {
+        8 * 1024 * 1024
+    };
     let mut process = Command::new("curl")
         .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "20",
+               "--max-filesize", &limit.to_string(),
                "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
                "--write-out", "\n%{http_code}", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "Cannot find curl to load GitHub labels.".to_owned())?;
+        .spawn().map_err(|_| "Cannot find curl for the GitHub request.".to_owned())?;
     if let Some(mut input) = process.stdin.take() {
         input.write_all(config.as_bytes())
-            .map_err(|_| "Cannot configure the GitHub label request.".to_owned())?;
+            .map_err(|_| "Cannot configure the GitHub request.".to_owned())?;
     }
     let response = process.wait_with_output()
-        .map_err(|_| "GitHub label request did not complete.".to_owned())?;
-    if !response.status.success() {
-        return Err("Could not load GitHub labels; check the network connection.".into());
+        .map_err(|_| "GitHub request did not complete.".to_owned())?;
+    if response.status.code() == Some(63) || response.stdout.len() > limit {
+        return Err("GitHub returned more data than the lookup can display.".into());
     }
-    if response.stdout.len() > 262_144 {
-        return Err("GitHub returned too many labels.".into());
+    if !response.status.success() {
+        return Err("Could not reach GitHub. Check the network connection.".into());
     }
     let output = String::from_utf8(response.stdout)
-        .map_err(|_| "GitHub label list is not UTF-8.".to_owned())?;
+        .map_err(|_| "GitHub response is not UTF-8.".to_owned())?;
     let (reply, status) = output.rsplit_once('\n')
         .ok_or_else(|| "GitHub label response did not include an HTTP status.".to_owned())?;
     Ok((reply.to_owned(), status.trim().to_owned()))
 }
 
+// CC-55. Credentials stay outside the binary, diagnostics, and draft store.
 /// CC-55. The offline encoder groups shifted base-26 pairs into five-letter
 /// blocks. Decode the credential only inside the reporting worker.
-fn github_report_token() -> Result<String, String> {
+fn github_report_token(repo: &str) -> Result<String, String> {
+    // The bundled reporter is scoped to the original support repository.
+    // A custom destination must supply its own credential.
+    if repo != diagnostics::DEFAULT_REPO {
+        return std::env::var("NEXYRA_GITHUB_TOKEN").ok()
+            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)))
+            .ok_or_else(|| "Configure a token for this custom repository.".into());
+    }
     const INVALID: &str = "The grouped GitHub reporting credential is invalid.";
     let mut letters = Vec::new();
     for block in GITHUB_REPORT_GROUPS.split('-') {
@@ -4113,11 +4736,11 @@ fn github_report_token() -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| INVALID.into())
 }
 
-fn github_fetch_labels() -> Result<Vec<GithubLabel>, String> {
-    let token = github_report_token()?;
+fn github_fetch_labels(repo:&str) -> Result<Vec<GithubLabel>, String> {
+    let token = github_report_token(repo)?;
     let mut labels = Vec::new();
     for page in 1..=20 {
-        let url = format!("{GITHUB_LABELS_API}?per_page=100&page={page}");
+        let url = format!("https://api.github.com/repos/{repo}/labels?per_page=100&page={page}");
         let (reply, status) = github_http_get(&url, &token)?;
         if status != "200" {
             return Err(format!("Could not fetch repository labels (GitHub HTTP {status})."));
@@ -4134,11 +4757,15 @@ fn github_fetch_labels() -> Result<Vec<GithubLabel>, String> {
     Err("GitHub returned over 2,000 labels. Narrow the repository labels list.".into())
 }
 
-fn github_load_labels_task(generation: u64) -> Task<Message> {
-    Task::perform(async {
-        tokio::task::spawn_blocking(github_fetch_labels).await
-            .unwrap_or_else(|_| Err("Could not start the GitHub label request.".to_owned()))
-    }, move |result| Message::ReportLabelsLoaded(generation, result))
+fn github_load_labels_task(generation: u64, repo: String) -> Task<Message> {
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || github_fetch_labels(&repo))
+                .await
+                .unwrap_or_else(|_| Err("Could not start the GitHub label request.".to_owned()))
+        },
+        move |result| Message::ReportLabelsLoaded(generation, result),
+    )
 }
 
 // Curl is spawned without a shell. The token and user text are piped through
@@ -4163,7 +4790,7 @@ fn github_http_post(url: &str, payload: &serde_json::Value, token: &str)
     let mut process = Command::new("curl")
         .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "25",
                "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
-               "--write-out", "\n%{http_code}", "--", url])
+               "--max-filesize", "1048576", "--write-out", "\n%{http_code}", "--", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|_| GithubCreateError::Rejected(
             "Cannot find curl. Install curl and make it available on PATH.".into()))?;
@@ -4175,7 +4802,9 @@ fn github_http_post(url: &str, payload: &serde_json::Value, token: &str)
     let response = process.wait_with_output()
         .map_err(|_| GithubCreateError::Unknown(
             "HTTPS transport did not finish. Submission status unknown.".into()))?;
-    if response.stdout.len() > 65_536 {
+    // A successful response can echo the entire UTF-8 report, JSON
+    // escaping and metadata. The draft character limit is not a byte limit.
+    if response.stdout.len() > 1_048_576 {
         return Err(GithubCreateError::Unknown(
             "GitHub response unexpectedly large. Submission status unknown.".into()));
     }
@@ -4200,13 +4829,20 @@ fn github_issue_payload(issue_title: &str, description: &str, labels: &[String])
     serde_json::json!({"title": issue_title, "body": description, "labels": labels})
 }
 
-fn github_create_issue(issue_title: &str, description: &str, labels: &[String])
-    -> Result<GithubCreated, GithubCreateError>
-{
-    let token = github_report_token().map_err(GithubCreateError::Rejected)?;
+fn github_create_issue(
+    repo: &str,
+    issue_title: &str,
+    description: &str,
+    labels: &[String],
+) -> Result<GithubCreated, GithubCreateError> {
+    let token = github_report_token(repo).map_err(GithubCreateError::Rejected)?;
     let body = github_issue_payload(issue_title, description, labels);
-    let (reply, status) = github_http_post(GITHUB_REPORT_API, &body, &token)?;
-    let mut created = match github_parse_create_issue_reply(&reply, &status, labels) {
+    let (reply, status) = github_http_post(
+        &format!("https://api.github.com/repos/{repo}/issues"),
+        &body,
+        &token,
+    )?;
+    let mut created = match github_parse_create_issue_reply(repo, &reply, &status, labels) {
         Ok(created) => created,
         Err(reason) if matches!(status.as_str(), "400" | "401" | "403" | "404" | "410" | "422" | "429") => {
             return Err(GithubCreateError::Rejected(reason));
@@ -4219,7 +4855,7 @@ fn github_create_issue(issue_title: &str, description: &str, labels: &[String])
     // privileges. Verify the response; add only the user's chosen repository
     // labels to this newly created issue, never create a second issue.
     if !created.labels_applied {
-        let url = format!("{}/{}/labels", GITHUB_REPORT_API, created.issue_number);
+        let url = format!("https://api.github.com/repos/{repo}/issues/{}/labels",created.issue_number);
         let payload = serde_json::json!({"labels": labels});
         if let Ok((reply, status)) = github_http_post(&url, &payload, &token) {
             created.labels_applied = github_label_names_present(&reply, &status, labels);
@@ -4230,25 +4866,73 @@ fn github_create_issue(issue_title: &str, description: &str, labels: &[String])
 
 // CC-55: On Submit, atomically reserve one timestamped SQLite quota slot,
 // create one real GitHub issue, and finalize the action record. No live timer.
-fn send_report_direct_to_github(kind: String, title: String, description: String,
-    extra_labels: Vec<String>, unlimited: bool) -> Result<String, String>
-{
+fn send_report_direct_to_github(
+    kind: String,
+    title: String,
+    description: String,
+    extra_labels: Vec<String>,
+    unlimited: bool,
+    repo: &str,
+    attach: Option<u64>,
+) -> Result<String, String> {
     let issue_title = github_report_issue_title(&kind, &title)?;
     let classification = github_report_label(&kind)?;
-    if description.trim().is_empty() || description.chars().count() > 4_000 {
-        return Err("Report description must contain 1–4,000 characters.".into());
+    if description.trim().is_empty() || description.chars().count() > 65_536 {
+        return Err("Report description must contain 1–65,536 characters.".into());
     }
     let mut labels = vec![classification.to_owned()];
     // The UI sends only known GitHub labels, and the backend defensively
     // excludes a conflicting classification or duplicate from the POST.
     for name in extra_labels {
-        if name != "bug" && name != "enhancement" && !labels.contains(&name)
-            && !name.trim().is_empty() && name.len() <= 100
-        { labels.push(name); }
+        if name != "bug"
+            && name != "enhancement"
+            && !labels.contains(&name)
+            && !name.trim().is_empty()
+            && name.chars().count() <= 100
+        {
+            labels.push(name);
+        }
     }
     let path = github_report_quota_path(unlimited)?;
     let event_id = github_report_reserve(&path, &kind, current_unix_seconds()?, unlimited)?;
-    match github_create_issue(&issue_title, description.trim(), &labels) {
+    let result = if let Some(number) = attach {
+        let body = serde_json::json!({"body":format!("# {issue_title}\n\n{}",description.trim())});
+        github_report_token(repo)
+            .map_err(GithubCreateError::Rejected)
+            .and_then(|token| {
+                github_http_post(
+                    &format!("https://api.github.com/repos/{repo}/issues/{number}/comments"),
+                    &body,
+                    &token,
+                )
+            })
+            .and_then(|(reply, status)| {
+                let target = format!("https://github.com/{repo}/issues/{number}");
+                if status == "201"
+                    && let Ok(data) = serde_json::from_str::<serde_json::Value>(&reply)
+                    && data["html_url"]
+                        .as_str()
+                        .is_some_and(|u| u.starts_with(&format!("{target}#issuecomment-")))
+                {
+                    Ok(GithubCreated {
+                        url: target,
+                        issue_number: number,
+                        labels_applied: true,
+                    })
+                } else if status.starts_with('4') {
+                    Err(GithubCreateError::Rejected(format!(
+                        "GitHub rejected the comment (HTTP {status})."
+                    )))
+                } else {
+                    Err(GithubCreateError::Unknown(
+                        "Check GitHub before trying again. Comment status unknown.".into(),
+                    ))
+                }
+            })
+    } else {
+        github_create_issue(repo, &issue_title, description.trim(), &labels)
+    };
+    match result {
         Ok(created) => {
             github_report_record_result(&path, event_id, "posted", Some(&created.url), current_unix_seconds()?)
                 .map_err(|e| format!("GitHub created {}, but saving the quota record failed: {e}. Do not resubmit.", created.url))?;
@@ -4446,7 +5130,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let reduced_motion = args.iter().any(|arg| arg == "--reduced-motion");
     let unlimited_reports = args.iter().any(|arg| arg == "--dev-unlimited-reports");
-    iced::application(PRODUCT, Editor::update, Editor::view)
+    // CC-54 / CC-55. One bounded, nonblocking ingress and one SQLite owner.
+    let (sender, events) = std::sync::mpsc::sync_channel(256);
+    let (updates, replies) = iced::futures::channel::mpsc::unbounded();
+    let store = std::thread::Builder::new()
+        .name("diagnostics".into())
+        .spawn(move || {
+            if diagnostics::store(events, &updates).is_err() {
+                let _ =
+                    updates.unbounded_send(Message::Diagnostics(diagnostics::Action::Unavailable));
+            }
+        })
+        .ok();
+    let enabled = store.is_some();
+    let panic_sender = sender.clone();
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(site) = info.location() {
+            let now = chrono::Utc::now();
+            let _=panic_sender.try_send(diagnostics::Command::Event(diagnostics::Entry{
+                id:0,time:now.timestamp_millis(),group:11,level:3,component:"Rust panic".into(),
+                source:format!("{}:{}",site.file().rsplit(['/', '\\']).next().unwrap_or("unknown"),site.line()),
+                function:"main (panic hook)".into(),code:"RUST_PANIC".into(),operation:now.timestamp_micros(),
+                message:"Rust invoked the panic hook at this source location. Payload and stack omitted to protect private input.".into()
+            }));
+        }
+        previous(info);
+    }));
+    let shutdown=sender.clone();
+    let app=iced::application(PRODUCT, Editor::update, Editor::view)
         .subscription(Editor::subscription)
         .theme(Editor::theme)
         .scale_factor(Editor::ui_scale)
@@ -4459,6 +5171,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             e.history.next = launch_epoch + Duration::from_secs(5 * 60);
             e.modal.reduced = reduced_motion;
             e.report_unlimited = unlimited_reports;
+            if enabled {
+                e.diagnostics.sender = Some(sender);
+            } else {
+                e.diagnostics.ready = true;
+                e.diagnostics.status =
+                    "Local log storage is unavailable. Drafts will stay in memory.".into();
+            }
             e.pending_documents.extend(opening_document.clone());
             e.startup_loading = true;
             let load = e.perf.configure(None, false);
@@ -4521,7 +5240,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }).await.map_err(|_| "Auto Save preference loading failed.".to_owned())?
             }, Message::AutoSaveLoaded);
             let devices=e.record_action(recording::Action::Load);
-            (e, Task::batch([load, accessibility::State::load(), shortcuts, autosave, artwork, devices]))
-        })?;
+            (e, Task::batch([Task::stream(replies),load, accessibility::State::load(), shortcuts, autosave, artwork, devices]))
+        });
+    let _ = shutdown.send(diagnostics::Command::Stop);
+    if let Some(worker) = store {
+        let _ = worker.join();
+    }
+    app?;
     Ok(())
 }

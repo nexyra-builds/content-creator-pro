@@ -6,6 +6,7 @@ mod contain;
 mod supervisor;
 use creator_resources::Budget;
 use serde::{Deserialize, Serialize};
+pub use creator_streams::{AUDIO_RATE, VIDEO_FPS};
 pub use supervisor::{Client, Live, Outcome, Progress, calibrate, probe};
 pub const BINS: usize = 640;
 pub const WIRE: &str = "ccp-analysis/2";

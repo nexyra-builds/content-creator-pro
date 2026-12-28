@@ -1,6 +1,6 @@
 # Project state and restore inventory
 
-Updated 2026-12-27. Owners include CC-30, CC-32, CC-33, CC-36 and CC-50, with the
+Updated 2026-12-28. Owners include CC-30, CC-32, CC-33, CC-36 and CC-50, with the
 feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
@@ -159,6 +159,33 @@ omission must remain explicit until the owning implementation closes it.
 
 See [version-history implementation and evidence](../prod/docs/PROJECT_VERSION_HISTORY.md)
 and [packet integration](../prod/docs/CCPRO_PROJECTS.md).
+
+### CC-52, CC-85, CC-87 and CC-214 · Layer speed and viewer inspection
+
+CC-32 canonical JSON under `settings.intent.splices_v1` now accepts two
+optional fields. `source_len` is the positive signed 64-bit source duration
+in 48 kHz ticks. Timeline `len` retains the presentation duration. The
+ratio determines speed, with no separate floating-point setting to migrate.
+An omitted source length means 1×. `paired_audio` is an optional unsigned
+64-bit occurrence ID for separately placed embedded sound. A paired edit
+requires matching source, start, offset and spans. Older separate audio
+occurrences lack that association. Existing lane mask 3 carries both
+components together. Fields are omitted when absent. No SQLite migration
+or extra permanent media is required. Earlier readers may lose speed edits.
+
+The CC-33 transaction writes the splice list into project settings. Save,
+Save As, Auto-save and historical snapshots use the canonical document
+and existing original-media inventory described below. Restore reads those
+fields through the same validated settings. Export uses the source offset
+and span from approved originals. A Linux auto-saved 2× edit and export
+were observed. Manual reopen, historical restore and multi-layer audio
+alignment still require human verification. Speed applies to current
+occurrences on the selected row. Empty rows have no saved speed default.
+
+Quality, the neutral surround, hover, decoder state and temporary MP4
+segments are session-only. Save, Auto-save and historical snapshots omit
+them. Restore can regenerate segments from approved media. Help keeps its
+own transient draft. Only the Logs draft belongs to the diagnostic store.
 
 ### CC-81, CC-82 and CC-85 · Row edits
 
@@ -366,6 +393,23 @@ recording includes the composited effect. A new device needs its own
 library to reuse the image in future recordings. The local take's
 background.png follows the existing recording rules above.
 
+### CC-84 and CC-35 · Relink fingerprint
+
+The mapped single-file importer and the desktop importer both populate
+`MediaSource.sampled_sha256`. CC-32 stores it as an optional 32-byte JSON
+array on each media entry in the v2 revision. The SHA-256 input is
+`ccp-media-samples/1` followed by a zero byte, the file length and the
+distinct first, middle and last windows of up to 65,536 bytes. Each
+window includes its offset and length before the data. All lengths and
+offsets use little-endian u64. The full original digest and byte length
+still establish identity. No sidecar or schema change is required.
+
+Save, Auto-save and historical snapshots carry the existing revision
+field. Restore reads it when present. Older revisions omit the hint and
+continue through full digest verification without migration. The desktop
+has its own import path. The single-file entry point has no desktop caller
+and its output has not been exercised through those save and restore flows.
+
 ### CC-43, CC-52 and CC-84 · Media derivatives
 
 The existing embedded original, digest and media metadata remain the
@@ -376,3 +420,68 @@ corresponding decoder. The anonymous frame mappings, temporary animated
 WebP staging files, MJPEG movies and packet indexes are disposable
 session data. Reopening reconstructs them as needed. No proxy replaces
 an original during project recovery or final export.
+
+### CC-33, CC-51, CC-81, CC-82, CC-84 and CC-85 · Media and layer edits
+
+A multi-file picker stages originals in picker order. The committed v2
+revision contains the existing media records, display names, original paths,
+full digests, byte lengths, sample fingerprints, metadata, stream descriptors
+and placements. A confirmed project card deletion removes its media record,
+trade-show entry and explicit occurrences. Other explicit placements keep
+their times. An older sequence derived solely from inventory order is
+derived again on open. Deletion never unlinks a user file. Undo in the
+working store can reference the old original. A newly saved packet excludes
+the removed original unless another retained record needs it.
+
+A cross-row move writes the existing track and lane fields in
+`splices_v1` using the 48 kHz clock. Moving one side of a main-row linked
+pair gives the stationary side a separate occurrence ID. Gain stays with
+sound. Typed destinations reuse `track_types_v1` and layer IDs. The journal
+stores one revision per move or picker submission. No schema migration,
+extra asset or sidecar is needed. Save, Auto-save and historical snapshots
+use the current revision and existing original inventory. Restore reads
+that same document and requires the referenced originals. A legacy media
+list has no project journal. Its removals stay in memory until saved.
+
+Linux manual checks covered delete and undo, mixed picker import with
+undo and redo, saving and reopening the imported clips, and a linked video
+move with undo and redo. Historical snapshot recovery was not exercised
+for these actions. Selection, picker errors, open menus, press times,
+drag overlays, decoder observations and frame queues are transient.
+The OS profile retains its CPU, RAM and mode in the existing performance
+settings file. Project restoration does not override that profile.
+
+
+### CC-54 and CC-55 · Local diagnostic data
+
+The desktop stores diagnostics/local-v1.sqlite3 beside the per-user
+Performance settings. It initializes missing tables on first run. The
+failures and attachments tables contain entry IDs, UTC milliseconds and
+JSON events. The profile row holds JSON preferences, a draft, selected
+IDs, system inclusion, repository and last submission status. Missing
+profile fields use defaults. The new store does not migrate or clear the
+existing GitHub submission quota database. There is no project migration.
+The hardware snapshot is session memory and is regenerated at startup.
+Clear logs removes failures and selected diagnostic attachments while
+retaining authored draft text. Project Save, Save As, Auto-save,
+historical snapshots and restore exclude all of this user-local state.
+
+### CC-40 / CC-52 / CC-84 / CC-85 · Embedded audio on Video-row imports
+
+Video-row imports use the existing source inventory and stream descriptors.
+The packet keeps the original bytes, source identity, digest, size and
+stream metadata under the existing media rules. A linked primary occurrence
+uses lanes 3 in `splices_v1`. Silent video uses lanes 1. When a separate
+row is needed, picture and sound use lanes 1 and 2 at identical start,
+offset and length in 48 kHz ticks. Additional Audio rows use `audio_rows_v1`
+and `track_types_v1`. Separate occurrences have independent IDs and edits.
+No new file or schema migration is required. Existing picture-only edits
+remain intact because an absent sound lane may be deliberate.
+
+The journal commits placement and any new row in one revision. Save,
+Auto-save, historical snapshots and restore use the existing project
+intent and original media inventory. Linux inspection of an auto-saved
+packet and reopening it verified the linked, silent and secondary
+placements. Historical restore and explicit Save were not separately exercised for this change.
+Scrub resumption, the displayed thumbnail, indexing, progress counters,
+ETA and drag feedback are transient and excluded from all snapshots.

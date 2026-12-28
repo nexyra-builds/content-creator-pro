@@ -58,14 +58,21 @@ pub fn plan_magnetic_trim(
             (to.max(p.start), end, p.lanes & lanes, shift),
         ] {
             if lo < hi && mask != 0 {
+                let mut part = *p;
+                if p.source_len.is_some() {
+                    part = crate::cc_081::resolve_selection_drag(
+                        std::slice::from_ref(p), lo, hi, 7, 0,
+                    )[0];
+                } else {
+                    part.offset += lo - p.start;
+                }
                 kept.push(Splice {
                     id,
-                    offset: p.offset + (lo - p.start),
                     start: lo + delta,
                     len: hi - lo,
                     lanes: mask,
                     gain: if mask & 2 != 0 { p.gain } else { None },
-                    ..*p
+                    ..part
                 });
                 next = next.saturating_add(1);
                 id = next;

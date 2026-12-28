@@ -8,21 +8,22 @@ README.md	CC-02, CC-08	Workspace setup and first run
 TASK_COMPLETION_LIST.md	CC-02, CC-279	Progress, outstanding work and evidence by ticket
 apps/creator-desktop/Cargo.toml	CC-08, CC-30, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-51, CC-52, CC-55, CC-58, CC-84, CC-131, CC-133, CC-142, CC-182	Cargo package or workspace manifest
 apps/creator-desktop/src/accessibility.rs	CC-49, CC-56	Shared Rust implementation
+apps/creator-desktop/src/diagnostics.rs	CC-54, CC-55	Shared Rust implementation
 apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust implementation
-apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-51, CC-52, CC-82, CC-84, CC-85, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
+apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
 apps/creator-desktop/src/icons.rs	CC-48, CC-51	Shared Rust implementation
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
-apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-59, CC-63, CC-64, CC-82, CC-84, CC-182	Native executable entry point
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-182	Native executable entry point
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
-apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-44, CC-45, CC-50, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
+apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-43, CC-44, CC-45, CC-50, CC-52, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
 apps/creator-desktop/src/recording.rs	CC-51, CC-63, CC-64, CC-193	Shared Rust implementation
 apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-84, CC-85, CC-119, CC-214	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
-apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-84, CC-119, CC-142, CC-182	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-84, CC-87, CC-119, CC-142, CC-182	Shared Rust implementation
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
 apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
-apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
+apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-140-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/ui/settings.rs	CC-49, CC-56, CC-193	Shared Rust implementation
 apps/creator-desktop/src/versions.rs	CC-32, CC-36, CC-50, CC-51, CC-55	Shared Rust implementation
 assets/brand/cc-pro-v7.png	CC-08, CC-11, CC-48	Revision 7 application icon
@@ -140,7 +141,7 @@ crates/creator-compute/src/cc_144.rs	CC-144	score_mlx_shot_changes() · Compute 
 crates/creator-compute/src/cc_145.rs	CC-145, CC-145-sub-1	transcribe_mlx_speech() · Additive scope: Qualify independent Apple speech routes from M1 through current Apple silicon; transcribe_mlx_speech() · Offer offline MLX Whisper using verified local models
 crates/creator-compute/src/lib.rs	CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145	Crate API and public module declarations
 crates/creator-contracts/Cargo.toml	CC-04, CC-30, CC-185	Cargo package or workspace manifest
-crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-118, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
+crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-118, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
 crates/creator-contracts/src/lib.rs	CC-02, CC-04, CC-29, CC-54	Crate API and public module declarations
 crates/creator-core/Cargo.toml	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Cargo package or workspace manifest
 crates/creator-core/src/cc_026.rs	CC-26	rescale_media_ticks() · Represent source, sequence and sample clocks exactly
@@ -425,6 +426,7 @@ docs/PROJECT_VERSION_HISTORY.md	CC-02	Shared project material for requirements r
 docs/STARTUP_STATUS.md	CC-08, CC-48, CC-49, CC-50, CC-58, CC-61	Startup requirements and observed behavior
 docs/UI_LATENCY.md	CC-02	Shared project material for requirements review
 docs/UNIVERSAL_MEDIA_IMPORT.md	CC-02	Shared project material for requirements review
+docs/VIEWER_UAT.md	CC-02	Shared project material for requirements review
 docs/measurements/CC-01.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/CC-05.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/CC-08-startup-fullscreen.txt	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
@@ -722,6 +724,7 @@ docs/measurements/recording-2026-12-27/verify-devices.png	CC-07, CC-11, CC-30, C
 docs/measurements/recording-2026-12-27/waycheck9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/waypause9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/results.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/scrub-2026-12-28/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/uhd.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-cache-2026-12-27/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package

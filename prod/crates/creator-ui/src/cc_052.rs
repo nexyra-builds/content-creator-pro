@@ -24,6 +24,8 @@ pub struct ViewerGrant {
     pub end: Option<i64>,
     last_seek: Option<i64>,
     pictures: creator_streams::Cache,
+    // Recently verified file handles only. Do not multiply the frame or animation budget.
+    recent: std::collections::VecDeque<(FileRecord, File, Metadata, Option<bool>, Option<i64>)>,
 }
 
 /// CC-43. Kept only by the active editor and its bounded worker. The
@@ -32,24 +34,62 @@ pub struct ViewerGrant {
 pub struct ScrubProxy {
     pub owner: TaskContext,
     building: AtomicBool,
+    // The admission flag stays set for a published index. Only advertise live work.
+    pub indexing: AtomicBool,
+    // Startup includes the decoder, transfer and scale. Zero means unobserved.
+    device_start_us: std::sync::atomic::AtomicU64,
+    cpu_start_us: std::sync::atomic::AtomicU64,
+    device_error: AtomicBool,
+    cadence: std::sync::Mutex<SeekCadence>,
+    device_confirmed: AtomicBool,
+    pub last_frame: std::sync::Mutex<Option<&'static str>>,
+    retry_after: std::sync::Mutex<Option<std::time::Instant>>,
     ready: std::sync::Mutex<Option<ScrubIndex>>,
+}
+
+// CC-133. Observations belong to one source, API and display size.
+// Keep only the last request and measured bounds, never a seek history.
+#[derive(Default)]
+struct SeekCadence {
+    profile: Option<(&'static str, u32, u32, usize)>,
+    opened: Option<std::time::Instant>,
+    attempted: bool,
+    minimum_us: u64,
 }
 
 struct ScrubIndex {
     _folder: tempfile::TempDir,
+    height: u32,
     map: ProxyIndex,
     expected: Metadata,
     packets: Vec<(u64, u32)>,
     origin_us: i64,
 }
 
+/// CC-43 / CC-52. One verified original, five seconds (150 frames) per
+/// independent MP4. Only closed segments are visible to the monitor.
+#[derive(Default)]
+pub struct PreviewChunks {
+    pub folder: std::sync::OnceLock<(tempfile::TempDir, Metadata)>,
+    pub ready: std::sync::atomic::AtomicU64,
+    pub complete: AtomicBool,
+    pub cancelled: AtomicBool,
+}
+
+pub type ChunkMap = std::collections::BTreeMap<Digest, Arc<PreviewChunks>>;
+
 /// CC-40.01–06 / CC-52.01–05. A single explicitly imported source on
 /// the blocking preview owner. Never store handles in a project. The
 /// owner serializes seeks so no two demuxers share a descriptor offset.
 pub struct Preview<'a> {
+    /// CC-52. Session-only viewport ceiling, independent of delivery.
+    pub quality: Option<u32>,
+    pub chunks: Option<Arc<PreviewChunks>>,
+    pub cpu_only: bool,
+    pub prefer_device: bool,
     pub proxy: Option<(Arc<ScrubProxy>, creator_probe::StreamInfo)>,
     /// CC-119. Feed the same trimmed graph as export into the bounded playback queues.
-    pub timeline: Option<&'a mut dyn FnMut(bool, u32) -> Result<std::process::Command, String>>,
+    pub timeline: Option<&'a mut dyn FnMut(bool, u32) -> Result<(std::process::Command, Option<File>), String>>,
     pub timeline_audio: bool,
     /// First live microphone block, compensated for captured sample time.
     pub narration_origin: Option<std::time::Instant>,
@@ -137,6 +177,7 @@ pub fn apply_viewer_navigation(
     const BAD: Failure = Failure::Invalid("CC-52");
     const STOP: Failure = Failure::Cancelled("CC-52");
     const UNAVAILABLE: Failure = Failure::Unavailable("CC-52");
+    const CANCEL: &str = "Playback cancelled";
     if ctx.cancelled.load(Ordering::Acquire) {
         return Err(STOP);
     }
@@ -161,6 +202,11 @@ pub fn apply_viewer_navigation(
         }),
         presenter_notes: view.presenter_notes.clone(),
     };
+    // CC-52.05. A single native viewer coalesces same-direction drags.
+    // A distant jump must also retire work already inside its decode gate.
+    // Signal the outgoing generation only. The UI owns the timeline tick,
+    // which can differ from this worker's source tick on a trimmed clip.
+    static JUMP_FROM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut jobs = VecDeque::new();
     let mut buffered = VecDeque::new();
     match action {
@@ -184,6 +230,7 @@ pub fn apply_viewer_navigation(
         }
         ViewerAction::Playback(command) => {
             let old = view.transport.as_ref().ok_or(UNAVAILABLE)?;
+            let scrub = preview.is_none() && matches!(command, TransportAction::Seek(_));
             let (transport, issue) = advance_transport(
                 ctx,
                 old,
@@ -196,6 +243,34 @@ pub fn apply_viewer_navigation(
             )?;
             if issue.is_some() {
                 return Err(UNAVAILABLE);
+            }
+            if scrub {
+                // While a sample is in flight the desktop keeps its generation
+                // but moves the cursor on every event. Remember the original
+                // timeline position before that first coalesced move. The
+                // worker's source timestamp cannot identify a trimmed cut.
+                thread_local! {
+                    static ANCHOR: std::cell::Cell<Option<(u64, Timestamp)>> =
+                        const { std::cell::Cell::new(None) };
+                }
+                let anchor = ANCHOR.with(|slot| match slot.get() {
+                    Some((generation, position)) if generation == old.generation => position,
+                    _ => {
+                        slot.set(Some((old.generation, old.position)));
+                        old.position
+                    }
+                });
+                // On a long project a single pixel can span several seconds.
+                // Do not continuously abort useful samples during a drag.
+                let span = selection.map_or(0, |s| s.end_exclusive.ticks.abs_diff(s.start.ticks));
+                let distance = transport.position.ticks.abs_diff(old.position.ticks);
+                let superseded = transport.position != anchor
+                    && (distance > (span / 50).max(48_000)
+                        || JUMP_FROM.load(Ordering::Acquire) == old.generation);
+                JUMP_FROM.store(
+                    if superseded { old.generation } else { 0 },
+                    Ordering::Release,
+                );
             }
             next.transport = Some(transport);
         }
@@ -235,7 +310,15 @@ pub fn apply_viewer_navigation(
     let current = output.source;
     let video = meta.width > 0;
     let playing = state.playing;
+    let generation = state.generation;
+    let jumped = || {
+        !playing
+            && generation != 0
+            && ctx.job == Some(u128::from(generation))
+            && JUMP_FROM.load(Ordering::Acquire) == generation
+    };
     let budget = output.budget;
+    const INDEX_READY: &str = "Indexed preview ready";
     let mut run = || -> Result<(), &'static str> {
         const MISSING: &str = "Missing or changed source · Import again";
         const DECODER: &str = "Playback requires FFmpeg and FFprobe";
@@ -244,7 +327,6 @@ pub fn apply_viewer_navigation(
         const AUDIO: &str = "Audio device unavailable · Check output";
         const LIMIT: &str = "Playback needs more memory · Check Performance";
         const STALL: &str = "Playback stalled · Retry";
-        const CANCEL: &str = "Playback cancelled";
         let cancelled = || ctx.cancelled.load(Ordering::Acquire);
         let max_pixels = u64::from(meta.width)
             .next_multiple_of(64)
@@ -252,9 +334,25 @@ pub fn apply_viewer_navigation(
             .ok_or(LIMIT)?;
         // CC-40 / CC-45. Fit the live preview inside an HD surface.
         // Original dimensions and the delivery graph are never changed.
+        let paused_source = !playing && !sequence && output.proxy.is_some();
+        let side = if let Some(height) = output.quality {
+            f64::from(height)
+        } else if paused_source && next.zoom <= 1. {
+            if budget.threads <= 2 || budget.ram_bytes < 512 << 20 {
+                360.
+            } else if output.chunks.as_ref().is_some_and(|s| !s.cancelled.load(Ordering::Acquire) && begin as u64 / 240_000 < s.ready.load(Ordering::Acquire)) {
+                720.
+            } else if meta.duration_ms >= 60_000 {
+                540.
+            } else {
+                720.
+            }
+        } else {
+            720.
+        };
         let scale = if video {
-            (1280. / meta.width as f64)
-                .min(720. / meta.height as f64)
+            (side * 16. / 9. / meta.width as f64)
+                .min(side / meta.height as f64)
                 .min(1.)
         } else {
             1.
@@ -332,45 +430,71 @@ pub fn apply_viewer_navigation(
                 && present(&grant.stat)
                 && grant.file.metadata().is_ok_and(|m| same(&grant.stat, &m))
         }) {
-            *output.grant = None;
-            let mut options = File::options();
-            options.read(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.custom_flags(libc::O_NONBLOCK);
-            }
-            let mut file = options.open(&current.path).map_err(|_| MISSING)?;
-            let before = file.metadata().map_err(|_| MISSING)?;
-            if !before.is_file() || before.len() != current.bytes || current.bytes == 0 {
-                return Err(MISSING);
-            }
-            let mut left = current.bytes;
-            let mut digest = Sha256::new();
-            let mut block = vec![0; 256 * 1024];
-            while left > 0 {
-                if cancelled() {
-                    return Err(CANCEL);
+            // CC-52. A drag over a cut can alternate between large originals.
+            // Preserve verification only within this viewer and recheck both handles.
+            let mut recent = VecDeque::new();
+            if let Some(mut old) = output.grant.take() {
+                std::mem::swap(&mut recent, &mut old.recent);
+                if old.record != *current && old.animation.is_none() {
+                    recent.push_front((old.record, old.file, old.stat, old.sound, old.end));
                 }
-                let size = left.min(block.len() as u64) as usize;
-                file.read_exact(&mut block[..size]).map_err(|_| MISSING)?;
-                digest.update(&block[..size]);
-                left -= size as u64;
             }
-            if Digest::from(digest.finalize()) != current.sha256 || !present(&before) {
-                return Err(MISSING);
-            }
+            let prior = recent
+                .iter()
+                .position(|r| r.0 == *current)
+                .and_then(|i| recent.remove(i))
+                .filter(|(_, file, stat, ..)| {
+                    present(stat) && file.metadata().is_ok_and(|m| same(stat, &m))
+                });
+            recent.truncate(3);
+            let (file, before, sound, measured) =
+                if let Some((_, file, before, sound, measured)) = prior {
+                    (file, before, sound, measured)
+                } else {
+                    let mut options = File::options();
+                    options.read(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        options.custom_flags(libc::O_NONBLOCK);
+                    }
+                    let mut file = options.open(&current.path).map_err(|_| MISSING)?;
+                    let before = file.metadata().map_err(|_| MISSING)?;
+                    if !before.is_file() || before.len() != current.bytes || current.bytes == 0 {
+                        return Err(MISSING);
+                    }
+                    let mut left = current.bytes;
+                    let mut digest = Sha256::new();
+                    let mut block = vec![0; 256 * 1024];
+                    while left > 0 {
+                        if cancelled() {
+                            return Err(CANCEL);
+                        }
+                        let size = left.min(block.len() as u64) as usize;
+                        file.read_exact(&mut block[..size]).map_err(|_| MISSING)?;
+                        digest.update(&block[..size]);
+                        left -= size as u64;
+                    }
+                    if Digest::from(digest.finalize()) != current.sha256 || !present(&before) {
+                        return Err(MISSING);
+                    }
+                    (file, before, None, None)
+                };
             *output.grant = Some(ViewerGrant {
                 record: current.clone(),
                 file,
                 stat: before,
-                sound: None,
+                recent,
+                sound,
                 animation: None,
-                end: None,
+                end: measured,
                 last_seek: None,
                 pictures: creator_streams::Cache::new(0).map_err(|_| LIMIT)?,
             });
         }
+        // Finish one-time source authentication even when the pointer moves.
+        // The following seek can then use this same verified handle.
+        let cancelled = || ctx.cancelled.load(Ordering::Acquire) || jumped();
         let ViewerGrant {
             file,
             stat,
@@ -515,14 +639,36 @@ pub fn apply_viewer_navigation(
         // CC-45 / CC-52. The verified grant scopes this byte LRU to
         // one source. Budget whole mappings, shrink on pressure and keep
         // original samples distinct from lower-resolution proxy ordinals.
-        let cache_bytes = (spare / 4).min(256 << 20) as usize;
+        // The floor covers three queued pictures. Overlap at most 79
+        // pictures (under 1.33 s at 60 Hz), without a batch barrier.
+        let extra = if paused_source {
+            ((spare / 16).min(96 << 20) as usize / frame_bytes).min(76)
+        } else {
+            0
+        };
+        let window = 3 + extra;
+        let cache_bytes = (spare / 4).min(512 << 20) as usize;
         cache.resize(cache_bytes);
         let limit = cache_bytes / (frame_bytes.next_multiple_of(65536) + 512);
-        let key = |tick| format!("source/{w}x{h}/{tick}");
+        // CC-43. Select in source time after trim and layer retiming. Never
+        // hand a user-controlled manifest to the concat demuxer.
+        let chunks = output.chunks.as_ref().filter(|s| !s.cancelled.load(Ordering::Acquire));
+        let part = begin as u64 / 240_000;
+        let chunk = chunks.filter(|s| !sequence && video && output.quality.is_none_or(|h| h <= 720)
+            && (!playing || s.complete.load(Ordering::Acquire))
+            && part < s.ready.load(Ordering::Acquire))
+            .and_then(|s| s.folder.get()).filter(|(_, original)| same(stat, original))
+            .map(|(folder, _)| folder.path())
+            .filter(|dir| dir.join(format!("part-{part:09}.mp4")).is_file());
+        let end = if chunk.is_some() && !playing { end.min((part as i64 + 1) * 240_000) } else { end };
+        let key = |tick| if chunk.is_some() {
+            format!("mp4/{w}x{h}/{tick}")
+        } else { format!("source/{w}x{h}/{tick}") };
         let mut hit = (!playing && !sequence && video)
             .then(|| cache.get(&key(begin)).map(<[u8]>::to_vec))
             .flatten();
 
+        let from_memory = hit.is_some();
         // CC-43. Use the last presentation at or before this instant.
         // Several 60 Hz project positions can share one VFR sample. Decode
         // only that verified JPEG packet, without launching a new process.
@@ -533,6 +679,7 @@ pub fn apply_viewer_navigation(
             && let Some((slot, _)) = &output.proxy
             && !slot.owner.cancelled.load(Ordering::Acquire)
             && let Ok(mut ready) = slot.ready.try_lock()
+            && ready.as_ref().is_some_and(|idx| output.quality.is_none_or(|height| height <= idx.height))
             && let Some(ScrubIndex {
                 map,
                 expected,
@@ -633,32 +780,149 @@ pub fn apply_viewer_navigation(
         }
         let delta = last_seek.map_or(0, |previous| begin - previous);
         *last_seek = (!playing).then_some(begin);
-        let extra = if !playing && !sequence && delta.unsigned_abs() <= 3200 {
-            limit.saturating_sub(1).min(3) as i64
+        // Backward misses can reuse earlier samples from the same keyframe.
+        // A forward miss starts at the requested picture, without preroll output.
+        let before = if !playing && !sequence && (-3200..0).contains(&delta) {
+            (limit.saturating_sub(1).min(3) as i64).min((begin - bounds.start.ticks) / 800)
         } else {
             0
         };
-        let before = if delta < 0 {
-            extra.min((begin - bounds.start.ticks) / 800)
-        } else {
-            0
-        };
-        let after = if delta > 0 {
-            extra.min((end - 1 - begin) / 800)
-        } else {
-            0
-        };
+        let before = if chunk.is_some() { before.min(begin % 240_000 / 800) } else { before };
         let first_picture = begin - before * 800;
         let room = budget
             .ram_bytes
             .saturating_sub(fixed)
-            .saturating_sub(cache_bytes as u64);
+            .saturating_sub((cache_bytes + extra * frame_bytes) as u64);
+        // CC-52.01/.05. Keep one paused decode cursor across generations.
+        // Only the serialized preview worker touches this slot. Its reader
+        // blocks on a bounded queue and never owns a UI callback or a grant.
+        struct Route {
+            hardware: bool,
+            child: std::process::Child,
+            reader: thread::JoinHandle<()>,
+            queue: std::sync::mpsc::Receiver<(i64, Vec<u8>)>,
+            // A duplicate of this route's stdin shares its OS offset. Observe
+            // demux progress without touching the authenticated viewer handle.
+            input: File,
+            bytes_read: u64,
+        }
+        struct Cursor {
+            owner: std::sync::Weak<ScrubProxy>,
+            stat: Metadata,
+            digest: Digest,
+            size: [u32; 2],
+            threads: usize,
+            end: i64,
+            part: Option<u64>,
+            next: i64,
+            window: usize,
+            ready_until: Arc<std::sync::atomic::AtomicI64>,
+            device: Option<(&'static str, &'static str)>,
+            used: Instant,
+            routes: Vec<Route>,
+            wake: std::sync::mpsc::Receiver<()>,
+        }
+        static CURSOR: std::sync::Mutex<Option<Cursor>> = std::sync::Mutex::new(None);
+        let retire = |old: Cursor| {
+            for mut route in old.routes {
+                drop(route.queue);
+                let _ = route.child.kill();
+                let _ = route.child.wait();
+                let _ = route.reader.join();
+            }
+        };
+        let streaming = !playing
+            && video
+            && !sequence
+            && output
+                .proxy
+                .as_ref()
+                .is_some_and(|(owner, _)| !owner.owner.cancelled.load(Ordering::Acquire));
+        // CC-140-sub-1. A candidate has to deliver an actual hardware
+        // surface and a compatible download. MLX is not a video codec.
+        // Reserve a decoder and a filter slot for hardware. A second
+        // independent reader may run only inside the shared grant. Software
+        // always starts immediately, even on the first use of a device.
+        let dual_bytes = max_pixels * 48 + frame_bytes as u64 * (window as u64 + 2);
+        let acceleration = if streaming && chunk.is_none()
+            && !output.cpu_only
+            && budget.threads >= 4
+            && room.saturating_sub(dual_bytes) >= max_pixels * 48 + budget.ram_bytes / 4
+        {
+            if cfg!(target_os = "macos") {
+                Some(("videotoolbox", "videotoolbox_vld"))
+            } else if cfg!(target_os = "windows") {
+                Some(("d3d11va", "d3d11"))
+            } else if Path::new("/dev/nvidiactl").exists()
+                && !output
+                    .proxy
+                    .as_ref()
+                    .is_some_and(|(s, _)| s.device_error.load(Ordering::Acquire))
+            {
+                Some(("cuda", "cuda"))
+            } else if cfg!(target_os = "linux") && Path::new("/dev/dri").is_dir() {
+                Some(("vaapi", "vaapi"))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let room = if acceleration.is_some() {
+            room - dual_bytes
+        } else {
+            room
+        };
+        let proxy_worker = streaming && chunks.is_none() && budget.threads >= 3 && budget.ram_bytes >= 512 << 20;
+        let threads = budget
+            .threads
+            .saturating_sub(
+                usize::from(sound || proxy_worker) + 2 * usize::from(acceleration.is_some()),
+            )
+            .max(1)
+            .min((room / (max_pixels.max(1) * 4)).saturating_sub(3).max(1) as usize)
+            .min(8);
+        let mut cursor = CURSOR.lock().map_err(|_| DECODER)?;
+        if cursor.as_ref().is_some_and(|prior| {
+            !streaming
+                || prior.digest != current.sha256
+                || !same(&prior.stat, stat)
+                || prior.size != [w, h]
+                || prior.end != end
+                || prior.part != chunk.map(|_| part)
+                || prior.threads > threads
+                || (prior.device.is_some() && prior.device != acceleration)
+                || prior.window > window
+                || !output
+                    .proxy
+                    .as_ref()
+                    .is_some_and(|(slot, _)| prior.owner.ptr_eq(&Arc::downgrade(slot)))
+                || (hit.is_none()
+                    && (begin < prior.next
+                        || (begin - prior.next) % 800 != 0
+                        || (begin - prior.next > 800 * 24
+                            && begin >= prior.ready_until.load(Ordering::Acquire))))
+        }) && let Some(old) = cursor.take()
+        {
+            retire(old);
+        }
+        let mut cursor = streaming.then_some(cursor);
+
         if let Some(pixels) = hit {
             if cancelled() {
                 return Err(CANCEL);
             }
             if !present(stat) {
                 return Err(MISSING);
+            }
+            if let Some((owner, _)) = output.proxy.as_ref()
+                && let Ok(mut last) = owner.last_frame.try_lock()
+            {
+                *last = Some(if from_memory {
+                    "Frame cache"
+                } else {
+                    "Indexed proxy"
+                });
             }
             (output.publish)(
                 begin,
@@ -689,12 +953,6 @@ pub fn apply_viewer_navigation(
             } else {
                 3
             };
-        let threads = budget
-            .threads
-            .saturating_sub(usize::from(sound))
-            .max(1)
-            .min((room / (max_pixels.max(1) * 4)).saturating_sub(3).max(1) as usize)
-            .min(8);
         // CC-40.01, .04. The sample ring has one producer and one
         // device callback. The return ring carries only presentation
         // timestamps, never an allocation, a file or a window lock.
@@ -720,10 +978,10 @@ pub fn apply_viewer_navigation(
             (48000, (end - begin) as u64)
         };
         let device = device.filter(|_| sound);
-        let frames = if playing {
-            ((end - begin) as u64).div_ceil(800)
+        let frames = if playing || streaming {
+            ((end - first_picture) as u64).div_ceil(800)
         } else {
-            (1 + before + after) as u64
+            (1 + before) as u64
         };
         let capacity = if sound { (rate / 2) as usize } else { 1 };
         let (mut write, mut read) = rtrb::RingBuffer::<[f32; 2]>::new(capacity);
@@ -843,15 +1101,56 @@ pub fn apply_viewer_navigation(
         // a delayed track needs packets beyond a full video queue. Use
         // independent seekable cursors. A cloned descriptor shares offsets.
         let decoder = executable("ffmpeg")?;
-        let started_decode = Instant::now();
-        let mut prepare = |input_file: &mut File, visual: bool| -> Result<Command, &'static str> {
+        // Raw playback opens a private list beginning at the requested
+        // shard. Paused scrubbing only needs one independently seekable fd.
+        let playlist = if playing && let Some(dir) = chunk {
+            use std::io::Write;
+            let mut list = tempfile::NamedTempFile::new_in(dir).map_err(|_| LIMIT)?;
+            let count = chunks.ok_or(MISSING)?.ready.load(Ordering::Acquire);
+            for i in part..count {
+                writeln!(list, "file part-{i:09}.mp4").map_err(|_| LIMIT)?;
+            }
+            Some(list)
+        } else { None };
+        let mut prepare = |input_file: &mut File,
+                           visual: bool,
+                           indexed_webm: bool,
+                           device: Option<(&str, &str)>|
+         -> Result<(Command, Option<File>), &'static str> {
             if let Some(make) = output.timeline.as_mut() {
                 return make(visual, rate)
                     .map_err(|_| "Cannot stream timeline · Check sources and disk space");
             }
             let mut cmd = Command::new(&decoder);
-            input(&mut cmd, input_file)?;
-            let team = if visual { threads } else { 1 }.to_string();
+            let part_dir = chunk.filter(|_| visual);
+            let first_picture = if part_dir.is_some() { first_picture % 240_000 } else { first_picture };
+            if visual && playlist.is_some() {
+                cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+                    .env_remove("FFREPORT").args(["-protocol_whitelist", "file", "-f", "concat", "-safe", "1"]);
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(0x0800_0000);
+                }
+            } else if let Some(dir) = part_dir {
+                let mut shard = File::open(dir.join(format!("part-{part:09}.mp4"))).map_err(|_| MISSING)?;
+                input(&mut cmd, &mut shard)?;
+            } else {
+                input(&mut cmd, input_file)?;
+            }
+            // CC-45 / CC-52. FFmpeg dispatches native SIMD at runtime.
+            // Split the software team between codec and swscale slices.
+            // Keep the hardware feed and transfer single-threaded.
+            let software = streaming && visual && device.is_none();
+            let filters = if software { (threads / 3).max(1) } else { 1 };
+            let team = if !visual || device.is_some() {
+                1
+            } else if software {
+                threads.saturating_sub(filters).max(1)
+            } else {
+                threads
+            }
+            .to_string();
             // These formats carry a header inventory. Limit the initial
             // packet scan while retaining all packets for actual decoding.
             cmd.args(["-probesize", "65536", "-analyzeduration", "1"]);
@@ -866,13 +1165,42 @@ pub fn apply_viewer_navigation(
                     "-threads",
                     &team,
                     "-filter_threads",
-                    "1",
+                    &filters.to_string(),
                     "-filter_complex_threads",
                     "1",
                 ]);
             if visual {
+                if let Some((api, format)) = device {
+                    cmd.args(["-hwaccel", api, "-hwaccel_output_format", format]);
+                    // AMD and Intel can occupy different render nodes on
+                    // hybrid Linux machines. Avoid relying on node 128.
+                    if api == "vaapi"
+                        && let Ok(nodes) = std::fs::read_dir("/dev/dri")
+                        && let Some(node) = nodes
+                            .flatten()
+                            .filter(|n| n.file_name().to_string_lossy().starts_with("renderD"))
+                            .min_by_key(|n| {
+                                let vendor = std::fs::read_to_string(
+                                    Path::new("/sys/class/drm")
+                                        .join(n.file_name())
+                                        .join("device/vendor"),
+                                )
+                                .unwrap_or_default();
+                                (
+                                    match vendor.trim() {
+                                        "0x1002" => 0,
+                                        "0x8086" => 1,
+                                        _ => 2,
+                                    },
+                                    n.file_name(),
+                                )
+                            })
+                    {
+                        cmd.arg("-hwaccel_device").arg(node.path());
+                    }
+                }
                 cmd.arg("-max_pixels:v")
-                    .arg(max_pixels.to_string())
+                    .arg(if part_dir.is_some() { 1280 * 768 } else { max_pixels }.to_string())
                     .arg("-an");
             } else {
                 cmd.arg("-vn");
@@ -886,23 +1214,43 @@ pub fn apply_viewer_navigation(
             } else {
                 begin
             };
-            // WebM screen captures may have a single sync picture and cues
-            // pointing to dependent packets. Preserve decoder history and
-            // select by the exact PTS below. Animated canvases need it too.
-            if seek > 0 && !matches!(meta.format.as_str(), "WEBM" | "WEBP-ANIM" | "GIF" | "APNG") {
+            // A distant paused WebM seek can start at the demuxer's cue.
+            // Broken screen-capture cues retry with full decoder history.
+            // Animated canvases always require their previous frames.
+            if seek > 0 && !(visual && playlist.is_some())
+                && (part_dir.is_some() || indexed_webm
+                    || !matches!(meta.format.as_str(), "WEBM" | "WEBP-ANIM" | "GIF" | "APNG"))
+            {
                 let us =
                     i64::try_from((seek as i128) * 1_000_000 / 48000).map_err(|_| UNSUPPORTED)?;
                 cmd.args(["-noaccurate_seek", "-ss"]).arg(format!("{us}us"));
             }
-            cmd.args(["-i", "fd:", "-sn", "-dn"]);
+            if visual && let Some(list) = &playlist {
+                cmd.arg("-i").arg(list.path());
+            } else {
+                cmd.args(["-i", "fd:"]);
+            }
+            cmd.args(["-sn", "-dn"]);
             if visual {
                 // One output per project tick. Hold the actual last picture
                 // to the end of a longer sound track or fractional frame.
                 // 720 kHz represents both 90 kHz source PTS and the
                 // 48 kHz cursor exactly, including 30000/1001 frames.
                 // Do not round source PTS to a sample before comparison.
+                // Never let fps backfill a missing WebM reference picture
+                // with the first keyframe *after* the requested instant.
+                let guard = if indexed_webm {
+                    "select='lte(pts,0)+gt(selected_n,0)',"
+                } else {
+                    ""
+                };
+                let transfer = if device.is_some() {
+                    "hwdownload,format=nv12,"
+                } else {
+                    ""
+                };
                 let filter = format!(
-                    "settb=1/720000,setpts=PTS-{first_picture}*15,fps=60:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},scale={w}:{h}:flags=fast_bilinear,format=rgba"
+                    "settb=1/720000,setpts=PTS-{first_picture}*15,{guard}fps=60:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},{transfer}scale={w}:{h}:flags=fast_bilinear,format=rgba"
                 );
                 cmd.args([
                     "-map",
@@ -951,14 +1299,20 @@ pub fn apply_viewer_navigation(
                     "pipe:1",
                 ]);
             }
-            Ok(cmd)
+            let monitor = if !streaming && begin > 0 { input_file.try_clone().ok() } else { None };
+            Ok((cmd, monitor))
         };
-        let mut pictures = if video {
-            Some(prepare(animation.as_mut().unwrap_or(file), true)?)
+        let pictures = if video && !streaming {
+            Some(prepare(
+                animation.as_mut().unwrap_or(file),
+                true,
+                false,
+                None,
+            )?)
         } else {
             None
         };
-        let mut audio = if sound && video {
+        let audio = if sound && video {
             let mut options = File::options();
             options.read(true);
             #[cfg(unix)]
@@ -970,9 +1324,9 @@ pub fn apply_viewer_navigation(
             if !same(stat, &other.metadata().map_err(|_| MISSING)?) {
                 return Err(MISSING);
             }
-            Some(prepare(&mut other, false)?)
+            Some(prepare(&mut other, false, false, None)?)
         } else if sound {
-            Some(prepare(file, false)?)
+            Some(prepare(file, false, false, None)?)
         } else {
             None
         };
@@ -997,334 +1351,33 @@ pub fn apply_viewer_navigation(
                 }
             }
         };
+        let mut monitors = Vec::with_capacity(2);
+        let mut take_command = |(cmd, monitor): (Command, Option<File>)| {
+            if let Some(input) = monitor {
+                monitors.push((input, 0u64));
+            }
+            cmd
+        };
+        let mut pictures = pictures.map(&mut take_command);
+        let mut audio = audio.map(&mut take_command);
         let mut picture = pipes(&mut pictures)?;
         let mut pcm = pipes(&mut audio)?;
         drop((pictures, audio));
-        let result = thread::scope(|scope| {
-            let (tx, rx) = std::sync::mpsc::sync_channel(ahead);
-            let video_done = if video {
-                let decoded = decoded.clone();
-                let quit = stop.clone();
-                thread::Builder::new()
-                    .spawn_scoped(scope, move || -> Result<(), &'static str> {
-                        let mut pipe = picture.take().ok_or(DECODER)?;
-                        for i in 0..frames {
-                            if quit.load(Ordering::Acquire) || cancelled() {
-                                return Err(CANCEL);
-                            }
-                            let mut bytes = vec![0; frame_bytes];
-                            pipe.read_exact(&mut bytes).map_err(|_| UNSUPPORTED)?;
-                            if tx.send((i, bytes)).is_err() {
-                                return Err(CANCEL);
-                            }
-                            decoded.store(
-                                (((i + 1) as u128 * rate as u128).div_ceil(60) as u64).min(samples),
-                                Ordering::Release,
-                            );
-                        }
-                        Ok(())
-                    })
-                    .ok()
-            } else {
-                None
-            };
-            let audio_done = if sound {
-                let quit = stop.clone();
-                let count = queued.clone();
-                thread::Builder::new()
-                    .spawn_scoped(scope, move || -> Result<(), &'static str> {
-                        let mut pipe = pcm.take().ok_or(DECODER)?;
-                        let mut block = [0u8; 8192];
-                        let mut total = 0u64;
-                        while total < samples {
-                            let n = (samples - total).min(1024) as usize;
-                            pipe.read_exact(&mut block[..n * 8])
-                                .map_err(|_| UNSUPPORTED)?;
-                            for pair in block[..n * 8].chunks_exact(8) {
-                                let data = [
-                                    f32::from_le_bytes(pair[..4].try_into().unwrap()),
-                                    f32::from_le_bytes(pair[4..].try_into().unwrap()),
-                                ];
-                                if !data[0].is_finite() || !data[1].is_finite() {
-                                    return Err(UNSUPPORTED);
-                                }
-                                while write.push(data).is_err() {
-                                    if quit.load(Ordering::Acquire) || cancelled() {
-                                        return Err(CANCEL);
-                                    }
-                                    thread::sleep(Duration::from_millis(1));
-                                }
-                            }
-                            total += n as u64;
-                            count.store(total, Ordering::Release);
-                        }
-                        Ok(())
-                    })
-                    .ok()
-            } else {
-                None
-            };
-            let mut pump = || -> Result<(), &'static str> {
-                let mut at = begin;
-                let mut last_probe = Instant::now();
-                let mut progress = last_probe;
-                let mut timeline = None;
-                let mut media_clock = VecDeque::with_capacity(16);
-                let mut heard = 0u64;
-                let mut next_frame = 0u64;
-                let mut waiting = true;
-                let mut previous = begin;
-                let mut delivered = false;
-                loop {
-                    if cancelled() {
-                        return Err(CANCEL);
-                    }
-                    if broken.load(Ordering::Acquire) {
-                        return Err(AUDIO);
-                    }
-                    if last_probe.elapsed() >= Duration::from_millis(100) {
-                        if !present(stat) {
-                            return Err(MISSING);
-                        }
-                        last_probe = Instant::now();
-                    }
-                    if progress.elapsed() > Duration::from_secs(8) {
-                        return Err(STALL);
-                    }
-                    for child in &mut children {
-                        if let Some(exit) = child.try_wait().map_err(|_| DECODER)?
-                            && !exit.success()
-                        {
-                            return Err(if begin > 0 && video {
-                                SEEK
-                            } else {
-                                UNSUPPORTED
-                            });
-                        }
-                    }
-                    if audio_done.as_ref().is_some_and(|j| j.is_finished())
-                        && queued.load(Ordering::Acquire) < samples
-                    {
-                        return Err(UNSUPPORTED);
-                    }
-                    if video_done.as_ref().is_some_and(|j| j.is_finished())
-                        && decoded.load(Ordering::Acquire) < samples
-                        && playing
-                    {
-                        return Err(UNSUPPORTED);
-                    }
-                    let mut visible = None;
-                    if video {
-                        let wanted = if playing {
-                            ((at - begin) as u64 / 800).min(frames - 1)
-                        } else {
-                            frames - 1
-                        };
-                        while next_frame <= wanted {
-                            match rx.try_recv() {
-                                Ok((i, pixels)) => {
-                                    if i != next_frame {
-                                        return Err(UNSUPPORTED);
-                                    }
-                                    // CC-52.05. Retain every recently decoded picture,
-                                    // including those passed between playback redraws.
-                                    let tick = first_picture + (i * 800) as i64;
-                                    next_frame += 1;
-                                    if !sequence && limit > 0 {
-                                        cache.put(&key(tick), &pixels);
-                                    }
-                                    if !playing && tick != begin {
-                                        continue;
-                                    }
-                                    visible = Some(VideoFrame {
-                                        pts: stamp(tick),
-                                        size: [w, h],
-                                        stride: w as usize * 4,
-                                        format: "rgba8".into(),
-                                        color_space: "sRGB".into(),
-                                        pixels,
-                                    });
-                                    if !playing {
-                                        break;
-                                    }
-                                }
-                                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                                Err(_) => return Err(if begin > 0 { SEEK } else { UNSUPPORTED }),
-                            }
-                        }
-                    }
-                    // CC-45.02 / CC-40.01. Publish the first picture as
-                    // soon as it arrives. Start the device with three pictures
-                    // of runway (less for a short selection). A cold decoder
-                    // burst must not starve the first callbacks.
-                    let prime = samples.min(u64::from(rate).div_ceil(20));
-                    if timeline.is_none()
-                        && (!video || next_frame > 0)
-                        && (!sound
-                            || (decoded.load(Ordering::Acquire) >= prime
-                                && queued.load(Ordering::Acquire) >= prime))
-                    {
-                        if let Some(stream) = &stream {
-                            stream.play().map_err(|_| AUDIO)?;
-                        }
-                        timeline = Some(output.narration_origin.unwrap_or_else(Instant::now));
-                        progress = Instant::now();
-                    }
-                    let buffering = timeline.is_none()
-                        || (playing && progress.elapsed() > Duration::from_millis(80));
-                    if !delivered
-                        || visible.is_some()
-                        || waiting != buffering
-                        || (!video && at - previous >= 800)
-                        || at == end
-                    {
-                        if cancelled() {
-                            return Err(CANCEL);
-                        }
-                        if visible.is_some() && !present(stat) {
-                            return Err(MISSING);
-                        }
-                        if visible.is_some() || !video || delivered {
-                            (output.publish)(at, visible, buffering.then_some("Buffering…"));
-                            delivered = true;
-                            waiting = buffering;
-                            previous = at;
-                        }
-                    }
-                    if (!playing && delivered && next_frame == frames) || at == end {
-                        return Ok(());
-                    }
-                    if !playing {
-                        thread::sleep(Duration::from_millis(1));
-                        continue;
-                    }
-                    let Some(origin) = timeline else {
-                        thread::sleep(Duration::from_millis(1));
-                        continue;
-                    };
-                    let now = Instant::now();
-                    let tick = if let Some(device) = &stream {
-                        while let Ok(item) = clock.pop() {
-                            if media_clock.len() >= 256 {
-                                return Err(AUDIO);
-                            }
-                            media_clock.push_back(item);
-                        }
-                        let presented = device.now();
-                        while let Some(&(when, first, len)) = media_clock.front() {
-                            let Some(elapsed) = presented.checked_duration_since(when) else {
-                                break;
-                            };
-                            let position = (elapsed.as_nanos() * u128::from(rate) / 1_000_000_000)
-                                .min(len as u128) as u64;
-                            heard = heard.max(first + position);
-                            if position < len {
-                                break;
-                            }
-                            media_clock.pop_front();
-                        }
-                        if heard == samples {
-                            end
-                        } else {
-                            begin
-                                + ((u128::from(heard) * 48000 / rate as u128) as i64)
-                                    .min(end - begin)
-                        }
-                    } else {
-                        // Hold the silent clock at the next undecoded frame
-                        // during starvation. Wall time spent waiting is lost.
-                        let target = begin
-                            + (origin.elapsed().as_nanos() * 48000 / 1_000_000_000)
-                                .min((end - begin) as u128) as i64;
-                        let limit = begin
-                            + decoded.load(Ordering::Acquire).min((end - begin) as u64) as i64;
-                        // A late wake after starvation cannot skip the
-                        // first available picture of a silent selection.
-                        let edge =
-                            begin + next_frame.saturating_mul(800).min((end - begin) as u64) as i64;
-                        // Keep timer rounding in the next interval. Rebasing on
-                        // every late wake adds that delay to every silent frame.
-                        // During a voice-over the microphone keeps recording
-                        // while the decoder primes. Catch up to that clock using
-                        // the newest decoded picture, never rebase the take.
-                        let position = if output.narration_origin.is_some() {
-                            target.min(limit)
-                        } else {
-                            target.min(limit).min(edge.saturating_add(799))
-                        };
-                        if target > position && output.narration_origin.is_none() {
-                            timeline = now.checked_sub(Duration::from_secs_f64(
-                                (position - begin) as f64 / 48000.,
-                            ));
-                        }
-                        position
-                    };
-                    if tick > at {
-                        // Audio was already compensated against the measured
-                        // playback timestamp. No second latency subtraction.
-                        let (advanced, issue) = advance_transport(
-                            ctx,
-                            state,
-                            Ok((stamp(tick), sound.then_some(0))),
-                            TransportAction::Play,
-                            state.generation,
-                            selection,
-                            &mut jobs,
-                            &mut buffered,
-                        )
-                        .map_err(|_| CANCEL)?;
-                        if issue == Some(Fault::StaleRequest) {
-                            return Err(CANCEL);
-                        }
-                        *state = advanced;
-                        let last = at;
-                        at = state.position.ticks;
-                        progress = now;
-                        // CC-40.05. Publish a due picture or terminal cursor
-                        // immediately instead of sleeping through its deadline.
-                        if at == end || (at - begin) / 800 != (last - begin) / 800 {
-                            continue;
-                        }
-                    }
-                    // CC-40.01. Sleep only to the next deadline when close.
-                    // Never spin on a stationary device clock.
-                    let remaining = (800 - (at - begin) % 800).min(end - at);
-                    thread::sleep(Duration::from_micros(
-                        (remaining as u64 * 1_000_000 / 48000).clamp(150, 1000),
-                    ));
-                }
-            };
-            let result = if video && video_done.is_none() || sound && audio_done.is_none() {
-                Err(LIMIT)
-            } else {
-                pump()
-            };
-            stop.store(true, Ordering::Release);
-            drop(stream);
-            drop(rx);
-            // Retire blocked readers even when a seek superseded a stalled
-            // child. Decoder exit never waits for a window repaint.
-            for child in &mut children {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-            for join in [video_done, audio_done].into_iter().flatten() {
-                if join.join().is_err() {
-                    return Err(UNSUPPORTED);
-                }
-            }
-            result
-        });
-        // Demand-driven CC-43. Skip cheap seeks. Reserve two cores for
-        // interactive work and never queue encoders behind another build.
+        // CC-43. Start a whole-source index on the first paused miss
+        // when the clip cannot fit in the decoded frame cache. Keep the
+        // original available throughout the build, including distant jumps.
         if let Some((slot, stream)) = output.proxy.as_ref()
-            && !sequence
-            && !playing
+            && proxy_worker
             && !cancelled()
-            && budget.threads >= 3
-            && budget.ram_bytes >= 512 << 20
-            && (meta.format == "WEBM" || started_decode.elapsed() > Duration::from_millis(120))
+            && (display_end.div_ceil(800) > limit as u128
+                || meta.format == "WEBM"
+                || delta != 0
+                || frames > window as u64)
             && !slot.owner.cancelled.load(Ordering::Acquire)
+            && slot
+                .retry_after
+                .try_lock()
+                .is_ok_and(|t| t.is_none_or(|when| Instant::now() >= when))
             && !slot.building.swap(true, Ordering::AcqRel)
         {
             let worker = slot.clone();
@@ -1338,10 +1391,27 @@ pub fn apply_viewer_navigation(
                         worker.building.store(false, Ordering::Release);
                         return;
                     };
+                    worker.indexing.store(true, Ordering::Release);
                     let build = || {
-                        let folder = tempfile::tempdir().ok()?;
+                        // Prefer local disk to a memory-backed temporary filesystem.
+                        let root = if cfg!(windows) {
+                            std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)
+                        } else if cfg!(target_os = "macos") {
+                            std::env::var_os("HOME").map(|d| Path::new(&d).join("Library/Caches"))
+                        } else {
+                            std::env::var_os("XDG_CACHE_HOME")
+                                .map(std::path::PathBuf::from)
+                                .or_else(|| {
+                                    std::env::var_os("HOME").map(|d| Path::new(&d).join(".cache"))
+                                })
+                        };
+                        let folder = root
+                            .filter(|p| p.is_absolute())
+                            .and_then(|p| tempfile::tempdir_in(p).ok())
+                            .or_else(|| tempfile::tempdir().ok())?;
                         let free = fs4::available_space(folder.path()).ok()?;
-                        let scratch = (free / 10).min(4 << 30);
+                        let count = u64::try_from(display_end.div_ceil(800)).ok()?.max(1);
+                        let scratch = (free / 4).min(count.saturating_mul(128 << 10).max(64 << 20));
                         if scratch < 32 << 20 {
                             return None;
                         }
@@ -1364,12 +1434,9 @@ pub fn apply_viewer_navigation(
                                 geometry: None,
                             }],
                         };
-                        let height = if budget.threads >= 8
-                            && budget.ram_bytes >= 4 << 30
-                            && scratch >= 2 << 30
-                        {
-                            1080
-                        } else if budget.threads >= 5 && scratch >= 512 << 20 {
+                        let height = if h <= 360 || scratch / count < 40 << 10 {
+                            360
+                        } else if h > 540 && budget.threads >= 5 && scratch / count >= 80 << 10 {
                             720
                         } else {
                             540
@@ -1389,9 +1456,17 @@ pub fn apply_viewer_navigation(
                             color_space: "preserve".into(),
                             alpha_mode: "opaque".into(),
                         };
+                        // CC-43 / CC-45. Reserve foreground codec and transfer teams
+                        // first. Limit additional decode surfaces inside the proxy grant.
+                        let ram_bytes = (budget.ram_bytes / 4).min(512 << 20);
+                        let spare_threads = budget.threads.saturating_sub(
+                            threads + 2 * usize::from(acceleration.is_some()),
+                        );
+                        let surfaces = ram_bytes.saturating_sub(max_pixels * 48)
+                            / (max_pixels.max(1) * 8);
                         let allowance = ResourceBudget {
-                            threads: 1,
-                            ram_bytes: (budget.ram_bytes / 4).min(512 << 20),
+                            threads: spare_threads.clamp(1, 4).min(1 + surfaces as usize),
+                            ram_bytes,
                             scratch_bytes: scratch,
                             ..Default::default()
                         };
@@ -1514,27 +1589,762 @@ pub fn apply_viewer_navigation(
                         }
                         Some(ScrubIndex {
                             _folder: folder,
+                            height,
                             map,
                             expected: stat,
                             packets,
                             origin_us,
                         })
                     };
-                    if let Some(verified) = build()
+                    let verified = build();
+                    worker.indexing.store(false, Ordering::Release);
+                    if let Some(verified) = verified
                         && let Ok(mut ready) = worker.ready.lock()
                     {
                         *ready = Some(verified);
+                    } else if let Ok(mut retry) = worker.retry_after.lock() {
+                        *retry = Some(Instant::now() + Duration::from_secs(60));
+                        worker.building.store(false, Ordering::Release);
                     }
                 });
             if spawn.is_err() {
                 slot.building.store(false, Ordering::Release);
             }
         }
+        let result = thread::scope(|scope| {
+            if let Some(slot) = cursor.as_mut() {
+                let owner = &output.proxy.as_ref().ok_or(DECODER)?.0;
+                let mut indexed = chunk.is_none() && meta.format == "WEBM" && first_picture > 800;
+                loop {
+                    if slot.is_none() {
+                        // A retained decoder cannot share the grant's seek offset
+                        // with playback, a later probe, or the background indexer.
+                        let mut options = File::options();
+                        options.read(true);
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::OpenOptionsExt;
+                            options.custom_flags(libc::O_NONBLOCK);
+                        }
+                        // CC-133 / CC-140-sub-1. Re-evaluate each independent
+                        // seek. Do not repeatedly open a device during a drag
+                        // whose cold seeks outpace the measured first picture.
+                        // No delay is inserted. Slowing down or switching API,
+                        // raster or resource grant automatically allows a probe.
+                        let acceleration = acceleration.filter(|(api, _)| {
+                            let Ok(mut history) = owner.cadence.lock() else {
+                                return false;
+                            };
+                            let profile = Some((*api, w, h, threads));
+                            if history.profile != profile {
+                                *history = SeekCadence {
+                                    profile,
+                                    ..Default::default()
+                                };
+                                owner.cpu_start_us.store(0, Ordering::Release);
+                                owner.device_start_us.store(0, Ordering::Release);
+                                owner.device_confirmed.store(false, Ordering::Release);
+                            }
+                            let now = Instant::now();
+                            let elapsed = history.opened.replace(now).map_or(u64::MAX, |t| {
+                                now.saturating_duration_since(t).as_micros() as u64
+                            });
+                            let gpu = owner.device_start_us.load(Ordering::Acquire);
+                            let cpu = owner.cpu_start_us.load(Ordering::Acquire);
+                            if history.attempted && gpu == 0 {
+                                // The previous request ended before any device
+                                // output. Its lifetime is a lower bound only.
+                                history.minimum_us =
+                                    elapsed.saturating_add(cpu.max(elapsed / 2)).min(1_330_000);
+                            } else if gpu > 0 {
+                                history.minimum_us = if cpu > 0 && gpu > cpu {
+                                    gpu.saturating_add(gpu - cpu)
+                                } else {
+                                    0
+                                };
+                            }
+                            history.attempted = elapsed >= history.minimum_us;
+                            history.attempted
+                        });
+                        // Prepare independent file offsets before starting
+                        // either child, so a failed open leaks no processes.
+                        let mut commands = Vec::with_capacity(2);
+                        for route in [None, acceleration]
+                            .into_iter()
+                            .take(1 + usize::from(acceleration.is_some()))
+                        {
+                            let mut source = options.open(&current.path).map_err(|_| MISSING)?;
+                            if !same(stat, &source.metadata().map_err(|_| MISSING)?) {
+                                return Err(MISSING);
+                            }
+                            commands.push((
+                                route.is_some(),
+                                prepare(&mut source, true, indexed, route)?.0,
+                                source,
+                            ));
+                        }
+                        let ready_until =
+                            Arc::new(std::sync::atomic::AtomicI64::new(first_picture));
+                        let (signal, wake) = std::sync::mpsc::sync_channel(1);
+                        let mut routes = Vec::with_capacity(2);
+                        let gpu = owner.device_start_us.load(Ordering::Acquire);
+                        let cpu = owner.cpu_start_us.load(Ordering::Acquire);
+                        for (hardware, mut cmd, input) in commands {
+                            let start = Instant::now();
+                            let Ok(mut child) = cmd.spawn() else {
+                                if hardware {
+                                    continue;
+                                }
+                                return Err(DECODER);
+                            };
+                            let Some(mut pipe) = child.stdout.take() else {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                if hardware {
+                                    continue;
+                                }
+                                return Err(DECODER);
+                            };
+                            // Measured warm-up determines how far the CPU
+                            // should run ahead when the device is faster.
+                            let depth =
+                                if !hardware && acceleration.is_some() && gpu > 0 && cpu > gpu {
+                                    (window * gpu as usize / cpu as usize).clamp(3, window)
+                                } else {
+                                    window
+                                };
+                            let (tx, queue) = std::sync::mpsc::sync_channel(depth);
+                            let frontier = ready_until.clone();
+                            let notify = signal.clone();
+                            let sensor = Arc::downgrade(owner);
+                            let reader = thread::Builder::new().name("cc52-stream".into()).spawn(
+                                move || {
+                                    let mut tick = first_picture;
+                                    for i in 0..frames {
+                                        let mut bytes = vec![0; frame_bytes];
+                                        if pipe.read_exact(&mut bytes).is_err() {
+                                            break;
+                                        }
+                                        if i == 0
+                                            && let Some(owner) = sensor.upgrade()
+                                        {
+                                            let observed =
+                                                start.elapsed().as_micros().max(1) as u64;
+                                            let latency = if hardware {
+                                                &owner.device_start_us
+                                            } else {
+                                                &owner.cpu_start_us
+                                            };
+                                            // One producer per route under the cursor lease.
+                                            let old = latency.load(Ordering::Acquire);
+                                            latency.store(
+                                                if old == 0 {
+                                                    observed
+                                                } else {
+                                                    (old * 3 + observed) / 4
+                                                },
+                                                Ordering::Release,
+                                            );
+                                        }
+                                        if tx.send((tick, bytes)).is_err() {
+                                            break;
+                                        }
+                                        tick = tick.saturating_add(800);
+                                        frontier.fetch_max(tick, Ordering::Release);
+                                        let _ = notify.try_send(());
+                                    }
+                                    drop(tx);
+                                    let _ = notify.try_send(());
+                                },
+                            );
+                            let Ok(reader) = reader else {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                if hardware {
+                                    continue;
+                                }
+                                return Err(LIMIT);
+                            };
+                            routes.push(Route {
+                                input,
+                                bytes_read: 0,
+                                hardware,
+                                child,
+                                reader,
+                                queue,
+                            });
+                        }
+                        drop(signal);
+                        // Both paths are nonblocking. In Auto break ties
+                        // using successful transfer-inclusive observations.
+                        if output.prefer_device || (gpu > 0 && cpu > gpu) {
+                            routes.reverse();
+                        }
+                        **slot = Some(Cursor {
+                            owner: Arc::downgrade(owner),
+                            stat: stat.clone(),
+                            digest: current.sha256,
+                            size: [w, h],
+                            threads,
+                            end,
+                            part: chunk.map(|_| part),
+                            next: first_picture,
+                            window,
+                            ready_until,
+                            device: acceleration,
+                            used: Instant::now(),
+                            routes,
+                            wake,
+                        });
+                        // One idle watcher for all jumps. Both changes to WATCHING
+                        // happen under CURSOR, including retirement after close.
+                        static WATCHING: AtomicBool = AtomicBool::new(false);
+                        if !WATCHING.swap(true, Ordering::Relaxed)
+                            && thread::Builder::new()
+                                .name("cc52-idle".into())
+                                .spawn(move || {
+                                    loop {
+                                        thread::sleep(Duration::from_millis(100));
+                                        let mut active =
+                                            CURSOR.lock().unwrap_or_else(|e| e.into_inner());
+                                        if active.as_ref().is_none_or(|live| {
+                                            live.used.elapsed() >= Duration::from_millis(1330)
+                                                || live.owner.upgrade().is_none_or(|slot| {
+                                                    slot.owner.cancelled.load(Ordering::Acquire)
+                                                })
+                                        }) {
+                                            if let Some(old) = active.take() {
+                                                retire(old);
+                                            }
+                                            WATCHING.store(false, Ordering::Relaxed);
+                                            break;
+                                        }
+                                    }
+                                })
+                                .is_err()
+                        {
+                            WATCHING.store(false, Ordering::Relaxed);
+                            if let Some(old) = slot.take() {
+                                retire(old);
+                            }
+                            return Err(LIMIT);
+                        }
+                    }
+                    let live = slot.as_mut().ok_or(DECODER)?;
+                    let mut last_probe = Instant::now();
+                    let mut progress = last_probe;
+                    let mut preparing = false;
+                    let result = loop {
+                        if cancelled() {
+                            break Err(CANCEL);
+                        }
+                        if last_probe.elapsed() >= Duration::from_millis(100) {
+                            if !present(stat) {
+                                break Err(MISSING);
+                            }
+                            // A single-keyframe capture can spend seconds decoding
+                            // dependencies before the first output. Measure actual
+                            // reads, independently of hardware initialization.
+                            for route in &mut live.routes {
+                                if let Ok(offset) = route.input.stream_position()
+                                    && offset != route.bytes_read
+                                {
+                                    route.bytes_read = offset;
+                                    progress = Instant::now();
+                                }
+                            }
+                            if !preparing {
+                                preparing = true;
+                                (output.publish)(begin, None, Some("Preparing seek…"));
+                            }
+                            if chunk.is_none() && output.quality.is_none_or(|h| h <= 720)
+                                && chunks.is_some_and(|s| part < s.ready.load(Ordering::Acquire)
+                                    && s.folder.get().is_some_and(|(_, old)| same(old, stat)))
+                            {
+                                break Err(INDEX_READY);
+                            }
+                            if owner.ready.try_lock().is_ok_and(|v| v.as_ref()
+                                .is_some_and(|idx| output.quality.is_none_or(|height| height <= idx.height))) {
+                                break Err(INDEX_READY);
+                            }
+                            last_probe = Instant::now();
+                        }
+                        // An actual complete picture is the readiness signal.
+                        // Never wait for discovery, a fixed device trial or
+                        // the slower route. Discard duplicate/late timestamps.
+                        let mut sample = None;
+                        let mut connected = false;
+                        'routes: for route in &live.routes {
+                            loop {
+                                match route.queue.try_recv() {
+                                    Ok((tick, _)) if tick < live.next => {
+                                        if cancelled() {
+                                            break 'routes;
+                                        }
+                                    }
+                                    Ok((tick, bytes)) => {
+                                        sample = Some((tick, bytes, route.hardware));
+                                        break 'routes;
+                                    }
+                                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                        connected = true;
+                                        break;
+                                    }
+                                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                        if route.hardware && !cancelled() {
+                                            // Only an actual failed stream suggests the alternate
+                                            // Linux API. A late surface remains eligible.
+                                            let cuda = matches!(live.device, Some(("cuda", _)));
+                                            owner.device_error.store(cuda, Ordering::Release);
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if cancelled() {
+                            break Err(CANCEL);
+                        }
+                        let Some((tick, pixels, hardware)) = sample else {
+                            // A live demuxer is not stalled. Use the same no-progress
+                            // watchdog as playback. Keep cancellation responsive.
+                            if progress.elapsed() >= Duration::from_secs(8) {
+                                break Err(STALL);
+                            }
+                            if !connected {
+                                break Err(if begin > 0 { SEEK } else { UNSUPPORTED });
+                            }
+                            // Either producer wakes us. The timeout only polls
+                            // cancellation when both decoders are silent.
+                            let _ = live.wake.recv_timeout(Duration::from_millis(2));
+                            continue;
+                        };
+                        progress = Instant::now();
+                        live.next = tick.saturating_add(800);
+                        if cancelled() {
+                            break Err(CANCEL);
+                        }
+                        if tick < begin {
+                            // Do not memcpy a whole look-ahead window before a
+                            // jump. Keep just the nearby samples for reversals.
+                            if limit > 0 && begin - tick <= 4 * 800 {
+                                cache.put(&key(tick), &pixels);
+                            }
+                            continue;
+                        }
+                        if tick != begin {
+                            break Err(SEEK);
+                        }
+                        if !present(stat) {
+                            break Err(MISSING);
+                        }
+                        if limit > 0 {
+                            cache.put(&key(tick), &pixels);
+                        }
+                        if cancelled() {
+                            break Err(CANCEL);
+                        }
+                        (output.publish)(
+                            begin,
+                            Some(VideoFrame {
+                                pts: stamp(begin),
+                                size: [w, h],
+                                stride: w as usize * 4,
+                                format: "rgba8".into(),
+                                color_space: "sRGB".into(),
+                                pixels,
+                            }),
+                            None,
+                        );
+                        if let Ok(mut last) = owner.last_frame.try_lock() {
+                            *last = Some(match (hardware, live.device) {
+                                (true, Some(("cuda", _))) => "CUDA · NV12 to RGBA",
+                                (true, Some(("vaapi", _))) => "VAAPI · NV12 to RGBA",
+                                (true, Some(("d3d11va", _))) => "D3D11VA · NV12 to RGBA",
+                                (true, Some(("videotoolbox", _))) => "VideoToolbox · NV12 to RGBA",
+                                _ if chunk.is_some() => "MP4 shard · FFmpeg CPU",
+                                _ => "FFmpeg CPU · RGBA",
+                            });
+                        }
+                        if hardware
+                            && let Some((api, _)) = acceleration
+                            && !owner.device_confirmed.swap(true, Ordering::AcqRel)
+                        {
+                            eprintln!(
+                                "CC-140-sub-1 · {api} scrub frame downloaded as NV12 and converted to RGBA"
+                            );
+                        }
+                        live.used = Instant::now();
+                        break Ok(());
+                    };
+                    if (result.is_err() || live.next >= end)
+                        && let Some(old) = slot.take()
+                    {
+                        retire(old);
+                    }
+                    if indexed && result == Err(SEEK) && !cancelled() {
+                        indexed = false;
+                        continue;
+                    }
+                    return result;
+                }
+            }
+            let (tx, rx) = std::sync::mpsc::sync_channel(ahead);
+            let video_done = if video {
+                let decoded = decoded.clone();
+                let quit = stop.clone();
+                thread::Builder::new()
+                    .spawn_scoped(scope, move || -> Result<(), &'static str> {
+                        let mut pipe = picture.take().ok_or(DECODER)?;
+                        for i in 0..frames {
+                            if quit.load(Ordering::Acquire) || cancelled() {
+                                return Err(CANCEL);
+                            }
+                            let mut bytes = vec![0; frame_bytes];
+                            pipe.read_exact(&mut bytes).map_err(|_| UNSUPPORTED)?;
+                            if tx.send((i, bytes)).is_err() {
+                                return Err(CANCEL);
+                            }
+                            decoded.store(
+                                (((i + 1) as u128 * rate as u128).div_ceil(60) as u64).min(samples),
+                                Ordering::Release,
+                            );
+                        }
+                        Ok(())
+                    })
+                    .ok()
+            } else {
+                None
+            };
+            let audio_done = if sound {
+                let quit = stop.clone();
+                let count = queued.clone();
+                thread::Builder::new()
+                    .spawn_scoped(scope, move || -> Result<(), &'static str> {
+                        let mut pipe = pcm.take().ok_or(DECODER)?;
+                        let mut block = [0u8; 8192];
+                        let mut total = 0u64;
+                        while total < samples {
+                            let n = (samples - total).min(1024) as usize;
+                            pipe.read_exact(&mut block[..n * 8])
+                                .map_err(|_| UNSUPPORTED)?;
+                            for pair in block[..n * 8].chunks_exact(8) {
+                                let data = [
+                                    f32::from_le_bytes(pair[..4].try_into().unwrap()),
+                                    f32::from_le_bytes(pair[4..].try_into().unwrap()),
+                                ];
+                                if !data[0].is_finite() || !data[1].is_finite() {
+                                    return Err(UNSUPPORTED);
+                                }
+                                while write.push(data).is_err() {
+                                    if quit.load(Ordering::Acquire) || cancelled() {
+                                        return Err(CANCEL);
+                                    }
+                                    thread::sleep(Duration::from_millis(1));
+                                }
+                            }
+                            total += n as u64;
+                            count.store(total, Ordering::Release);
+                        }
+                        Ok(())
+                    })
+                    .ok()
+            } else {
+                None
+            };
+            let mut pump = || -> Result<(), &'static str> {
+                let mut at = begin;
+                let mut last_probe = Instant::now();
+                let mut progress = last_probe;
+                let mut timeline = None;
+                let mut media_clock = VecDeque::with_capacity(16);
+                let mut heard = 0u64;
+                let mut next_frame = 0u64;
+                let mut waiting = true;
+                let mut previous = begin;
+                let mut delivered = false;
+                loop {
+                    if cancelled() {
+                        return Err(CANCEL);
+                    }
+                    if broken.load(Ordering::Acquire) {
+                        return Err(AUDIO);
+                    }
+                    if last_probe.elapsed() >= Duration::from_millis(100) {
+                        if !present(stat) {
+                            return Err(MISSING);
+                        }
+                        // During initial preroll the audio clock cannot advance
+                        // until video is primed. Preserve the normal playback
+                        // watchdog once the clock has actually started.
+                        if timeline.is_none() {
+                            for (input, previous) in &mut monitors {
+                                if let Ok(offset) = input.stream_position() && offset != *previous {
+                                    *previous = offset;
+                                    progress = Instant::now();
+                                }
+                            }
+                        }
+                        last_probe = Instant::now();
+                    }
+                    if progress.elapsed() > Duration::from_secs(8) {
+                        return Err(STALL);
+                    }
+                    for child in &mut children {
+                        if let Some(exit) = child.try_wait().map_err(|_| DECODER)?
+                            && !exit.success()
+                        {
+                            return Err(if begin > 0 && video {
+                                SEEK
+                            } else {
+                                UNSUPPORTED
+                            });
+                        }
+                    }
+                    if audio_done.as_ref().is_some_and(|j| j.is_finished())
+                        && queued.load(Ordering::Acquire) < samples
+                    {
+                        return Err(UNSUPPORTED);
+                    }
+                    if video_done.as_ref().is_some_and(|j| j.is_finished())
+                        && decoded.load(Ordering::Acquire) < samples
+                        && playing
+                    {
+                        return Err(UNSUPPORTED);
+                    }
+                    let mut visible = None;
+                    if video {
+                        let wanted = if playing {
+                            ((at - begin) as u64 / 800).min(frames - 1)
+                        } else {
+                            frames - 1
+                        };
+                        while next_frame <= wanted {
+                            let packet = if playing {
+                                rx.try_recv()
+                            } else {
+                                use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+                                rx.recv_timeout(Duration::from_millis(2))
+                                    .map_err(|e| match e {
+                                        RecvTimeoutError::Timeout => TryRecvError::Empty,
+                                        RecvTimeoutError::Disconnected => {
+                                            TryRecvError::Disconnected
+                                        }
+                                    })
+                            };
+                            match packet {
+                                Ok((i, pixels)) => {
+                                    if i != next_frame {
+                                        return Err(UNSUPPORTED);
+                                    }
+                                    // CC-52.05. Retain every recently decoded picture,
+                                    // including those passed between playback redraws.
+                                    let tick = first_picture + (i * 800) as i64;
+                                    next_frame += 1;
+                                    if !sequence && limit > 0 {
+                                        cache.put(&key(tick), &pixels);
+                                    }
+                                    if !playing && tick != begin {
+                                        continue;
+                                    }
+                                    visible = Some(VideoFrame {
+                                        pts: stamp(tick),
+                                        size: [w, h],
+                                        stride: w as usize * 4,
+                                        format: "rgba8".into(),
+                                        color_space: "sRGB".into(),
+                                        pixels,
+                                    });
+                                    if !playing {
+                                        break;
+                                    }
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                Err(_) => return Err(if begin > 0 { SEEK } else { UNSUPPORTED }),
+                            }
+                        }
+                    }
+                    // CC-45.02 / CC-40.01. Publish the first picture as
+                    // soon as it arrives. Start the device with three pictures
+                    // of runway (less for a short selection). A cold decoder
+                    // burst must not starve the first callbacks.
+                    let prime = samples.min(u64::from(rate).div_ceil(20));
+                    if timeline.is_none()
+                        && (!video || next_frame > 0)
+                        && (!sound
+                            || (decoded.load(Ordering::Acquire) >= prime
+                                && queued.load(Ordering::Acquire) >= prime))
+                    {
+                        if let Some(stream) = &stream {
+                            stream.play().map_err(|_| AUDIO)?;
+                        }
+                        timeline = Some(output.narration_origin.unwrap_or_else(Instant::now));
+                        progress = Instant::now();
+                    }
+                    let buffering = timeline.is_none()
+                        || (playing && progress.elapsed() > Duration::from_millis(80));
+                    if !delivered
+                        || visible.is_some()
+                        || waiting != buffering
+                        || (!video && at - previous >= 800)
+                        || at == end
+                    {
+                        if cancelled() {
+                            return Err(CANCEL);
+                        }
+                        if visible.is_some() && !present(stat) {
+                            return Err(MISSING);
+                        }
+                        if visible.is_some() || !video || delivered {
+                            (output.publish)(at, visible, buffering.then_some("Buffering…"));
+                            delivered = true;
+                            waiting = buffering;
+                            previous = at;
+                        }
+                    }
+                    if (!playing && delivered) || at == end {
+                        return Ok(());
+                    }
+                    if !playing {
+                        continue;
+                    }
+                    let Some(origin) = timeline else {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
+                    };
+                    let now = Instant::now();
+                    let tick = if let Some(device) = &stream {
+                        while let Ok(item) = clock.pop() {
+                            if media_clock.len() >= 256 {
+                                return Err(AUDIO);
+                            }
+                            media_clock.push_back(item);
+                        }
+                        let presented = device.now();
+                        while let Some(&(when, first, len)) = media_clock.front() {
+                            let Some(elapsed) = presented.checked_duration_since(when) else {
+                                break;
+                            };
+                            let position = (elapsed.as_nanos() * u128::from(rate) / 1_000_000_000)
+                                .min(len as u128) as u64;
+                            heard = heard.max(first + position);
+                            if position < len {
+                                break;
+                            }
+                            media_clock.pop_front();
+                        }
+                        if heard == samples {
+                            end
+                        } else {
+                            begin
+                                + ((u128::from(heard) * 48000 / rate as u128) as i64)
+                                    .min(end - begin)
+                        }
+                    } else {
+                        // Hold the silent clock at the next undecoded frame
+                        // during starvation. Wall time spent waiting is lost.
+                        let target = begin
+                            + (origin.elapsed().as_nanos() * 48000 / 1_000_000_000)
+                                .min((end - begin) as u128) as i64;
+                        let limit = begin
+                            + decoded.load(Ordering::Acquire).min((end - begin) as u64) as i64;
+                        // A late wake after starvation cannot skip the
+                        // first available picture of a silent selection.
+                        let edge =
+                            begin + next_frame.saturating_mul(800).min((end - begin) as u64) as i64;
+                        // Keep timer rounding in the next interval. Rebasing on
+                        // every late wake adds that delay to every silent frame.
+                        // During a voice-over the microphone keeps recording
+                        // while the decoder primes. Catch up to that clock using
+                        // the newest decoded picture, never rebase the take.
+                        let position = if output.narration_origin.is_some() {
+                            target.min(limit)
+                        } else {
+                            target.min(limit).min(edge.saturating_add(799))
+                        };
+                        if target > position && output.narration_origin.is_none() {
+                            timeline = now.checked_sub(Duration::from_secs_f64(
+                                (position - begin) as f64 / 48000.,
+                            ));
+                        }
+                        position
+                    };
+                    if tick > at {
+                        // Audio was already compensated against the measured
+                        // playback timestamp. No second latency subtraction.
+                        let (advanced, issue) = advance_transport(
+                            ctx,
+                            state,
+                            Ok((stamp(tick), sound.then_some(0))),
+                            TransportAction::Play,
+                            state.generation,
+                            selection,
+                            &mut jobs,
+                            &mut buffered,
+                        )
+                        .map_err(|_| CANCEL)?;
+                        if issue == Some(Fault::StaleRequest) {
+                            return Err(CANCEL);
+                        }
+                        *state = advanced;
+                        let last = at;
+                        at = state.position.ticks;
+                        progress = now;
+                        // CC-40.05. Publish a due picture or terminal cursor
+                        // immediately instead of sleeping through its deadline.
+                        if at == end || (at - begin) / 800 != (last - begin) / 800 {
+                            continue;
+                        }
+                    }
+                    // CC-40.01. Sleep only to the next deadline when close.
+                    // Never spin on a stationary device clock.
+                    let remaining = (800 - (at - begin) % 800).min(end - at);
+                    thread::sleep(Duration::from_micros(
+                        (remaining as u64 * 1_000_000 / 48000).clamp(150, 1000),
+                    ));
+                }
+            };
+            let result = if video && video_done.is_none() || sound && audio_done.is_none() {
+                Err(LIMIT)
+            } else {
+                pump()
+            };
+            stop.store(true, Ordering::Release);
+            drop(stream);
+            drop(rx);
+            // Retire blocked readers even when a seek superseded a stalled
+            // child. Decoder exit never waits for a window repaint.
+            for child in &mut children {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            for join in [video_done, audio_done].into_iter().flatten() {
+                if join.join().is_err() {
+                    return Err(UNSUPPORTED);
+                }
+            }
+            result
+        });
         result
     };
-    match run() {
+    let mut result = run();
+    // Re-resolve the same presentation time against a newly verified proxy.
+    if result == Err(INDEX_READY) && !jumped() && !ctx.cancelled.load(Ordering::Acquire) {
+        result = run();
+    }
+    // CC-52.05. A jump can be withdrawn while a cancelled reader is being
+    // joined. At the original position the desktop has no queued successor.
+    // Reuse the verified grant once, without retrying real cancellation,
+    // a decoder error, or playback.
+    if result == Err(CANCEL) && !playing && !ctx.cancelled.load(Ordering::Acquire) && !jumped() {
+        result = run();
+    }
+    match result {
         Ok(()) => Ok(next),
         Err(_) if ctx.cancelled.load(Ordering::Acquire) => Err(STOP),
+        // An empty successful completion tells the desktop to submit its
+        // newest coalesced position without presenting an obsolete picture.
+        Err(_) if jumped() => Ok(next),
         Err(why) => {
             (output.publish)(state.position.ticks, None, Some(why));
             Err(UNAVAILABLE)

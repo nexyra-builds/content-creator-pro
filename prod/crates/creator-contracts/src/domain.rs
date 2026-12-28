@@ -330,6 +330,12 @@ pub struct Splice {
     pub track: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain: Option<u16>,
+    /// CC-87. Original duration at 48 kHz. Missing means normal speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_len: Option<i64>,
+    /// CC-85 / CC-87. A separately placed embedded soundtrack, never a voice-over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired_audio: Option<u64>,
 }
 
 /// CC-30.02–05 / CC-185.05. Empty fields describe an earlier v2
@@ -456,6 +462,9 @@ pub enum EditAction<'a> {
     Settings(&'a ProjectSettings),
     /// CC-33 / CC-119. One journal entry owns the original and its timeline placement.
     PlaceMedia(&'a ProjectSettings, &'a MediaSource),
+    /// CC-33 / CC-51 / CC-84. A picker or a confirmed card removal is one edit.
+    PlaceBatch(&'a ProjectSettings, &'a [MediaSource]),
+    RemoveMedia(SourceId),
     Preview(&'a EditPlan),
     Apply(&'a EditPlan),
     /// CC-35.06. Change verified locations while retaining immutable identities.

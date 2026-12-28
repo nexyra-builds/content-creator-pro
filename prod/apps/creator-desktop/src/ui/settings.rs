@@ -110,7 +110,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         .height(top);
     // Keep the tab strip reachable before allocating space to the wordmark.
     let show_label = width >= 900.;
-    let room = width - icon_size - 34. - 514. - 4. * header_gap
+    let room = width - icon_size - 34. - 608. - 4. * header_gap
         - if show_label { 126. } else { 0. };
     if width >= 746. {
         header = header.push(
@@ -185,7 +185,8 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             tab(performance, false),
             tab(accessibility_label, true),
             devices_tab,
-            security_tab
+            security_tab,
+            pill("Logs", M::Diagnostics(crate::diagnostics::Action::Open), 0).width(Fill).height(34)
         ]
         .spacing(3)
     })
@@ -196,7 +197,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         if capturing && e.recorder.check.is_none() {
             120.
         } else {
-            514.
+            608.
         },
     ));
     header = header.push(strip);

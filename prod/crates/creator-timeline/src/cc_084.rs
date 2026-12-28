@@ -40,13 +40,26 @@ pub fn probe_imported_media(
         }
     };
     check()?;
+    // Do not wait for a writer when a dropped path names a pipe.
+    if !granted_path.metadata().map_err(|_| UNAVAILABLE)?.is_file() {
+        return Err(INVALID);
+    }
     let mut file = File::open(granted_path).map_err(|_| UNAVAILABLE)?;
     let before = file.metadata().map_err(|_| UNAVAILABLE)?;
     if !before.is_file() || before.len() == 0 {
         return Err(INVALID);
     }
+    // CC-84.06 / CC-35.03. Feed the versioned relink hint and the
+    // authoritative digest from the same sequential read. Overlapping
+    // windows always fit in the first block, in fingerprint order.
+    const WINDOW: u64 = 65_536;
+    let window = before.len().min(WINDOW);
+    let last = before.len() - window;
+    let mut sampled = Sha256::new();
+    sampled.update(b"ccp-media-samples/1\0");
+    sampled.update(before.len().to_le_bytes());
     let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 65_536];
+    let mut buffer = vec![0_u8; before.len().min(3 * WINDOW) as usize];
     let mut remaining = before.len();
     while remaining != 0 {
         check()?;
@@ -54,14 +67,34 @@ pub fn probe_imported_media(
         file.read_exact(&mut buffer[..bytes])
             .map_err(|_| UNAVAILABLE)?;
         digest.update(&buffer[..bytes]);
+        let start = before.len() - remaining;
+        let end = start + bytes as u64;
+        let mut previous = None;
+        for offset in [0, last / 2, last] {
+            if previous == Some(offset) {
+                continue;
+            }
+            previous = Some(offset);
+            let lo = offset.max(start);
+            let hi = (offset + window).min(end);
+            if lo < hi {
+                if lo == offset {
+                    sampled.update(offset.to_le_bytes());
+                    sampled.update(window.to_le_bytes());
+                }
+                sampled.update(&buffer[(lo - start) as usize..(hi - start) as usize]);
+            }
+        }
         remaining -= bytes as u64;
     }
     let sha256: Digest = digest.finalize().into();
     if expected_digest.is_some_and(|expected| expected != sha256) {
         return Err(INVALID);
     }
-    let probed = creator_probe::inspect(granted_path).map_err(|_| INVALID)?;
     check()?;
+    let probed = creator_probe::inspect(granted_path);
+    check()?;
+    let probed = probed.map_err(|_| INVALID)?;
     let same = |metadata: &std::fs::Metadata| {
         #[cfg(unix)]
         {
@@ -84,10 +117,18 @@ pub fn probe_imported_media(
     {
         return Err(INVALID);
     }
+    // Reject ambiguous track IDs before they can enter an edit or fail
+    // revision validation in CC-30. Geometry distinguishes video from audio.
+    let mut indices = std::collections::BTreeSet::new();
     let streams = probed
         .streams
         .iter()
         .map(|stream| {
+            if !indices.insert(stream.index)
+                || (stream.kind == "video" && (stream.width == 0 || stream.height == 0))
+            {
+                return Err(INVALID);
+            }
             Ok(StreamDescriptor {
                 index: stream.index,
                 device: None,
@@ -131,6 +172,6 @@ pub fn probe_imported_media(
             width: probed.width,
             height: probed.height,
         }),
-        sampled_sha256: None,
+        sampled_sha256: Some(sampled.finalize().into()),
     })
 }

@@ -101,8 +101,23 @@ pub enum Msg {
     Retry,
     Poll,
 }
+/// CC-44 / CC-54. Count each original once, regardless of the number of cuts.
+pub struct Preparation {
+    pub name: String,
+    // Exclude decoder startup and initial probe samples from the rate.
+    pub first_sample: Option<(Instant, u64)>,
+    pub ordinal: usize,
+    pub count: usize,
+    pub finished_ms: u64,
+    pub total_ms: u64,
+    pub current_ms: u64,
+    pub video: bool,
+    pub audio: bool,
+}
+
 #[derive(Default)]
 pub struct State {
+    pub preparation: Option<Preparation>,
     // CC-54 / CC-61. A terminal startup result releases the loading gate,
     // including an error; optional calibration has its separate live token.
     pub ready: bool,
@@ -122,6 +137,7 @@ pub struct State {
     pub live: creator_analysis::Live,
     pub bars: Arc<std::collections::BTreeMap<[u8;32],creator_analysis::Live>>,
     pub analyzing: Option<[u8;32]>,
+    pub chunks: Arc<creator_ui::cc_052::ChunkMap>,
     pub proxy: Option<([u8; 32], Arc<creator_ui::cc_052::ScrubProxy>)>,
     generation: u64,
     pub client: Client,
@@ -129,6 +145,9 @@ pub struct State {
 }
 impl Drop for State {
     fn drop(&mut self) {
+        for entry in self.chunks.values() {
+            entry.cancelled.store(true, Ordering::Release);
+        }
         if let Some((_, proxy)) = &self.proxy {
             proxy.owner.cancelled.store(true, Ordering::Release);
         }
@@ -173,6 +192,7 @@ impl State {
         self.generation = self.generation.wrapping_add(1);
         self.result = None;
         self.analyzing = None;
+        self.preparation = None;
         self.live = Default::default();
         self.failed = false;
         self.queued = false;
@@ -197,6 +217,13 @@ impl State {
             .as_ref()
             .is_some_and(|cfg| Some(cfg.settings) != request);
         let close_on_success = save && self.open;
+        if changed {
+            for slot in self.chunks.values() {
+                if !slot.complete.load(Ordering::Acquire) {
+                    slot.cancelled.store(true, Ordering::Release);
+                }
+            }
+        }
         if changed && self.active.is_some() {
             self.invalidate();
             self.queued = true;
@@ -227,9 +254,35 @@ impl State {
 impl Editor {
     /// CC-34 / CC-45 / CC-84. Reopened metadata cannot grant permission to read a file.
     pub fn schedule(&mut self) -> Task<Message> {
+        // CC-43 / CC-52. Advancing an analysis job must not retire the viewer’s
+        // newly started decoder or proxy. Project changes and settings still cancel it.
+        // Deleting media must release its temporary files. An outstanding
+        // reader retains the directory until its decoder has retired.
+        let retired: Vec<_> = self.perf.chunks.iter().filter_map(|(digest, slot)| {
+            (!self.session.items.iter().any(|a| a.inspected && a.unavailable.is_none()
+                && a.identity.is_some_and(|id| id.0 == *digest)) || slot.cancelled.load(Ordering::Acquire))
+                .then_some(*digest)
+        }).collect();
+        if !retired.is_empty() {
+            let slots = Arc::make_mut(&mut self.perf.chunks);
+            for id in retired {
+                if let Some(entry) = slots.remove(&id) {
+                    entry.cancelled.store(true, Ordering::Release);
+                    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                        runtime.spawn_blocking(move || drop(entry));
+                    }
+                }
+            }
+        }
+        let preview = self.perf.proxy.take();
         self.perf.invalidate();
+        self.perf.proxy = preview;
         // CC-44 / CC-119. Keep one bounded analysis worker and one small
         // immutable summary per original. Cuts and moves only change bin offsets.
+        let mut finished = 0;
+        let mut finished_ms = 0u64;
+        let mut total_ms = 0u64;
+        let mut count = 0;
         let asset = if self.viewer.sequence {
             let required: std::collections::BTreeSet<_> = self
                 .session
@@ -237,15 +290,27 @@ impl Editor {
                 .iter()
                 .flat_map(|s| s.iter().filter(|p| p.lanes != 4).map(|p| p.source))
                 .collect();
-            self.session.items.iter().find(|a| {
-                a.inspected
-                    && a.unavailable.is_none()
-                    && a.identity.is_some_and(|id| {
-                        self.session.approved.get(&a.path) == Some(&id)
-                            && required.contains(&a.source_id.unwrap_or(id.0))
-                            && !self.perf.bars.contains_key(&id.0)
-                    })
-            })
+            let mut seen = std::collections::BTreeSet::new();
+            let mut next = None;
+            for a in self.session.items.iter() {
+                let Some(id) = a.identity else { continue };
+                if !a.inspected || a.unavailable.is_some()
+                    || self.session.approved.get(&a.path) != Some(&id)
+                    || !required.contains(&a.source_id.unwrap_or(id.0))
+                    || !seen.insert(id.0)
+                {
+                    continue;
+                }
+                count += 1;
+                total_ms = total_ms.saturating_add(a.duration_ms);
+                if self.perf.bars.contains_key(&id.0) {
+                    finished += 1;
+                    finished_ms = finished_ms.saturating_add(a.duration_ms);
+                } else if next.is_none() {
+                    next = Some(a);
+                }
+            }
+            next
         } else {
             self.session
                 .selected
@@ -412,9 +477,124 @@ impl Editor {
         let workspace = self.session.workspace.clone();
         let approved = self.session.approved.get(&asset.path).copied();
         let budget = snap.hw.budget(&s);
+        // CC-43 / CC-52. Start on import, independently of the first seek.
+        // A single bounded transcode owns the disk writer across sources.
+        let mut build = Task::none();
+        if let Some((digest, bytes)) = asset.identity.filter(|id|
+            asset.inspected && asset.unavailable.is_none() && (project.is_none() || approved == Some(*id)))
+            && !self.export.busy && self.recorder.commands.is_none()
+            && budget.threads >= 4
+            && budget.memory_bytes.saturating_sub(budget.cache_bytes) as u64
+                >= (512 << 20) + u64::from(asset.width) * u64::from(asset.height) * 64
+            && asset.streams.iter().find(|s| s.kind == "video").is_some_and(|v|
+                !v.alpha && v.rotation == 0 && matches!(v.codec.as_str(), "vp8" | "vp9" | "av1" | "hevc" | "h264" | "mpeg4" | "mpeg2video" | "prores" | "mjpeg"))
+            && !self.perf.chunks.contains_key(&digest)
+        {
+            let slot = Arc::new(creator_ui::cc_052::PreviewChunks::default());
+            Arc::make_mut(&mut self.perf.chunks).insert(digest, slot.clone());
+            let path = asset.path.clone();
+            let duration = asset.duration_ms;
+            let team = budget.threads.saturating_sub(3).clamp(1, 4);
+            let enc = if budget.threads >= 8 { "2" } else { "1" };
+            build = Task::perform(async move {
+                use std::sync::OnceLock;
+                static WRITER: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+                let Ok(permit) = WRITER.get_or_init(|| tokio::sync::Semaphore::new(1)).acquire().await else { return };
+                let writer = slot.clone();
+                let result = tokio::task::spawn_blocking(move || -> Option<()> {
+                    use sha2::{Digest as _, Sha256};
+                    use std::{fs::File, io::{Read, Seek}, process::{Command, Stdio}};
+                    let _permit = permit;
+                    let cancelled = || writer.cancelled.load(Ordering::Acquire);
+                    if cancelled() { return None; }
+                    let mut options = File::options();
+                    options.read(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+                    }
+                    let mut file = options.open(&path).ok()?;
+                    let stat = file.metadata().ok()?;
+                    let modified = stat.modified().ok()?;
+                    if !stat.is_file() || stat.len() != bytes { return None; }
+                    let mut hash = Sha256::new();
+                    let mut buffer = vec![0; 256 * 1024];
+                    let mut remaining = bytes;
+                    while remaining > 0 {
+                        if cancelled() { return None; }
+                        let n = remaining.min(buffer.len() as u64) as usize;
+                        file.read_exact(&mut buffer[..n]).ok()?;
+                        hash.update(&buffer[..n]);
+                        remaining -= n as u64;
+                    }
+                    if <[u8; 32]>::from(hash.finalize()) != digest { return None; }
+                    file.rewind().ok()?;
+                    let folder = tempfile::tempdir().ok()?;
+                    let free = fs4::available_space(folder.path()).ok()?;
+                    if free < (512 << 20) + duration.saturating_mul(1024) { return None; }
+                    writer.folder.set((folder, stat)).ok()?;
+                    let dir = writer.folder.get()?.0.path();
+                    let mut cmd = Command::new(creator_delivery::cc_214::tool("ffmpeg").ok()?);
+                    cmd.current_dir(dir).stdin(file).stdout(Stdio::null()).stderr(Stdio::null())
+                        .env_remove("FFREPORT").env("OMP_NUM_THREADS", "1")
+                        .args(["-nostdin", "-v", "error", "-xerror", "-protocol_whitelist", "fd",
+                            "-format_whitelist", creator_probe::DEMUXERS, "-threads", &team.to_string(),
+                            "-filter_threads", "1", "-i", "fd:", "-map", "0:V:0", "-an", "-sn", "-dn",
+                            "-vf", "fps=30:start_time=0:round=up,scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,setsar=1,format=yuv420p",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-threads", enc,
+                            "-bf", "0", "-g", "15", "-sc_threshold", "0", "-f", "segment",
+                            "-segment_time", "5", "-segment_format", "mp4", "-reset_timestamps", "1",
+                            "part-%09d.mp4"]);
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        cmd.creation_flags(0x0800_4000);
+                    }
+                    let mut child = cmd.spawn().ok()?;
+                    let mut next = 0u64;
+                    loop {
+                        let status = child.try_wait();
+                        if status.is_err() || cancelled()
+                            || fs4::available_space(dir).unwrap_or(0) < 512 << 20
+                            || !path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == bytes && m.modified().ok() == Some(modified))
+                        {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return None;
+                        }
+                        let done = status.ok()?.map(|s| s.success());
+                        if done == Some(false) { return None; }
+                        // FFmpeg closes the MP4 trailer before opening the next file.
+                        while dir.join(format!("part-{:09}.mp4", next + u64::from(done.is_none()))).is_file() {
+                            next += 1;
+                            writer.ready.store(next, Ordering::Release);
+                        }
+                        if done.is_some() { return (next > 0).then_some(()); }
+                        std::thread::sleep(Duration::from_millis(80));
+                    }
+                }).await;
+                if matches!(result, Ok(Some(()))) {
+                    slot.complete.store(true, Ordering::Release);
+                } else {
+                    slot.cancelled.store(true, Ordering::Release);
+                }
+            }, |_| Message::Performance(Msg::Poll));
+        }
         let p = Arc::new(Progress::default());
         self.perf.active = Some(p.clone());
         self.perf.analyzing = asset.identity.map(|id|id.0);
+        self.perf.preparation = Some(Preparation {
+            name: asset.name(),
+            first_sample: None,
+            ordinal: finished + 1,
+            count: count.max(1),
+            finished_ms,
+            total_ms: total_ms.max(asset.duration_ms),
+            current_ms: asset.duration_ms,
+            video: asset.width > 0,
+            audio: asset.streams.iter().any(|s| s.kind == "audio"),
+        });
         self.info.clear();
         let run = move || {
             // CC-34 / CC-36. Cancellation still persists its terminal state;
@@ -896,14 +1076,14 @@ impl Editor {
             }
             result.map(View::new)
         };
-        Task::perform(
+        Task::batch([build, Task::perform(
             async move {
                 tokio::task::spawn_blocking(run)
                     .await
                     .map_err(|_| "The analysis job was interrupted.".to_owned())?
             },
             move |r| Message::Performance(Msg::Completed(id, r)),
-        )
+        )])
     }
     pub fn performance(&mut self, m: Msg) -> Task<Message> {
         let f = &mut self.perf;
@@ -965,6 +1145,11 @@ impl Editor {
                 }
                 let draft = *draft;
                 if let Some(cfg) = &mut f.config {
+                    // Device availability can change without a CPU/RAM change.
+                    // Let a stale Auto or preferred route earn a fresh measurement.
+                    if draft.mode != Mode::Cpu && f.hardware_checked_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
+                        f.curves.retain(|(mode, _)| *mode == Mode::Cpu);
+                    }
                     if State::calibration_key(&cfg.hw) != State::calibration_key(&hw) {
                         f.curves.clear();
                     }
@@ -1013,6 +1198,7 @@ impl Editor {
             }
             Msg::Completed(id, r) => {
                 f.active = None;
+                let preparation = f.preparation.take();
                 f.live = Default::default();
                 if f.queued && !f.saving {
                     return self.schedule();
@@ -1032,9 +1218,21 @@ impl Editor {
                             && let Some(config) = &mut f.config
                             && let Some(v) = &report.video
                         {
+                            if config.route.device != v.route.device
+                                || config.route.selected != v.route.selected
+                                || config.route.device_ns.is_some() != v.route.device_ns.is_some()
+                            {
+                                f.curves.retain(|(mode, _)| *mode == Mode::Cpu);
+                            }
                             config.route = v.route.clone();
                         }
-                        self.info = if let Some(note) = report.notes.first() {
+                        // CC-54 / CC-84. A confirmed silent original is valid.
+                        // Keep decoder failures visible for files that advertised audio.
+                        self.info = if let Some(job) = preparation.filter(|job| job.video && !job.audio)
+                            && report.video.is_some() && report.audio.is_none()
+                        {
+                            format!("{} · Video ready · No audio track", job.name)
+                        } else if let Some(note) = report.notes.first() {
                             note.clone()
                         } else if out.hit {
                             "Analysis restored from memory cache.".into()
@@ -1062,11 +1260,18 @@ impl Editor {
                 }
             }
             Msg::Poll => {
-                if let Some(p) = &f.active
-                    && !p.cancelled()
-                    && let Some(live) = p.snapshot()
-                {
-                    f.live = live;
+                if let Some(p) = &f.active && !p.cancelled() {
+                    if let Some(live) = p.snapshot() {
+                        f.live = live;
+                    }
+                    if let Some(job) = &mut f.preparation {
+                        let count = if job.video { &p.video } else { &p.audio }.load(Ordering::Relaxed);
+                        if count == 0 {
+                            job.first_sample = None;
+                        } else if job.first_sample.is_none_or(|(_, first)| count < first) {
+                            job.first_sample = Some((Instant::now(), count));
+                        }
+                    }
                 }
             }
             _ if self.confirm.is_some()

@@ -13,6 +13,7 @@ gpu-ui = ["iced/wgpu"]
 
 [dependencies]
 rayon = "1.12"
+regex = "=1.13.2"
 getrandom = "=0.4.4"
 iced = {version="=0.13.1", default-features=false, features=["tiny-skia","tokio","svg","image-without-codecs","canvas","advanced","lazy"]}
 # CC-08 / CC-47. Enable the local pinned shell's first-window startup mode.
@@ -52,6 +53,7 @@ iced_runtime = "=0.13.2"
 iced_tiny_skia = "=0.13.0"
 tiny-skia = "=0.11.4"
 tempfile = "3"
+fs4 = "=1.1.1"
 # CC-45 CC-131 CC-133 CC-142
 creator-resources = {path="../../crates/creator-resources"}
 creator-analysis = {path="../../workers/creator-analysis"}

@@ -30,9 +30,18 @@ pub fn resolve_selection_drag(pieces: &[Splice], from: i64, to: i64, lanes: u8, 
         let start = p.start.max(from);
         let end = (p.start + p.len).min(to);
         if start < end && p.lanes & lanes != 0 && (lanes == 7 || p.track.unwrap_or_default() == track) {
+            // CC-87. Keep source boundaries in integer ticks, including
+            // partial copies, splits and playback starting inside a cut.
+            let source = p.source_len.unwrap_or(p.len);
+            let map = |tick: i64| {
+                (i128::from(tick - p.start) * i128::from(source) / i128::from(p.len)) as i64
+            };
+            let first = map(start);
+            let span = (map(end) - first).max(1);
             selected.push(Splice {
                 start: start - from,
-                offset: p.offset + (start - p.start),
+                offset: p.offset + first,
+                source_len: (span != end - start).then_some(span),
                 len: end - start,
                 lanes: p.lanes & lanes,
                 gain: if lanes & 2 != 0 { p.gain } else { None },

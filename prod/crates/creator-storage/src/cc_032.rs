@@ -1701,7 +1701,8 @@ pub fn save_transactional_snapshot(
                 history_target = Some(target);
                 Some(validated(&document, id, &revision)?.0)
             }
-            EditAction::Apply(_) | EditAction::Relink(_) | EditAction::Settings(_) | EditAction::PlaceMedia(..) => None,
+            EditAction::Apply(_) | EditAction::Relink(_) | EditAction::Settings(_) | EditAction::PlaceMedia(..)
+            | EditAction::PlaceBatch(..) | EditAction::RemoveMedia(_) => None,
             _ => return Err(INVALID_EDIT),
         };
         let mut staged =

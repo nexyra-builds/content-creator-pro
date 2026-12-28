@@ -430,8 +430,8 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
             .width(Fill)
         };
         let options = row![choice("Auto", Mode::Auto), choice("CPU only", Mode::Cpu)].spacing(6);
-        // A compiled backend alone cannot establish device availability.
-        // Only a successful numerical and timing probe enables an override.
+        // CC-133 / CC-140-sub-1. A scene-analysis result says nothing
+        // about hardware video decoding. Report the two independently.
         let adapter = route.filter(|r| r.device_ns.is_some() && !measuring)
             .and_then(|r| r.device.as_deref())
             .and_then(|name| {
@@ -442,9 +442,7 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                 (cfg!(all(target_arch="aarch64", target_os="macos"))
                     && name.starts_with("Apple silicon · MLX")).then_some("Apple MLX")
             });
-        let modes: El<'static> = if adapter.is_none() {
-            options.into()
-        } else {
+        let modes: El<'static> = {
             let prefer = choice("Prefer device", Mode::Accelerated);
             if right_inner < 345. {
                 column![options, prefer].spacing(6).into()
@@ -461,6 +459,12 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
         } else {
             "Waiting for device measurements."
         }.to_owned())].spacing(7);
+        if let Some((_, preview)) = &f.proxy
+            && let Ok(last) = preview.last_frame.try_lock()
+            && let Some(label) = *last
+        {
+            device = device.push(hint(format!("Last scrub frame · {label}")));
+        }
         if let Some(r) = route {
             if let Some(name) = &r.device {
                 device = device.push(hint(name.clone()));
@@ -513,10 +517,10 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                 modes,
                 hint(match draft.mode {
                     Mode::Auto =>
-                        "Auto compares scene scoring on your CPU and any compatible device.",
-                    Mode::Cpu => "Use only the CPU for scene analysis.",
+                        "Auto adapts scene scoring and scrubbing to available hardware and measured speed.",
+                    Mode::Cpu => "Use the CPU for scene analysis and scrubbing.",
                     Mode::Accelerated =>
-                        "Use a compatible device when available. Otherwise use the CPU.",
+                        "Use device scoring when available. Scrubbing can use the first ready frame from the CPU or video decoder.",
                 }),
             ]
             .spacing(14.);

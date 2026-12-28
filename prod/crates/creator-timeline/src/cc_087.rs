@@ -23,12 +23,73 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
+/// CC-87. The desktop journals a complete splice list through CC-33. Use
+/// that representation so both preview and delivery read the same edit.
 pub fn retime_with_pitch_preservation(
     ctx: &TaskContext,
-    selection: &Selection,
+    pieces: &[Splice],
+    track: u32,
     speed: Rate,
     retain_pitch: bool,
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-87")
+) -> Result<Vec<Splice>, Failure> {
+    const BAD: Failure = Failure::Invalid("CC-87");
+    let num = i128::from(speed.numerator.get());
+    let den = i128::from(speed.denominator.get());
+    if !retain_pitch || num > 4 * den || den > 4 * num {
+        return Err(Failure::Unavailable("CC-87"));
+    }
+    let mut result = pieces.to_vec();
+    let mut shift = 0i64;
+    let mut links = std::collections::BTreeMap::new();
+    let mut found = false;
+    for p in &mut result {
+        if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-87"));
+        }
+        if p.lanes & 1 == 0 || p.track.unwrap_or_default() != track {
+            continue;
+        }
+        found = true;
+        // Recompute from the retained source interval on every change.
+        // Ripple only this row. Keep gaps and the start of the first cut.
+        let prior = *p;
+        let source = p.source_len.unwrap_or(p.len);
+        let len = i64::try_from(((i128::from(source) * den + num / 2) / num).max((i128::from(source) + 3) / 4)).map_err(|_| BAD)?;
+        if source <= 0 || len <= 0 || source > len.saturating_mul(4) {
+            return Err(BAD);
+        }
+        p.start = p.start.checked_add(shift).ok_or(BAD)?;
+        shift = shift.checked_add(len.checked_sub(p.len).ok_or(BAD)?).ok_or(BAD)?;
+        p.source_len = (source != len).then_some(source);
+        p.len = len;
+        if let Some(id) = p.paired_audio {
+            links.insert(id, (prior, *p));
+        }
+    }
+    if !found {
+        return Err(BAD);
+    }
+    for p in &mut result {
+        if let Some((before, after)) = links.get(&p.id)
+            && p.lanes == 2 && p.source == before.source && p.start == before.start
+            && p.offset == before.offset && p.len == before.len && p.source_len == before.source_len
+        {
+            p.start = after.start;
+            p.len = after.len;
+            p.source_len = after.source_len;
+        }
+    }
+    result.sort_by_key(|p| (p.start, p.id));
+    // Never overwrite an independent sound occurrence during a slowdown.
+    let mut ends = std::collections::BTreeMap::new();
+    for p in &result {
+        if p.lanes & 2 != 0 {
+            let end = ends.entry(p.track.unwrap_or_default()).or_insert(0);
+            if p.start < *end {
+                return Err(Failure::Invalid("Audio overlap"));
+            }
+            *end = p.start.checked_add(p.len).ok_or(BAD)?;
+        }
+    }
+    Ok(result)
 }

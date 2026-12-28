@@ -23,11 +23,31 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn resolve_nexyra_theme(
     ctx: &TaskContext,
     scale: f32,
     high_contrast: bool,
 ) -> Result<ThemeTokens, Failure> {
-    ctx.pending("CC-48")
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-48"));
+    }
+    if !scale.is_finite() || scale <= 0. {
+        return Err(Failure::Invalid("CC-48"));
+    }
+    // CC-48.01/.02/.05. Keep the requested logical type multiplier
+    // independent of the display palette and the physical monitor DPI.
+    Ok(ThemeTokens {
+        surface: if high_contrast {
+            [0, 0, 0, 255]
+        } else {
+            [0x07, 0x15, 0x21, 255]
+        },
+        text: if high_contrast {
+            [255; 4]
+        } else {
+            [0xe7, 0xf0, 0xf8, 255]
+        },
+        focus: [0x43, 0xe4, 0xef, 255],
+        type_scale: scale,
+    })
 }

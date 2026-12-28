@@ -348,7 +348,13 @@ pub fn snapshot_project_v2(
             let m = sources.get(&p.source).ok_or(INVALID)?;
             let duration = m.metadata.as_ref().ok_or(INVALID)?.duration_ms;
             let end = p.start.checked_add(p.len).ok_or(INVALID)?;
-            let source_end = p.offset.checked_add(p.len).ok_or(INVALID)?;
+            let source_len = p.source_len.unwrap_or(p.len);
+            if source_len <= 0 || p.source_len.is_some() && (p.lanes == 4
+                || source_len > p.len.saturating_mul(4) || p.len > source_len.saturating_mul(4))
+            {
+                return Err(INVALID);
+            }
+            let source_end = p.offset.checked_add(source_len).ok_or(INVALID)?;
             if !ids.insert(p.id) || p.id == 0 || p.id > u64::MAX / 2 || end > i64::MAX / 4 || !(1..=4).contains(&p.lanes)
                 || p.start < 0 || p.offset < 0 || p.len <= 0
                 || (p.lanes == 4) != (duration == 0)

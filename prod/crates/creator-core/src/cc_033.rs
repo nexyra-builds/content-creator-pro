@@ -150,18 +150,43 @@ pub fn commit_reversible_edit(
         }
         // CC-30 / CC-33. Settings are a single reversible document edit,
         // subject to the same revision check as a timeline operation.
-        (EditAction::PlaceMedia(settings, source), None) => {
-            if !matches!(request.scope, Selection::WholeVideo)
-                || source.id.0 != source.original.sha256 || source.original.path.as_os_str().is_empty()
-                || source.streams.is_empty()
-                || !settings.intent.splices.iter().flatten().any(|p| p.source == source.id.0)
-                || project.media.iter().any(|m| m.id == source.id)
-            {
+        (EditAction::PlaceMedia(settings, _) | EditAction::PlaceBatch(settings, _), None) => {
+            let sources = match request.action {
+                EditAction::PlaceMedia(_, source) => std::slice::from_ref(source),
+                EditAction::PlaceBatch(_, sources) => sources,
+                _ => unreachable!(),
+            };
+            if !matches!(request.scope, Selection::WholeVideo) || sources.is_empty() {
+                return Err(INVALID);
+            }
+            let mut ids: BTreeSet<_> = project.media.iter().map(|m| m.id.0).collect();
+            let placed: BTreeSet<_> = settings.intent.splices.iter().flatten().map(|p| p.source).collect();
+            for source in sources {
+                check()?;
+                if source.id.0 != source.original.sha256 || source.original.path.as_os_str().is_empty()
+                    || source.streams.is_empty() || !placed.contains(&source.id.0) || !ids.insert(source.id.0)
+                {
+                    return Err(INVALID);
+                }
+            }
+            let mut draft = crate::cc_030::snapshot_project_v2(ctx,project,&project.settings).map_err(domain_error)?;
+            draft.media.extend_from_slice(sources);
+            draft.settings = settings.clone();
+            draft
+        }
+        (EditAction::RemoveMedia(id), None) => {
+            // CC-51 / CC-33. Never unlink the original or walk paths from
+            // the document. Validate all remaining references before commit.
+            if !matches!(request.scope, Selection::WholeVideo) || !locked.is_empty() || audio_locked {
                 return Err(INVALID);
             }
             let mut draft = crate::cc_030::snapshot_project_v2(ctx,project,&project.settings).map_err(domain_error)?;
-            draft.media.push(source.clone());
-            draft.settings = settings.clone();
+            let index = draft.media.iter().position(|m| m.id == id).ok_or(INVALID)?;
+            draft.media.remove(index);
+            draft.settings.intent.trade_show.remove(&id.0);
+            if let Some(cuts) = &mut draft.settings.intent.splices {
+                cuts.retain(|p| p.source != id.0);
+            }
             draft
         }
         (EditAction::Settings(settings), None) => {

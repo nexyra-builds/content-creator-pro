@@ -864,7 +864,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             let attempt = temp
                 .path()
                 .join(format!("timeline-{encoder}.{}", profile.container));
-            let cmd = render_splices(
+            let (cmd, _) = render_splices(
                 ctx,
                 &session,
                 Some(&attempt),
@@ -1036,9 +1036,9 @@ pub(super) fn render_splices(
     output: Option<&std::path::Path>,
     threads: usize,
     delivery: Option<(&DeliveryProfile, &EncodingOptions, &str, Option<&std::path::Path>, Option<(u32, u32)>)>,
-    playback: Option<(bool, i64, i64, u32)>,
+    playback: Option<(bool, i64, i64, u32, u32, Option<&creator_ui::cc_052::ChunkMap>)>,
     inputs: &mut TimelineInputs,
-) -> Result<std::process::Command, String> {
+) -> Result<(std::process::Command, Option<std::fs::File>), String> {
     use creator_delivery::cc_214::{audio_encoder, tool};
     use sha2::{Digest as _, Sha256};
     use std::{
@@ -1049,7 +1049,7 @@ pub(super) fn render_splices(
     };
 
     let pieces = session.splices.as_ref().ok_or("No authored timeline.")?;
-    let (begin, end, lanes) = if let Some((visual, begin, end, _)) = playback {
+    let (begin, end, lanes) = if let Some((visual, begin, end, _, _, _)) = playback {
         (begin, end, if visual { 1 } else { 2 })
     } else {
         (
@@ -1064,18 +1064,9 @@ pub(super) fn render_splices(
     };
     let duration = end - begin;
     // Seek into the first intersecting cut instead of decoding the prefix.
-    let mut pieces: Vec<_> = pieces
-        .iter()
-        .filter(|p| (p.lanes & lanes != 0 || lanes & 1 != 0 && p.lanes == 4) && p.start < end && p.start + p.len > begin)
-        .map(|p| {
-            let mut part = *p;
-            let from = p.start.max(begin);
-            part.offset += from - p.start;
-            part.start = from - begin;
-            part.len = (p.start + p.len).min(end) - from;
-            part
-        })
-        .collect();
+    // CC-87. Source offsets differ from elapsed timeline time after a speed edit.
+    let mut pieces = creator_timeline::cc_081::resolve_selection_drag(pieces, begin, end, 7, 0);
+    pieces.retain(|p| p.lanes & lanes != 0 || lanes & 1 != 0 && p.lanes == 4);
     // Resolve opaque video at cut boundaries before opening any decoders.
     // Highest video row wins. Retain every linked sound independently.
     if lanes & 1 != 0 && pieces.iter().any(|p| p.lanes & 1 != 0 && p.track.is_some()) {
@@ -1106,16 +1097,21 @@ pub(super) fn render_splices(
                     && prev.id == p.id
                     && prev.start + prev.len == last
                 {
-                    prev.len += at - last;
+                    let slice = creator_timeline::cc_081::resolve_selection_drag(
+                        std::slice::from_ref(&p), prev.start, at, 7, 0,
+                    )[0];
+                    prev.len = slice.len;
+                    prev.source_len = slice.source_len;
                 } else {
+                    let part = creator_timeline::cc_081::resolve_selection_drag(
+                        std::slice::from_ref(&p), last, at, 7, 0,
+                    )[0];
                     visible.push(Splice {
                         start: last,
-                        len: at - last,
-                        offset: p.offset + (last - p.start),
                         lanes: 1,
                         gain: None,
                         track: None,
-                        ..p
+                        ..part
                     });
                 }
             }
@@ -1134,7 +1130,8 @@ pub(super) fn render_splices(
         let v = profile.video.as_ref().ok_or("Video profile required.")?;
         (v.width, v.height, v.fps.numerator.get(), v.fps.denominator.get())
     } else {
-        (640, 360, 60, 1)
+        let height = playback.map_or(360, |p| p.4);
+        (height * 16 / 9 / 2 * 2, height, 60, 1)
     };
     let native = delivery.and_then(|d| d.4);
     let (w, h) = native.unwrap_or((dw, dh));
@@ -1150,6 +1147,7 @@ pub(super) fn render_splices(
     let mut seen = BTreeSet::new();
     let mut buffer = vec![0; 256 * 1024];
     let mut sequential = BTreeSet::new();
+    let mut indexed = std::collections::BTreeMap::new();
     // Stage each approved original once. The decoder never reopens a mutable
     // external path after verification, including on a seek backwards.
     for piece in pieces.iter() {
@@ -1176,6 +1174,34 @@ pub(super) fn render_splices(
             .map_err(|_| "Timeline source unavailable.")?;
         if !stat.is_file() || stat.len() != bytes {
             return Err("Timeline original changed.".into());
+        }
+        // CC-43 / CC-52. Only the visual monitor can use derivatives.
+        // All cuts on this input must be ready. Never substitute for sound,
+        // a composited graphic, high resolution inspection or delivery.
+        if output.is_none() && delivery.is_none()
+            && let Some((true, _, _, _, 0..=720, Some(chunks))) = playback
+            && let Some(slot) = chunks.get(&digest)
+            && !slot.cancelled.load(Ordering::Acquire)
+            && let Some((folder, old)) = slot.folder.get()
+            && old.modified().is_ok() && stat.modified().ok() == old.modified().ok()
+            && {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    (stat.dev(), stat.ino(), stat.ctime(), stat.ctime_nsec())
+                        == (old.dev(), old.ino(), old.ctime(), old.ctime_nsec())
+                }
+                #[cfg(not(unix))]
+                { true }
+            }
+            && pieces.iter().filter(|p| p.source == piece.source).all(|p| {
+                let last = (p.offset + p.source_len.unwrap_or(p.len) - 1) as u64 / 240_000;
+                p.lanes & 1 != 0 && last < slot.ready.load(Ordering::Acquire)
+                    && folder.path().join(format!("part-{last:09}.mp4")).is_file()
+            })
+        {
+            indexed.insert(piece.source, folder.path());
+            continue;
         }
         if matches!(asset.format.as_str(), "WEBM" | "WEBP-ANIM" | "APNG" | "GIF") {
             sequential.insert(piece.source);
@@ -1231,7 +1257,15 @@ pub(super) fn render_splices(
     let mut cmd = Command::new(tool("ffmpeg")?);
     cmd.args(["-nostdin", "-v", "error", "-filter_complex_threads"])
         .arg((threads / 3).clamp(1, 4).to_string());
+    let mut observed: Option<File> = None;
     let mut decode_threads = 1;
+    if playback.is_some() && output.is_none() && lanes == 1 {
+        // CC-40 / CC-52. Split the available playback team across independent
+        // picture inputs. Keep the filter graph and sound producer responsive.
+        let cursors = pieces.iter().filter(|p| p.lanes & 1 != 0).count().max(1);
+        let reserve = (threads / 3).clamp(1, 4) + 1;
+        decode_threads = (threads.saturating_sub(reserve) / cursors).clamp(1, 8);
+    }
     if let Some((profile, opts, encoder, device, _)) = delivery {
         cmd.args(["-nostats", "-stats_period", "0.2", "-progress", "pipe:1"]);
         if let Some(node) = device {
@@ -1293,44 +1327,92 @@ pub(super) fn render_splices(
                 let filter = if let Some(p) = segment {
                     // Independent demux cursors keep a long uncut sound bed
                     // from queuing the remainder of an unrelated video cut.
-                    cmd.arg("-threads").arg(if mask == 1 { decode_threads } else { 1 }.to_string()).args([
-                        "-protocol_whitelist",
-                        "file",
-                        "-format_whitelist",
-                        creator_probe::DEMUXERS,
-                    ]);
-                    // A WebM cue can skip the only VP8 keyframe. Decode from
-                    // the head and select on the original clock, including cuts
-                    // in gaps between variable-rate pictures and animated frames.
-                    let from_head = sequential.contains(&p.source);
-                    if !from_head {
-                        cmd.arg("-ss").arg(format!("{:.9}", p.offset as f64 / 48000.));
+                    // Observe the first sequential preroll through a duplicate
+                    // of the staged input descriptor. The decoder alone moves it.
+                    let watch = output.is_none() && playback.is_some() && observed.is_none()
+                        && sequential.contains(&p.source) && p.offset > 0;
+                    let source_len = p.source_len.unwrap_or(p.len);
+                    let shard = indexed.get(&p.source);
+                    let offset = if shard.is_some() { p.offset % 240_000 } else { p.offset };
+                    let from_head = sequential.contains(&p.source) || shard.is_some();
+                    cmd.arg("-threads").arg(if mask == 1 { decode_threads } else { 1 }.to_string());
+                    if let Some(dir) = shard {
+                        // Start the demuxer at the actual five-second file. Seeking
+                        // in a whole-project concat list can fall back to its head.
+                        let first = p.offset / 240_000;
+                        let last = (p.offset + source_len - 1) / 240_000;
+                        let mut list = String::new();
+                        for i in first..=last {
+                            check()?;
+                            list.push_str(&format!("file part-{i:09}.mp4\n"));
+                        }
+                        let path = dir.join(format!("monitor-{inputs}.ffconcat"));
+                        std::fs::write(&path, list).map_err(|_| "Cannot prepare preview shards.")?;
+                        cmd.args(["-protocol_whitelist", "file", "-f", "concat", "-safe", "1", "-t"])
+                            .arg(format!("{:.9}", (offset + source_len.max(1600)) as f64 / 48000.))
+                            .arg("-i").arg(path);
+                    } else {
+                        cmd.args([
+                            "-protocol_whitelist",
+                            if watch { "fd" } else { "file" },
+                            "-format_whitelist",
+                            creator_probe::DEMUXERS,
+                        ]);
+                        // A WebM cue can skip the only VP8 keyframe. Decode from
+                        // the head and select on the original clock, including cuts
+                        // in gaps between variable-rate pictures and animated frames.
+                        if !from_head {
+                            cmd.arg("-ss").arg(format!("{:.9}", p.offset as f64 / 48000.));
+                        }
+                        let limit = if from_head { p.offset + source_len } else { source_len };
+                        cmd.arg("-t")
+                        .arg(format!("{:.9}", limit as f64 / 48000.))
+                        .arg(if mask == 1 { "-an" } else { "-vn" })
+                        .arg("-i");
+                        if watch {
+                            observed = Some(File::open(&paths[&p.source].0).map_err(|_| "Cannot read staged input.")?);
+                            cmd.arg("fd:");
+                        } else {
+                            cmd.arg(&paths[&p.source].0);
+                        }
                     }
-                    let limit = if from_head { p.offset + p.len } else { p.len };
-                    cmd.arg("-t")
-                    .arg(format!("{:.9}", limit as f64 / 48000.))
-                    .arg(if mask == 1 { "-an" } else { "-vn" })
-                    .arg("-i")
-                    .arg(&paths[&p.source].0);
                     let label = format!("[{inputs}:{kind}:0]");
                     inputs += 1;
+                    // CC-87. Both the monitor and final delivery use original
+                    // samples. Scale presentation timestamps before frame sampling.
+                    let timing = if p.source_len.is_some() {
+                        format!("*{}/{source_len}", p.len)
+                    } else {
+                        String::new()
+                    };
                     if mask == 1 && from_head {
                         format!(
-                            "{label}settb=1/720000,setpts=PTS-{}*15,fps={num}/{den}:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p", p.offset
+                            "{label}settb=1/720000,setpts=(PTS-{}*15){timing},fps={num}/{den}:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p", offset
                         )
                     } else if mask == 1 {
                         format!(
-                            "{label}setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,fps={num}/{den}"
+                            "{label}settb=1/720000,setpts=(PTS-STARTPTS){timing},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,fps={num}/{den}"
                         )
                     } else {
                         let start = if from_head { format!("atrim=start_sample={},", p.offset) } else { String::new() };
+                        // Keep each pitch-preserving stage in the 0.5–2 range.
+                        // The final sample trim below removes filter tail drift.
+                        let tempo = if p.source_len.is_some() {
+                            let speed = source_len as f64 / p.len as f64;
+                            if !(0.5..=2.0).contains(&speed) {
+                                let stage = speed.sqrt();
+                                format!(",atempo={stage:.12},atempo={stage:.12}")
+                            } else {
+                                format!(",atempo={speed:.12}")
+                            }
+                        } else { String::new() };
                         let clean = if session.trade_show.contains_key(&p.source) {
                             format!(",{}", creator_media::cc_041::TRADE_SHOW_FILTER)
                         } else {
                             String::new()
                         };
                         format!(
-                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean},volume={:.2},apad",
+                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean}{tempo},volume={:.2},apad",
                             f64::from(p.gain.unwrap_or(100)) / 100.
                         )
                     }
@@ -1396,7 +1478,7 @@ pub(super) fn render_splices(
         } else {
             String::new()
         };
-        let resample = if let Some((_, _, _, rate)) = playback {
+        let resample = if let Some((_, _, _, rate, _, _)) = playback {
             let sample = |t: i64| (t as u128 * rate as u128).div_ceil(48000);
             let len = sample(end) - sample(begin);
             // Pad the storage tail only. The occurrence retains its exact sample count.
@@ -1434,9 +1516,13 @@ pub(super) fn render_splices(
     });
     std::fs::write(&script, graph.join(";\n")).map_err(|_| "Cannot stage timeline graph.")?;
     cmd.arg("-filter_complex_script").arg(script);
-    if let Some((visual, _, _, _)) = playback {
+    if let Some((visual, _, _, _, _, _)) = playback {
         use std::process::Stdio;
-        cmd.stdin(Stdio::null())
+        let input = match &observed {
+            Some(file) => Stdio::from(file.try_clone().map_err(|_| "Cannot monitor timeline input.")?),
+            None => Stdio::null(),
+        };
+        cmd.stdin(input)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .env_remove("FFREPORT")
@@ -1494,7 +1580,7 @@ pub(super) fn render_splices(
                 "pipe:1",
             ]);
         }
-        return Ok(cmd);
+        return Ok((cmd, observed));
     }
     cmd.args(["-map", mapped, "-r"])
         .arg(format!("{num}/{den}"))
@@ -1607,5 +1693,5 @@ pub(super) fn render_splices(
         "-n",
     ])
     .arg(output.ok_or("Missing timeline destination.")?);
-    Ok(cmd)
+    Ok((cmd, None))
 }

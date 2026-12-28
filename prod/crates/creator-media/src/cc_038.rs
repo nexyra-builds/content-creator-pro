@@ -68,6 +68,14 @@ impl DeliveryReuse {
 /// - [ ] `CC-38.06` Invalidate dead-worker handles, reclaim buffers and restart cleanly.
 /// - [ ] `CC-38.07` Keep native pointers outside serializable state.
 ///
+/// CC-140-sub-1 · Qualified decode and bounded surfaces
+/// - [ ] `CC-140-sub-1.01` Pass the qualified source/profile/device route into both existing render-buffer requests and source-viewer playback rather than hardcoding software FFmpeg or assuming a probe controls the real consumer.
+/// - [ ] `CC-140-sub-1.02` Retain bounded decode sessions/pools across compatible sequential requests and respect seeks, source changes, exact PTS and generation cancellation; discard obsolete preview results while preserving required export frames.
+/// - [ ] `CC-140-sub-1.03` Pass hardware surfaces between compatible same-device decode/composition stages when format and API interoperation are verified. Otherwise negotiate explicit download/upload with the correct depth, chroma, alpha and color metadata.
+/// - [ ] `CC-140-sub-1.04` Represent surface ownership and completion explicitly within the worker/render contract. Prevent premature reuse, use-after-free and resource leaks during cancellation, device loss, format changes and shutdown.
+/// - [ ] `CC-140-sub-1.05` Keep software RGBA output and existing CPU rendering available for incompatible consumers; charge pool memory and copies to shared budgets and avoid blocking UI/audio delivery.
+/// - [ ] `CC-140-sub-1.06` Report the actual active backend and transfer path per request, and use shared one-retry CPU recovery for a failed accelerator without changing timing or disabling unrelated encoders/inference.
+///
 /// # Required behavior and failure handling
 /// Kill a worker with frames in flight, replay a stale buffer and submit an invalid handle. The UI must remain responsive, reject stale data and decode the next valid frame.
 ///

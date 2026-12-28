@@ -215,7 +215,9 @@ pub fn build_indexed_proxy(
                 "-format_whitelist",
                 creator_probe::DEMUXERS,
                 "-threads",
-                "1",
+                // CC-43. Only original decode can use spare foreground capacity.
+                // Inventory, scaling and intra encoding remain serial.
+                &if tool == "ffmpeg" { budget.threads.min(4) } else { 1 }.to_string(),
             ]);
         Ok(cmd)
     };

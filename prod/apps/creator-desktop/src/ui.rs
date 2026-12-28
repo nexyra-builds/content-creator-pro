@@ -300,7 +300,7 @@ fn style(t: &Theme, state: u8, s: button::Status) -> button::Style {
         ..Default::default()
     }
 }
-fn pill(label: &'static str, msg: M, state: u8) -> w::Button<'static, M> {
+fn pill<'a>(label: &'static str, msg: M, state: u8) -> w::Button<'a, M> {
     button(
         container(text(label).size(13))
             .center_x(Fill)
@@ -620,7 +620,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                 // That would force the next import to clone every existing asset.
                 let items = std::sync::Arc::downgrade(&e.session.items);
                 let cuts = e.session.splices.clone();
-                tiles = tiles.push(w::lazy(key, move |(_, _, indices, selection)| {
+                tiles = tiles.push(w::lazy(key, move |&(revision, _, ref indices, ref selection)| {
                     let mut page = w::Column::new().width(Fill).spacing(6);
                     let Some(items) = items.upgrade() else {
                         return page;
@@ -633,7 +633,19 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                             let selected = *selection == Some(i);
                             let card = button(
                                 column![
-                                    glyph(if creator_probe::is_still(&a.format) { "Background" } else if a.width > 0 { "Video" } else { "Audio" }),
+                                    row![
+                                        glyph(if creator_probe::is_still(&a.format) { "Background" } else if a.width > 0 { "Video" } else { "Audio" }),
+                                        w::horizontal_space(),
+                                        w::pick_list(["Delete"], None::<&str>, move |_| M::DeleteMedia(i, revision))
+                                            .placeholder("   •••").handle(w::pick_list::Handle::None)
+                                            .width(46).padding([2, 4]).text_size(12)
+                                            .style(|theme: &Theme, status| w::pick_list::Style {
+                                                background: Color::TRANSPARENT.into(),
+                                                border: Border::default(),
+                                                placeholder_color: theme.palette().text,
+                                                ..w::pick_list::default(theme, status)
+                                            })
+                                    ].align_y(Center),
                                     text(label).size(12),
                                     hint(if creator_probe::is_still(&a.format) { "Still image".into() } else { clock(a.duration_ms) }),
                                     hint(a.unavailable.unwrap_or(if a.inspected {
@@ -939,7 +951,37 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
     if let Some(reason) = status.filter(|_|!view.closed) {
         // Keep range feedback in the overlay so setting an endpoint never
         // moves the scrubber beneath the pointer, even in a narrow drawer.
-        let detail = if !bounded {
+        let detail = if reason == "Scrubbing…"
+            && let Some(config) = &e.perf.config
+        {
+            let accelerator = if config.settings.mode == creator_resources::Mode::Cpu {
+                None
+            } else if config.route.selected.contains("MLX") {
+                Some("Apple MLX Accelerator")
+            } else {
+                config.route.device.as_deref()
+            };
+            let device = accelerator
+                .map(|name| format!(" · {name}"))
+                .unwrap_or_default();
+            format!(
+                "{reason}  Loading CPU · {} cores · {}{device}",
+                e.diagnostics.cores,
+                e.diagnostics
+                    .hpc
+                    .split(" · ")
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            )
+        } else if matches!(reason, "Paused" | "Preparing seek…")
+            && (e.perf.proxy.as_ref().is_some_and(|(_, p)| p.indexing.load(std::sync::atomic::Ordering::Acquire))
+                || e.perf.chunks.values().any(|s| !s.complete.load(std::sync::atomic::Ordering::Acquire)
+                    && !s.cancelled.load(std::sync::atomic::Ordering::Acquire)))
+            && !bounded
+        {
+            format!("{reason}  ·  Indexing for fast seeking…")
+        } else if !bounded {
             reason.to_owned()
         } else if inner_width >= 575. {
             format!("{reason}   ·   {} – {}", stamp(start), stamp(end))
@@ -988,6 +1030,69 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             container(container(magnifier).padding(3).style(quiet))
                 .align_right(Fill)
                 .padding(6),
+        );
+    }
+    // CC-54 / CC-84. Import and waveform generation are distinct passes.
+    // Use bytes already hashed and samples already decoded. Never seek for an ETA.
+    let checking = e.import_progress.as_ref()
+        .and_then(|meter| meter.try_lock().ok().map(|info| info.clone()))
+        .and_then(|info| {
+            let elapsed = info.started?.elapsed().as_secs_f64();
+            let fraction = info.bytes as f64 / info.size.max(1) as f64;
+            Some(("Checking", info.name, info.ordinal, info.count, fraction,
+                (fraction > 0. && fraction < 1. && elapsed >= 0.5)
+                    .then(|| elapsed * (1. - fraction) / fraction), "for file"))
+        });
+    let preparing = checking.or_else(|| {
+        let job = e.perf.preparation.as_ref()?;
+        let counters = e.perf.active.as_ref()?;
+        use std::sync::atomic::Ordering::Relaxed;
+        let duration = job.current_ms.max(1) as f64;
+        let video_ms = counters.video.load(Relaxed) as f64 * 1000. / creator_analysis::VIDEO_FPS as f64;
+        let audio_ms = counters.audio.load(Relaxed) as f64 * 1000. / creator_analysis::AUDIO_RATE as f64;
+        let decoded = match (job.video, job.audio) {
+            (true, true) => (video_ms.min(duration) + audio_ms.min(duration)) / 2.,
+            (true, false) => video_ms.min(duration),
+            _ => audio_ms.min(duration),
+        };
+        let total = job.total_ms.max(1) as f64;
+        let done = job.finished_ms as f64 + decoded;
+        // A fast audio stream may finish before the first video sample.
+        // Use the active picture rate on videos and PCM rate on sound-only files.
+        let eta = job.first_sample.and_then(|(when, first)| {
+            let (ms, rate) = if job.video {
+                (video_ms, creator_analysis::VIDEO_FPS)
+            } else {
+                (audio_ms, creator_analysis::AUDIO_RATE)
+            };
+            let processed = ms - first as f64 * 1000. / rate as f64;
+            let elapsed = when.elapsed().as_secs_f64();
+            let remaining = total - job.finished_ms as f64 - ms;
+            (elapsed >= 0.5 && processed >= 1000. && ms < duration)
+                .then(|| elapsed * remaining / processed)
+        });
+        Some(("Timeline", job.name.clone(), job.ordinal, job.count, done / total, eta, "left"))
+    });
+    if let Some((phase, name, item, count, fraction, eta, scope)) = preparing {
+        let fraction = fraction.clamp(0., 0.99) as f32;
+        let label = format!("{phase} {item}/{count}  ·  {}",
+            short(&name, ((inner_width - 160.) / 8.).clamp(6., 36.) as usize));
+        let timing = match eta {
+            Some(seconds) => {
+                let secs = seconds.ceil().max(1.) as u64;
+                format!("~{}:{:02} {scope}", secs / 60, secs % 60)
+            }
+            None if fraction >= 0.99 => "Finishing…".to_string(),
+            None => "Estimating…".to_string(),
+        };
+        let meter = column![
+            text(label).size(12),
+            w::progress_bar(0.0..=1.0, fraction).height(4),
+            text(format!("{:.0}%  ·  {timing}", fraction * 100.)).size(11),
+        ].spacing(4);
+        stage = stage.push(
+            container(container(meter).padding([7, 10]).width((inner_width - 16.).clamp(1., 380.)).style(quiet))
+                .align_bottom(Fill).center_x(Fill).padding(8),
         );
     }
     let volume = e.volume.load(std::sync::atomic::Ordering::Acquire);
@@ -1158,8 +1263,13 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         let seek = w::slider(
             0.0..=(end - start) as f64,
             (cursor - start) as f64,
-            move |t| M::Scrub(start.saturating_add(t.round() as i64).min(end)),
+            move |t| {
+                // Match the ruler's 60 Hz project grid so nearby seeks reuse the decoder.
+                let requested = start.saturating_add(t.round() as i64).min(end.saturating_sub(1));
+                M::PointerScrub((requested / 800 * 800).max(start))
+            },
         )
+        .on_release(M::ReleaseScrub)
         .height(24)
         .style(|theme, state| {
             let mut track = w::slider::default(theme, state).with_circular_handle(6);
@@ -1224,6 +1334,169 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         .spacing(12)
         .into()
     };
+    // CC-52 / CC-87. Hover controls live inside the image area. The
+    // transport keeps its layout and remains usable with the menu open.
+    let alpha = view.controls_alpha;
+    let adjustable = duration > 0 && video.is_some()
+        && (!view.sequence || e.session.splices.iter().flat_map(|v| v.iter()).any(|p| p.lanes & 1 != 0));
+    if adjustable && alpha > 0. && !view.volume_open {
+        use super::MonitorMenu::{Backdrop, Quality, Speed};
+        let cuts = e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+        let track = match view.options {
+            Some(Speed(track, _)) => track,
+            _ => e.selected_layer.as_ref().and_then(|(id, _)| {
+                e.session.rows.iter().find(|r| r.0 == *id && r.2 == "Video")
+                    .map(|r| r.0.saturating_sub(2) as u32)
+            }).or_else(|| {
+                view.piece.and_then(|id| cuts.iter().find(|p| p.id == id && p.lanes & 1 != 0))
+                    .map(|p| p.track.unwrap_or_default())
+            }).or_else(|| {
+                cuts.iter().filter(|p| p.lanes & 1 != 0 && cursor >= p.start && cursor < p.start + p.len)
+                    .map(|p| p.track.unwrap_or_default()).max()
+            }).unwrap_or(0),
+        };
+        let row_id = if track == 0 { 1 } else { 2 + u64::from(track) };
+        let row_name = e.session.rows.iter().find(|r| r.0 == row_id)
+            .map(|r| short(&r.1, 20)).unwrap_or_else(|| "Video".into());
+        let mut current = None;
+        let mut mixed = false;
+        let mut source_ticks = 0i64;
+        for p in cuts.iter().filter(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default() == track) {
+            let source = p.source_len.unwrap_or(p.len);
+            let rate = (source as f64 * 1000. / p.len as f64).round() as u32;
+            mixed |= current.is_some_and(|old| old != rate);
+            current = Some(rate);
+            source_ticks = source_ticks.saturating_add(source);
+        }
+        if !view.sequence {
+            source_ticks = duration;
+            current = Some(1000);
+        }
+        let factor = |rate: u32| format!("{}×", rate as f64 / 1000.);
+        let speed = if mixed { "Mixed".into() } else { current.map_or("—".into(), factor) };
+        let quality = e.preview_height.map_or("Auto".to_string(), |h| {
+            if h == 2160 { "4K UHD".to_string() } else { format!("{h}p") }
+        });
+        let chip = move |label: String, active: bool, msg: Option<M>| {
+            button(container(text(label).size(13)).center_x(Fill))
+                .padding([6, 5])
+                .width(Fill)
+                .style(move |_, status| {
+                    let fill = if active { iced::color!(0x216c9c) }
+                        else if status == button::Status::Hovered { iced::color!(0x42536a) }
+                        else { iced::color!(0x243346) };
+                    button::Style {
+                        background: Some(fill.scale_alpha(alpha).into()),
+                        text_color: Color::WHITE.scale_alpha(alpha * if status == button::Status::Disabled { 0.48 } else { 1. }),
+                        border: Border::default().rounded(8),
+                        ..Default::default()
+                    }
+                })
+                .on_press_maybe(if view.hovering { msg } else { None })
+        };
+        let buttons = row![
+            chip(format!("Speed  {speed}"), matches!(view.options, Some(Speed(..))),
+                current.filter(|_| !e.busy && !e.export.busy)
+                    .map(|_| M::MonitorOptions(Speed(track, e.media_revision)))),
+            chip(format!("Quality  {quality}"), view.options == Some(Quality),
+                Some(M::MonitorOptions(Quality))),
+            chip("Background".into(), view.options == Some(Backdrop),
+                Some(M::MonitorOptions(Backdrop))),
+        ].spacing(5);
+        let mut controls = column![].spacing(7);
+        if let Some(options) = view.options {
+            let mut choices = column![].spacing(5);
+            match options {
+                Backdrop => {
+                    choices = choices.push(text("Viewer background").size(14).color(Color::WHITE));
+                    for group in [0x80u8, 0x68, 0x54, 0x44, 0x33, 0x23, 0x12, 0].chunks(4) {
+                        let mut line = row![].spacing(5);
+                        for &gray in group {
+                            let selected = e.preview_backdrop == Some(gray);
+                            let swatch = Color::from_rgb8(gray, gray, gray);
+                            let label = format!("#{gray:02X}{gray:02X}{gray:02X}");
+                            let tile = column![
+                                container(Space::new(Fill, 30.))
+                                    .style(move |_| face(swatch, Color::WHITE.scale_alpha(0.25), 5., 1.)),
+                                text(label).size(11)
+                            ].align_x(Center).spacing(4);
+                            line = line.push(button(tile).width(Fill).padding(4)
+                                .style(move |_, status| button::Style {
+                                    text_color: if selected { CYAN } else { Color::WHITE },
+                                    border: Border::default().rounded(8).width(2)
+                                        .color(if selected { CYAN } else if status == button::Status::Hovered {
+                                            Color::WHITE
+                                        } else { Color::TRANSPARENT }),
+                                    ..Default::default()
+                                })
+                                .on_press(M::PreviewBackdrop(Some(gray))));
+                        }
+                        choices = choices.push(line);
+                    }
+                    choices = choices.push(chip("Use app theme".into(), e.preview_backdrop.is_none(),
+                        Some(M::PreviewBackdrop(None))));
+                    choices = choices.push(text("Viewer only · Export stays unchanged").size(11).color(Color::WHITE));
+                }
+                Quality => {
+                    choices = choices.push(text("Preview quality").size(14).color(Color::WHITE));
+                    for group in [0u32, 2160, 1440, 1080, 720, 540, 480, 360, 240, 144].chunks(2) {
+                        let mut line = row![].spacing(5);
+                        for &side in group {
+                            let value = (side != 0).then_some(side);
+                            let label = match side {
+                                0 => "Auto".into(),
+                                2160 => "4K UHD".into(),
+                                1080 => "1080p HD".into(),
+                                _ => format!("{side}p"),
+                            };
+                            line = line.push(chip(label, e.preview_height == value, Some(M::PreviewQuality(value))));
+                        }
+                        choices = choices.push(line);
+                    }
+                    choices = choices.push(text("Export resolution stays unchanged.").size(11).color(Color::WHITE));
+                }
+                Speed(track, revision) => {
+                    choices = choices.push(text(format!("Playback speed · {row_name}")).size(14).color(Color::WHITE));
+                    for group in [250, 500, 750, 1000, 1250, 1500, 2000, 3000, 4000].chunks(3) {
+                        let mut line = row![].spacing(5);
+                        for &rate in group {
+                            line = line.push(chip(factor(rate), !mixed && current == Some(rate),
+                                Some(M::ApplySpeed(track, rate, revision))));
+                        }
+                        choices = choices.push(line);
+                    }
+                    let custom = view.speed_input.trim().parse::<f64>().ok()
+                        .filter(|s| (0.25..=4.).contains(s) && (s * 1000. - (s * 1000.).round()).abs() < 1e-8)
+                        .map(|s| (s * 1000.).round() as u32);
+                    let apply = custom.map(|rate| M::ApplySpeed(track, rate, revision));
+                    choices = choices.push(row![
+                        text_input("Custom 0.25–4", &view.speed_input).size(13).width(132)
+                            .on_input(M::SpeedInput).on_submit_maybe(apply.clone()),
+                        chip("Apply".into(), false, apply)
+                    ].align_y(Center).spacing(5));
+                    let detail = if !view.speed_input.is_empty() && custom.is_none() {
+                        "Use 0.25–4 with up to 3 decimals.".to_string()
+                    } else if let Some(rate) = custom.or(current.filter(|_| !mixed)) {
+                        let ticks = (source_ticks as f64 * 1000. / rate as f64).round() as i64;
+                        format!("{} of video · Applies to export", stamp(ticks))
+                    } else {
+                        "Applies to this layer and export".into()
+                    };
+                    choices = choices.push(text(detail).size(11).color(Color::WHITE));
+                }
+            }
+            controls = controls.push(scrollable(choices).height(iced::Length::Shrink)
+                .width(Fill));
+        }
+        let panel = container(controls.push(buttons)).padding(7)
+            .width((inner_width - 18.).clamp(1., 360.))
+            .style(move |_| face(iced::color!(0x0d1827).scale_alpha(alpha * 0.94),
+                Color::WHITE.scale_alpha(alpha * 0.15), 14., 1.));
+        stage = stage.push(container(opaque(panel)).align_right(Fill).align_bottom(Fill).padding(8));
+    }
+    let stage = w::mouse_area(stage)
+        .on_enter(M::MonitorHover(true))
+        .on_exit(M::MonitorHover(false));
     let inner = column![
         stage,
         container(bar)
@@ -1232,11 +1505,15 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             .style(|t| surface(t, iced::color!(0x0d2132), LINE, 15., 0., true))
     ]
     .spacing(6);
+    let backdrop = video.and(e.preview_backdrop);
     container(inner)
         .width(width)
         .height(Fill)
         .padding(inset)
-        .style(|t| {
+        .style(move |t| {
+            if let Some(gray) = backdrop {
+                return face(Color::from_rgb8(gray, gray, gray), EDGE, 26., 5.);
+            }
             surface(
                 t,
                 blend(iced::color!(0x102e46), DEEP),
@@ -1705,17 +1982,27 @@ struct Tracks(
     bool,
     // Frozen independently of the audio paste target.
     u32,
+    u64, Option<std::time::Instant>, bool,
+    // CC-44. Borrow the last presented image during a ruler drag, without a second seek.
+    Option<(w::image::Handle, i64)>,
+    Option<[u8; 32]>,
 );
 // CC-49. The timeline is independent of the cursor and of editor controls.
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
 #[derive(Default)]
 struct TrackCache {
     last_press: Option<(u64,std::time::Instant)>,
+    // CC-81. The second press must land on the same occurrence and row.
+    last_piece: Option<(u64, u64, u64, Point, std::time::Instant)>,
+    lift_source: Option<u64>,
     dragging: bool,
     shift: bool,
     // Lock Shift gestures to the scope at press, even if Shift is released first.
     anchor: Option<(i64, u8, u32, bool)>,
     moving: Option<(u64, i64, i64)>,
+    // CC-81. Press instant, lane, role and media revision. Labels can be renamed.
+    hold: Option<(std::time::Instant, u8, &'static str, u64)>,
+    lifted: std::cell::Cell<Option<(u64, u8)>>,
     press_x: f32,
     geometry: canvas::Cache,
     overlays: canvas::Cache,
@@ -1729,6 +2016,10 @@ impl canvas::Program<M> for Tracks {
     // CC-52.01 / CC-58.04. Use the same hit test for the hand, hover
     // treatment and button press, even over a clip. Shift reserves range selection.
     fn mouse_interaction(&self, cache: &TrackCache, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if cache.lift_source.is_some() && cache.moving.is_some() && cache.hold.is_some_and(|(at, _, _, rev)|
+            rev == self.16 && self.17 == Some(at)) {
+            return mouse::Interaction::Grabbing;
+        }
         if cache.dragging && cache.anchor.is_none() && cache.moving.is_none() {
             return mouse::Interaction::Grabbing;
         }
@@ -1757,6 +2048,15 @@ impl canvas::Program<M> for Tracks {
         use mouse::Event::*;
         if let canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(keys)) = &event {
             cache.shift = keys.shift();
+        }
+        if cache.moving.is_some() && matches!(event, canvas::Event::Keyboard(
+            iced::keyboard::Event::KeyPressed {key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), ..})) {
+            cache.dragging = false;
+            cache.moving = None;
+            cache.last_piece = None;
+            cache.lift_source = None;
+            cache.hold = None;
+            return (Captured, Some(M::EndPieceDrag));
         }
         let canvas::Event::Mouse(event) = event else {
             return (Ignored, None);
@@ -1788,6 +2088,7 @@ impl canvas::Program<M> for Tracks {
                 return (Captured, (rows != 0.).then_some(M::ScrollTracks(rows, precise)));
             }
             ButtonPressed(mouse::Button::Right) => {
+                cache.last_piece = None;
                 let Some(p) = cursor.position_in(bounds) else {
                     return (Ignored, None);
                 };
@@ -1817,15 +2118,30 @@ impl canvas::Program<M> for Tracks {
                 cache.dragging = false;
                 cache.anchor = None;
                 cache.moving = None;
+                cache.hold = None;
+                cache.lift_source = None;
+                let previous = cache.last_piece.take();
                 let Some(p) = cursor.position_in(bounds) else {
                     return (Ignored, None);
                 };
-                if self.mouse_interaction(cache, bounds, cursor) == mouse::Interaction::Grab {
+                // The first click moves the playhead underneath the pointer.
+                // Test the second press before giving that line the drag.
+                let second = previous.filter(|&(id, source, rev, point, pressed)| {
+                    !cache.shift && self.16 == rev && self.6 == Some(id)
+                        && pressed.elapsed().as_millis() < 440 && point.distance(p) <= 5.
+                        && p.y >= 32. && p.x >= left
+                        && self.12.get(((p.y - 32.) / line + fraction) as usize)
+                            .is_some_and(|r| r.0 == source)
+                        && self.4.iter().flat_map(|v| v.iter()).any(|q| {
+                            q.id == id && time(p.x) >= q.start && time(p.x) < q.start + q.len
+                        })
+                });
+                if second.is_none() && self.mouse_interaction(cache, bounds, cursor) == mouse::Interaction::Grab {
                     cache.dragging = true;
                     // Preserve the pointer's offset so picking up the edge
                     // of the target does not jump the preview by several frames.
                     cache.press_x = p.x - left - width * (self.3.0 as f64 / self.7 as f64).clamp(0., 1.) as f32;
-                    return (Captured, Some(M::Scrub(self.3.0)));
+                    return (Captured, Some(M::PointerScrub(self.3.0)));
                 }
                 cache.press_x = 0.;
                 let (row, track) = lane(p.y);
@@ -1869,7 +2185,15 @@ impl canvas::Program<M> for Tracks {
                     {
                         cache.press_x = p.x;
                         cache.moving = Some((piece.id, at - piece.start, piece.start));
-                        return (Captured, Some(M::PickPiece(piece.id, at)));
+                        let pressed = std::time::Instant::now();
+                        let (source, _, role) = self.12[((p.y - 32.) / line + fraction) as usize];
+                        if second.is_some_and(|s| s.0 == piece.id) {
+                            cache.lift_source = Some(source);
+                        } else {
+                            cache.last_piece = Some((piece.id, source, self.16, p, pressed));
+                        }
+                        cache.hold = Some((pressed, row, role, self.16));
+                        return (Captured, Some(M::PickPiece(piece.id, at, Some(pressed), cache.lift_source.is_some())));
                     }
                     cache.anchor = Some((at, row, track, cache.shift));
                     return (Captured, Some(M::SetSelection(at, at, row, track)));
@@ -1884,6 +2208,9 @@ impl canvas::Program<M> for Tracks {
                     } else {
                         at - offset
                     };
+                    if cache.last_piece.is_some_and(|s| s.3.distance(position - iced::Vector::new(bounds.x, bounds.y)) > 5.) {
+                        cache.last_piece = None;
+                    }
                     cache.moving = Some((id, offset, dest.max(0)));
                     return (Captured, None);
                 }
@@ -1908,11 +2235,29 @@ impl canvas::Program<M> for Tracks {
                 cache.dragging = false;
                 let movement = cache.moving.take();
                 let anchor = cache.anchor.take();
+                let hold = cache.hold.take();
+                let lifted = cache.lift_source.take().is_some();
+                if movement.is_none() && anchor.is_none() && !matches!(event, CursorLeft) {
+                    return (Captured, Some(M::ReleaseScrub));
+                }
                 if matches!(event, CursorLeft) || cursor.position_in(bounds).is_none() {
+                    cache.last_piece = None;
+                    if movement.is_some() { return (Captured, Some(M::EndPieceDrag)); }
                     return (Captured, anchor.map(|(from, row, track, _)| M::SetSelection(from, from, row, track)));
                 }
                 if let Some((id, _, at)) = movement {
-                    return (Captured, Some(M::MovePiece(id, at)));
+                    let Some((pressed, lane, role, revision)) = hold else { return (Captured, Some(M::EndPieceDrag)); };
+                    let p = cursor.position_in(bounds).unwrap();
+                    if p.y < 32. || p.x < left || revision != self.16 || self.17 != Some(pressed) {
+                        return (Captured, Some(M::EndPieceDrag));
+                    }
+                    let index = ((p.y - 32.) / line + fraction) as usize;
+                    let Some(&(dest, _, kind)) = self.12.get(index) else { return (Captured, Some(M::EndPieceDrag)); };
+                    if kind != role || (!lifted && !self.4.iter().flat_map(|v| v.iter()).any(|piece|
+                        piece.id == id && piece.track.unwrap_or_default() == dest.saturating_sub(2) as u32)) {
+                        return (Captured, Some(M::EndPieceDrag));
+                    }
+                    return (Captured, Some(M::MovePiece(id, at, revision, lifted.then_some((lane, dest)))));
                 }
                 if let Some((from, row, track, locked)) = anchor {
                     if locked && let Some(p) = cursor.position_in(bounds) {
@@ -1942,7 +2287,7 @@ impl canvas::Program<M> for Tracks {
         let tick = (raw / 800 * 800).max(lo);
         (
             Captured,
-            (start_drag || tick != position).then_some(M::Scrub(tick)),
+            (start_drag || tick != position).then_some(M::PointerScrub(tick)),
         )
     }
 
@@ -1957,10 +2302,20 @@ impl canvas::Program<M> for Tracks {
         use std::sync::Arc;
         let dark = mono(theme);
         let ink = theme.palette().text;
+        let movement = cache.moving.filter(|_| cache.hold.is_some_and(|(t,_,_,rev)| self.17 == Some(t) && self.16 == rev));
+        let lift = movement.and_then(|(id, _, at)| {
+            let (pressed, lane, role, _) = cache.hold?;
+            cache.lift_source?;
+            let progress = pressed.elapsed().as_secs_f32() / 0.15;
+            (progress >= 0.).then_some((id, lane, role, at, if self.18 { 1. } else { progress.min(1.) }))
+        });
+        let lifted = lift.map(|(id, lane, ..)| (id, lane));
+        let lift_changed = cache.lifted.replace(lifted) != lifted;
         let mut last = cache.last.borrow_mut();
         let unchanged = last.as_ref().is_some_and(|(old, matte, text)| {
             *matte == dark
                 && *text == ink
+                && self.20 == old.20
                 && self.0 == old.0
                 && self.7 == old.7
                 && self.10 == old.10 && self.12 == old.12 && self.13 == old.13
@@ -1973,12 +2328,12 @@ impl canvas::Program<M> for Tracks {
         });
         if !unchanged || last.as_ref().is_none_or(|(old, _, _)| {
             old.6 != self.6 || (old.3.1, old.3.2) != (self.3.1, self.3.2)
-        }) || cache.last_move.get() != cache.moving {
-            cache.last_move.set(cache.moving);
+        }) || lift_changed || cache.last_move.get() != movement.filter(|_| lift.is_none()) {
+            cache.last_move.set(movement.filter(|_| lift.is_none()));
             cache.overlays.clear();
             *last = Some((self.clone(), dark, ink));
         }
-        if !unchanged {
+        if !unchanged || lift_changed {
             cache.geometry.clear();
         }
         // Iced invalidates the cached geometry automatically when the canvas resizes.
@@ -2105,7 +2460,9 @@ impl canvas::Program<M> for Tracks {
                     else {
                         continue;
                     };
-                    let Some(data) = a.identity.and_then(|id| self.9.get(&id.0)) else {
+                    let Some(data) = a.identity.and_then(|id| {
+                        self.9.get(&id.0).or_else(|| (self.20 == Some(id.0)).then_some(&self.2))
+                    }) else {
                         continue;
                     };
                     let total = a.duration_ms.max(1) as f64 * 48.;
@@ -2119,12 +2476,12 @@ impl canvas::Program<M> for Tracks {
                             continue;
                         };
                         let track = piece.track.unwrap_or_default();
-                        if piece.lanes & mask == 0 { continue; }
+                        if piece.lanes & mask == 0 || lifted == Some((piece.id, mask)) { continue; }
                         let Some(row) = row_for(mask,track) else {continue;};
                         let base = top(row + 1) - 6.;
                         let room = (line - if line >= 35. && width > 56. { 26. } else { 12. }).max(1.);
                         let n = series.len();
-                        let bins = piece.len as f64 * n as f64 / total;
+                        let bins = piece.source_len.unwrap_or(piece.len) as f64 * n as f64 / total;
                         let offset = piece.offset as f64 * n as f64 / total;
                         let count = width.ceil().min(bins.ceil() as f32).max(1.) as usize;
                         let stride = width / count as f32;
@@ -2240,8 +2597,7 @@ impl canvas::Program<M> for Tracks {
             for piece in self.4.iter().flat_map(|v| v.iter()) {
                 let color = colors[piece.id as usize % colors.len()];
                 let selected = self.6 == Some(piece.id);
-                let start = cache
-                    .moving
+                let start = movement.filter(|_| lift.is_none())
                     .filter(|m| m.0 == piece.id)
                     .map_or(piece.start, |m| m.2);
                 let width = (x(start + piece.len) - x(start) - 1.).max(1.);
@@ -2253,7 +2609,7 @@ impl canvas::Program<M> for Tracks {
                     caption.push_str(&short(&source.name(), ((width - 48.) / 8.).min(48.) as usize));
                 }
                 for lane in [1, 2, 4] {
-                    if piece.lanes & lane == 0 {
+                    if piece.lanes & lane == 0 || lifted == Some((piece.id, lane)) {
                         continue;
                     }
                     let track = piece.track.unwrap_or_default();
@@ -2323,7 +2679,7 @@ impl canvas::Program<M> for Tracks {
         let at = x(position).round();
         let color = tone(theme, CYAN);
         let hand = self.mouse_interaction(cache, b, pointer);
-        if matches!(hand, mouse::Interaction::Grab | mouse::Interaction::Grabbing) {
+        if lift.is_none() && matches!(hand, mouse::Interaction::Grab | mouse::Interaction::Grabbing) {
             let active = hand == mouse::Interaction::Grabbing;
             let halo = if active { 14. } else { 10. };
             cursor.fill_rectangle(
@@ -2338,6 +2694,57 @@ impl canvas::Program<M> for Tracks {
         } else {
             cursor.fill_rectangle(Point::new(at, 26.), Size::new(1.5, (b.height - 26.).max(0.)), color);
             cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 6.), color);
+        }
+        if cache.dragging && cache.anchor.is_none() && cache.moving.is_none()
+            && let Some((image, tick)) = &self.19
+            && let w::image::Handle::Rgba { width, height, .. } = image
+            && *width != 0 && *height != 0 && b.height >= 98. && available >= 130.
+        {
+            // Label the frame actually shown. A pending cold seek may be ahead of it.
+            let scale = (112. / *width as f32).min(62. / *height as f32);
+            let size = Size::new(*width as f32 * scale, *height as f32 * scale);
+            let x = (at - 59.).clamp(left, left + available - 118.);
+            cursor.fill_rectangle(Point::new(x, 4.), Size::new(118., 86.), Color::BLACK.scale_alpha(0.92));
+            cursor.draw_image(Rectangle::new(Point::new(x + (118. - size.width) / 2., 7. + (62. - size.height) / 2.), size), image);
+            cursor.fill_text(canvas::Text {
+                content: format!("{:02}:{:02}.{:03}", tick / 2_880_000, tick / 48_000 % 60, tick / 48 % 1000),
+                position: Point::new(x + 30., 71.), size: 11.into(), color: Color::WHITE,
+                font: super::UI_FONT, ..Default::default()
+            });
+        }
+        // CC-81. Paint just the lifted segment and eligible rows above
+        // the cached timeline. The pointer never changes authored state.
+        if let Some((id, lane, role, at, amount)) = lift
+            && let Some(piece) = self.4.iter().flat_map(|v| v.iter()).find(|p| p.id == id)
+            && let Some(point) = pointer.position_in(b)
+        {
+            for (index, (row, _, kind)) in self.12.iter().enumerate() {
+                if *kind != role || Some(*row) == cache.lift_source { continue; }
+                let y = top(index).max(32.);
+                let height = top(index + 1).min(b.height) - y - 1.;
+                if height <= 0. { continue; }
+                let shade = canvas::gradient::Linear::new(Point::new(0., y), Point::new(b.width, y))
+                    .add_stop(0., Color::WHITE.scale_alpha(0.10))
+                    .add_stop(1., iced::color!(0xcccccc).scale_alpha(0.10));
+                cursor.fill_rectangle(Point::new(0., y), Size::new(b.width, height), shade);
+            }
+            let scale = 1. + 0.10 * amount;
+            let opacity = 1. - 0.20 * amount;
+            let width = ((available as f64 * piece.len as f64 / duration) as f32 - 1.).max(1.);
+            let size = Size::new(width * scale, (line - 6.).max(1.) * scale);
+            let x = x(at) - (size.width - width) * 0.5;
+            let y = point.y - size.height * 0.5 - 6. * amount;
+            let accent = tone(theme, match lane { 4 => iced::color!(0xd18bff), 2 => iced::color!(0xffad72), _ => CYAN });
+            cursor.fill_rectangle(Point::new(x, y + 4.), size, Color::BLACK.scale_alpha(0.25 * amount));
+            cursor.fill_rectangle(Point::new(x, y), size, accent.scale_alpha(opacity));
+            cursor.fill_rectangle(Point::new(x, y), Size::new(size.width, 2.), ink.scale_alpha(opacity));
+            if size.width > 56. && let Some(asset) = self.8.iter().find(|a| a.source_id == Some(piece.source)) {
+                cursor.fill_text(canvas::Text {
+                    content: format!("#{id}   {}", short(&asset.name(), ((size.width - 48.) / 8.).min(48.) as usize)),
+                    position: Point::new(x + 6., y + 3.), size: (11. * scale).into(),
+                    font: super::UI_FONT, color: Color::BLACK.scale_alpha(opacity), ..Default::default()
+                });
+            }
         }
         vec![lanes, overlays, cursor.into_geometry()]
     }
@@ -2381,11 +2788,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         w::Canvas::new(Tracks(
             (ticks > 0).then_some((ticks as u64).div_ceil(48)),
             if sequence { None } else { e.perf.result.clone() },
-            if sequence {
-                Default::default()
-            } else {
-                e.perf.live.clone()
-            },
+            e.perf.live.clone(),
             (e.viewer.position, e.viewer.start, e.viewer.end),
             if sequence { e.session.splices.clone() } else { None },
             e.viewer.range,
@@ -2405,6 +2808,10 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             e.selected_layer.as_ref().map(|s|s.0),
             sequence || e.session.splices.is_none(),
             e.viewer.range_track,
+            e.media_revision, e.piece_press, e.modal.reduced,
+            e.viewer.picture.as_ref().filter(|_| !e.viewer.playing && !e.viewer.closed)
+                .map(|image| (image.clone(), e.viewer.picture_tick)),
+            e.perf.analyzing,
         ))
         .width(Fill)
         .height(Fill),
@@ -2466,6 +2873,13 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         Some(("Stop", M::Performance(Perf::Stop)))
     } else if e.perf.failed {
         Some(("Retry", M::Performance(Perf::Retry)))
+    } else if let Some(id) = e.diagnostics.last_failure
+        && !e.info.is_empty()
+    {
+        Some((
+            "Report",
+            M::Diagnostics(crate::diagnostics::Action::Problem(id)),
+        ))
     } else {
         None
     };
@@ -2679,7 +3093,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         // CC-54 / CC-55 / CC-58. Submission has its own visual state; keep
         // the fixed card bounds and the draft while the worker runs. The bar
         // schedules only widget redraws, never application-wide polling.
-        let content_height = ((window_size.height * 0.66)
+        let content_height = ((window_size.height * 0.90)
             .min((size.height - 16.).max(1.)) - 36.).max(1.);
         let status = if e.report_busy {
             column![
@@ -2716,6 +3130,24 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         // recordings, or project data are attached to the public report.
         let selected_kind = if e.report_kind == "Bug" { "Report a Bug" } else { "Feature Request" };
         let editing = !e.report_busy && !e.report_submitted;
+        use crate::diagnostics::{Action as A, GROUPS, LEVELS, PAGE};
+        let s = &e.diagnostics;
+        let p = &s.profile.prefs;
+        let draft = &s.profile.draft;
+        let msg = M::Diagnostics;
+        let ctl = |label, action| pill(label, msg(action), 0).width(Fill).height(30);
+        let field = |label, key, value: &'a str| {
+            text_input(label, value)
+                .size(13)
+                .padding(8)
+                .on_input(move |v| M::Diagnostics(A::Field(key, v)))
+        };
+        let check = |label, key, enabled| {
+            w::checkbox(label, enabled)
+                .size(16)
+                .text_size(13)
+                .on_toggle(move |_| M::Diagnostics(A::Toggle(key)))
+        };
         // CC-55. Keep field state stable while editing. Pending and success
         // deliberately replace the form; an error returns the preserved draft.
         let dropdown: El<'a> = w::pick_list(
@@ -2747,10 +3179,17 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         if e.report_labels_open {
             let query = e.report_label_search.trim().to_lowercase();
             let search_box = text_input("Search repository labels…", &e.report_label_search)
-                .size(13).padding(9).width(Fill);
-            let search_box = if e.report_busy { search_box } else {
+                .size(13)
+                .padding(9)
+                .width(Fill);
+            let search_box = if e.report_busy {
+                search_box
+            } else {
                 search_box.on_input(M::ReportLabelSearch)
             };
+            if e.help_draft.is_some() {
+                labels_view = labels_view.push(pill("Load GitHub labels", M::ReportLabelsRetry, 1).width(Fill));
+            }
             labels_view = labels_view.push(search_box);
             let mut options = column![].spacing(4);
             let mut displayed = 0;
@@ -2824,34 +3263,454 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         let detail_field = if !editing { detail_field } else {
             detail_field.on_action(M::ReportDetails)
         };
-        let fields = column![
-            title(if e.report_kind == "Bug" { "Report a Bug" } else { "Feature Request" }),
-            hint("Reports are public GitHub issues. Do not include passwords, private files, or personal information."),
-            text("Report type").size(13),
-            dropdown,
-            labels_view,
-            text("Title").size(13),
-            title_field,
-            hint(format!("GitHub title: {}{}",
-                if e.report_kind == "Bug" { "BUG: " } else { "FEATURE REQUEST: " },
-                if e.report_title.trim().is_empty() { "[your title]" } else { e.report_title.trim() })),
-            text("Description").size(13),
-            detail_field,
-            hint(if e.report_unlimited {
-                "Developer UAT: no in-app submission limit. GitHub limits still apply."
+        if e.help_draft.is_none() {
+            let fields = column![
+                title(if e.report_kind == "Bug" { "Report a Bug" } else { "Feature Request" }),
+                hint("Reports are public GitHub issues. Do not include passwords, private files, or personal information."),
+                text("Report type").size(13),
+                dropdown,
+                labels_view,
+                text("Title").size(13),
+                title_field,
+                hint(format!("GitHub title: {}{}",
+                    if e.report_kind == "Bug" { "BUG: " } else { "FEATURE REQUEST: " },
+                    if e.report_title.trim().is_empty() { "[your title]" } else { e.report_title.trim() })),
+                text("Description").size(13),
+                detail_field,
+                hint(if e.report_unlimited {
+                    "Developer UAT: no in-app submission limit. GitHub limits still apply."
+                } else {
+                    "Limit: 2 reports per rolling hour per local app user. Recorded in SQLite."
+                }),
+            ].spacing(10);
+            // Reserve error space so validation messages do not move the footer.
+            let status = scroll_area(hint(e.report_status.clone())).height(48).width(Fill);
+            let cancel = pill(if e.report_submitted { "Close" } else { "Cancel" }, M::ReportClose, 0)
+                .width(90).on_press_maybe((!e.report_busy).then_some(M::ReportClose));
+            let submit = pill(if e.report_busy { "Submitting…" } else if e.report_submitted {
+                "Submitted"
+            } else { "Submit to GitHub" }, M::ReportSubmit, 2)
+                .width(162).on_press_maybe(editing.then_some(M::ReportSubmit));
+            fields.push(status).push(row![cancel, submit].spacing(10)).into()
+        } else {
+            let connected = p.repo == crate::diagnostics::DEFAULT_REPO
+                || std::env::var_os("NEXYRA_GITHUB_TOKEN").is_some_and(|v| !v.is_empty());
+            let fields = column![
+                dropdown,
+                title_field,
+                detail_field,
+                field(
+                    if draft.feature {
+                        "What problem would this solve?"
+                    } else {
+                        "Expected behavior (optional)"
+                    },
+                    "expected",
+                    &draft.expected
+                ),
+                field(
+                    if draft.feature {
+                        "How should it work?"
+                    } else {
+                        "Steps to reproduce (optional)"
+                    },
+                    "steps",
+                    &draft.steps
+                )
+            ]
+            .spacing(8);
+            let fields = if draft.feature {
+                fields
             } else {
-                "Limit: 2 reports per rolling hour per local app user. Recorded in SQLite."
-            }),
-        ].spacing(10);
-        // Reserve error space so validation messages do not move the footer.
-        let status = scroll_area(hint(e.report_status.clone())).height(48).width(Fill);
-        let cancel = pill(if e.report_submitted { "Close" } else { "Cancel" }, M::ReportClose, 0)
-            .width(90).on_press_maybe((!e.report_busy).then_some(M::ReportClose));
-        let submit = pill(if e.report_busy { "Submitting…" } else if e.report_submitted {
-            "Submitted"
-        } else { "Submit to GitHub" }, M::ReportSubmit, 2)
-            .width(162).on_press_maybe(editing.then_some(M::ReportSubmit));
-        fields.push(status).push(row![cancel, submit].spacing(10)).into()
+                fields.push(field("Severity (optional)", "severity", &draft.severity))
+            };
+            let fields = fields
+                .push(labels_view)
+                .push(hint("Review the redacted text before sharing."));
+            let content: El<'a> = if s.preview {
+                let (subject, body) = s.review.as_ref();
+                let mut chunk = 0;
+                let mut sections = Vec::new();
+                while chunk < body.len() {
+                    let end = body.floor_char_boundary((chunk + 8192).min(body.len()));
+                    sections.push(&body[chunk..end]);
+                    chunk = end;
+                }
+                let subject = crate::github_report_issue_title(e.report_kind, subject)
+                    .unwrap_or_else(|_| subject.clone());
+                let labels = std::iter::once(primary_label)
+                    .chain(e.report_selected_extra_labels.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut review = column![hint(if let Some(n) = s.attach {
+                    format!("Public comment · {} #{n}", p.repo)
+                } else {
+                    format!("New public issue · {} · {}", p.repo, labels)
+                })]
+                .spacing(6);
+                if p.valid() && connected {
+                    review = review.push(ctl("Check similar issues", A::Lookup(false)));
+                    for (id, name) in &s.similar {
+                        review = review.push(
+                            w::checkbox(
+                                format!("Attach to #{id} · {}", short(name, 60)),
+                                s.attach == Some(*id),
+                            )
+                            .size(14)
+                            .text_size(12)
+                            .on_toggle(move |_| M::Diagnostics(A::Attach(*id))),
+                        );
+                    }
+                }
+                if sections.len() > 1 {
+                    review = review.push(
+                        row![
+                            ctl("Previous", A::Section(s.section.saturating_sub(1))),
+                            hint(format!("{} / {}", s.section + 1, sections.len())),
+                            ctl("Next", A::Section((s.section + 1).min(sections.len() - 1)))
+                        ]
+                        .spacing(6)
+                        .align_y(Center),
+                    );
+                }
+                let part = sections.get(s.section).copied().unwrap_or_default();
+                column![
+                    review,
+                    text(format!("# {subject}\n\n{part}"))
+                        .size(13)
+                        .font(iced::Font::MONOSPACE),
+                    hint(if e.report_unlimited {
+                        "Developer mode. GitHub limits apply."
+                    } else {
+                        "Up to two submissions per rolling hour."
+                    })
+                ]
+                .spacing(10)
+                .into()
+            } else {
+                fields.into()
+            };
+            let mut composer = column![
+                title("Report an issue"),
+                text(format!(
+                    "{} · {} diagnostic {} selected",
+                    if draft.title.trim().is_empty() || draft.description.trim().is_empty() {
+                        "Draft"
+                    } else {
+                        "Ready for review"
+                    },
+                    draft.selected.len(), if draft.selected.len() == 1 { "entry" } else { "entries" }
+                ))
+                .size(13),
+                check("Include system information", "system", draft.system),
+                scroll_area(container(content).padding([0, 6]).width(Fill)).height(Fill),
+            ]
+            .spacing(8);
+            if !e.report_status.is_empty() {
+                composer = composer.push(hint(e.report_status.clone()));
+            }
+            if !s.status.is_empty() {
+                composer = composer.push(hint(s.status.clone()));
+            }
+            if s.preview {
+                composer = composer
+                    .push(
+                        row![
+                            ctl("Copy Markdown", A::Copy),
+                            ctl("Export report", A::Export("report"))
+                        ]
+                        .spacing(6),
+                    )
+                    .push(
+                        pill(
+                            if s.attach.is_some() {
+                                "Post comment to GitHub"
+                            } else {
+                                "Submit to GitHub"
+                            },
+                            M::ReportSubmit,
+                            2,
+                        )
+                        .width(Fill)
+                        .on_press_maybe(
+                            (editing && p.valid() && connected)
+                                .then_some(M::ReportSubmit),
+                        ),
+                    );
+                if !connected {
+                    composer = composer.push(hint("Offline · Set NEXYRA_GITHUB_TOKEN to submit."));
+                }
+            }
+            composer = composer.push(
+                row![
+                    pill("Close", M::ReportClose, 0).width(Fill),
+                    pill(
+                        if s.preview {
+                            "Edit draft"
+                        } else {
+                            "Review report"
+                        },
+                        msg(A::Preview),
+                        1
+                    )
+                    .width(Fill)
+                ]
+                .spacing(6),
+            );
+            let mut left = column![
+                row![
+                    title("Diagnostics"),
+                    horizontal_space(),
+                    pill(
+                        if s.options {
+                            "Back to logs"
+                        } else {
+                            "Log settings"
+                        },
+                        msg(A::Options),
+                        1
+                    )
+                    .width(114),
+                    pill("Refresh", msg(A::Refresh), 0)
+                ]
+                .align_y(Center)
+                .spacing(6)
+            ]
+            .spacing(8);
+            if s.options {
+                let settings=column![
+                    hint(format!("Local database · {} KiB. Routine context stays in memory for up to one minute. Failures expire after {} days.",s.usage.div_ceil(1024),p.days)),
+                    row![text("Minimum level").width(Fill),w::pick_list(LEVELS,LEVELS.get(p.level).copied(),|v|M::Diagnostics(A::Set("minimum",LEVELS.iter().position(|&l|l==v).unwrap_or(1))))].align_y(Center),
+                    row![text("Failure retention in days").width(Fill),w::pick_list([1usize,3,7],Some(p.days),|n|M::Diagnostics(A::Set("days",n)))].align_y(Center),
+                    row![text("Failure data limit in MiB").width(Fill),w::pick_list([1usize,4,8,16],Some(p.mib),|n|M::Diagnostics(A::Set("mib",n)))].align_y(Center),
+                    check("Rotate oldest failures at the limit","rotate",p.rotate),
+                    check("Detailed hardware information","hardware",p.hardware),
+                    check("Performance context","performance",p.performance),
+                    check("Record local panic diagnostics","crash",p.crash),
+                    row![ctl("Open log folder",A::Folder),ctl(if s.clear{"Cancel"}else{"Clear logs"},A::Clear)].spacing(6),
+                ].spacing(12);
+                let settings = if s.clear {
+                    settings
+                        .push(pill("Confirm clearing local logs", msg(A::ConfirmClear), 1).width(Fill))
+                } else {
+                    settings
+                };
+                left = left.push(
+                    scroll_area(
+                        settings
+                            .push(title("GitHub"))
+                            .push(hint(if !p.valid() {
+                                "Enter owner/repository."
+                            } else if p.repo == crate::diagnostics::DEFAULT_REPO {
+                                "Built-in reporter · Access unverified."
+                            } else if connected {
+                                "Local token configured. Access unverified."
+                            } else {
+                                "No local token configured. Copy and export work offline."
+                            }))
+                            .push(field("owner/repository", "repo", &p.repo))
+                            .push(field(
+                                "Default labels, comma separated",
+                                "labels",
+                                &p.default_labels,
+                            ))
+                            .push(check(
+                                "Start new drafts as feature requests",
+                                "default",
+                                p.default_feature,
+                            ))
+                            .push(hint(format!(
+                                "Last submission · {} {}",
+                                if s.profile.submitted.is_empty() {
+                                    "None"
+                                } else {
+                                    &s.profile.submitted
+                                },
+                                s.profile.issue_state
+                            )))
+                            .push_maybe(
+                                (!s.profile.submitted.is_empty()
+                                    && p.valid()
+                                    && connected)
+                                .then(|| ctl("Refresh issue status", A::Lookup(true))),
+                            )
+                            .padding(8),
+                    )
+                    .height(Fill),
+                );
+            } else {
+                let types: Vec<_> = std::iter::once("All types").chain(GROUPS).collect();
+                let levels: Vec<_> = std::iter::once("All levels").chain(LEVELS).collect();
+                let sorts = ["Timestamp", "Severity", "Component"];
+                let sort = w::pick_list(sorts, Some(sorts[s.sort]), move |v| {
+                    M::Diagnostics(A::Set(
+                        "sort",
+                        sorts.iter().position(|&x| x == v).unwrap_or(0),
+                    ))
+                })
+                .text_size(12);
+                left = left
+                    .push(
+                        row![
+                            field("Search logs", "search", &s.search)
+                                .width(iced::Length::FillPortion(2)),
+                            field("From YYYY-MM-DD", "from", &s.from),
+                            field("To YYYY-MM-DD", "until", &s.until)
+                        ]
+                        .spacing(5),
+                    )
+                    .push(
+                        row![
+                            w::pick_list(types.clone(), Some(types[s.group]), |v| M::Diagnostics(
+                                A::Set(
+                                    "group",
+                                    GROUPS.iter().position(|&x| x == v).map_or(0, |n| n + 1)
+                                )
+                            ))
+                            .text_size(12)
+                            .width(Fill),
+                            w::pick_list(levels.clone(), Some(levels[s.level]), |v| M::Diagnostics(
+                                A::Set(
+                                    "level",
+                                    LEVELS.iter().position(|&x| x == v).map_or(0, |n| n + 1)
+                                )
+                            ))
+                            .text_size(12),
+                            sort,
+                            pill(
+                                if s.reverse { "↑" } else { "↓" },
+                                msg(A::Toggle("order")),
+                                1
+                            )
+                            .width(35)
+                        ]
+                        .spacing(5),
+                    )
+                    .push(
+                        row![
+                            ctl("Select page", A::Visible),
+                            ctl("All matching", A::Matching),
+                            ctl("Clear selection", A::None)
+                        ]
+                        .spacing(5),
+                    );
+                let pages = s.expanded.len().div_ceil(PAGE).max(1);
+                let mut table = column![
+                    container(text(s.system()).size(12))
+                        .width(Fill)
+                        .padding(8)
+                        .style(quiet)
+                ]
+                .spacing(6);
+                if s.matched.is_empty() {
+                    table = table.push(hint("No matching entries. Dates use UTC."));
+                }
+                let visible = s.visible().collect::<Vec<_>>();
+                for (g, [debug, info, warn, err]) in s.counts.into_iter().enumerate() {
+                    let count = debug + info + warn + err;
+                    if count == 0 {
+                        continue;
+                    }
+                    let collapsed = s.collapsed.contains(&g);
+                    let name = format!(
+                        "{} {} ({count}) · {err} errors · {warn} warnings · {info} info · {debug} debug",
+                        if collapsed { "+" } else { "−" },
+                        GROUPS[g]
+                    );
+                    table = table.push(
+                        button(text(name).size(13))
+                            .padding(7)
+                            .width(Fill)
+                            .style(|t, b| style(t, 1, b))
+                            .on_press(msg(A::Collapse(g))),
+                    );
+                    for &entry in visible.iter().filter(|v| v.group == g) {
+                        let id = entry.id;
+                        let op = entry.operation;
+                        let item = column![
+                            row![
+                                text(entry.stamp()).size(12),
+                                text(LEVELS[entry.level]).size(12),
+                                text(entry.component.clone()).size(12)
+                            ]
+                            .spacing(10),
+                            hint(format!(
+                                "{} · {} · {}",
+                                entry.code, entry.source, entry.function
+                            )),
+                            text(entry.message.clone()).size(13),
+                            row![
+                                w::checkbox("Add to GitHub Issue", draft.selected.contains(&id))
+                                    .size(15)
+                                    .text_size(12)
+                                    .on_toggle(move |_| M::Diagnostics(A::Select(id))),
+                                horizontal_space(),
+                                w::checkbox(
+                                    "Related logs",
+                                    s.related
+                                        .get(&op)
+                                        .is_some_and(|(total, selected)| total == selected)
+                                )
+                                .size(15)
+                                .text_size(12)
+                                .on_toggle(move |_| M::Diagnostics(A::Related(op)))
+                            ]
+                            .align_y(Center)
+                        ]
+                        .spacing(6);
+                        table = table.push(container(item).width(Fill).padding(9).style(quiet));
+                    }
+                }
+                left = left
+                    .push(scroll_area(container(table).width(Fill).padding([0, 6])).height(Fill))
+                    .push(
+                        row![
+                            pill("Previous", msg(A::Page(s.page.saturating_sub(1))), 0).on_press_maybe(
+                                (s.page > 0).then_some(msg(A::Page(s.page.saturating_sub(1))))
+                            ),
+                            horizontal_space(),
+                            hint(format!(
+                                "{} matches · {} / {pages}",
+                                s.matched.len(),
+                                s.page + 1
+                            )),
+                            horizontal_space(),
+                            pill("Next", msg(A::Page(s.page + 1)), 0).on_press_maybe(
+                                (s.page + 1 < pages).then_some(msg(A::Page(s.page + 1)))
+                            )
+                        ]
+                        .align_y(Center),
+                    )
+                    .push(
+                        row![
+                            ctl("Export all", A::Export("all")),
+                            ctl("Export selected", A::Export("selected")).on_press_maybe(
+                                (!draft.selected.is_empty()).then_some(msg(A::Export("selected")))
+                            )
+                        ]
+                        .spacing(6),
+                    )
+                    .push(hint(
+                        "Log exports include system information. Reports use your selection.",
+                    ));
+            }
+            if !s.ready {
+                column![
+                    title("Loading local diagnostics…"),
+                    pill("Close", M::ReportClose, 0)
+                ]
+                .spacing(12)
+                .into()
+            } else {
+                row![
+                    left.width(iced::Length::FillPortion(3)),
+                    composer.width(iced::Length::FillPortion(2))
+                ]
+                .spacing(18)
+                .height(Fill)
+                .into()
+            }
+        }
     } else if let Some(issues) = &e.dependency_issues {
         let mut rows = column![title("Portable dependencies need attention")].spacing(10);
         for issue in issues.iter() {
@@ -3030,6 +3889,13 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             title(if splice.is_some() { "Delete clip?" } else { "Delete time range?" }),
             text(format!("Delete {} – {} from {scope}?", time(*from), time(*to))),
             hint(impact),
+            row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
+        ].spacing(16).into()
+    } else if let Some(Intent::DeleteMedia(_,name,_)) = &e.confirm {
+        column![
+            title("Delete from project?"),
+            text(format!("Remove “{}” and all its timeline segments?", short(name, 80))),
+            hint("The original file will stay on disk."),
             row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
         ].spacing(16).into()
     } else if let Some(Intent::DeleteLayer(_,name)) = &e.confirm {
@@ -3228,7 +4094,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 && !url.chars().any(char::is_whitespace));
         let mut items = column![
             menu_item("Documentation", "F1".into(), M::Documentation, documentation),
-            menu_item("Report a bug or request a feature…", String::new(), M::ReportOpen,
+            menu_item("Report a bug or request a feature…", String::new(), M::ReportOpen(false),
                 !matches!(e.after_save, Some(Intent::Quit))),
         ].spacing(2);
         if !documentation {
@@ -3273,7 +4139,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             let enabled = match (&command, section) {
                 // CC-55: File work may continue, but a queued Quit must finish
                 // before another report can start.
-                (M::ReportOpen, _) => !matches!(e.after_save, Some(Intent::Quit)),
+                (M::ReportOpen(_), _) => !matches!(e.after_save, Some(Intent::Quit)),
                 (M::Documentation, _) => option_env!("NEXYRA_DOCS_URL")
                     .is_some_and(|url| url.starts_with("https://") && url.len() <= 2048
                         && !url.chars().any(char::is_whitespace)),
@@ -3354,7 +4220,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
     // dimensions, including the top bar, and scrolls without resizing when
     // its labels accordion opens. Other dialogs keep their existing sizing.
     let w = (size.width - outer - 8.).max(1.).min(if e.report_open {
-        window_size.width * 0.80
+        window_size.width * if e.help_draft.is_some() { 0.94 } else { 0.80 }
     } else if e.recorder.challenge.is_some() {
         440.
     } else if project_dialog {
@@ -3370,13 +4236,28 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
     });
     let room = (size.height - top - 8.).max(1.);
     let height = if e.report_open {
-        iced::Length::Fixed((window_size.height * 0.66).min(room))
+        iced::Length::Fixed((window_size.height * if e.help_draft.is_some() { 0.90 } else { 0.66 }).min(room))
     } else {
         iced::Shrink
     };
     let flyout = !modal && (e.file || matches!(e.menu, Some("Help" | "Versions" | "Recent")));
     let recent = flyout && e.menu == Some("Recent");
-    let card = container(scroll_area(container(menu).padding(if recent { 7 } else if flyout { 5 } else { 18 }).width(Fill)).height(height))
+    let body = container(menu)
+        .padding(if recent {
+            7
+        } else if flyout {
+            5
+        } else {
+            18
+        })
+        .width(Fill);
+    // Each pane scrolls independently. The report stays anchored during table navigation.
+    let body: El<'_> = if e.report_open && e.help_draft.is_some() {
+        body.height(Fill).into()
+    } else {
+        scroll_area(body).height(height).into()
+    };
+    let card = container(body)
         .width(w)
         .height(height)
         .max_height(room)
