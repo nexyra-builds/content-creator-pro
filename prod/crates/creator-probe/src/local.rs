@@ -15,11 +15,11 @@ use std::{
 };
 
 const MAX_IMAGE: usize = 128 * 1024 * 1024;
-const BAD: &str = "The media is corrupt, unsupported by the installed decoder, or exceeds the image memory limit.";
+const BAD: &str = "Cannot read this media stream with the installed decoder.";
 
 /// CC-08 / CC-84. Explicit diagnostic only: qualify the same software import
 /// baseline on every platform. GPU SDKs and drivers cannot satisfy this gate.
-pub fn verify_runtime() -> Result<(), String> {
+pub fn verify_runtime() -> Result<std::collections::BTreeSet<String>, String> {
     let stopped = AtomicBool::new(false);
     let listing = |name: &str, option: &str| -> Result<String, String> {
         let mut command = Command::new(tool(name)?);
@@ -121,7 +121,42 @@ pub fn verify_runtime() -> Result<(), String> {
             absent.join(", ")
         ));
     }
-    Ok(())
+    // CC-197. Report compiled video decoders separately from qualification.
+    let mut readers = decoders
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let flags = fields.next()?;
+            let name = fields.next()?;
+            (flags.starts_with('V') && flags.len() == 6 && name != "=").then(|| name.to_owned())
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    if let Ok(exe) = tool("oiiotool") {
+        let mut cmd = Command::new(exe);
+        cmd.arg("--help")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .env_remove("OIIO_LIBRARY_PATH");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Ok(help) = output(cmd, 256 * 1024, &stopped)
+            && let Some(list) = String::from_utf8_lossy(&help)
+                .lines()
+                .find_map(|line| line.strip_prefix("Input formats supported:"))
+        {
+            readers.extend(
+                list.split(',')
+                    .map(str::trim)
+                    .filter(|entry| matches!(*entry, "raw" | "heif" | "fits" | "targa"))
+                    .map(str::to_owned),
+            );
+        }
+    }
+    Ok(readers)
 }
 
 fn tool(name: &str) -> Result<PathBuf, String> {
@@ -258,9 +293,116 @@ fn output(mut command: Command, limit: usize, cancelled: &AtomicBool) -> Result<
     Ok(bytes)
 }
 
-/// CC-84.03. Parse a bounded document, explicitly reject executable/external
-/// resources, and override both usvg resource resolvers before tree creation.
-fn svg(file: &mut File, cancelled: &AtomicBool) -> Result<(u32, u32, Vec<u8>), String> {
+/// CC-84 / CC-197. Only pass a private copy with a fixed name to
+/// supplemental still readers. Never resolve filenames embedded in SVG.
+fn rasterize(
+    file: &mut File,
+    format: &str,
+    cancelled: &AtomicBool,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    if format != "SVG" {
+        let (reader, name) = match format {
+            "RAW" => ("raw", "input.raw"),
+            "TGA" => ("targa", "input.tga"),
+            "FITS" => ("fits", "input.fits"),
+            "HEIF-OIIO" => ("heif", "input.heic"),
+            _ => return Err(BAD.into()),
+        };
+        let unavailable = format!(
+            "This {reader} image needs a compatible OpenImageIO {reader} reader. You can also import a TIFF or PNG copy from the source application."
+        );
+        let exe = tool("oiiotool").map_err(|_| unavailable.clone())?;
+        if file.metadata().map_err(|_| BAD)?.len() > MAX_IMAGE as u64 {
+            return Err("Supplemental image exceeds the 128 MiB input limit.".into());
+        }
+        let folder = tempfile::tempdir().map_err(|_| BAD)?;
+        let mut copy = File::create_new(folder.path().join(name)).map_err(|_| BAD)?;
+        file.rewind().map_err(|_| BAD)?;
+        if std::io::copy(&mut file.take(MAX_IMAGE as u64 + 1), &mut copy).map_err(|_| BAD)?
+            > MAX_IMAGE as u64
+        {
+            return Err(BAD.into());
+        }
+        drop(copy);
+        let command = || {
+            let mut cmd = Command::new(&exe);
+            cmd.current_dir(folder.path())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .env_remove("OIIO_LIBRARY_PATH")
+                .env("OMP_NUM_THREADS", "1")
+                .args([
+                    "--threads",
+                    "1",
+                    "--wildcardoff",
+                    "--no-autopremult",
+                    "--autoorient",
+                ]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            cmd
+        };
+        let input = format!("-i:type={reader}");
+        let mut probe = command();
+        probe.args(["--info", &input, name]);
+        let header = output(probe, 4096, cancelled).map_err(|_| unavailable.clone())?;
+        let header = std::str::from_utf8(&header).map_err(|_| BAD)?;
+        // A TIFF thumbnail is not a decoded RAW photograph.
+        if header.split_whitespace().last() != Some(reader) {
+            return Err(unavailable);
+        }
+        let mut parts = header.split_once(':').ok_or(BAD)?.1.split_whitespace();
+        let width = parts
+            .next()
+            .and_then(|v| v.parse::<u32>().ok())
+            .ok_or(BAD)?;
+        if parts.next() != Some("x") {
+            return Err(BAD.into());
+        }
+        let height = parts
+            .next()
+            .and_then(|v| v.trim_end_matches(',').parse::<u32>().ok())
+            .ok_or(BAD)?;
+        if width == 0
+            || height == 0
+            || width > 16384
+            || height > 16384
+            || u64::from(width) * u64::from(height) * 4 > MAX_IMAGE as u64
+        {
+            return Err(BAD.into());
+        }
+        let mut convert = command();
+        convert.args([&input, name, "-d", "uint8", "-o", "decoded.png"]);
+        output(convert, 4096, cancelled)?;
+        let png = File::open(folder.path().join("decoded.png")).map_err(|_| BAD)?;
+        let mut decoder = png::Decoder::new(png);
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut decoder = decoder.read_info().map_err(|_| BAD)?;
+        if !matches!(decoder.info().size(), (w,h) if (w,h)==(width,height) || (h,w)==(width,height))
+            || decoder.output_buffer_size() > MAX_IMAGE
+        {
+            return Err(BAD.into());
+        }
+        let mut pixels = vec![0; decoder.output_buffer_size()];
+        let frame = decoder.next_frame(&mut pixels).map_err(|_| BAD)?;
+        if frame.color_type == png::ColorType::Rgba {
+            return Ok((frame.width, frame.height, pixels));
+        }
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for p in pixels.chunks_exact(frame.color_type.samples()) {
+            rgba.extend_from_slice(&match p {
+                &[r, g, b] => [r, g, b, 255],
+                &[v, a] => [v, v, v, a],
+                &[v] => [v, v, v, 255],
+                _ => return Err(BAD.into()),
+            });
+        }
+        return Ok((frame.width, frame.height, rgba));
+    }
     if file.metadata().map_err(|_| BAD)?.len() > 8 * 1024 * 1024 {
         return Err("SVG exceeds the 8 MiB source limit.".into());
     }
@@ -376,10 +518,13 @@ pub fn decode_still(
     {
         return Err(BAD.into());
     }
-    if info.format == "SVG" {
-        let (width, height, bytes) = svg(file, cancelled)?;
+    if matches!(
+        info.format.as_str(),
+        "SVG" | "TGA" | "FITS" | "RAW" | "HEIF-OIIO"
+    ) {
+        let (width, height, bytes) = rasterize(file, &info.format, cancelled)?;
         if (width, height) != (info.width, info.height) {
-            return Err("SVG dimensions changed after import.".into());
+            return Err("Image dimensions changed after import.".into());
         }
         return Ok(bytes);
     }
@@ -418,9 +563,13 @@ pub fn decode_still(
     Ok(bytes)
 }
 
-/// CC-84.01–04. Called only inside the isolated render worker. Metadata comes
-/// from the container and codecs, never the supplied filename extension.
-pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
+/// CC-84.01–04. Inspect content in the worker. For an already verified animated
+/// WebP grant, optionally stream the same composited frames to a private APNG.
+/// This preserves millisecond timing and alpha without replacing the original.
+pub fn inspect_local(
+    path: &Path,
+    animation: Option<(&File, &mut File, &AtomicBool)>,
+) -> Result<MediaInfo, String> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -428,9 +577,12 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NONBLOCK);
     }
-    let mut file = options
-        .open(path)
-        .map_err(|_| "Select an accessible regular media file.")?;
+    let mut file = match &animation {
+        Some((grant, _, _)) => grant.try_clone(),
+        None => options.open(path),
+    }
+    .map_err(|_| "Select an accessible regular media file.")?;
+    file.rewind().map_err(|_| BAD)?;
     let before = file.metadata().map_err(|_| BAD)?;
     if !before.is_file() || before.len() == 0 {
         return Err("Select a nonempty regular media file.".into());
@@ -439,22 +591,199 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
     let read = file.read(&mut magic).map_err(|_| BAD)?;
     file.rewind().map_err(|_| BAD)?;
     let stopped = AtomicBool::new(false);
+    if read >= 30 && &magic[..4] == b"RIFF" && &magic[8..16] == b"WEBPVP8X" && magic[20] & 2 != 0 {
+        const INVALID: &str = "Cannot decode the animated WebP frame data.";
+        let u24 = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], 0]);
+        let width = 1 + u24(&magic[24..]);
+        let height = 1 + u24(&magic[27..]);
+        // Check dimensions before entering the native decoder. Its animation
+        // API holds previous and current canvases to resolve blend/disposal.
+        if width > 16384
+            || height > 16384
+            || u64::from(width) * u64::from(height) > 3840 * 2160
+            || before.len() > MAX_IMAGE as u64
+        {
+            return Err("Animated WebP exceeds the decoder canvas or input memory limit.".into());
+        }
+        let mut data = Vec::with_capacity(before.len() as usize);
+        (&mut file)
+            .take(before.len())
+            .read_to_end(&mut data)
+            .map_err(|_| INVALID)?;
+        if data.len() as u64 != before.len()
+            || u64::from(u32::from_le_bytes(magic[4..8].try_into().unwrap())) + 8 != before.len()
+        {
+            return Err(INVALID.into());
+        }
+        // Count declared frames independently. The decoder iterator also
+        // returns EOF on error, so a readable prefix alone is insufficient.
+        let mut rest = &data[12..];
+        let mut frames = 0u32;
+        let mut samples = 0u32;
+        let mut duration = 0u64;
+        while !rest.is_empty() {
+            let header = rest.get(..8).ok_or(INVALID)?;
+            let n = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
+            if &header[..4] == b"ANMF" {
+                if n < 16 {
+                    return Err(INVALID.into());
+                }
+                let delay = u24(rest.get(20..23).ok_or(INVALID)?).max(1);
+                duration += u64::from(delay);
+                frames += 1;
+                samples += delay.div_ceil(u16::MAX as u32);
+            }
+            rest = rest.get(8 + n + (n & 1)..).ok_or(INVALID)?;
+        }
+        if frames == 0 || duration > i32::MAX as u64 {
+            return Err(INVALID.into());
+        }
+        let decoder = webp_animation::Decoder::new_with_options(
+            &data,
+            webp_animation::DecoderOptions {
+                use_threads: false,
+                ..Default::default()
+            },
+        )
+        .map_err(|_| INVALID)?;
+        if decoder.dimensions() != (width, height) {
+            return Err(INVALID.into());
+        }
+        let mut decoded = decoder.into_iter();
+        if let Some((_, dest, cancel)) = animation {
+            let space = fs4::available_space(std::env::temp_dir())
+                .map_err(|_| "Cannot check animation storage.")?;
+            let write_error = "Cannot stage animated WebP. Check temporary disk space.";
+            let check = dest.try_clone().map_err(|_| write_error)?;
+            let mut encoder = png::Encoder::new(&mut *dest, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            encoder.set_animated(samples, 1).map_err(|_| INVALID)?;
+            let mut writer = encoder.write_header().map_err(|_| write_error)?;
+            let mut last = 0;
+            let mut total = 0u64;
+            for _ in 0..frames {
+                if cancel.load(Ordering::Acquire) {
+                    return Err("WebP decode cancelled.".into());
+                }
+                let frame = decoded.next().ok_or(INVALID)?;
+                let mut delay = frame
+                    .timestamp()
+                    .checked_sub(last)
+                    .filter(|v| *v >= 0)
+                    .ok_or(INVALID)?
+                    .max(1) as u32;
+                last = frame.timestamp();
+                total += u64::from(delay);
+                while delay > 0 {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err("WebP decode cancelled.".into());
+                    }
+                    if check.metadata().map_err(|_| write_error)?.len() + frame.data().len() as u64
+                        > space / 4
+                    {
+                        return Err(write_error.into());
+                    }
+                    let span = delay.min(u16::MAX as u32);
+                    writer
+                        .set_frame_delay(span as u16, 1000)
+                        .map_err(|_| INVALID)?;
+                    writer
+                        .write_image_data(frame.data())
+                        .map_err(|_| write_error)?;
+                    delay -= span;
+                }
+            }
+            if total != duration || decoded.next().is_some() {
+                return Err(INVALID.into());
+            }
+            writer.finish().map_err(|_| write_error)?;
+        } else {
+            for _ in 0..frames {
+                decoded.next().ok_or(INVALID)?;
+            }
+            if decoded.next().is_some() {
+                return Err(INVALID.into());
+            }
+        }
+        if file.metadata().map_err(|_| INVALID)?.modified().ok() != before.modified().ok() {
+            return Err("The WebP changed during inspection.".into());
+        }
+        return Ok(MediaInfo {
+            duration_ms: duration,
+            width,
+            height,
+            format: "WEBP-ANIM".into(),
+            streams: vec![StreamInfo {
+                index: 0,
+                kind: "video".into(),
+                codec: "webp".into(),
+                time_base_num: 1,
+                time_base_den: 1000,
+                duration_ts: Some(duration),
+                width,
+                height,
+                frame_rate_num: 0,
+                frame_rate_den: 1,
+                sample_rate: 0,
+                channels: 0,
+                rotation: 0,
+                alpha: magic[20] & 16 != 0,
+            }],
+        });
+    }
+    if animation.is_some() {
+        return Err("Expected an animated WebP source.".into());
+    }
     let prefix = String::from_utf8_lossy(&magic[..read]);
-    if prefix
+    let mut footer = [0; 18];
+    let heif = &magic[4..8] == b"ftyp"
+        && matches!(
+            &magic[8..12],
+            b"heic" | b"heix" | b"mif1" | b"heim" | b"heis"
+        )
+        && !magic[..read]
+            .windows(4)
+            .take(64)
+            .any(|word| word == b"avif");
+    let supplemental = if magic.starts_with(b"SIMPLE  =") {
+        Some("FITS")
+    } else if magic.starts_with(b"FUJIFILMCCD-RAW")
+        || magic.starts_with(b"IIRO")
+        || magic.starts_with(b"IIU\0")
+        || &magic[4..12] == b"ftypcrx "
+        || (magic.starts_with(b"II*\0") && &magic[8..12] == b"CR\x02\0")
+    {
+        Some("RAW")
+    } else if before.len() >= 26
+        && magic[1] <= 1
+        && matches!(magic[2], 1..=3 | 9..=11)
+        && file.seek(std::io::SeekFrom::End(-18)).is_ok()
+        && file.read_exact(&mut footer).is_ok()
+        && &footer == b"TRUEVISION-XFILE.\0"
+    {
+        Some("TGA")
+    } else if prefix
         .trim_start_matches('\u{feff}')
         .trim_start()
         .starts_with('<')
     {
-        let (width, height, _) = svg(&mut file, &stopped)?;
+        Some("SVG")
+    } else {
+        None
+    };
+    let supplemental_info = |file: &mut File, format: &str| -> Result<MediaInfo, String> {
+        let (width, height, _) = rasterize(file, format, &stopped)?;
         return Ok(MediaInfo {
             duration_ms: 0,
             width,
             height,
-            format: "SVG".into(),
+            format: format.into(),
             streams: vec![StreamInfo {
                 index: 0,
                 kind: "video".into(),
-                codec: "svg".into(),
+                codec: format.to_ascii_lowercase(),
                 time_base_num: 1,
                 time_base_den: 1,
                 duration_ts: None,
@@ -468,11 +797,17 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
                 alpha: true,
             }],
         });
+    };
+    if let Some(format) = supplemental {
+        return supplemental_info(&mut file, format);
     }
     let mut probe = command("ffprobe", &mut file)?;
     probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
         "-of", "json", "fd:"]);
-    let bytes = output(probe, 65_536, &stopped)?;
+    let bytes = match output(probe, 65_536, &stopped) {
+        Err(_) if heif => return supplemental_info(&mut file, "HEIF-OIIO"),
+        result => result?,
+    };
     let data: Value = serde_json::from_slice(&bytes).map_err(|_| BAD)?;
     let number =
         |value: &Value| -> Option<u64> { value.as_u64().or_else(|| value.as_str()?.parse().ok()) };
@@ -516,8 +851,11 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         } else {
             (0, 0)
         };
-        if width > 16_384 || height > 16_384 || (kind == "video" && (width == 0 || height == 0)) {
-            return Err(BAD.into());
+        if width > 16_384 || height > 16_384 {
+            return Err("Image dimensions exceed the decoder surface limit.".into());
+        }
+        if kind == "video" && (width == 0 || height == 0) {
+            return Err(format!("Cannot read the {codec} frame dimensions."));
         }
         if let Some(seconds) = seconds(&stream["duration"]) {
             duration = duration.max(seconds);
@@ -575,6 +913,7 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
     let video = streams.iter().find(|stream| stream.kind == "video");
     let (width, height) = video.map_or((0, 0), |stream| (stream.width, stream.height));
     let names = data["format"]["format_name"].as_str().ok_or(BAD)?;
+    let info_label;
     let format = match names.split(',').next().ok_or(BAD)? {
         "mov" => {
             if magic[..read]
@@ -583,6 +922,13 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
                 .any(|word| word == b"avif")
             {
                 "AVIF"
+            } else if magic.get(4..8) == Some(b"ftyp")
+                && matches!(
+                    &magic[8..12],
+                    b"heic" | b"heix" | b"mif1" | b"heim" | b"heis"
+                )
+            {
+                "HEIF"
             } else if width == 0 {
                 "M4A"
             } else if magic[..read]
@@ -608,6 +954,15 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         "tiff_pipe" => "TIFF",
         "bmp_pipe" => "BMP",
         "avif" => "AVIF",
+        "ico" => "ICO",
+        name if name.ends_with("_pipe") && DEMUXERS.split(',').any(|v| v == name) => {
+            let label = name.trim_end_matches("_pipe").to_ascii_uppercase();
+            if !is_still(&label) {
+                return Err(BAD.into());
+            }
+            info_label = label;
+            &info_label
+        }
         "gif" => {
             if frames == Some(1) {
                 "GIF-STILL"
@@ -645,7 +1000,15 @@ pub fn inspect_local(path: &Path) -> Result<MediaInfo, String> {
         streams,
     };
     if is_still(&info.format) {
-        decode_still(&mut file, &info, &stopped)?;
+        if u64::from(width) * u64::from(height) * 4 > MAX_IMAGE as u64 {
+            return Err("The decoded image exceeds the 128 MiB surface limit.".into());
+        }
+        if let Err(error) = decode_still(&mut file, &info, &stopped) {
+            if heif {
+                return supplemental_info(&mut file, "HEIF-OIIO");
+            }
+            return Err(error);
+        }
     } else {
         if !duration.is_finite() || duration <= 0. || duration * 1000. > u64::MAX as f64 {
             return Err("The source has no finite, readable duration.".into());

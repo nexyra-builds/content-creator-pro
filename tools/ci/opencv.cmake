@@ -1,4 +1,4 @@
-# CC-11 / CC-193. Build only the native PiP dependencies into the worker.
+# CC-11 / CC-193. CC-43 / CC-52. Native PiP tracking and JPEG scrub surfaces.
 # From repository root: cmake -P tools/ci/opencv.cmake
 cmake_minimum_required(VERSION 3.22)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
@@ -25,11 +25,13 @@ if(NOT EXISTS "${source}/CMakeLists.txt")
     file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${cache}")
 endif()
 
+set(jpeg liblibjpeg-turbo.a)
 set(dispatch AVX2)
 set(crt OFF)
 if(CMAKE_HOST_WIN32)
     set(crt ON)
     set(suffix 4120)
+    set(jpeg libjpeg-turbo.lib)
     if(NOT DEFINED ENV{LIBCLANG_PATH})
         set(ENV{LIBCLANG_PATH} "$ENV{ProgramFiles}/LLVM/bin")
     endif()
@@ -42,7 +44,7 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -S "${source}" -B "${cache}/build"
     "-DBUILD_WITH_STATIC_CRT=${crt}"
     "-DCPU_DISPATCH=${dispatch}"
     -DCMAKE_BUILD_TYPE=Release
-    -DBUILD_LIST=core,imgproc,video
+    -DBUILD_LIST=core,imgproc,video,imgcodecs
     -DBUILD_SHARED_LIBS=OFF
     -DBUILD_opencv_apps=OFF
     -DBUILD_EXAMPLES=OFF
@@ -64,7 +66,11 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -S "${source}" -B "${cache}/build"
     -DWITH_V4L=OFF
     -DWITH_OPENEXR=OFF
     -DWITH_ADE=OFF
-    -DWITH_JPEG=OFF
+    -DWITH_JPEG=ON
+    -DBUILD_JPEG=ON
+    -DWITH_JASPER=OFF
+    -DWITH_GDAL=OFF
+    -DWITH_GDCM=OFF
     -DWITH_PNG=OFF
     -DWITH_TIFF=OFF
     -DWITH_WEBP=OFF
@@ -84,10 +90,10 @@ execute_process(COMMAND "${CMAKE_COMMAND}" --build "${cache}/build" --config Rel
 set(ENV{OPENCV_LINK_PATHS} "${native}/lib")
 set(ENV{OPENCV_INCLUDE_PATHS} "${native}/include")
 set(ENV{OPENCV_LINK_LIBS}
-    "static=opencv_video${suffix},static=opencv_imgproc${suffix},static=opencv_core${suffix},static=zlib${frameworks}")
+    "static=opencv_video${suffix},static=opencv_imgcodecs${suffix},static=opencv_imgproc${suffix},static=opencv_core${suffix},static=${jpeg},static=zlib${frameworks}")
 if(DEFINED TARGET_TRIPLE)
     set(target --target "${TARGET_TRIPLE}")
 endif()
 execute_process(COMMAND cargo build --locked --profile "${PROFILE}" --workspace
-    --features creator-capture/opencv-pip ${target}
+    --features creator-capture/opencv-pip,creator-ui/opencv-scrub ${target}
     WORKING_DIRECTORY "${root}/prod" COMMAND_ERROR_IS_FATAL ANY)

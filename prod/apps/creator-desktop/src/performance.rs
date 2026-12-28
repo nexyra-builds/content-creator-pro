@@ -122,12 +122,16 @@ pub struct State {
     pub live: creator_analysis::Live,
     pub bars: Arc<std::collections::BTreeMap<[u8;32],creator_analysis::Live>>,
     pub analyzing: Option<[u8;32]>,
+    pub proxy: Option<([u8; 32], Arc<creator_ui::cc_052::ScrubProxy>)>,
     generation: u64,
     pub client: Client,
     queued: bool,
 }
 impl Drop for State {
     fn drop(&mut self) {
+        if let Some((_, proxy)) = &self.proxy {
+            proxy.owner.cancelled.store(true, Ordering::Release);
+        }
         if let Some((_, p)) = &self.measuring {
             p.cancel();
         }
@@ -163,6 +167,9 @@ impl State {
 
     /// CC-45. Only the newest requested selection may begin after cancellation.
     pub fn invalidate(&mut self) {
+        if let Some((_, proxy)) = self.proxy.take() {
+            proxy.owner.cancelled.store(true, Ordering::Release);
+        }
         self.generation = self.generation.wrapping_add(1);
         self.result = None;
         self.analyzing = None;

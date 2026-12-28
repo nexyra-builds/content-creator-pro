@@ -1123,6 +1123,11 @@ impl Editor {
     /// CC-54 / CC-58. Reconcile the shared modal after every action, including
     /// early-returning asynchronous routes. Decoration never delays the action.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if (self.recorder.commands.is_some() || self.export.busy)
+            && let Some((_, proxy)) = self.perf.proxy.take()
+        {
+            proxy.owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
         let before = self.session.project;
         let pin_waiting = self.recorder.challenge.is_some() && self.modal.waiting;
         let mut task = match message {
@@ -3523,6 +3528,7 @@ impl Editor {
                 let mut view = view;
                 let mut span = span;
                 let mut source = source;
+                let mut preview_asset = asset;
                 let mut metadata = metadata;
                 let direct = v.sequence && !composite;
                 if direct {
@@ -3568,6 +3574,7 @@ impl Editor {
                         width: input.width,
                         height: input.height,
                     };
+                    preview_asset = input;
                     let pos = piece.offset + (target - piece.start);
                     view.transport.as_mut().unwrap().position = at(pos);
                     span = Some(TimeSpan {
@@ -3575,6 +3582,21 @@ impl Editor {
                         end_exclusive: at(piece.offset + piece.len),
                     });
                 }
+                // CC-43 / CC-52. Keep one background derivative across scrub
+                // generations. A composite, recording or export never requests it.
+                let proxy = if !play && !composite && !self.export.busy && self.recorder.commands.is_none()
+                    && let Some(video) = preview_asset.streams.iter().find(|s| s.kind == "video")
+                    && !video.alpha && video.rotation == 0
+                    && matches!(video.codec.as_str(), "vp8" | "vp9" | "av1" | "hevc" | "h264")
+                {
+                    if self.perf.proxy.as_ref().is_some_and(|(digest, _)| digest != &source.sha256)
+                        && let Some((_, old)) = self.perf.proxy.take()
+                    {
+                        old.owner.cancelled.store(true, Ordering::Release);
+                    }
+                    let slot = self.perf.proxy.get_or_insert_with(|| (source.sha256, Default::default()));
+                    Some((slot.1.clone(), video.clone()))
+                } else { None };
                 let volume = self.volume.clone();
                 let trade_show = asset.streams.iter().find(|s| s.kind == "audio")
                     .is_some_and(|s| self.session.trade_show.get(&asset.source_id.unwrap_or(sha256)) == Some(&s.index));
@@ -3669,6 +3691,7 @@ impl Editor {
                             )
                         };
                         let preview = Preview {
+                            proxy,
                             timeline: if timeline.is_some() { Some(&mut make) } else { None },
                             timeline_audio: timeline_audio && narration_origin.is_none(),
                             narration_origin,

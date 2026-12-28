@@ -196,6 +196,17 @@ def stage(args):
     ) if re.search(r"\s" + re.escape(name) + r"\s", encoders)]
     (notices / "media-provenance.json").write_text(json.dumps(media, indent=2) + "\n")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=WORKSPACE))
+    # CC-43 / CC-84. Preserve notices for statically linked native codecs.
+    vision = (Path(os.environ["RUNNER_TEMP"]) / "ccpro-vision" if "RUNNER_TEMP" in os.environ
+              else ROOT / ".ci-cache/vision")
+    for name in ("LICENSE.md", "README.ijg"):
+        shutil.copy2(vision / "opencv-4.12.0/3rdparty/libjpeg-turbo" / name, notices / ("libjpeg-turbo-" + name))
+    (notices / "JPEG.txt").write_text("This software is based in part on the work of the Independent JPEG Group.\n")
+    for package in metadata["packages"]:
+        if package["name"] == "libwebp-sys2":
+            for name in ("COPYING", "PATENTS"):
+                shutil.copy2(Path(package["manifest_path"]).parent / "c_src" / name,
+                             notices / f"libwebp-{package['version']}-{name}.txt")
     # Component inventory records actual resolved versions/licenses, not certification.
     inventory = [{key: p.get(key) for key in ("name", "version", "license", "source", "repository")}
                  for p in metadata["packages"]]

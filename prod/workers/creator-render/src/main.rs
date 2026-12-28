@@ -18,7 +18,7 @@ fn main() -> ExitCode {
         argv.next(),
     ) {
         (Some("--self-check"), None, None) => match creator_probe::verify_runtime() {
-            Ok(()) => println!("{HEALTH}"),
+            Ok(_) => println!("{HEALTH}"),
             Err(reason) => println!("{PROTOCOL} ERROR {}", reason.replace(['\n', '\r'], " ")),
         },
         (Some("--probe"), Some(path), None) => match headers::inspect(Path::new(&path)) {

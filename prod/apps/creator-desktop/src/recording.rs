@@ -42,6 +42,11 @@ pub struct State {
     pub check: Option<Check>,
     pub defaults: Defaults,
     pub saved: Option<Defaults>,
+    // CC-193. Only small previews belong in the UI. Full pictures live
+    // beside the user's device preferences, independent of project saves.
+    pub backgrounds: Vec<(String, String, Handle)>,
+    pub background_name: String,
+    pub loading_backgrounds: bool,
     pub mic_test: Option<std::sync::Arc<std::sync::OnceLock<Vec<u8>>>>,
     pub scan_screen: bool,
     pub saving: bool,
@@ -88,7 +93,11 @@ pub enum Action {
     Save,
     Saved(Result<Defaults, String>),
     Brand,
-    BrandLoaded(Result<Option<String>, String>),
+    BrandLoaded(Result<Option<(String, String, Handle)>, String>),
+    Backgrounds(Result<Vec<(String, String, Handle)>, String>),
+    SelectBackground(String),
+    BackgroundName(String),
+    RenameBackground,
     Test(Check),
     Tune(Tuning),
     Volume(u8),
@@ -332,13 +341,67 @@ impl Editor {
                     Err(e) => s.note = e,
                 }
             }
+            Action::Backgrounds(result) => {
+                s.loading_backgrounds = false;
+                match result {
+                    Ok(images) => {
+                        s.backgrounds = images;
+                        if let Some(key) = &s.defaults.brand {
+                            if let Some((_, name, _)) = s.backgrounds.iter().find(|v| &v.0 == key) {
+                                s.background_name.clone_from(name);
+                            } else if s.defaults.tuning.backdrop == Backdrop::Image {
+                                s.note = "Saved image unavailable. Add it again or choose another background.".into();
+                            }
+                        }
+                    }
+                    Err(e) => s.note = e,
+                }
+            }
+            Action::SelectBackground(key) if self.perf.open && s.devices && !s.saving && !active => {
+                if let Some((_, name, _)) = s.backgrounds.iter().find(|v| v.0 == key) {
+                    s.background_name.clone_from(name);
+                    s.defaults.brand = Some(key);
+                    s.defaults.tuning.backdrop = Backdrop::Image;
+                    s.note = "Background selected. Save defaults to use it on startup.".into();
+                }
+            }
+            Action::BackgroundName(name) if s.devices && !s.saving && !active => {
+                s.background_name = name.chars().filter(|c| !c.is_control()).take(48).collect();
+            }
+            Action::RenameBackground if self.perf.open && s.devices && !s.saving && !active => {
+                let Some((key, _, tile)) = s.backgrounds.iter()
+                    .find(|v| Some(&v.0) == s.defaults.brand.as_ref()).cloned() else {
+                    return Task::none();
+                };
+                let name = s.background_name.trim().to_owned();
+                if name.is_empty() || s.defaults.tuning.backdrop != Backdrop::Image {
+                    return Task::none();
+                }
+                s.saving = true;
+                return Task::perform(async move {
+                    tokio::task::spawn_blocking(move || {
+                        use std::io::Write;
+                        let path = creator_resources::Settings::path()?.with_file_name(format!("camera-{key}.name"));
+                        let error = "Cannot save the background name.";
+                        let mut label = tempfile::NamedTempFile::new_in(path.parent().ok_or(error)?).map_err(|_| error)?;
+                        label.write_all(name.as_bytes()).map_err(|_| error)?;
+                        label.as_file().sync_all().map_err(|_| error)?;
+                        label.persist(path).map_err(|_| error)?;
+                        Ok(Some((key, name, tile)))
+                    }).await.map_err(|_| "Background naming interrupted.")?
+                }, |r| Message::Record(Action::BrandLoaded(r)));
+            }
             Action::BrandLoaded(result) => {
                 s.saving = false;
                 match result {
-                    Ok(Some(id)) => {
+                    Ok(Some((id, name, tile))) => {
+                        s.backgrounds.retain(|v| v.0 != id);
+                        s.backgrounds.push((id.clone(), name.clone(), tile));
+                        s.backgrounds.sort_by_cached_key(|v| v.1.to_lowercase());
+                        s.background_name = name;
                         s.defaults.brand = Some(id);
                         s.defaults.tuning.backdrop = Backdrop::Image;
-                        s.note = "Background ready.".into();
+                        s.note = "Image saved locally. Save defaults to use it on startup.".into();
                     }
                     Ok(None) => (),
                     Err(e) => s.note = e,
@@ -353,12 +416,70 @@ impl Editor {
                 s.security = false;
                 s.devices = true;
                 self.appearance.editing = false;
+                // CC-193. Discover existing digest-named images too. Never
+                // use a user-supplied display name as a path.
+                let library = if s.loading_backgrounds || s.saving || active {
+                    Task::none()
+                } else {
+                    s.loading_backgrounds = true;
+                    Task::perform(async {
+                        tokio::task::spawn_blocking(|| -> Result<_, String> {
+                            use sha2::{Digest, Sha256};
+                            use std::io::Read;
+                            let settings = creator_resources::Settings::path()?;
+                            let error = "Cannot read your saved backgrounds.";
+                            let mut images = Vec::new();
+                            let files = match std::fs::read_dir(settings.parent().ok_or(error)?) {
+                                Ok(files) => files,
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(images),
+                                Err(_) => return Err(error.into()),
+                            };
+                            for entry in files.flatten() {
+                                let path = entry.path();
+                                let Some(key) = path.file_name().and_then(|v| v.to_str())
+                                    .and_then(|v| v.strip_prefix("camera-"))
+                                    .and_then(|v| v.strip_suffix(".png"))
+                                    .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                                    else { continue };
+                                if !entry.metadata().is_ok_and(|m| m.is_file() && m.len() <= 16 << 20) {
+                                    continue;
+                                }
+                                let Ok(file) = std::fs::File::open(&path) else { continue };
+                                let mut bytes = Vec::new();
+                                if file.take(16 << 20).read_to_end(&mut bytes).is_err()
+                                    || format!("{:x}", Sha256::digest(&bytes)) != key {
+                                    continue;
+                                }
+                                let mut reader = image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+                                let mut bounds = image::io::Limits::default();
+                                bounds.max_image_width = Some(1920);
+                                bounds.max_image_height = Some(1080);
+                                bounds.max_alloc = Some(48 << 20);
+                                reader.limits(bounds);
+                                let Ok(img) = reader.decode() else { continue };
+                                let tile = img.thumbnail(160, 90).into_rgba8();
+                                let label = path.with_extension("name");
+                                let mut name = String::new();
+                                if !label.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() <= 192)
+                                    || std::fs::File::open(&label).and_then(|f| f.take(192).read_to_string(&mut name)).is_err()
+                                    || name.trim().is_empty() || name.chars().any(char::is_control)
+                                    || name.chars().count() > 48 {
+                                    name = format!("Image {}", &key[..6]);
+                                }
+                                images.push((key.to_owned(), name, Handle::from_rgba(tile.width(), tile.height(), tile.into_raw())));
+                            }
+                            images.sort_by_cached_key(|v| v.1.to_lowercase());
+                            Ok(images)
+                        }).await.map_err(|_| "Loading backgrounds interrupted.")?
+                    }, |r| Message::Record(Action::Backgrounds(r)))
+                };
                 let refresh = if active {
                     Task::none()
                 } else {
                     self.record_action(Action::Refresh)
                 };
                 return Task::batch([
+                    library,
                     refresh,
                     iced::widget::scrollable::snap_to(
                         iced::widget::scrollable::Id::new("settings-content"),
@@ -401,7 +522,7 @@ impl Editor {
                     |r| Message::Record(Action::Saved(r)),
                 );
             }
-            Action::Brand if self.perf.open && s.devices && !s.saving && !active => {
+            Action::Brand if self.perf.open && s.devices && !s.saving && !s.loading_backgrounds && !active => {
                 s.saving = true;
                 return iced::window::get_latest()
                     .and_then(|id| {
@@ -414,17 +535,19 @@ impl Editor {
                             async move {
                                 let Some(file) = d
                                     .set_title("Choose a webcam background")
-                                    .add_filter("Image", &["png", "jpg", "jpeg"])
+                                    .add_filter("Image", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "svg", "avif", "heic", "heif", "gif"])
+                                    .add_filter("All files", &["*"])
                                     .pick_file()
                                     .await
                                 else {
                                     return Ok(None);
                                 };
                                 tokio::task::spawn_blocking(
-                                    move || -> Result<Option<String>, String> {
+                                    move || -> Result<Option<(String, String, Handle)>, String> {
                                         use sha2::{Digest, Sha256};
                                         use std::io::Write;
-                                        let error = "Choose a PNG or JPEG up to 4096 × 4096.";
+                                        let error = "Choose a supported still image up to 4096 × 4096.";
+                                        if !file.path().is_file() { return Err(error.into()); }
                                         let mut reader = image::io::Reader::open(file.path())
                                             .map_err(|_| error)?
                                             .with_guessed_format()
@@ -434,7 +557,17 @@ impl Editor {
                                         bounds.max_image_height = Some(4096);
                                         bounds.max_alloc = Some(96 << 20);
                                         reader.limits(bounds);
-                                        let img = reader.decode().map_err(|_| error)?;
+                                        let img = if matches!(reader.format(), Some(image::ImageFormat::Png | image::ImageFormat::Jpeg)) {
+                                            reader.decode().map_err(|_| error)?
+                                        } else {
+                                            let info = creator_probe::inspect(file.path())?;
+                                            if !creator_probe::is_still(&info.format) || info.width > 4096 || info.height > 4096 {
+                                                return Err(error.into());
+                                            }
+                                            let mut source = std::fs::File::open(file.path()).map_err(|_| error)?;
+                                            let rgba = creator_probe::decode_still(&mut source, &info, &Default::default())?;
+                                            image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(info.width,info.height,rgba).ok_or(error)?)
+                                        };
                                         let img = if img.width() > 1920 || img.height() > 1080 {
                                             img.resize(
                                                 1920,
@@ -451,13 +584,32 @@ impl Editor {
                                         let path = creator_resources::Settings::path()?
                                             .with_file_name(format!("camera-{key}.png"));
                                         let error = "Cannot save the background.";
-                                        let mut f = tempfile::NamedTempFile::new_in(
-                                            path.parent().ok_or(error)?,
-                                        )
-                                        .map_err(|_| error)?;
+                                        let parent = path.parent().ok_or(error)?;
+                                        std::fs::create_dir_all(parent).map_err(|_| error)?;
+                                        let mut f = tempfile::NamedTempFile::new_in(parent).map_err(|_| error)?;
                                         f.write_all(bytes.get_ref()).map_err(|_| error)?;
-                                        f.persist(path).map_err(|_| error)?;
-                                        Ok(Some(key))
+                                        f.as_file().sync_all().map_err(|_| error)?;
+                                        f.persist(&path).map_err(|_| error)?;
+                                        let tile = img.thumbnail(160, 90).into_rgba8();
+                                        let tile = Handle::from_rgba(tile.width(), tile.height(), tile.into_raw());
+                                        // Use the original filename as a suggestion. Keep a
+                                        // previously saved name on duplicate imports.
+                                        let label = path.with_extension("name");
+                                        let existing = label.symlink_metadata().ok()
+                                            .filter(|m| m.is_file() && m.len() <= 192)
+                                            .and_then(|_| std::fs::read_to_string(&label).ok())
+                                            .filter(|v| !v.trim().is_empty() && !v.chars().any(char::is_control) && v.chars().count() <= 48);
+                                        let name = if let Some(existing) = existing { existing } else {
+                                            let name: String = file.path().file_stem().unwrap_or_default().to_string_lossy()
+                                                .trim().chars().filter(|c| !c.is_control()).take(48).collect();
+                                            let name = if name.is_empty() { format!("Image {}", &key[..6]) } else { name };
+                                            let mut f = tempfile::NamedTempFile::new_in(parent).map_err(|_| error)?;
+                                            f.write_all(name.as_bytes()).map_err(|_| error)?;
+                                            f.as_file().sync_all().map_err(|_| error)?;
+                                            f.persist(&label).map_err(|_| error)?;
+                                            name
+                                        };
+                                        Ok(Some((key, name, tile)))
                                     },
                                 )
                                 .await

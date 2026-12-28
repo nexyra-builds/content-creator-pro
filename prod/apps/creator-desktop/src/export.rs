@@ -1149,6 +1149,7 @@ pub(super) fn render_splices(
     let (scratch, paths) = inputs;
     let mut seen = BTreeSet::new();
     let mut buffer = vec![0; 256 * 1024];
+    let mut sequential = BTreeSet::new();
     // Stage each approved original once. The decoder never reopens a mutable
     // external path after verification, including on a seek backwards.
     for piece in pieces.iter() {
@@ -1175,6 +1176,9 @@ pub(super) fn render_splices(
             .map_err(|_| "Timeline source unavailable.")?;
         if !stat.is_file() || stat.len() != bytes {
             return Err("Timeline original changed.".into());
+        }
+        if matches!(asset.format.as_str(), "WEBM" | "WEBP-ANIM" | "APNG" | "GIF") {
+            sequential.insert(piece.source);
         }
         if let Some((_, id, old)) = paths.get(&piece.source) {
             if *id != digest || stat.modified().is_err() || stat.modified().ok() != old.modified().ok() {
@@ -1212,6 +1216,13 @@ pub(super) fn render_splices(
         }
         if <[u8; 32]>::from(hash.finalize()) != digest {
             return Err("Timeline original changed.".into());
+        }
+        if asset.format == "WEBP-ANIM" {
+            // Only derive frames after validating the complete original digest.
+            let mut animation = tempfile::NamedTempFile::new_in(scratch.path())
+                .map_err(|_| "Cannot stage animated WebP.")?;
+            creator_probe::inspect_local(&asset.path, Some((copy.as_file(), animation.as_file_mut(), &ctx.cancelled)))?;
+            copy = animation;
         }
         copy.persist_noclobber(&path)
             .map_err(|_| "Cannot finish staging timeline media.")?;
@@ -1287,28 +1298,39 @@ pub(super) fn render_splices(
                         "file",
                         "-format_whitelist",
                         creator_probe::DEMUXERS,
-                        "-ss",
-                    ])
-                    .arg(format!("{:.9}", p.offset as f64 / 48000.))
-                    .arg("-t")
-                    .arg(format!("{:.9}", p.len as f64 / 48000.))
+                    ]);
+                    // A WebM cue can skip the only VP8 keyframe. Decode from
+                    // the head and select on the original clock, including cuts
+                    // in gaps between variable-rate pictures and animated frames.
+                    let from_head = sequential.contains(&p.source);
+                    if !from_head {
+                        cmd.arg("-ss").arg(format!("{:.9}", p.offset as f64 / 48000.));
+                    }
+                    let limit = if from_head { p.offset + p.len } else { p.len };
+                    cmd.arg("-t")
+                    .arg(format!("{:.9}", limit as f64 / 48000.))
                     .arg(if mask == 1 { "-an" } else { "-vn" })
                     .arg("-i")
                     .arg(&paths[&p.source].0);
                     let label = format!("[{inputs}:{kind}:0]");
                     inputs += 1;
-                    if mask == 1 {
+                    if mask == 1 && from_head {
+                        format!(
+                            "{label}settb=1/720000,setpts=PTS-{}*15,fps={num}/{den}:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p", p.offset
+                        )
+                    } else if mask == 1 {
                         format!(
                             "{label}setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,fps={num}/{den}"
                         )
                     } else {
+                        let start = if from_head { format!("atrim=start_sample={},", p.offset) } else { String::new() };
                         let clean = if session.trade_show.contains_key(&p.source) {
                             format!(",{}", creator_media::cc_041::TRADE_SHOW_FILTER)
                         } else {
                             String::new()
                         };
                         format!(
-                            "{label}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean},volume={:.2},apad",
+                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean},volume={:.2},apad",
                             f64::from(p.gain.unwrap_or(100)) / 100.
                         )
                     }

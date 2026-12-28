@@ -74,7 +74,7 @@ Follow the JIRA. Follow the mapped skeleton function. Satisfy its documented che
 
 Strict adherence to these instructions is required throughout the entire implementation process.
 
-Write enterprise production grade code on top of the existing repository codebase in root. Use HPC methods like OpenMP, concurrency, parallelization, streaming, MMAPs, advanced caching methods, where relevant to that work, to reduce latency and bottlenecks, the GUI and backend should be near time or real time only. You will write production grade eneterprise level code and write code that supports all 3 platforms: windows and linux/ubuntu with optional nvidia and amd GPUs, and m1 or higher mac os with optional MLX.
+Write enterprise production grade code on top of the existing repository codebase in root. Use HPC methods like OpenMP, concurrency, parallelization, streaming, MMAPs, advanced caching methods, where relevant to that work, to reduce latency and bottlenecks, the GUI and backend should be near time or real time only. You will write production grade eneterprise level code and write code that supports all 3 platforms: windows and linux/ubuntu with optional nvidia and amd GPUs, and m1 arm cpu or higher mac os with optional MLX.
 
 updates -->
 

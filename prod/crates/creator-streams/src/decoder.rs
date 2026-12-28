@@ -49,7 +49,7 @@ fn executable() -> Result<PathBuf, String> {
 
 /// CC-84. The authorization unit is the open handle. The media filename
 /// never becomes a command argument. No URL demuxer or playlist is enabled.
-fn source(path: &Path) -> Result<(File, bool), String> {
+fn source(path: &Path, cancel: &AtomicBool) -> Result<(File, bool), String> {
     if !path.is_file() {
         return Err(ACCESS.into());
     }
@@ -64,19 +64,33 @@ fn source(path: &Path) -> Result<(File, bool), String> {
     if !file.metadata().map_err(|_| ACCESS)?.is_file() {
         return Err(ACCESS.into());
     }
-    let mut magic = [0u8; 12];
-    file.read_exact(&mut magic)
-        .and_then(|_| file.rewind())
-        .map_err(|_| ACCESS)?;
-    let wav = matches!(&magic[..4], b"RIFF" | b"RF64" | b"BW64") && &magic[8..] == b"WAVE";
+    let mut magic = [0u8; 21];
+    let n = file.read(&mut magic).map_err(|_| ACCESS)?;
+    file.rewind().map_err(|_| ACCESS)?;
+    if n == magic.len()
+        && &magic[..4] == b"RIFF"
+        && &magic[8..16] == b"WEBPVP8X"
+        && magic[20] & 2 != 0
+    {
+        let mut staged = tempfile::tempfile().map_err(|_| "Cannot reserve animation storage.")?;
+        creator_probe::inspect_local(path, Some((&file, &mut staged, cancel)))?;
+        staged.rewind().map_err(|_| ACCESS)?;
+        return Ok((staged, false));
+    }
+    let wav = matches!(&magic[..4], b"RIFF" | b"RF64" | b"BW64") && &magic[8..12] == b"WAVE";
     Ok((file, wav))
 }
 
 /// CC-45, CC-131, CC-134. The scheduler divides its allocation between
 /// concurrent streams. Restrict native libraries to that allocation in
 /// this child only. Codec and filter helpers use independent thread pools.
-fn command(path: &Path, kind: Kind, threads: usize) -> Result<Command, String> {
-    let (input, _) = source(path)?;
+fn command(
+    path: &Path,
+    kind: Kind,
+    threads: usize,
+    cancel: &AtomicBool,
+) -> Result<Command, String> {
+    let (input, _) = source(path, cancel)?;
     let threads = threads.clamp(1, i32::MAX as usize).to_string();
     let mut cmd = Command::new(executable()?);
     cmd.stdin(Stdio::from(input))
@@ -288,7 +302,11 @@ pub(super) fn stream(
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.into());
     }
-    let mut child = Reap(command(path, kind, threads)?.spawn().map_err(|_| DECODER)?);
+    let mut child = Reap(
+        command(path, kind, threads, &cancel)?
+            .spawn()
+            .map_err(|_| DECODER)?,
+    );
     let pipe = child
         .0
         .stdout

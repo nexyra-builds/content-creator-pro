@@ -341,7 +341,10 @@ pub async fn handle(
     // CC-84. Filters are hints only. Ogg and WebM can carry either medium.
     let video = &["mp4", "mov", "qt", "mkv", "avi", "webm", "mpeg", "mpg", "mpe", "m4v", "mts", "m2ts", "ts", "m2t", "m2v", "vob", "ogg", "ogv", "ogx", "3gp", "3g2", "3gpp", "3gpp2", "mxf", "wmv", "asf", "flv", "f4v", "dv", "dif", "gxf", "nut", "rm", "rmvb", "y4m", "ivf", "mj2", "mjpeg", "mjpg", "h264", "h265", "hevc", "av1", "wtv", "divx", "m1v", "m2p", "mod", "tod", "mk3d", "m4s", "mpv", "mpegts", "fli", "flc", "smk", "bik", "mpeg4"];
     let audio = &["mp3", "mp2", "mp1", "wav", "wave", "bwf", "w64", "aac", "adts", "latm", "loas", "flac", "ogg", "oga", "ogx", "opus", "spx", "m4a", "m4b", "m4r", "aif", "aiff", "aifc", "alac", "wma", "asf", "mka", "weba", "webm", "caf", "au", "snd", "amr", "awb", "ac3", "eac3", "ec3", "ac4", "dts", "dtshd", "thd", "truehd", "mlp", "ape", "wv", "tak", "tta", "shn", "mpc", "ra", "rm", "dsf", "oma", "voc", "qcp", "gsm", "3ga", "3gp", "mpa", "aax", "xwma", "sox"];
-    let images = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif"];
+    let images = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif", "heic", "heif",
+        "apng", "ico", "dds", "dpx", "exr", "hdr", "j2k", "jp2", "jls", "jxl", "jxs",
+        "pam", "pbm", "pcx", "pfm", "pgm", "pgx", "phm", "ppm", "pnm", "psd", "qoi",
+        "sgi", "ras", "xbm", "xpm", "xwd", "tga", "fits", "fit", "cr2", "cr3", "raf", "orf", "rw2"];
     let target = match &job {
         Job::Layer(..) => unreachable!(),
         Job::Import(Some(path), _) | Job::Take(path, ..) => Some(path.clone()),
@@ -524,7 +527,7 @@ pub async fn handle(
                     }
                 };
                 if let Some(kind) = upload_kind && previous.is_none() {
-                    let image = creator_probe::is_still(&asset.format) || matches!(asset.format.as_str(), "GIF" | "APNG");
+                    let image = creator_probe::is_still(&asset.format) || matches!(asset.format.as_str(), "GIF" | "APNG" | "WEBP-ANIM");
                     let matches = match kind {
                         "image" => image,
                         "video" => !creator_probe::is_still(&asset.format) && asset.width > 0,
@@ -911,6 +914,7 @@ pub async fn handle(
                 if active.items.is_empty()
                     && active.splices.is_none()
                     && asset.width > 0
+                    && !matches!(asset.format.as_str(), "WEBP-ANIM" | "WEBM")
                     && !creator_probe::is_still(&asset.format)
                 {
                     imported_first = Some(asset);

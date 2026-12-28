@@ -19,16 +19,35 @@ pub struct ViewerGrant {
     file: File,
     stat: Metadata,
     sound: Option<bool>,
+    animation: Option<File>,
     /// CC-40.05. Exact viewer grid end, independent of the header display label.
     pub end: Option<i64>,
     last_seek: Option<i64>,
-    pictures: std::collections::VecDeque<(i64, Vec<u8>)>,
+    pictures: creator_streams::Cache,
+}
+
+/// CC-43. Kept only by the active editor and its bounded worker. The
+/// temporary directory owns both the ordinal clock and the verified MOV.
+#[derive(Default)]
+pub struct ScrubProxy {
+    pub owner: TaskContext,
+    building: AtomicBool,
+    ready: std::sync::Mutex<Option<ScrubIndex>>,
+}
+
+struct ScrubIndex {
+    _folder: tempfile::TempDir,
+    map: ProxyIndex,
+    expected: Metadata,
+    packets: Vec<(u64, u32)>,
+    origin_us: i64,
 }
 
 /// CC-40.01–06 / CC-52.01–05. A single explicitly imported source on
 /// the blocking preview owner. Never store handles in a project. The
 /// owner serializes seeks so no two demuxers share a descriptor offset.
 pub struct Preview<'a> {
+    pub proxy: Option<(Arc<ScrubProxy>, creator_probe::StreamInfo)>,
     /// CC-119. Feed the same trimmed graph as export into the bounded playback queues.
     pub timeline: Option<&'a mut dyn FnMut(bool, u32) -> Result<std::process::Command, String>>,
     pub timeline_audio: bool,
@@ -220,7 +239,8 @@ pub fn apply_viewer_navigation(
     let mut run = || -> Result<(), &'static str> {
         const MISSING: &str = "Missing or changed source · Import again";
         const DECODER: &str = "Playback requires FFmpeg and FFprobe";
-        const UNSUPPORTED: &str = "Unsupported or damaged media";
+        const UNSUPPORTED: &str = "Cannot decode this media stream";
+        const SEEK: &str = "Cannot decode this position · Retry from the start";
         const AUDIO: &str = "Audio device unavailable · Check output";
         const LIMIT: &str = "Playback needs more memory · Check Performance";
         const STALL: &str = "Playback stalled · Retry";
@@ -345,15 +365,17 @@ pub fn apply_viewer_navigation(
                 file,
                 stat: before,
                 sound: None,
+                animation: None,
                 end: None,
                 last_seek: None,
-                pictures: VecDeque::new(),
+                pictures: creator_streams::Cache::new(0).map_err(|_| LIMIT)?,
             });
         }
         let ViewerGrant {
             file,
             stat,
             sound: has_sound,
+            animation,
             end: measured_end,
             last_seek,
             pictures: cache,
@@ -361,6 +383,24 @@ pub fn apply_viewer_navigation(
         } = output.grant.as_mut().ok_or(MISSING)?;
         if cancelled() {
             return Err(CANCEL);
+        }
+        if !sequence && meta.format == "WEBP-ANIM" && animation.is_none() {
+            let mut staged =
+                tempfile::tempfile().map_err(|_| "Cannot reserve animation storage")?;
+            let info = creator_probe::inspect_local(
+                &current.path,
+                Some((file, &mut staged, &ctx.cancelled)),
+            )
+            .map_err(|_| "Cannot decode animated WebP · Check source and temporary storage")?;
+            if !present(stat)
+                || info.duration_ms != meta.duration_ms
+                || (info.width, info.height) != (meta.width, meta.height)
+            {
+                return Err(MISSING);
+            }
+            *animation = Some(staged);
+            *measured_end = Some(i64::try_from(info.duration_ms * 48).map_err(|_| UNSUPPORTED)?);
+            *has_sound = Some(false);
         }
         if playing && !sequence && has_sound.is_none() {
             // A paused scrub never opens a sound device or waits for a
@@ -458,7 +498,12 @@ pub fn apply_viewer_navigation(
             start: bounds.start,
             end_exclusive: stamp(end),
         });
-        let sound = playing && if sequence { output.timeline_audio } else { *has_sound == Some(true) };
+        let sound = playing
+            && if sequence {
+                output.timeline_audio
+            } else {
+                *has_sound == Some(true)
+            };
         if !playing && !video {
             return Ok(());
         }
@@ -467,13 +512,125 @@ pub fn apply_viewer_navigation(
             .ram_bytes
             .saturating_sub(fixed)
             .saturating_sub(max_pixels.saturating_mul(48));
-        let limit = usize::try_from((spare / 4).min(64 << 20)).unwrap_or(0) / frame_bytes;
-        let limit = limit.min(256);
-        cache.truncate(limit);
-        // CC-40.02 / CC-52.05. Use one seekable cursor. On short
-        // consecutive movements amortize demux and keyframe preroll
-        // over a few neighboring project frames in the travel direction.
-        // Large jumps and the first seek request only the target.
+        // CC-45 / CC-52. The verified grant scopes this byte LRU to
+        // one source. Budget whole mappings, shrink on pressure and keep
+        // original samples distinct from lower-resolution proxy ordinals.
+        let cache_bytes = (spare / 4).min(256 << 20) as usize;
+        cache.resize(cache_bytes);
+        let limit = cache_bytes / (frame_bytes.next_multiple_of(65536) + 512);
+        let key = |tick| format!("source/{w}x{h}/{tick}");
+        let mut hit = (!playing && !sequence && video)
+            .then(|| cache.get(&key(begin)).map(<[u8]>::to_vec))
+            .flatten();
+
+        // CC-43. Use the last presentation at or before this instant.
+        // Several 60 Hz project positions can share one VFR sample. Decode
+        // only that verified JPEG packet, without launching a new process.
+        if hit.is_none()
+            && !playing
+            && !sequence
+            && video
+            && let Some((slot, _)) = &output.proxy
+            && !slot.owner.cancelled.load(Ordering::Acquire)
+            && let Ok(mut ready) = slot.ready.try_lock()
+            && let Some(ScrubIndex {
+                map,
+                expected,
+                packets,
+                origin_us,
+                ..
+            }) = ready.as_ref()
+        {
+            let mut sample = || -> Option<Vec<u8>> {
+                let mut file = File::open(&map.proxy.path).ok()?;
+                if map.source.0 != current.sha256 || !same(expected, &file.metadata().ok()?) {
+                    return None;
+                }
+                // Match the original decoder's -copyts -start_at_zero.
+                // Video may start after audio. 6 MHz exactly represents
+                // both the 48 kHz cursor and the demuxer’s microseconds.
+                let target = i128::from(begin) * 125 + i128::from(*origin_us) * 6;
+                let i = map
+                    .timestamps
+                    .partition_point(|(_, pts)| {
+                        i128::from(pts.ticks) * i128::from(pts.rate.denominator.get()) * 6_000_000
+                            <= target * i128::from(pts.rate.numerator.get())
+                    })
+                    .saturating_sub(1);
+                let key = format!("proxy/{w}x{h}/{i}");
+                if let Some(pixels) = cache.get(&key) {
+                    return Some(pixels.to_vec());
+                }
+                let &(offset, size) = packets.get(i)?;
+                file.seek(std::io::SeekFrom::Start(offset)).ok()?;
+                let mut jpeg = vec![0; size as usize];
+                file.read_exact(&mut jpeg).ok()?;
+                // Check geometry before allowing a native allocation.
+                use image::ImageDecoder;
+                let decoder = image::codecs::jpeg::JpegDecoder::new(&jpeg[..]).ok()?;
+                let (pw, ph) = decoder.dimensions();
+                if pw > 1920 || ph > 1080 || pw > meta.width || ph > meta.height {
+                    return None;
+                }
+                #[cfg(feature = "opencv-scrub")]
+                let pixels = {
+                    use opencv::{core, imgcodecs, imgproc, prelude::*};
+                    static TEAM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                    if !*TEAM.get_or_init(|| core::set_num_threads(1).is_ok()) {
+                        return None;
+                    }
+                    let input = Mat::from_slice(&jpeg).ok()?;
+                    let bgr = imgcodecs::imdecode(
+                        &input,
+                        imgcodecs::IMREAD_COLOR | imgcodecs::IMREAD_IGNORE_ORIENTATION,
+                    )
+                    .ok()?;
+                    if bgr.cols() != pw as i32 || bgr.rows() != ph as i32 {
+                        return None;
+                    }
+                    let mut resized = Mat::default();
+                    let surface = if (pw, ph) == (w, h) {
+                        &bgr
+                    } else {
+                        imgproc::resize(
+                            &bgr,
+                            &mut resized,
+                            core::Size::new(w as i32, h as i32),
+                            0.,
+                            0.,
+                            imgproc::INTER_LINEAR,
+                        )
+                        .ok()?;
+                        &resized
+                    };
+                    let mut rgba = Mat::default();
+                    imgproc::cvt_color_def(surface, &mut rgba, imgproc::COLOR_BGR2RGBA).ok()?;
+                    rgba.data_bytes().ok()?.to_vec()
+                };
+                #[cfg(not(feature = "opencv-scrub"))]
+                let pixels = {
+                    let picture = image::DynamicImage::from_decoder(decoder).ok()?;
+                    if (pw, ph) == (w, h) {
+                        picture.into_rgba8()
+                    } else {
+                        picture
+                            .resize_exact(w, h, image::imageops::FilterType::Triangle)
+                            .into_rgba8()
+                    }
+                    .into_raw()
+                };
+                if pixels.len() != frame_bytes || !same(expected, &file.metadata().ok()?) {
+                    return None;
+                }
+                cache.put(&key, &pixels);
+                Some(pixels)
+            };
+            hit = sample();
+            if hit.is_none() {
+                *ready = None;
+                slot.building.store(false, Ordering::Release);
+            }
+        }
         let delta = last_seek.map_or(0, |previous| begin - previous);
         *last_seek = (!playing).then_some(begin);
         let extra = if !playing && !sequence && delta.unsigned_abs() <= 3200 {
@@ -495,17 +652,8 @@ pub fn apply_viewer_navigation(
         let room = budget
             .ram_bytes
             .saturating_sub(fixed)
-            .saturating_sub((cache.len() * frame_bytes) as u64);
-        if !playing
-            && !sequence
-            && video
-            && let Some(index) = cache
-                .iter()
-                .position(|(t, bytes)| *t == begin && bytes.len() == frame_bytes)
-            && let Some(entry) = cache.remove(index)
-        {
-            let pixels = entry.1.clone();
-            cache.push_front(entry);
+            .saturating_sub(cache_bytes as u64);
+        if let Some(pixels) = hit {
             if cancelled() {
                 return Err(CANCEL);
             }
@@ -695,9 +843,11 @@ pub fn apply_viewer_navigation(
         // a delayed track needs packets beyond a full video queue. Use
         // independent seekable cursors. A cloned descriptor shares offsets.
         let decoder = executable("ffmpeg")?;
+        let started_decode = Instant::now();
         let mut prepare = |input_file: &mut File, visual: bool| -> Result<Command, &'static str> {
             if let Some(make) = output.timeline.as_mut() {
-                return make(visual, rate).map_err(|_| "Cannot stream timeline · Check sources and disk space");
+                return make(visual, rate)
+                    .map_err(|_| "Cannot stream timeline · Check sources and disk space");
             }
             let mut cmd = Command::new(&decoder);
             input(&mut cmd, input_file)?;
@@ -736,7 +886,10 @@ pub fn apply_viewer_navigation(
             } else {
                 begin
             };
-            if seek > 0 {
+            // WebM screen captures may have a single sync picture and cues
+            // pointing to dependent packets. Preserve decoder history and
+            // select by the exact PTS below. Animated canvases need it too.
+            if seek > 0 && !matches!(meta.format.as_str(), "WEBM" | "WEBP-ANIM" | "GIF" | "APNG") {
                 let us =
                     i64::try_from((seek as i128) * 1_000_000 / 48000).map_err(|_| UNSUPPORTED)?;
                 cmd.args(["-noaccurate_seek", "-ss"]).arg(format!("{us}us"));
@@ -801,7 +954,7 @@ pub fn apply_viewer_navigation(
             Ok(cmd)
         };
         let mut pictures = if video {
-            Some(prepare(file, true)?)
+            Some(prepare(animation.as_mut().unwrap_or(file), true)?)
         } else {
             None
         };
@@ -942,7 +1095,11 @@ pub fn apply_viewer_navigation(
                         if let Some(exit) = child.try_wait().map_err(|_| DECODER)?
                             && !exit.success()
                         {
-                            return Err(UNSUPPORTED);
+                            return Err(if begin > 0 && video {
+                                SEEK
+                            } else {
+                                UNSUPPORTED
+                            });
                         }
                     }
                     if audio_done.as_ref().is_some_and(|j| j.is_finished())
@@ -969,18 +1126,15 @@ pub fn apply_viewer_navigation(
                                     if i != next_frame {
                                         return Err(UNSUPPORTED);
                                     }
-                                    // CC-52.05. Keep recent exact seek targets, plus sparse
-                                    // playback samples for reversing on the same source.
+                                    // CC-52.05. Retain every recently decoded picture,
+                                    // including those passed between playback redraws.
                                     let tick = first_picture + (i * 800) as i64;
                                     next_frame += 1;
-                                    if !sequence && limit > 0 && (!playing || i % 8 == 0) {
-                                        cache.retain(|(t, _)| *t != tick);
-                                        cache.truncate(limit - 1);
-                                        if !playing && tick != begin {
-                                            cache.push_front((tick, pixels));
-                                            continue;
-                                        }
-                                        cache.push_front((tick, pixels.clone()));
+                                    if !sequence && limit > 0 {
+                                        cache.put(&key(tick), &pixels);
+                                    }
+                                    if !playing && tick != begin {
+                                        continue;
                                     }
                                     visible = Some(VideoFrame {
                                         pts: stamp(tick),
@@ -995,7 +1149,7 @@ pub fn apply_viewer_navigation(
                                     }
                                 }
                                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                                Err(_) => return Err(UNSUPPORTED),
+                                Err(_) => return Err(if begin > 0 { SEEK } else { UNSUPPORTED }),
                             }
                         }
                     }
@@ -1161,6 +1315,221 @@ pub fn apply_viewer_navigation(
             }
             result
         });
+        // Demand-driven CC-43. Skip cheap seeks. Reserve two cores for
+        // interactive work and never queue encoders behind another build.
+        if let Some((slot, stream)) = output.proxy.as_ref()
+            && !sequence
+            && !playing
+            && !cancelled()
+            && budget.threads >= 3
+            && budget.ram_bytes >= 512 << 20
+            && (meta.format == "WEBM" || started_decode.elapsed() > Duration::from_millis(120))
+            && !slot.owner.cancelled.load(Ordering::Acquire)
+            && !slot.building.swap(true, Ordering::AcqRel)
+        {
+            let worker = slot.clone();
+            let record = current.clone();
+            let stream = stream.clone();
+            let spawn = thread::Builder::new()
+                .name("cc43-preview".into())
+                .spawn(move || {
+                    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                    let Ok(_guard) = SERIAL.try_lock() else {
+                        worker.building.store(false, Ordering::Release);
+                        return;
+                    };
+                    let build = || {
+                        let folder = tempfile::tempdir().ok()?;
+                        let free = fs4::available_space(folder.path()).ok()?;
+                        let scratch = (free / 10).min(4 << 30);
+                        if scratch < 32 << 20 {
+                            return None;
+                        }
+                        let mut original = File::open(&record.path).ok()?;
+                        let time_base = Rate {
+                            numerator: NonZeroU32::new(stream.time_base_den)?,
+                            denominator: NonZeroU32::new(stream.time_base_num)?,
+                        };
+                        let media = MediaSource {
+                            id: SourceId(record.sha256),
+                            display_name: None,
+                            original: record,
+                            metadata: None,
+                            sampled_sha256: None,
+                            streams: vec![StreamDescriptor {
+                                index: stream.index,
+                                device: None,
+                                codec: stream.codec,
+                                time_base,
+                                geometry: None,
+                            }],
+                        };
+                        let height = if budget.threads >= 8
+                            && budget.ram_bytes >= 4 << 30
+                            && scratch >= 2 << 30
+                        {
+                            1080
+                        } else if budget.threads >= 5 && scratch >= 512 << 20 {
+                            720
+                        } else {
+                            540
+                        };
+                        let profile = VideoProfile {
+                            width: height * 16 / 9,
+                            height,
+                            pixel_aspect: Rate {
+                                numerator: NonZeroU32::MIN,
+                                denominator: NonZeroU32::MIN,
+                            },
+                            fps: Rate {
+                                numerator: NonZeroU32::new(60)?,
+                                denominator: NonZeroU32::MIN,
+                            },
+                            codec: "mjpeg".into(),
+                            color_space: "preserve".into(),
+                            alpha_mode: "opaque".into(),
+                        };
+                        let allowance = ResourceBudget {
+                            threads: 1,
+                            ram_bytes: (budget.ram_bytes / 4).min(512 << 20),
+                            scratch_bytes: scratch,
+                            ..Default::default()
+                        };
+                        let map = creator_media::cc_043::build_indexed_proxy(
+                            &worker.owner,
+                            &media,
+                            &profile,
+                            folder.path(),
+                            (&mut original, stream.index),
+                            &allowance,
+                            &[],
+                            &mut String::new(),
+                        )
+                        .ok()?;
+                        let stat = map.proxy.path.metadata().ok()?;
+                        if stat.len() != map.proxy.bytes
+                            || worker.owner.cancelled.load(Ordering::Acquire)
+                        {
+                            return None;
+                        }
+                        // One bounded packet inventory per newly verified MOV. Do
+                        // not keep a decoder open or scan the movie per gesture.
+                        let count = map.timestamps.len();
+                        if count == 0 || count > (allowance.ram_bytes / 128) as usize {
+                            return None;
+                        }
+                        let mut origin_us = 0;
+                        let mut table = tempfile::tempfile().ok()?;
+                        for (mut source, fields, format) in [
+                            (original, "format=start_time", "csv=p=0"),
+                            (
+                                File::open(&map.proxy.path).ok()?,
+                                "packet=size,pos",
+                                "compact=p=0:nk=0",
+                            ),
+                        ] {
+                            if worker.owner.cancelled.load(Ordering::Acquire) {
+                                return None;
+                            }
+                            let mut cmd = Command::new(executable("ffprobe").ok()?);
+                            input(&mut cmd, &mut source).ok()?;
+                            let mut child = cmd
+                                .args([
+                                    "-threads",
+                                    "1",
+                                    "-select_streams",
+                                    "v:0",
+                                    "-show_entries",
+                                    fields,
+                                    "-of",
+                                    format,
+                                    "fd:",
+                                ])
+                                .stdout(Stdio::from(table.try_clone().ok()?))
+                                .spawn()
+                                .ok()?;
+                            let start = Instant::now();
+                            loop {
+                                match child.try_wait() {
+                                    Ok(Some(status)) if status.success() => break,
+                                    Ok(None)
+                                        if !worker.owner.cancelled.load(Ordering::Acquire)
+                                            && start.elapsed() < Duration::from_secs(60) =>
+                                    {
+                                        thread::sleep(Duration::from_millis(5))
+                                    }
+                                    _ => {
+                                        let _ = child.kill();
+                                        let _ = child.wait();
+                                        return None;
+                                    }
+                                }
+                            }
+                            if fields == "format=start_time" {
+                                if table.metadata().ok()?.len() > 64 {
+                                    return None;
+                                }
+                                table.rewind().ok()?;
+                                let mut value = String::new();
+                                table.read_to_string(&mut value).ok()?;
+                                let start = value.trim().parse::<f64>().ok()?;
+                                if !start.is_finite() {
+                                    return None;
+                                }
+                                origin_us = (start * 1_000_000.).round() as i64;
+                                table.set_len(0).ok()?;
+                                table.rewind().ok()?;
+                            }
+                        }
+                        if table.metadata().ok()?.len() > count as u64 * 48 {
+                            return None;
+                        }
+                        table.rewind().ok()?;
+                        use std::io::BufRead;
+                        let mut packets = Vec::with_capacity(count);
+                        let mut last = 0;
+                        for row in std::io::BufReader::new(table).lines() {
+                            if worker.owner.cancelled.load(Ordering::Acquire) {
+                                return None;
+                            }
+                            let line = row.ok()?;
+                            let field = |key| line.split('|').find_map(|v| v.strip_prefix(key));
+                            let size = field("size=")?.parse::<u32>().ok()?;
+                            let offset = field("pos=")?.parse::<u64>().ok()?;
+                            if packets.len() == count
+                                || size == 0
+                                || size > 16 << 20
+                                || offset < last
+                            {
+                                return None;
+                            }
+                            last = offset.checked_add(u64::from(size))?;
+                            if last > stat.len() {
+                                return None;
+                            }
+                            packets.push((offset, size));
+                        }
+                        if packets.len() != count {
+                            return None;
+                        }
+                        Some(ScrubIndex {
+                            _folder: folder,
+                            map,
+                            expected: stat,
+                            packets,
+                            origin_us,
+                        })
+                    };
+                    if let Some(verified) = build()
+                        && let Ok(mut ready) = worker.ready.lock()
+                    {
+                        *ready = Some(verified);
+                    }
+                });
+            if spawn.is_err() {
+                slot.building.store(false, Ordering::Release);
+            }
+        }
         result
     };
     match run() {

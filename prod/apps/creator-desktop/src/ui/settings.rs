@@ -363,6 +363,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         camera = camera.push(
             container(preview)
                 .style(super::quiet)
+                .padding(8)
                 .height((page_width * 0.21).clamp(148., 260.))
                 .width(Fill),
         );
@@ -458,8 +459,55 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             }
             camera = camera.push(tiles);
         }
-        camera=camera.push(pill("Choose branded image…",M::Record(Record::Brand),1).width(Fill)
-            .on_press_maybe((!capturing && !r.saving).then_some(M::Record(Record::Brand))))
+        let can_edit = !capturing && !r.saving && !r.loading_backgrounds;
+        camera = camera.push(title("My backgrounds"));
+        if r.loading_backgrounds {
+            camera = camera.push(hint("Loading saved images…"));
+        }
+        for group in r.backgrounds.chunks(per_row) {
+            let mut tiles = row![].spacing(6);
+            for (key, name, handle) in group {
+                let selected = t.backdrop == B::Image && r.defaults.brand.as_ref() == Some(key);
+                let short = if name.chars().count() > 12 {
+                    format!("{}…", name.chars().take(11).collect::<String>())
+                } else {
+                    name.clone()
+                };
+                let tile = button(column![
+                    w::image(handle.clone()).width(Fill).height(54).content_fit(iced::ContentFit::Contain),
+                    text(short).size(12).width(Fill).align_x(Center),
+                ].spacing(4))
+                    .padding(5)
+                    .width(Fill)
+                    .on_press_maybe(can_edit.then(|| M::Record(Record::SelectBackground(key.clone()))))
+                    .style(move |theme, status| {
+                        let mut paint = style(theme, if selected { 2 } else { 1 }, status);
+                        paint.border.radius = 8.0.into();
+                        paint
+                    });
+                tiles = tiles.push(tile);
+            }
+            for _ in group.len()..per_row {
+                tiles = tiles.push(w::Space::with_width(Fill));
+            }
+            camera = camera.push(tiles);
+        }
+        if t.backdrop == B::Image && let Some((_, name, _)) = r.backgrounds.iter()
+            .find(|v| Some(&v.0) == r.defaults.brand.as_ref()) {
+            let changed = can_edit && !r.background_name.trim().is_empty() && r.background_name.trim() != name;
+            camera = camera.push(row![
+                w::text_input("Background name", &r.background_name)
+                    .on_input_maybe(can_edit.then_some(|v| M::Record(Record::BackgroundName(v))))
+                    .on_submit_maybe(changed.then_some(M::Record(Record::RenameBackground)))
+                    .padding(9).size(14).width(Fill),
+                pill("Save name", M::Record(Record::RenameBackground), 1)
+                    .on_press_maybe(changed.then_some(M::Record(Record::RenameBackground))).width(112)
+            ].spacing(8).align_y(Center));
+        }
+        camera = camera.push(pill("Add image…", M::Record(Record::Brand), 1).width(Fill)
+            .on_press_maybe(can_edit.then_some(M::Record(Record::Brand))))
+            .push(hint(if capturing { "Stop the test to change saved images." }
+                else { "Images and names stay on this device. Save defaults to keep your selection." }))
             .push(hint("The selected effect is part of the recording. Raw webcam and mic files stay local."));
         let left = container(sound).style(panel).width(Fill).padding(18);
         let right = container(camera).style(panel).width(Fill).padding(18);

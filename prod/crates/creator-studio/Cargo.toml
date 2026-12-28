@@ -11,6 +11,7 @@ publish = false
 opencv-pip = ["dep:opencv"]
 
 [dependencies]
+creator-probe = { path = "../creator-probe" }
 # CC-193. Native C++ core, image processing and sparse video tracking only.
 opencv = { version = "=0.102.0", optional = true, default-features = false, features = ["imgproc", "video", "clang-runtime"] }
 creator-contracts = { path = "../creator-contracts" }

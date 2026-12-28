@@ -339,3 +339,40 @@ and historical snapshots use the existing schema without a migration and
 do not restore those transient values. The latest check observed the new
 clip and project save. Independent snapshot restore and Save As were not
 repeated in this pass.
+
+### CC-193 and CC-49 · Personal webcam backgrounds · 2026-12-28
+
+**Add image** writes a normalized PNG fitted within 1920 × 1080 next
+to the user's device preferences. The PNG is named
+`camera-<SHA-256 of PNG bytes>.png`. Its adjacent
+`camera-<same digest>.name` is a plain UTF-8 label of up to 48 characters.
+Names never form paths. A repeat import of identical normalized bytes
+reuses the same entry. **Save name** replaces only the label. Opening
+Devices checks the local PNG digests and rebuilds thumbnails. Legacy
+images and entries without a usable label get an editable fallback name.
+The original import path is unnecessary after the copy is made.
+
+The library is personal to the OS profile. Linux uses the Nexyra folder
+under XDG_CONFIG_HOME or ~/.config, macOS uses Library/Application Support
+and Windows uses LOCALAPPDATA. **Save defaults** stores the selected
+digest and Image backdrop in the existing recording-v1.json schema.
+No migration of that file is required. Saving a library image or name
+does not overwrite unrelated device preferences. Git ignores generated
+camera PNGs and label files in redirected profiles.
+
+Project Save, Save As, Auto-save, history snapshots, portable copies and
+restore exclude this library, names and device selection. The resulting
+recording includes the composited effect. A new device needs its own
+library to reuse the image in future recordings. The local take's
+background.png follows the existing recording rules above.
+
+### CC-43, CC-52 and CC-84 · Media derivatives
+
+The existing embedded original, digest and media metadata remain the
+inputs to project saves, Auto-save, historical snapshots and restore.
+Newly recognized formats use the existing format string and stream
+fields. No schema migration is required. Older builds may lack a
+corresponding decoder. The anonymous frame mappings, temporary animated
+WebP staging files, MJPEG movies and packet indexes are disposable
+session data. Reopening reconstructs them as needed. No proxy replaces
+an original during project recovery or final export.

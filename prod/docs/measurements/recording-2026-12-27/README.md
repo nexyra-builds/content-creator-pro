@@ -1001,3 +1001,18 @@ Narration uses picture-only monitoring to prevent speaker bleed. These are
 functional observations, not latency measurements or physical headset UAT.
 Windows GNU and Apple silicon targets passed Rust checks with native build
 stand-ins. Native builds, live routes and physical A/V sync remain unverified.
+
+### CC-193 / CC-49 · Personal backgrounds · 2026-12-28
+
+On Linux x86-64, built the preview workspace using
+`cmake -DJOBS=5 -P tools/ci/opencv.cmake` and opened the desktop with
+`--reduced-motion` under a private D-Bus session and Xvfb at 1440 × 900.
+Settings → Devices → My backgrounds accepted the existing
+image 0.24.9 lossy_alpha.webp fixture and the project’s cc-pro-v7.png.
+**Save name** stored Green Room and pressing Enter stored Studio.
+Reselecting Green Room and saving defaults preserved the selected image
+and both names and thumbnails after restarting. Checked Git exclusions
+for both generated filenames. No original image or personal profile
+data is in this evidence. The app’s camera test was not started.
+Live compositing, camera-border inspection, Windows and macOS remain
+unverified. No performance benchmark or human acceptance was recorded.

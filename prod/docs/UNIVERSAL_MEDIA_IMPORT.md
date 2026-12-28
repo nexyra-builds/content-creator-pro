@@ -129,8 +129,7 @@ handling, Windows/macOS operation, or human UAT.
 CC-84 still needs persistent orientation, frame-rate, alpha/blend and richer
 audio metadata throughout the project model; explicit flattened-source
 capability reporting; and staged multi-file import with per-file errors.
-Timed GIF/APNG routes need native qualification. Animated WebP and other
-unsupported animation variants are not claimed as implemented. SVG rejection,
+Timed GIF, APNG and animated WebP routes need native qualification across hosts. SVG rejection,
 transparent media, wide codec/profile coverage, missing-runtime behavior and
 cross-platform save/reopen/playback/export require native qualification.
 
@@ -240,3 +239,73 @@ default to five seconds on Graphics. Right-click a row to place a specific
 lane at a chosen time. Project cards seek existing placements or explicitly
 add an unplaced original. See the Linux observations in
 [the recording log](measurements/recording-2026-12-27/README.md).
+
+### Source timing and interactive scrubbing · 2026-12-28
+
+CC-43, CC-52 and CC-84. Direct seeks into three local VP8 WebM screen
+captures failed when the demuxer skipped the only sync picture. Decoding
+from the beginning worked. The viewer and splice renderer now keep decode
+history for WebM and animated images and sample the source timestamp.
+The cold path can still be expensive. No project source is replaced.
+
+The direct viewer keeps a per-grant LRU of recently decoded RGBA frames,
+including every playback sample. Private mappings are charged by bytes up
+to a quarter of spare memory and at most 256 MiB. A cold WebM seek or a
+slow eligible seek can schedule a single low-thread MJPEG build using
+CC-43. The timestamp map uses the container start time and selects the last sample at or before the cursor,
+including repeated PTS. A checked byte range selects its JPEG packet.
+Installer builds use OpenCV imgcodecs and imgproc with libjpeg-turbo.
+The normal Cargo build uses the Rust JPEG decoder. Proxy generation
+does not apply to rotated or transparent media, HDR, playback, audio,
+composite rendering or delivery. Fast gestures can supersede requests.
+
+Linux x86-64, preview profile, private Xvfb and session bus. Opened the
+same 26.742 s project, waited for the 80,455,222-byte verified MOV,
+then selected x positions 635, 799 and 635 on the 1440 × 900 timeline
+at y 646. Process tracing with `strace -qq -f -ttt -s 100 -e trace=execve,openat`
+on the desktop process showed FFmpeg launch counts of 10 to 12 before
+and 10 to 10 after across that single warm-proxy sequence. The updated
+counter returned to 9.833 s, stepped forward to 9.850 s and back to
+9.833 s. No user content or paths are retained in these notes.
+These observations cover process launches and cursor behavior only.
+No comparable latency, FPS or physical presentation benchmark was run.
+
+The existing image 0.24.9 animated WebP sample anim.webp produced six
+RGBA samples with 100 ms delays. The desktop played through the end
+and reopened the project. The original WebP remains the project asset.
+The private APNG preserves composited frames for analysis and rendering.
+The timeline output still uses the selected graph’s output pixel format.
+Existing checks included `cargo test --locked --offline --profile preview -p creator-media --doc cc_043`
+and `cargo test --locked --offline --profile preview -p creator-ui --doc cc_052`.
+
+CC-197. Optional trusted oiiotool can decode signed TGA, FITS and
+selected RAW signatures or provide a HEIF fallback. A private copy,
+forced reader, checked header and bounded 8-bit PNG keep still previews
+on the existing RGBA path. The Linux 3.1.20.0 reader decoded the existing
+black_white.tga at 1280 × 720. Its reported dependency inventory lacked
+LibRaw and libheif. These optional readers are not bundled or qualified.
+The review entry point checks decoder names only and cannot approve a
+camera profile or redistribution. RAW adjustments, HDR precision, color
+matching, final output fidelity and Windows/macOS remain unverified.
+
+#### Linux process trace details
+
+All observations used local worktree builds on top of `e5aee5a`, an
+Intel Core i9-11950H, CPU preview, the same private 50% CPU and RAM
+settings, and the same local VP8 source plus the 600 ms WebP sample.
+The command was `strace -qq -f -ttt -s 100 -e trace=execve,openat -o "$trace" prod/target/preview/creator-desktop --reduced-motion --open "$project"`.
+After proxy verification, the pointer selected 635, 799, 635 along
+the ruler with 0.8 s waits. Counts below are cumulative FFmpeg execs
+at the beginning and end of each single sequence. No timing aggregation
+or extrapolation. Local trace files contain filenames and are temporary.
+
+| Preview binary SHA-256 | Before | After |
+| --- | ---: | ---: |
+| Interim FFmpeg proxy `ab7d2de90af036e436c38a460099402f990f248da814fdac9a4e3bd1b5d3fe47` | 10 | 12 |
+| In-process JPEG `583b6875fcf0f0bff12f33003c25a6272f4f977bfdc0eca8d812249d12af289c` | 10 | 10 |
+| Container clock `c578b2a163c967bf2bd2b7f7fb8f059a4a172399be7917e9a23a0c05d27b704c` | 11 | 11 |
+
+An additional bidirectional drag on the last build returned to 9.833 s
+with the launch count still at 11. No physical input-to-present
+measurement was taken. The source's container and video both began
+at 2 ms. Different track origins still need separate qualification.

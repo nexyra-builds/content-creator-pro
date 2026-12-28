@@ -1026,11 +1026,15 @@ dependencies = [
 name = "creator-probe"
 version = "0.2.0"
 dependencies = [
+ "fs4",
  "libc",
+ "png",
  "resvg",
  "roxmltree 0.20.0",
  "serde",
  "serde_json",
+ "tempfile",
+ "webp-animation",
 ]
 
 [[package]]
@@ -1095,6 +1099,7 @@ dependencies = [
  "libc",
  "lru",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -1104,6 +1109,7 @@ dependencies = [
  "creator-contracts",
  "creator-core",
  "creator-ipc",
+ "creator-probe",
  "creator-storage",
  "image",
  "opencv",
@@ -1134,9 +1140,14 @@ dependencies = [
  "creator-media",
  "creator-probe",
  "creator-storage",
+ "creator-streams",
+ "fs4",
+ "image",
  "libc",
+ "opencv",
  "rtrb",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -2543,6 +2554,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
+name = "libwebp-sys2"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4790186411a6843ecc0a141c8948c8e623a0bb5e886834b1b6c90f3dfa85bb99"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
+name = "libwebp-sys2"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dc3d00aeaa1d6bf4f35f3003bc1835135e0fb41f2fc19082a3f98d619792505"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "libwebp-sys2 0.1.11",
  "pkg-config",
  "vcpkg",
 ]
@@ -5286,6 +5324,16 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webp-animation"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dcf0c124cbce8c045bc972736d9f9f116bbd8243fd75ea1b68db429d809de44d"
+dependencies = [
+ "libwebp-sys2 0.2.0",
+ "log",
 ]
 
 [[package]]

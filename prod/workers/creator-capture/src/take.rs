@@ -1221,7 +1221,7 @@ pub fn record(
             .map_err(|e| e.to_string())?,
     )
     .finish()?;
-    let info = creator_probe::inspect_local(&staged)?;
+    let info = creator_probe::inspect_local(&staged, None)?;
     if info.duration_ms == 0
         || !info
             .streams

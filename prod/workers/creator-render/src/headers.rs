@@ -4,5 +4,5 @@ use creator_probe::MediaInfo;
 use std::path::Path;
 
 pub fn inspect(path: &Path) -> Result<MediaInfo, String> {
-    creator_probe::inspect_local(path)
+    creator_probe::inspect_local(path, None)
 }
