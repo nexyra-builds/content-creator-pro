@@ -61,7 +61,40 @@ documentation action remains unavailable until its HTTPS URL is configured.
 Typed upload commands have no invented platform shortcuts. Arrow-key row
 selection and native accessibility qualification remain outstanding.
 
+## Settings → How-to Guide · CC-55
+
+Choose an icon to locate a control without running the command. The guide
+shows the current shortcut for macOS, Windows and Linux. A dash indicates a
+platform without that binding. Edit shortcuts opens the existing keyboard
+editor. Apply or cancel pending Settings changes before using either link.
+
+The spotlight uses one in-memory capture of the app window after navigation.
+The worker creates a blurred backdrop with a circular vignette, a sharp crop
+and a blue-to-aqua Nexyra outline. No screenshot is saved or attached to
+diagnostics. The instruction card and target appear above the File and Help
+menus for 5.5 seconds. Click or press Escape to dismiss early. Reduced Motion
+keeps the size steady. Where an action requires a live recording, the guide
+points to Record without opening any capture device.
+
+Register each new shortcut in `SHORTCUTS` in
+`apps/creator-desktop/src/ui/settings.rs` with the stable ID, keys, icon,
+action and result. The same rows supply editable defaults, preferences and
+the shortcut editor for `Primary+` commands. Keep the dispatch and the
+guide target together when adding a control. Fixed keys use their literal
+binding, with `Mod` for the platform command modifier and `|` for alternatives.
+
+Linux verification on 2026-12-28 used the preview profile in a private Xvfb
+session. The guide displayed at 1440 × 900 and 790 × 730. The final Save As
+highlight remained visible past four seconds and cleared without opening
+the save dialog. The File label and halo stayed inside the top edge. The
+optional GPU UI passed a compile check only. Windows and macOS visual
+verification remains open.
+
 ## Diagnostics and feedback · CC-52, CC-54, CC-55, CC-133, CC-135-sub-1
+
+On 2026-12-28 the user confirmed successful GitHub reporting from both
+Help and Settings → Logs. The [human UAT record](VIEWER_UAT.md#4--help-and-logs)
+records sign-off for CC-54 through CC-56 separately from the earlier offline checks.
 
 Help → Report a bug or request a feature opens the original 80% × 66%
 form. Its manual title, type, description and labels stay separate from the
@@ -135,7 +168,7 @@ checkboxes updated the review. A Markdown export without the system
 section contained the two selected scheduler events and redacted a sample
 home path. Selected messages can themselves describe the hardware in use.
 No live GitHub request was made. Windows, macOS, long retention, crash
-recovery, sustained log volume and human acceptance remain unverified.
+recovery and sustained log volume were outside that verification run.
 
 On 2026-12-28 the Linux preview was rebuilt with
 `cargo build --locked --offline --profile preview -p creator-desktop`.
@@ -224,7 +257,8 @@ Both paths use the same report submission handler, quota database,
 GitHub issue creation and acknowledgement. The original grouped credential
 is decoded by the worker only for the built-in repository. Grouping is
 reversible and provides no secret storage. Custom Logs destinations use
-their own NEXYRA_GITHUB_TOKEN. No live access was verified.
+their own NEXYRA_GITHUB_TOKEN. The user did not identify the credential used
+for the successful submissions.
 
 The shared in-app layer covers reports, save confirmations, relinking, portable
 project dialogs, dependency notices and shortcut editing. It captures the
@@ -278,7 +312,7 @@ synthetic menu keystroke did not establish interaction evidence, and further
 input was skipped when the launched application lacked focus. No tests or test
 cases were authored, no live GitHub issues were posted, and no installers were
 produced. No comparable before/after latency benchmark was run. Native Windows,
-macOS, modal transitions and human UAT remain unverified.
+macOS, modal transitions and human UAT were outside that build check.
 
 See [ACCELERATORS.md](ACCELERATORS.md) for separately researched AMD ROCm/HIP
 integration, CPU/RAM policy and the existing NVIDIA/MLX routes. That document
@@ -306,3 +340,48 @@ CC-40, CC-52 and CC-55 use the same Play/Pause command for Space and
 the viewer controls. A held Space toggles once. Input fields consume
 typed spaces. The shortcut is inactive during recording, settings, open
 menus or modal prompts.
+
+## CC-54, CC-55 and CC-56 · December 28
+
+The timeline shows active file work, preview indexing, analysis, capture
+finalization and export progress. Stop both cancels analysis and preview
+indexing together. Cancel export uses the export worker. Recording
+finalization protects the take until the capture worker finishes. A failed
+save leaves Retry save and Save as available after the worker stops. A
+cancelled retry preserves the error. Successful saves clear it quietly.
+
+File → Keyboard shortcuts lists the application bindings. Split uses
+Ctrl+K on Linux and Windows and Cmd+K on macOS by default. The scissors
+button and shortcut share one undoable edit. Pause inside the selected clip
+to cut it. Each half keeps its original source and sound.
+
+| Input | Effect |
+| --- | --- |
+| F6 | Open Actions and focus the paused playhead position in milliseconds. |
+| Shift+F6 | Focus media search. |
+| Tab or Shift+Tab | Move between available input fields. |
+| Up or Down | Target the previous or next clip on the timeline. |
+| Left or Right | Step one frame. Hold Shift for ten frames. |
+| Alt or Option with Left or Right | Nudge the selected clip by one project frame. |
+
+The Actions fields use a start and length in milliseconds. A range on an
+existing row keeps its scope. Otherwise the numeric selection spans all
+layers. Keyboard recording controls require an active preview in the
+focused editor. They do not register system-wide shortcuts.
+
+### Verification
+
+The Linux preview built with
+`cargo build --locked --offline --profile preview -p creator-desktop`.
+In a private 1440 × 900 Xvfb session using reduced motion and Recording-HD.mp4,
+the editor rejected a duplicate Ctrl+Z and retained Ctrl+Alt+Z for Split
+across restart. The shortcut split both video and sound, Undo restored the
+original, and the scissors produced a cut that reopened after Auto-save.
+Two consecutive nudges kept the same clip targeted. F6 and Shift+F6 moved
+directly between numeric position and search. Tab reached range fields.
+The native title reflected clip and range selection.
+
+The mapped semantic tree has no native screen-reader bridge yet. These
+observations cover the Linux editor only. Save failure injection, export
+cancellation during project replacement, Windows, macOS, global shortcut
+grants and screen-reader sessions at 200% remain unverified.

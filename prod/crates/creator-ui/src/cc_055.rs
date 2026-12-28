@@ -79,6 +79,7 @@ pub fn rebind_editor_command(
                     "command" | "cmd" | "meta" => "cmd".to_owned(),
                     "super" | "windows" | "win" => "super".to_owned(),
                     "shift" => "shift".to_owned(),
+                    "," | "comma" => "comma".to_owned(),
                     "escape" | "esc" => "escape".to_owned(),
                     "return" | "enter" => "enter".to_owned(),
                     "backspace" => "backspace".to_owned(),
@@ -99,6 +100,22 @@ pub fn rebind_editor_command(
             }
         }
         let base = base.ok_or(INVALID)?;
+        // Desktop settings must round-trip through Iced's Character route.
+        // Keep OS-wide chords separate from the focused-window alternative.
+        if item.scope.eq_ignore_ascii_case("application") {
+            let (primary, foreign) = if cfg!(target_os = "macos") {
+                ("cmd", "ctrl")
+            } else {
+                ("ctrl", "cmd")
+            };
+            if !modifiers.contains(primary) || modifiers.contains(foreign)
+                || modifiers.contains("super")
+                || !(base == "comma" || base.chars().count() == 1)
+                || base.chars().any(char::is_control)
+            {
+                return Err(INVALID);
+            }
+        }
         if base.chars().any(char::is_whitespace) {
             return Err(INVALID);
         }
@@ -106,7 +123,7 @@ pub fn rebind_editor_command(
         // composition. Escape is reserved for cancel/close across the editor.
         if modifiers.is_empty()
             && (base.chars().count() == 1
-                || matches!(base.as_str(), "escape" | "space" | "enter" | "backspace"))
+                || matches!(base.as_str(), "comma" | "escape" | "space" | "enter" | "backspace"))
         {
             return Err(INVALID);
         }
@@ -118,6 +135,8 @@ pub fn rebind_editor_command(
             || (has("alt") && base == "f4")
             || (has("alt") && base == "tab")
             || (has("cmd") && matches!(base.as_str(), "tab" | "space"))
+            || (has("cmd") && has("shift") && matches!(base.as_str(), "3" | "4" | "5" | "6"))
+            || (has("ctrl") && has("alt") && matches!(base.as_str(), "left" | "right" | "up" | "down"))
             || (has("super") && matches!(base.as_str(), "l" | "tab"))
             || (has("ctrl") && base == "escape")
             || (has("ctrl")

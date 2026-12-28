@@ -187,6 +187,21 @@ segments are session-only. Save, Auto-save and historical snapshots omit
 them. Restore can regenerate segments from approved media. Help keeps its
 own transient draft. Only the Logs draft belongs to the diagnostic store.
 
+### CC-55 and CC-56 · Keyboard editing
+
+Split and keyboard nudges use the existing CC-33 edit transactions and
+`settings.intent.splices_v1` described below. Split keeps the original media,
+assigns distinct right-hand IDs and updates the link to separately placed
+sound. Save, Auto-save, historical packets and restore use the same splice
+schema and media inventory. No new project fields or migration are required.
+The playhead, numeric range selection and keyboard focus are transient.
+
+File → Keyboard shortcuts writes `shortcuts.json` beside `performance.json`.
+It maps command IDs to chord strings. Older eight-command profiles gain
+defaults in memory. A new command stays unbound when its default conflicts
+with a saved chord. Saving the preferences writes the expanded map. Project
+save, Auto-save, history and restore exclude this user-level file.
+
 ### CC-81, CC-82 and CC-85 · Row edits
 
 The project intent in the CC-32 canonical JSON document now includes an optional

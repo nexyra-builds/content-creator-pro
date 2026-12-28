@@ -15,7 +15,41 @@ use iced::{
     Theme, gradient, mouse,
 };
 use settings::settings;
+pub(super) use settings::SHORTCUTS;
 type El<'a> = Element<'a, M>;
+// CC-55. Only the chosen control and the window share this one-shot effect.
+// Measure at draw time so resizing, display scale and scrolling stay aligned.
+pub(super) const GUIDE_TIME: std::time::Duration = std::time::Duration::from_secs(7);
+#[derive(Clone)]
+pub(super) struct Spotlight {
+    pub target: &'static str,
+    pub start: std::time::Instant,
+    pub id: &'static str,
+    pub keys: String,
+    pub capturing: bool,
+    pub bounds: std::rc::Rc<std::cell::Cell<Option<Rectangle>>>,
+    pub window: std::rc::Rc<std::cell::Cell<Size>>,
+    pub frame: Option<GuideFrame>,
+}
+#[derive(Clone, Debug)]
+pub(super) struct GuideFrame {
+    pub rect: Rectangle,
+    pub shown: std::time::Instant,
+    pub background: Option<(std::time::Instant, w::image::Handle)>,
+    pub item: w::image::Handle,
+    pub halo: w::image::Handle,
+}
+macro_rules! locate {
+    ($editor:expr, $target:expr, $widget:expr) => {{
+        let content: El<'_> = $widget.into();
+        if let Some(spot) = &$editor.spotlight && spot.target == $target {
+            Element::new(MenuKeys {
+                content, active: false, rename_bounds: None,
+                spotlight: Some(spot.clone()), translation: Some(iced::Vector::ZERO), track: None,
+            })
+        } else { content }
+    }};
+}
 // CC-55.01–02. A transient menu owns keyboard input before a previously
 // focused editor field can consume it. Keep this wrapper mounted so opening
 // and closing a menu does not replace the workspace's widget state tree.
@@ -23,6 +57,10 @@ struct MenuKeys<'a> {
     content: El<'a>,
     active: bool,
     rename_bounds: Option<Rectangle>,
+    spotlight: Option<Spotlight>,
+    translation: Option<iced::Vector>,
+    // Visible row, visible row count, optional normalized clip start and length.
+    track: Option<(f32, f32, Option<(f32, f32)>)>,
 }
 impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
     fn size(&self) -> Size<iced::Length> { self.content.as_widget().size() }
@@ -40,7 +78,51 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
     fn draw(&self, tree: &iced::advanced::widget::Tree, renderer: &mut Renderer,
         theme: &Theme, style: &iced::advanced::renderer::Style,
         layout: iced::advanced::Layout<'_>, cursor: mouse::Cursor, viewport: &Rectangle) {
+        if let Some(spot) = &self.spotlight && !spot.capturing {
+            if self.translation.is_none() {
+                spot.window.set(layout.bounds().size());
+                spot.bounds.set(None);
+            } else {
+                let mut b = layout.bounds();
+                // Magnify only the relevant part of the timeline canvas.
+                if let Some((index, count, clip)) = self.track {
+                    let label = (b.width * 0.09).clamp(86., 114.);
+                    let line = ((b.height - 32.) / count).max(1.);
+                    b.y += 32. + index * line + 3.;
+                    b.height = (line - 6.).max(1.);
+                    if let Some((start, len)) = clip {
+                        let span = (b.width - label - 14.).max(1.);
+                        b.x += label + start * span;
+                        b.width = (len * span).clamp(10., 180.);
+                    } else {
+                        b.x += 5.;
+                        b.width = label - 10.;
+                    }
+                }
+                spot.bounds.set(Some(b + self.translation.unwrap_or_default()));
+            }
+        }
         self.content.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        // CC-55. The first destination draw already knows the control bounds.
+        // Give immediate feedback above flyouts, outside the sharp crop, while
+        // capture and the background worker prepare the animated layers.
+        if self.translation.is_none() && let Some(spot) = &self.spotlight
+            && let Some(rect) = spot.bounds.get()
+        {
+            use iced::advanced::{Renderer as _, renderer::Quad};
+            let alpha = spot.frame.as_ref().map_or(1., |frame|
+                (1. - frame.shown.elapsed().as_secs_f32() / 0.10).max(0.));
+            if alpha > 0. {
+                renderer.with_layer(layout.bounds(), |r| {
+                    r.fill_quad(Quad {
+                        bounds: rect.expand(4.),
+                        border: Border::default().rounded(7).width(2.)
+                            .color(tone(theme, CYAN).scale_alpha(0.82 * alpha)),
+                        ..Default::default()
+                    }, Color::TRANSPARENT);
+                });
+            }
+        }
     }
     fn operate(&self, tree: &mut iced::advanced::widget::Tree,
         layout: iced::advanced::Layout<'_>, renderer: &Renderer,
@@ -51,6 +133,21 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
         layout: iced::advanced::Layout<'_>, cursor: mouse::Cursor, renderer: &Renderer,
         clipboard: &mut dyn iced::advanced::Clipboard, shell: &mut iced::advanced::Shell<'_, M>,
         viewport: &Rectangle) -> iced::event::Status {
+        if self.spotlight.is_some() && self.translation.is_none() {
+            match &event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed(_))
+                | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+                | iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), ..
+                }) => {
+                    shell.publish(M::HideGuide);
+                    return iced::event::Status::Captured;
+                }
+                iced::Event::Mouse(mouse::Event::WheelScrolled { .. }) =>
+                    return iced::event::Status::Captured,
+                _ => {}
+            }
+        }
         if let Some(bounds) = self.rename_bounds {
             let finish = match &event {
                 iced::Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(bounds) => Some(true),
@@ -84,7 +181,10 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
     fn overlay<'a>(&'a mut self, tree: &'a mut iced::advanced::widget::Tree,
         layout: iced::advanced::Layout<'_>, renderer: &Renderer, translation: iced::Vector)
         -> Option<iced::advanced::overlay::Element<'a, M, Theme, Renderer>> {
-        self.content.as_widget_mut().overlay(&mut tree.children[0], layout, renderer, translation)
+        if self.translation.is_some() { self.translation = Some(translation); }
+        let overlay = self.content.as_widget_mut().overlay(&mut tree.children[0], layout, renderer, translation);
+        // Tooltips and popovers cannot float above the guide or its capture.
+        if self.translation.is_none() && self.spotlight.is_some() { None } else { overlay }
     }
 }
 // CC-48 / CC-50 / CC-51. The supplied SVG embeds a large bitmap. Rasterize
@@ -234,6 +334,14 @@ fn title<'a>(s: &'static str) -> w::Text<'a> {
 }
 /// Preserve button roles in matte mode with outlines and an inset fill.
 fn style(t: &Theme, state: u8, s: button::Status) -> button::Style {
+    if matches!(s, button::Status::Disabled) {
+        return button::Style {
+            background: Some(t.palette().background.into()),
+            text_color: t.palette().text.scale_alpha(0.78),
+            border: Border::default().rounded(32).width(1.).color(t.palette().text.scale_alpha(0.3)),
+            ..Default::default()
+        };
+    }
     if t.palette().primary == RED {
         let active = state == 2 && !matches!(s, button::Status::Disabled);
         let hover = matches!(s, button::Status::Hovered | button::Status::Pressed);
@@ -477,11 +585,12 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
         .push(tool("Pan", M::Mode(true), e.pan, side));
     // CC-51.01 / CC-33. Only named v2 projects own a durable journal.
     for (name, action) in [("Undo", M::Undo), ("Redo", M::Redo)] {
+        let id = if name == "Undo" { "undo" } else { "redo" };
         if e.session.project.is_some() && !e.busy {
-            items = items.push(tool(name, action, false, side));
+            items = items.push(locate!(e, id, tool(name, action, false, side)));
         } else {
             let icon = (side * 0.60).min(23.);
-            items = items.push(
+            items = items.push(locate!(e, id,
                 tooltip(
                     button(
                         container(glyph(name).width(icon).height(icon).opacity(0.4_f32))
@@ -500,20 +609,19 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
                     .size(12),
                     tooltip::Position::Bottom,
                 )
-                .style(quiet),
-            );
+                .style(quiet)));
         }
     }
     items = items.push(horizontal_space());
     if width < 690. || e.panel == P::Hidden {
         items = items.push(tool("Tools", M::Show(P::Tools), false, side));
     }
-    items = items.push(tool(
+    items = items.push(locate!(e, "settings", tool(
         "Settings",
         M::Performance(Perf::Open),
         e.perf.open,
         side,
-    )).push(tool(
+    ))).push(tool(
         if e.fullscreen_titlebar.active { "Exit full screen" } else { "Full screen" },
         M::EditorFullscreen,
         false,
@@ -521,12 +629,12 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
     ));
     items = if narrow {
         items
-            .push(tool("Record", M::Show(P::Record), false, side))
-            .push(tool("Export", M::Show(P::Export), true, side))
+            .push(locate!(e, "record", tool("Record", M::Show(P::Record), false, side)))
+            .push(locate!(e, "export", tool("Export", M::Show(P::Export), true, side)))
     } else {
         items
-            .push(act("Record", "Record", M::Show(P::Record), 1))
-            .push(act("Export", "Export", M::Show(P::Export), 2))
+            .push(locate!(e, "record", act("Record", "Record", M::Show(P::Record), 1)))
+            .push(locate!(e, "export", act("Export", "Export", M::Show(P::Export), 2)))
     };
     container(items)
         .padding([0., inset])
@@ -711,6 +819,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     ]
     .spacing(2);
     let search = text_input("Search media", &e.search)
+        .id("media-search")
         .on_input(M::Search)
         .size(13)
         .padding(9)
@@ -755,7 +864,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     };
     let mut body = column![
         heading,
-        search,
+        locate!(e, "search", search),
         tabs,
         tiles,
         act("Import", "Import", M::Import(None), 2).width(Fill),
@@ -1131,7 +1240,11 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
     // CC-40.02 / CC-52.01–02. Keep the 48 kHz integer clock in the
     // dispatcher. The scrubber is relative to the selection, including the
     // exclusive stop. A narrow viewer wraps controls without losing any.
-    let bar: El = if duration > 0 {
+    // In an empty project show the real transport with input disabled
+    // for the duration of the tour. Never synthesize a seek or media.
+    let touring = e.spotlight.as_ref().is_some_and(|s| matches!(s.target,
+        "previous" | "next" | "play" | "stop" | "in" | "out"));
+    let bar: El = if duration > 0 || touring {
         static GLYPHS: std::sync::LazyLock<[svg::Handle; 7]> = std::sync::LazyLock::new(|| {
             let paths = [
                 "M5 5V19 M19 5L10 12L19 19Z",
@@ -1166,7 +1279,10 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 .style(|t, _| svg::Style {
                     color: Some(tone(t, INK)),
                 });
-            tooltip(
+            let id = match index {
+                0 => "previous", 1 | 4 => "play", 2 => "next", 5 => "stop", _ => "",
+            };
+            locate!(e, id, tooltip(
                 button(container(icon).center_x(size).center_y(size))
                     .padding(0)
                     .style(move |t, s| {
@@ -1207,7 +1323,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                         }
                         face
                     })
-                    .on_press(msg),
+                    .on_press_maybe((duration > 0).then_some(msg)),
                 text(match name {
                     "Play" => "Play  ·  Space",
                     "Pause" => "Pause  ·  Space",
@@ -1217,8 +1333,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             )
             .gap(3)
             .padding(7)
-            .style(quiet)
-            .into()
+            .style(quiet))
         };
         let play = if view.playing {
             transport(1, "Pause", M::PlayPause, true)
@@ -1240,15 +1355,15 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         .spacing(2)
         .align_y(Center);
         let range = row![
-            pill("In", M::SetIn, if start > 0 { 2 } else { 1 })
+            locate!(e, "in", pill("In", M::SetIn, if start > 0 { 2 } else { 1 })
                 .width(32)
-                .height(27),
-            pill("Out", M::SetOut, if end < duration { 2 } else { 1 })
+                .height(27).on_press_maybe((duration > 0).then_some(M::SetIn))),
+            locate!(e, "out", pill("Out", M::SetOut, if end < duration { 2 } else { 1 })
                 .width(41)
-                .height(27),
-            pill("All", M::ClearRange, if bounded { 1 } else { 0 })
+                .height(27).on_press_maybe((duration > 0).then_some(M::SetOut))),
+            locate!(e, "all", pill("All", M::ClearRange, if bounded { 1 } else { 0 })
                 .width(34)
-                .height(27),
+                .height(27).on_press_maybe((duration > 0).then_some(M::ClearRange))),
         ]
         .spacing(3)
         .align_y(Center);
@@ -1286,7 +1401,10 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             track.handle.background = ink.into();
             track
         });
-        if inner_width >= 575. {
+        if duration == 0 {
+            row![steps, horizontal_space(), hint("Load a clip to use playback controls"), horizontal_space(), range]
+                .spacing(4).align_y(Center).into()
+        } else if inner_width >= 575. {
             row![steps, label, seek, range, sound, screen]
                 .align_y(Center)
                 .spacing(8)
@@ -1653,6 +1771,33 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
             list = list
                 .push(title("Choose an action"))
                 .push(hint(scope));
+            // CC-55.05. Numeric fields edit the same temporary position
+            // and selection as pointer input. No project write on typing.
+            if e.panel == P::Chooser && !e.viewer.playing
+                && let Some(duration) = e.viewer.duration.filter(|d| *d > 0)
+            {
+                let position = e.viewer.position;
+                let (lo, hi, lanes) = e.viewer.range.unwrap_or((0, duration, 7));
+                let track = e.viewer.range_track;
+                let position_ms = (position / 48).to_string();
+                let start_ms = (lo / 48).to_string();
+                let length_ms = ((hi - lo) / 48).to_string();
+                let ticks = |s: &str| s.trim().parse::<i64>().ok()
+                    .filter(|n| *n >= 0).and_then(|n| n.checked_mul(48));
+                list = list.push(hint("Playhead · milliseconds"))
+                    .push(locate!(e, "position", text_input("Position", &position_ms).id("timeline-position")
+                        .on_input(move |s| M::Scrub(ticks(&s).filter(|t| *t < duration).unwrap_or(position)))
+                        .size(13).padding(6)))
+                    .push(hint(if lanes == 7 { "Range · all layers · ms" } else { "Range · selected layer · ms" }))
+                    .push(row![hint("Start").width(Fill), hint("Length").width(Fill)].spacing(4))
+                    .push(row![
+                        text_input("Start", &start_ms).id("timeline-start").size(13).padding(6)
+                            .on_input(move |s| M::SetSelection(ticks(&s).filter(|t| *t < hi).unwrap_or(lo), hi, lanes, track)),
+                        text_input("Length", &length_ms).id("timeline-length").size(13).padding(6)
+                            .on_input(move |s| M::SetSelection(lo, ticks(&s).filter(|t| *t > 0 && *t <= duration - lo)
+                                .map_or(hi, |length| lo + length), lanes, track))
+                    ].spacing(4));
+            }
             for (s, id) in actions {
                 list = list.push(
                     pill(
@@ -2374,7 +2519,7 @@ impl canvas::Program<M> for Tracks {
                     "Narration" => iced::color!(0x5be6ab),
                     _ => iced::color!(0xffcf72),
                 };
-                let marker = if Some(*id) == self.13 || *id == 2 + u64::from(target) && self.4.is_some() { "• " } else { "" };
+                let marker = if Some(*id) == self.13 { "✓ " } else if *id == 2 + u64::from(target) && self.4.is_some() { "• " } else { "" };
                 let name = &format!("{marker}{name}");
                 let y = top(index) + line * 0.5 - 8.;
                 if y >= 32. && y + 15. <= b.height {
@@ -2629,7 +2774,9 @@ impl canvas::Program<M> for Tracks {
                     cursor.fill_rectangle(Point::new(x(start), y), Size::new(2., h), edge);
                     if width > 56. && h >= 29. && top(row) + 3. >= 32. {
                         cursor.fill_text(canvas::Text {
-                            content: if lane == 2 && piece.gain.is_some() {
+                            content: if lane == 2 && piece.gain == Some(0) {
+                                format!("Muted · #{}", piece.id)
+                            } else if lane == 2 && piece.gain.is_some() {
                                 format!("#{}   {}%", piece.id, piece.gain.unwrap_or(100))
                             } else {
                                 caption.clone()
@@ -2755,7 +2902,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     let rail = column![
         tool("Select", msg.clone(), true, side),
         tool("Snap", open("Snap", "CC-81"), false, side),
-        tool("Split", open("Split", "CC-82"), false, side),
+        locate!(e, "split", tool("Split", open("Split", "CC-82"), false, side)),
         tool("Measure", msg.clone(), false, side),
         tool("Link", open("Link", "CC-86"), false, side),
         tool("Combine", open("Combine", "CC-119"), e.panel==P::Action("Combine","CC-119"),side)
@@ -2784,6 +2931,33 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         let index = rows.iter().position(|r| r.0 == *id)?;
         Some((value.clone(), index, rows.len()))
     });
+    // Resolve a visible example without selecting or moving a clip.
+    let focus = e.spotlight.as_ref()
+        .filter(|s| matches!(s.target, "rename" | "select" | "nudge"))
+        .map(|spot| {
+            let visible = rows.len().clamp(1, 6);
+            let row = |id| rows.iter().take(visible).position(|r| r.0 == id)
+                .filter(|&i| i != 0 || fraction == 0.);
+            let mut index = e.selected_layer.as_ref().and_then(|s| row(s.0))
+                .or_else(|| row(1)).unwrap_or(0);
+            let mut clip = None;
+            if spot.target != "rename" && sequence && ticks > 0
+                && let Some(pieces) = &e.session.splices {
+                for piece in pieces.iter() {
+                    let id = match piece.track.unwrap_or_default() {
+                        0 if piece.lanes & 1 != 0 => 1,
+                        0 if piece.lanes & 4 != 0 => 0,
+                        n => 2 + u64::from(n),
+                    };
+                    if let Some(i) = row(id) {
+                        index = i;
+                        clip = Some((piece.start as f32 / ticks as f32, piece.len as f32 / ticks as f32));
+                        if Some(piece.id) == e.viewer.piece || e.viewer.piece.is_none() { break; }
+                    }
+                }
+            }
+            (spot.clone(), (index as f32 - fraction, visible as f32, clip))
+        });
     let area = w::mouse_area(
         w::Canvas::new(Tracks(
             (ticks > 0).then_some((ticks as u64).div_ceil(48)),
@@ -2857,29 +3031,72 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
                 .align_bottom(Fill),
         );
     }
+    let area: El = if let Some((spot, track)) = focus {
+        Element::new(MenuKeys {
+            content: area.into(), active: false, rename_bounds: None,
+            spotlight: Some(spot), translation: Some(iced::Vector::ZERO), track: Some(track),
+        })
+    } else { area.into() };
     // CC-49 / CC-53 / CC-54. Keep the timeline stable while a job changes
     // state. Show its controls here without reserving a permanent footer.
+    use creator_contracts::{TaskContext, domain::{JobHandle, JobProgress, Revision}};
+    use std::sync::atomic::Ordering::Acquire;
     let progress = e.perf.status();
-    let status = if e.busy && e.file_navigation {
-        if e.history.loading { "Reading project history…" } else { "Saving project…" }
-    } else if e.busy {
-        if e.panel == P::Action("Combine","CC-119") && e.file_operation == Some("timeline-edit") { "Combining layers…" } else { "Waiting for local file operation…" }
+    let proxy = e.perf.proxy.as_ref().is_some_and(|(_, p)|
+        p.indexing.load(Acquire) && !p.owner.cancelled.load(Acquire));
+    let file_status = e.file_context.as_ref().map(|owner| {
+        if owner.cancelled.load(Acquire) { return "Cancelling file operation…".to_owned(); }
+        let component = match e.diagnostics.operation {
+            "media-import" => "Importing media",
+            "timeline-edit" => "Updating timeline",
+            "media-relink" => "Relinking media",
+            "undo-edit" => "Undoing edit",
+            "redo-edit" => "Redoing edit",
+            "retime" => "Updating playback speed",
+            operation => operation,
+        };
+        let Some((project, revision)) = owner.project.zip(owner.revision) else {
+            return format!("{component}…");
+        };
+        let handle = JobHandle {
+            project_id: project.to_string(), revision: Revision(revision),
+            job_id: e.diagnostics.job.to_string(),
+        };
+        let (done, total) = e.import_progress.as_ref()
+            .and_then(|p| p.try_lock().ok().map(|p| (p.bytes, p.size))).unwrap_or_default();
+        let current = TaskContext {
+            project: e.session.project.map(|p| p.0),
+            revision: e.session.project.map(|p| p.1),
+            ..Default::default()
+        };
+        let job = JobProgress::Running(handle, done, Some(total));
+        let notices = creator_ui::cc_054::summarize_background_jobs(&current, &[job]);
+        match notices.as_ref().ok().and_then(|list| list.first()).map(|n| n.message_key.as_str()) {
+            Some("job.progress") => format!("Checking media · {}%", u128::from(done) * 100 / u128::from(total)),
+            Some("job.finalizing") => "Finalizing media…".to_owned(),
+            Some(_) => format!("{component}…"),
+            None => "Finishing work for an earlier revision…".to_owned(),
+        }
+    });
+    let status = if let Some(status) = &file_status {
+        status.as_str()
+    } else if let Some(status) = &progress {
+        status.as_str()
+    } else if proxy {
+        "Indexing preview…"
     } else {
-        progress.as_deref().unwrap_or(e.info.as_str())
+        e.info.as_str()
     };
     let action = if e.busy {
         Some(("Stop", M::Cancel))
-    } else if progress.is_some() {
-        Some(("Stop", M::Performance(Perf::Stop)))
+    } else if progress.is_some() || proxy {
+        Some((if proxy && progress.is_some() { "Stop both" } else { "Stop" }, M::Performance(Perf::Stop)))
     } else if e.perf.failed {
         Some(("Retry", M::Performance(Perf::Retry)))
     } else if let Some(id) = e.diagnostics.last_failure
         && !e.info.is_empty()
     {
-        Some((
-            "Report",
-            M::Diagnostics(crate::diagnostics::Action::Problem(id)),
-        ))
+        Some(("Report", M::Diagnostics(crate::diagnostics::Action::Problem(id))))
     } else {
         None
     };
@@ -2889,8 +3106,10 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         Some(e.session.trade_show.get(&id) == Some(&stream.index))
     });
     let editing = ticks>0 || e.session.splices.is_some();
+    let show_edits = editing || e.spotlight.as_ref()
+        .is_some_and(|s| matches!(s.target, "copy" | "paste" | "delete"));
     let browsing = !sequence && e.session.splices.is_some();
-    let space = if editing { 362. } else { 98. };
+    let space = if show_edits { 362. } else { 98. };
     let compact = width-space < if cleanup.is_some() { 710. } else { 520. };
     let mut head = row![title(if browsing {"Source"} else {"Timeline"})]
         .spacing(if compact { 6. } else { 14. })
@@ -2975,13 +3194,28 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             );
         }
     }
-    if editing {
+    if show_edits {
         for (name,action,help) in [
             ("Copy",M::CopyRange,"Drag on video, audio or across both. Shift-drag inside a splice."),
             ("Paste",M::PasteRange,"Insert both tracks at the playhead or replace one row."),
             ("Delete",M::DeleteRange,"Shift-drag the ruler for all layers or a row for one. Confirm to delete the selection."),
         ] {
-            head = head.push(tooltip(pill(name,action,1).width(if compact {53} else {64}).height(28),text(help).size(12),tooltip::Position::Top).style(quiet));
+            let unavailable = if !editing { Some("Load a clip to edit the timeline.") } else if e.busy || e.closing {
+                Some("Wait for the file operation to finish.")
+            } else if matches!(action, M::PasteRange) && e.clipboard.is_empty() {
+                Some("Copy a range before pasting.")
+            } else if !matches!(action, M::PasteRange)
+                && e.viewer.range.is_none() && e.viewer.piece.is_none()
+                && e.viewer.start == 0 && e.viewer.end == 0
+                && !(matches!(action, M::DeleteRange) && e.selected_layer.is_some())
+            {
+                Some("Select a clip or range first.")
+            } else { None };
+            let control = pill(name, action.clone(), 1).width(if compact {53} else {64}).height(28)
+                .on_press_maybe(unavailable.is_none().then_some(action));
+            let id = match name { "Copy" => "copy", "Paste" => "paste", _ => "delete" };
+            head = head.push(locate!(e, id, tooltip(control, text(unavailable.unwrap_or(help)).size(12),
+                tooltip::Position::Top).style(quiet)));
         }
     }
     if let Some(enabled) = cleanup {
@@ -2997,8 +3231,44 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     if let Some((label, message)) = action {
         head = head.push(pill(label, message, 1).width(72).height(30));
     }
-    let head = head.push(act("More", "Actions", msg, 1).height(30));
-    let head = column![head].push_maybe(notice).spacing(2);
+    let head = head.push(locate!(e, "actions", act("More", "Actions", msg, 1).height(30)));
+    let mut head = column![head].push_maybe(notice).spacing(2);
+    // CC-54.03. Independent tasks retain their own cancellation route.
+    // Never interrupt capture while its worker is sealing the take.
+    let mut tray = row![].align_y(Center).spacing(7);
+    let finalizing = matches!(e.recorder.status, Some(creator_ipc::capture::Update::Finalizing));
+    if finalizing {
+        tray = tray.push(hint("Finalizing recording · Keep the app open"));
+    }
+    if e.export.busy {
+        tray = tray.push(hint(format!("Export · {:.0}% · {}", e.export.progress.clamp(0., 1.) * 100.,
+            short(&e.export.status, 30))))
+            .push(pill("Cancel export", M::Export(crate::export::Msg::Cancel), 1).width(110).height(26));
+    }
+    let show_tray = finalizing || e.export.busy || (proxy && progress.is_some())
+        || (e.busy && (proxy || progress.is_some()));
+    if proxy && progress.is_some() {
+        tray = tray.push(hint("Indexing preview…"));
+    }
+    if e.busy && (progress.is_some() || proxy) {
+        tray = tray.push(hint(progress.unwrap_or_else(|| "Indexing preview…".into())))
+            .push(pill(if proxy && e.perf.active.is_some() { "Stop both" } else if proxy { "Stop preview" } else { "Stop analysis" },
+                M::Performance(Perf::Stop), 1).width(112).height(26));
+    }
+    if show_tray {
+        head = head.push(scrollable(tray).direction(w::scrollable::Direction::Horizontal(Default::default())).height(32));
+    }
+    if e.auto_save_failed {
+        let mut recovery = row![tooltip(hint(short(&e.auto_save_error,
+            ((width - 210.) / 8.).max(8.) as usize)).wrapping(text::Wrapping::None),
+            container(text(e.auto_save_error.clone()).size(12)).max_width(480),
+            tooltip::Position::Top).style(quiet)].align_y(Center).spacing(6);
+        if !e.busy {
+            recovery = recovery.push(pill("Retry save", M::Save, 1).height(26))
+                .push(pill("Save as…", M::SaveAs, 1).height(26));
+        }
+        head = head.push(recovery);
+    }
     container(
         column![
             head,
@@ -3045,8 +3315,13 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 }
                 appearance
             });
+        let id = match &command {
+            M::Intent(Intent::New) => "new", M::Intent(Intent::Open) => "open",
+            M::Intent(Intent::Quit) => "quit", M::Save => "save", M::SaveAs => "save-as",
+            M::Import(None) => "import", M::Documentation => "docs", _ => "",
+        };
         if enabled { item = item.on_press(M::MenuCommand(Box::new(command))); }
-        item.into()
+        locate!(e, id, item)
     };
     let menu: El<'a> = if let Some((pin, target)) = &e.recorder.challenge {
         use crate::recording::Action as A;
@@ -3253,6 +3528,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             }));
         }
         let title_field = text_input("Short, specific summary", &e.report_title)
+            .id("report-title")
             .size(14).padding(10).width(Fill);
         let title_field = if !editing { title_field } else {
             title_field.on_input(M::ReportTitle)
@@ -3924,19 +4200,21 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         // retains the working map. Text input never captures its own shortcut.
         let mut list = column![title("Keyboard shortcuts"),
             hint("Use Ctrl/Cmd+key with optional Shift or Alt. Changes apply after Save."),
+            hint("Recording shortcuts work in this window. Open a preview before starting a take."),
+            hint("F6 focuses timeline position. Shift+F6 focuses media search."),
+            hint("↑ / ↓ select clips. ← / → step one frame. Shift steps ten. Alt nudges a selected clip."),
         ].spacing(8);
-        for (name, label) in [
-            ("new", "New project"), ("open", "Open project"),
-            ("save", "Save"), ("import", "Import media"),
-            ("undo", "Undo"), ("redo", "Redo"),
-            ("settings", "Settings"), ("quit", "Quit"),
-        ] {
-            let value = e.shortcut_draft.get(name).cloned().unwrap_or_default();
-            let control = text_input("Ctrl+Key", &value)
-                .on_input(move |text| M::ShortcutEdit(name, text))
-                .size(13).padding(7).width(156);
-            list = list.push(row![text(label).size(12).width(Fill), control]
-                .align_y(Center).spacing(8));
+        for &(_, rows) in SHORTCUTS {
+            for &(name, keys, _, label, _) in rows {
+                if !keys.starts_with("Primary+") { continue; }
+                let value = e.shortcut_draft.get(name).cloned().unwrap_or_default();
+                let control = text_input("Ctrl+Key", &value)
+                    .id(w::text_input::Id::new(format!("shortcut-{name}")))
+                    .on_input(move |text| M::ShortcutEdit(name, text))
+                    .size(13).padding(7).width(156);
+                list = list.push(row![text(label).size(12).width(Fill), control]
+                    .align_y(Center).spacing(8));
+            }
         }
         if !e.info.is_empty() { list = list.push(hint(e.info.clone())); }
         list.push(row![
@@ -4196,6 +4474,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             menu_item("Upload Sound File…", String::new(), M::Upload("audio"), !e.busy),
             menu_item("Upload Image…", String::new(), M::Upload("image"), !e.busy),
             w::horizontal_rule(1),
+            menu_item("Keyboard shortcuts…", String::new(), M::ShortcutOpen, !e.busy),
             menu_item("Settings", shortcut("settings"), M::Performance(Perf::Open), !e.perf.saving),
             w::horizontal_rule(1),
             menu_item("Quit", shortcut("quit"), M::Intent(Intent::Quit), !e.busy),
@@ -4255,7 +4534,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
     let body: El<'_> = if e.report_open && e.help_draft.is_some() {
         body.height(Fill).into()
     } else {
-        scroll_area(body).height(height).into()
+        scroll_area(body).id(scrollable::Id::new("shortcut-menu")).height(height).into()
     };
     let card = container(body)
         .width(w)
@@ -4545,7 +4824,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     let versions = w::mouse_area(versions).on_enter(M::MenuHover("Versions"));
     // CC-32 / CC-51 / CC-55. Preserve File's inset; use 10-pixel menu gaps.
     // Move the widgets themselves so hover/click targets follow the labels.
-    let menus = container(row![file, versions, help].spacing(MENU_GAP).align_y(Center))
+    let menus = container(row![locate!(e, "file", file), versions, locate!(e, "help", help)].spacing(MENU_GAP).align_y(Center))
         .padding(iced::Padding::new(0.).left(MENU_INSET));
     // CC-47 / CC-50. Keep the clock separate from the committed project name.
     let project_name = e.session.document.as_ref()
@@ -4655,8 +4934,69 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                 .width(Fill).style(|_| container::Style::default().background(Color::BLACK)),
         ].width(Fill).height(Fill).into()
     } else { Space::new(Fill, Fill).into() };
+    // CC-55. The guide occupies the last window layer, above all flyouts.
+    // The captured crop is independent of clipping in the original menu.
+    let mut window = stack![app, auto_save].width(Fill).height(Fill);
+    if let Some(spot) = &e.spotlight && let Some(frame) = &spot.frame {
+        let elapsed = frame.shown.elapsed().as_secs_f32();
+        let smooth = |t: f32| { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) };
+        let exit = smooth((GUIDE_TIME.as_secs_f32() - elapsed) / 0.25);
+        let fade = smooth(elapsed / 0.10) * exit;
+        let wave = if e.modal.reduced { 1. } else {
+            0.5 - 0.5 * (elapsed * std::f32::consts::TAU / 0.5).cos()
+        };
+        let scale = if e.modal.reduced { 1. } else { 1. + 0.15 * wave * fade };
+        let b = frame.rect;
+        let w = b.width * scale;
+        let h = b.height * scale;
+        // Reserve the maximum halo radius at window edges. A title-bar
+        // command otherwise gets hidden by the top of its own glow.
+        let x = b.center_x().clamp(18. + b.width * 0.575,
+            (size.width - 18. - b.width * 0.575).max(18. + b.width * 0.575)) - w * 0.5;
+        let y = b.center_y().clamp(18. + b.height * 0.575,
+            (size.height - 18. - b.height * 0.575).max(18. + b.height * 0.575)) - h * 0.5;
+        let place = |left: f32, top: f32| iced::Padding::new(0.).left(left.max(0.)).top(top.max(0.));
+        let photo = |handle: &w::image::Handle, w: f32, h: f32, alpha: f32|
+            w::image(handle.clone()).width(w).height(h).content_fit(iced::ContentFit::Fill).opacity(alpha);
+        if let Some((ready, background)) = &frame.background {
+            let opacity = smooth(ready.elapsed().as_secs_f32() / 0.20) * exit;
+            window = window.push(photo(background, size.width, size.height, opacity));
+        }
+        window = window.push(container(photo(&frame.item, w, h, fade)).padding(place(x, y)));
+        let pad = 14. * scale;
+        window = window.push(container(photo(&frame.halo, w + pad * 2., h + pad * 2.,
+            fade * (0.48 + 0.52 * wave))).padding(place(x - pad, y - pad)));
+        if let Some(&(_, _, icon, label, detail)) = SHORTCUTS.iter()
+            .flat_map(|(_, rows)| rows.iter()).find(|r| r.0 == spot.id)
+        {
+            let cw = (size.width - 24.).clamp(1., 315.);
+            let right = b.x + b.width * 1.075 + 35.;
+            let left = b.x - b.width * 0.075 - cw - 35.;
+            let (cx, cy) = if right + cw + 12. <= size.width {
+                (right, b.center_y() - 66.)
+            } else if left >= 12. {
+                (left, b.center_y() - 66.)
+            } else {
+                (b.center_x() - cw * 0.5, if b.center_y() < size.height * 0.5 {
+                    b.y + b.height + 30.
+                } else { b.y - 188. })
+            };
+            let cx = cx.clamp(12., (size.width - cw - 12.).max(12.));
+            let cy = cy.clamp(12., (size.height - 175.).max(12.));
+            let card = container(column![
+                row![glyph(icon).width(20).height(20).opacity(fade),
+                    text(label).size(17).color(Color::WHITE.scale_alpha(fade))].align_y(Center).spacing(10),
+                text(detail).size(14).color(INK.scale_alpha(fade)),
+                text(spot.keys.clone()).size(14).color(CYAN.scale_alpha(fade)),
+            ].spacing(9)).padding(17).width(cw).style(move |_| face(
+                blend(iced::color!(0x233a66).scale_alpha(fade), iced::color!(0x0c293e).scale_alpha(fade)),
+                CYAN.scale_alpha(0.75 * fade), 15., 1.));
+            window = window.push(container(card).padding(place(cx, cy)));
+        }
+    }
     Element::new(MenuKeys {
-        content: stack![app, auto_save].width(Fill).height(Fill).into(),
+        spotlight: e.spotlight.clone(), translation: None, track: None,
+        content: window.into(),
         rename_bounds: e.rename_layer.as_ref().map(|r|r.1),
         active: e.file || matches!(e.menu, Some("Help" | "Versions" | "Recent")),
     })

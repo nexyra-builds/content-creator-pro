@@ -117,6 +117,11 @@ enum Message {
     // CC-55.03–04. Rebindings are validated and atomically written away
     // from the window event loop. Invalid edits leave the active set intact.
     ShortcutOpen,
+    Guide,
+    HideGuide,
+    GuideReady(Instant, Option<ui::GuideFrame>),
+    GuideBackdrop(Instant, iced::widget::image::Handle),
+    RevealShortcut(&'static str, String),
     ShortcutEdit(&'static str, String),
     ShortcutDefaults,
     ShortcutApply,
@@ -305,6 +310,8 @@ struct Editor {
     modal: modal::State,
     viewer: Viewer,
     volume: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    guide: bool,
+    spotlight: Option<ui::Spotlight>,
     pulse: Option<(usize,Instant,f32)>,
     clipboard: Vec<creator_contracts::domain::Splice>,
     clipboard_all: bool,
@@ -417,20 +424,16 @@ impl Default for Editor {
     // CC-50.06 / CC-52. Start without a media grant.
     fn default() -> Self {
         let primary = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
-        let shortcuts = std::collections::BTreeMap::from([
-            ("new".into(), format!("{primary}+N")),
-            ("open".into(), format!("{primary}+O")),
-            ("save".into(), format!("{primary}+S")),
-            ("import".into(), format!("{primary}+I")),
-            ("undo".into(), format!("{primary}+Z")),
-            ("redo".into(), format!("{primary}+Shift+Z")),
-            ("settings".into(), format!("{primary}+Comma")),
-            ("quit".into(), format!("{primary}+Q")),
-        ]);
+        let shortcuts: std::collections::BTreeMap<String, String> = ui::SHORTCUTS.iter()
+            .flat_map(|(_, rows)| rows.iter())
+            .filter_map(|&(id, chord, ..)| chord.strip_prefix("Primary+")
+                .map(|keys| (id.to_owned(), format!("{primary}+{keys}"))))
+            .collect();
         Self {
             modal: modal::State::default(),
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
+            guide: false, spotlight: None,
             pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., track_goal: 0., piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
@@ -630,6 +633,7 @@ impl Editor {
         self.perf.bars = Default::default();
         self.auto_save_deadline = None;
         self.auto_save_due = false;
+        if self.auto_save_failed { self.auto_save_error.clear(); }
         self.auto_save_failed = false;
         self.media_revision = self.media_revision.wrapping_add(1);
         self.info.clear();
@@ -790,6 +794,13 @@ impl Editor {
         // session, but selection is read-only and can move while they run.
         // Merge that live selection before first-save ownership is rebound;
         // never replay the worker's older selection over a user's click.
+        // CC-54.04. Compare the original grant before adopting a new head.
+        // Open and restore deliberately have no inherited project owner.
+        if self.file_context.as_ref().is_some_and(|owner|
+            owner.project.zip(owner.revision).is_some_and(|grant| Some(grant) != self.session.project))
+        {
+            result = Err("The project revision changed. The previous result was not applied.".into());
+        }
         if self.file_navigation {
             if let Ok(Change::Saved(saved) | Change::History(saved)) = &mut result {
                 // A first save can give this same untitled project an ID
@@ -843,7 +854,6 @@ impl Editor {
         }
         if matches!(&result, Ok(Change::Imported(_) | Change::Edited(..) | Change::Restored(_) | Change::Reopened(_))) {
             if let Some(operation) = operation { self.history.last_operation = operation; }
-            self.auto_save_failed = false;
         }
         // CC-50.06 / CC-52. Only an accepted replacement retires the
         // current presentation. A dismissed picker leaves it untouched.
@@ -869,11 +879,30 @@ impl Editor {
                 runtime.spawn_blocking(move || drop(retired));
             }
         }
-        if self.auto_save_in_flight {
-            self.auto_save_in_flight = false;
-            self.auto_save_failed = !matches!(&result,
-                Ok(Change::Saved(saved)) if !saved.maintenance_pending);
+        // CC-54.05. Retain save failures independently of transient editor
+        // notices. A cancelled retry must not resume automatic writes.
+        if matches!(component, "Auto save" | "Project save") {
+            match &result {
+                Err(reason) => {
+                    self.auto_save_failed = true;
+                    self.auto_save_error = format!("Save failed · {reason}");
+                }
+                Ok(Change::Saved(saved)) if saved.maintenance_pending => {
+                    self.auto_save_failed = true;
+                    self.auto_save_error = "Recovery backup pending. Save again before closing.".into();
+                }
+                Ok(Change::Saved(_)) => {
+                    if self.auto_save_failed { self.auto_save_error.clear(); }
+                    self.auto_save_failed = false;
+                }
+                Ok(Change::Cancelled) if self.auto_save_in_flight && !self.auto_save_failed => {
+                    self.auto_save_failed = true;
+                    self.auto_save_error = "Auto Save paused after cancellation.".into();
+                }
+                _ => (),
+            }
         }
+        self.auto_save_in_flight = false;
         let next = self.after_save.take();
         self.busy = false;
         self.file_context = None;
@@ -1014,11 +1043,7 @@ impl Editor {
                 if let Some(action) = next {
                     return Task::batch([analysis, self.proceed(action)]);
                 }
-                self.info = if self.session.project.is_some() {
-                    "Project saved".into()
-                } else {
-                    "Media list saved".into()
-                };
+                self.info.clear();
                 return analysis;
             }
             Ok(Change::Edited(session, message)) => {
@@ -1054,6 +1079,15 @@ impl Editor {
                 let limit = session.rows.len().saturating_sub(6) as f32;
                 self.track_scroll = self.track_scroll.min(limit);
                 self.track_goal = self.track_goal.min(limit);
+                // CC-55.05. Keep a moved clip targeted for repeated nudges.
+                // A replacement, split or deleted clip must not inherit focus.
+                let moved = self.viewer.piece.filter(|&id|
+                    operation == Some("timeline-edit") && self.viewer.sequence
+                    && self.session.splices.iter().flat_map(|s| s.iter()).find(|p| p.id == id)
+                        .is_some_and(|prior| session.splices.iter().flat_map(|s| s.iter()).any(|p|
+                            p.start != prior.start && *p == creator_contracts::domain::Splice {
+                                start: p.start, ..*prior
+                            })));
                 self.session = session;
                 self.relink = None;
                 self.media_revision = self.media_revision.wrapping_add(1);
@@ -1073,6 +1107,7 @@ impl Editor {
                 if show_sequence {
                     let resume = operation == Some("retime") && self.viewer.playing;
                     let sequence = self.dispatch(Message::Sequence);
+                    if self.viewer.sequence { self.viewer.piece = moved; }
                     let play = if resume { self.dispatch(Message::PlayPause) } else { Task::none() };
                     return Task::batch([task, sequence, play]);
                 }
@@ -1175,7 +1210,7 @@ impl Editor {
             keyboard::Key::Character(s) => s.to_ascii_lowercase(),
             _ => return None,
         };
-        if !m.command() { return None; }
+        if !m.command() || (m.logo() && m.control()) { return None; }
         // Preserve a saved binding that already owns this chord. Save As uses
         // the conventional fallback only when the configurable map does not.
         let save_as = !m.alt() && m.shift() && base == "s";
@@ -1193,7 +1228,7 @@ impl Editor {
                     let part = word.trim().to_ascii_lowercase();
                     let part = match part.as_str() {
                         "control" => "ctrl".into(),
-                        "command" => "cmd".into(),
+                        "command" | "meta" => "cmd".into(),
                         "option" => "alt".into(),
                         "," => "comma".into(),
                         _ => part,
@@ -1219,6 +1254,29 @@ impl Editor {
             Some("redo") => Some(Message::Redo),
             Some("settings") => Some(Message::Performance(performance::Msg::Open)),
             Some("quit") => Some(Message::Intent(Intent::Quit)),
+            Some(_) if self.file || self.menu.is_some() || self.perf.open || self.modal.open
+                || self.modal.waiting || self.confirm.is_some() || self.closing => None,
+            Some("record") => Some(Message::Show(Panel::Record)),
+            Some("take" | "finish") if self.recorder.pending.is_none()
+                && self.recorder.check.is_none() && self.recorder.commands.is_some() => {
+                use creator_ipc::capture::{Control, Update};
+                let action = match (command, &self.recorder.status) {
+                    (Some("take"), Some(Update::Preview { .. })) => Control::Start,
+                    (Some("take"), Some(Update::Live { paused: false, .. })) => Control::Pause,
+                    (Some("take"), Some(Update::Live { paused: true, .. })) => Control::Resume,
+                    (Some("finish"), Some(Update::Live { .. })) => Control::Stop,
+                    _ => return None,
+                };
+                Some(Message::Record(recording::Action::Command(action)))
+            }
+            Some("export") => Some(Message::Show(Panel::Export)),
+            Some("copy") => Some(Message::CopyRange),
+            Some("paste") => Some(Message::PasteRange),
+            Some("split") => Some(Message::Show(Panel::Action("Split", "CC-82"))),
+            Some("play") => Some(Message::PlayPause),
+            Some("stop") => Some(Message::StopViewer),
+            Some("in") => Some(Message::SetIn),
+            Some("out") => Some(Message::SetOut),
             None if save_as => Some(Message::SaveAs),
             _ => None,
         }
@@ -1240,7 +1298,7 @@ impl Editor {
             }
         }
         let before = self.session.project;
-        let pin_waiting = self.recorder.challenge.is_some() && self.modal.waiting;
+        let modal_waiting = self.modal.waiting;
         let changed = matches!(
             &message,
             Message::ReportTitle(_)
@@ -1276,8 +1334,16 @@ impl Editor {
         if self.splash.is_none() && std::mem::take(&mut self.home_after_startup) {
             task = Task::batch([task, self.dispatch(Message::EditorHome)]);
         }
-        if pin_waiting && !self.modal.waiting && self.recorder.challenge.is_some() {
-            task = Task::batch([task, iced::widget::text_input::focus(iced::widget::text_input::Id::new("record-pin"))]);
+        // CC-56.02. Focus the first editable field only when the modal
+        // becomes interactive. Later backdrop updates must not steal focus.
+        if modal_waiting && !self.modal.waiting && self.modal.open {
+            let field = if self.recorder.challenge.is_some() { Some("record-pin") }
+                else if self.menu == Some("Shortcuts") { Some("shortcut-new") }
+                else if self.report_open && !self.report_busy && !self.diagnostics.preview { Some("report-title") }
+                else { None };
+            if let Some(id) = field {
+                task = Task::batch([task, iced::widget::text_input::focus(id)]);
+            }
         }
         if !self.busy && !self.closing && let Some((owner, path, narration)) = self.recorder.pending_take.take() {
             if owner == self.session.project {
@@ -1359,6 +1425,17 @@ impl Editor {
         }
         use Message::*;
         use std::sync::atomic::Ordering;
+        if self.spotlight.as_ref().is_some_and(|spot|
+            spot.frame.as_ref().map_or(spot.start, |frame| frame.shown).elapsed() >= ui::GUIDE_TIME)
+            || matches!(message, Performance(performance::Msg::Open) | Back | MenuDismiss
+                | Window(_, window::Event::Resized(_) | window::Event::Unfocused)
+                | MenuCommand(_) | Show(_) | KeyPressed(..) | HideGuide) {
+            self.spotlight = None;
+        }
+        if !self.perf.open || matches!(message, Appearance(accessibility::Action::Tab(_))
+            | Record(recording::Action::Devices | recording::Action::Security)) {
+            self.guide = false;
+        }
         // CC-55.02. A held Space produces exactly one transport command.
         if matches!(message, SpaceReleased | Window(_, window::Event::Unfocused)) {
             self.space_down = false;
@@ -1523,13 +1600,71 @@ impl Editor {
             // CC-55.01–04. Resolve before modal and performance guards so
             // Escape and Quit retain their original guarded dispatch paths.
             KeyPressed(..) if self.rename_layer.is_some() => (),
+            KeyPressed(keyboard::Key::Named(keyboard::key::Named::Tab), mods)
+                if !self.file && !self.modal.waiting && (mods.is_empty() || mods == keyboard::Modifiers::SHIFT) => {
+                return if mods.shift() { iced::widget::focus_previous() } else { iced::widget::focus_next() };
+            }
             SpaceReleased => (),
+            // CC-56.02 / .05. Jump directly to a visible panel without
+            // traversing offscreen controls or clearing the current query.
+            KeyPressed(keyboard::Key::Named(keyboard::key::Named::F6), mods)
+                if (mods.is_empty() || mods == keyboard::Modifiers::SHIFT) && !self.perf.open
+                    && !self.modal.open && !self.file && self.menu.is_none() && !self.viewer.fullscreen
+                    && self.recorder.commands.is_none() && !self.closing =>
+            {
+                if mods.shift() {
+                    self.media_drawer = !ui::media_docked(self);
+                    self.tools_drawer = false;
+                    self.rail = 0;
+                    return iced::widget::text_input::focus("media-search");
+                }
+                if self.viewer.duration.is_some_and(|n| n > 0) && !self.viewer.playing {
+                    self.show(Panel::Chooser);
+                    if self.panel == Panel::Chooser {
+                        return iced::widget::text_input::focus("timeline-position")
+                            .chain(iced::widget::text_input::select_all("timeline-position"));
+                    }
+                } else {
+                    self.info = "Pause a clip to enter a timeline position.".into();
+                }
+            }
             KeyPressed(key, modifiers) => {
                 if !self.busy && !self.perf.open && !self.file && self.menu.is_none() && !self.modal.waiting && self.confirm.is_none() {
                     use keyboard::key::Named;
                     match &key {
-                        keyboard::Key::Character(c) if modifiers.command() && c.eq_ignore_ascii_case("c") => return self.dispatch(CopyRange),
-                        keyboard::Key::Character(c) if modifiers.command() && c.eq_ignore_ascii_case("v") => return self.dispatch(PasteRange),
+                        // CC-55.05 / CC-56.05. Traverse in the same order
+                        // as the timeline, including simultaneous placements.
+                        keyboard::Key::Named(direction @ (Named::ArrowUp | Named::ArrowDown))
+                            if modifiers.is_empty() && self.viewer.sequence && !self.modal.open => {
+                            let Some(pieces) = &self.session.splices else { return Task::none(); };
+                            if pieces.is_empty() { return Task::none(); }
+                            let current = pieces.iter().position(|p| self.viewer.piece == Some(p.id));
+                            let index = if *direction == Named::ArrowDown {
+                                current.map_or(0, |i| (i + 1).min(pieces.len() - 1))
+                            } else {
+                                current.map_or(pieces.len() - 1, |i| i.saturating_sub(1))
+                            };
+                            let p = pieces[index];
+                            return self.dispatch(PickPiece(p.id, p.start, None, false));
+                        }
+                        // CC-55.05. Match the project frame grid and the
+                        // same revision-checked gesture used for a drop.
+                        keyboard::Key::Named(direction @ (Named::ArrowLeft | Named::ArrowRight))
+                            if (modifiers.is_empty() || modifiers == keyboard::Modifiers::SHIFT
+                                || modifiers == keyboard::Modifiers::ALT) && !self.modal.open => {
+                            let sign = if *direction == Named::ArrowLeft { -1 } else { 1 };
+                            if modifiers.alt() {
+                                if self.viewer.sequence && let Some(piece) = self.session.splices.iter()
+                                    .flat_map(|s| s.iter()).find(|p| Some(p.id) == self.viewer.piece)
+                                {
+                                    let to = (piece.start + i64::from(sign) * 800).max(0);
+                                    return self.dispatch(MovePiece(piece.id, to, self.media_revision, None));
+                                }
+                                self.info = "Select a timeline clip before nudging.".into();
+                                return Task::none();
+                            }
+                            return self.dispatch(Step(sign * if modifiers.shift() { 10 } else { 1 }));
+                        }
                         keyboard::Key::Named(Named::Escape) if self.viewer.options.is_some() => {
                             self.viewer.options = None;
                             return Task::none();
@@ -1549,8 +1684,10 @@ impl Editor {
                         _ => ()
                     }
                 }
+                let space = modifiers.is_empty() && matches!(key.as_ref(),
+                    keyboard::Key::Named(keyboard::key::Named::Space) | keyboard::Key::Character(" "));
                 if let Some(command) = self.shortcut_action(key, modifiers) {
-                    if matches!(command, PlayPause) {
+                    if matches!(command, PlayPause) && space {
                         if self.space_down { return Task::none(); }
                         self.space_down = true;
                         return self.dispatch(PlayPause);
@@ -1595,6 +1732,7 @@ impl Editor {
                 self.auto_save_pending = false;
                 match result {
                     Ok(enabled) => self.auto_save = enabled,
+                    Err(error) if self.auto_save_failed => self.info = error,
                     Err(error) => self.auto_save_error = error,
                 }
             }
@@ -1603,9 +1741,13 @@ impl Editor {
                 match result {
                     Ok(warning) => {
                         self.auto_save = enabled;
-                        self.auto_save_failed = false;
-                        self.auto_save_error = warning.unwrap_or_default();
+                        if self.auto_save_failed {
+                            if let Some(warning) = warning { self.info = warning; }
+                        } else {
+                            self.auto_save_error = warning.unwrap_or_default();
+                        }
                     }
+                    Err(error) if self.auto_save_failed => self.info = error,
                     Err(error) => self.auto_save_error = error,
                 }
             }
@@ -2209,6 +2351,76 @@ impl Editor {
             Back | Cancel if self.perf.open && self.appearance.editing => {
                 return self.appearance_action(accessibility::Action::Cancel);
             }
+            // CC-55. Locators only reveal controls. Never execute the command,
+            // enter capture, or alter the current selection on a guide click.
+            Guide if self.perf.open && !self.appearance.saving && !self.perf.saving => {
+                self.guide = true;
+                self.recorder.mic_test = None;
+                self.recorder.devices = false;
+                self.recorder.security = false;
+                self.appearance.editing = false;
+                return iced::widget::scrollable::snap_to(
+                    iced::widget::scrollable::Id::new("settings-content"),
+                    iced::widget::scrollable::RelativeOffset::START);
+            }
+            RevealShortcut(id, keys) if self.guide && self.perf.open && !self.appearance.saving
+                && !self.perf.saving && !self.modal.open && !self.report_open => {
+                use iced::widget::scrollable::{Id, RelativeOffset, snap_to};
+                let closing = self.performance(performance::Msg::Close);
+                if self.perf.open { return closing; }
+                self.guide = false;
+                let exit = if self.viewer.fullscreen { self.dispatch(ViewerFullscreen) } else { Task::none() };
+                self.media_drawer = false;
+                self.tools_drawer = false;
+                self.file = matches!(id, "new" | "open" | "save" | "save-as" | "import" | "quit" | "escape");
+                self.menu = (id == "docs").then_some("Help");
+                let mut target = id;
+                let mut bottom = false;
+                match id {
+                    "escape" => target = "file",
+                    "tab" | "backtab" | "search" => {
+                        self.rail = 0;
+                        self.media_drawer = !ui::media_docked(self);
+                        target = "search";
+                    }
+                    "position" if self.viewer.duration.is_some_and(|n| n > 0) && !self.viewer.playing => {
+                        self.show(Panel::Chooser);
+                        if self.panel != Panel::Chooser { target = "actions"; bottom = true; }
+                    }
+                    "position" => { target = "actions"; bottom = true; }
+                    "split" | "copy" | "paste" | "delete" => bottom = true,
+                    "rename" | "nudge" | "select" => bottom = true,
+                    "take" | "finish" => target = "record",
+                    "space" => target = "play",
+                    "ten" => target = "next",
+                    _ => {}
+                }
+                self.spotlight = Some(ui::Spotlight {
+                    target, id, keys, start: Instant::now(), capturing: false,
+                    bounds: Default::default(), window: Default::default(), frame: None,
+                });
+                let offset = if bottom { RelativeOffset::END } else { RelativeOffset::START };
+                return Task::batch([closing, exit, snap_to(Id::new("workspace-content"), offset),
+                    snap_to(Id::new("shortcut-menu"), if id == "quit" { RelativeOffset::END } else { RelativeOffset::START })]);
+            }
+            Guide | RevealShortcut(..) | HideGuide => (),
+            GuideReady(owner, frame) => {
+                if let Some(spot) = &mut self.spotlight && spot.start == owner {
+                    if let Some(mut frame) = frame {
+                        frame.shown = Instant::now();
+                        spot.frame = Some(frame);
+                    } else if spot.frame.is_none() {
+                        self.spotlight = None;
+                        self.info = "The control is open, but the guide preview was unavailable.".into();
+                    }
+                }
+            }
+            GuideBackdrop(owner, background) => {
+                if let Some(spot) = &mut self.spotlight && spot.start == owner
+                    && let Some(frame) = &mut spot.frame {
+                    frame.background = Some((Instant::now(), background));
+                }
+            }
             Performance(performance::Msg::Open) if !self.perf.open => {
                 self.menu = None;
                 self.file = false;
@@ -2338,7 +2550,6 @@ impl Editor {
             Save if self.confirm.is_some() => (),
             ConfirmSave if self.confirm.is_none() => (),
             ConfirmSave | Save => {
-                self.auto_save_failed = false;
                 self.after_save = self.confirm.take();
                 return self.begin(Job::Save(self.session.clone()));
             }
@@ -2468,7 +2679,7 @@ impl Editor {
                 }
             }
             MenuHover(name) => {
-                if !self.perf.saving && (self.file || matches!(self.menu, Some("Help" | "Versions" | "Recent"))) {
+                if self.spotlight.is_none() && !self.perf.saving && (self.file || matches!(self.menu, Some("Help" | "Versions" | "Recent"))) {
                     match name {
                         "File" => { self.file = true; self.menu = None; }
                         "Help" => { self.file = false; self.menu = Some("Help"); }
@@ -2509,50 +2720,30 @@ impl Editor {
             }
             ShortcutApply if self.menu == Some("Shortcuts") => {
                 use creator_contracts::domain::Shortcut;
-                let expected = ["new", "open", "save", "import", "undo", "redo", "settings", "quit"];
-                if self.shortcut_draft.len() != expected.len() ||
-                    expected.iter().any(|name| !self.shortcut_draft.contains_key(*name)) {
+                if self.shortcut_draft.keys().ne(self.shortcuts.keys()) {
                     self.info = "The shortcut set is incomplete.".into();
                     return Task::none();
                 }
                 let context = creator_contracts::TaskContext::default();
                 let mut candidates = Vec::new();
-                for name in expected {
-                    let chord = self.shortcut_draft.get(name).cloned().unwrap_or_default();
-                    // CC-55.02–04. Do not persist accepted chords that the
-                    // native Iced key dispatcher cannot actually deliver.
-                    // Global shortcuts must contain this OS's primary key
-                    // and one printable key or Comma; modifier-only, alien
-                    // platform, and multi-key sequences are rejected.
-                    let parts: Vec<_> = chord.split('+')
-                        .map(|part| part.trim().to_ascii_lowercase()).collect();
-                    let primary = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
-                    let has_primary = parts.iter().any(|part| {
-                        part == primary ||
-                            (primary == "cmd" && matches!(part.as_str(), "command" | "meta")) ||
-                            (primary == "ctrl" && part == "control")
-                    });
-                    let foreign_primary = parts.iter().any(|part| {
-                        if primary == "cmd" { matches!(part.as_str(), "ctrl" | "control") }
-                        else { matches!(part.as_str(), "cmd" | "command" | "meta") }
-                    });
-                    let keys: Vec<_> = parts.iter().filter(|part| !matches!(part.as_str(),
-                        "ctrl" | "control" | "cmd" | "command" | "meta" | "alt" | "option" | "shift")
-                    ).collect();
-                    if !has_primary || foreign_primary || keys.len() != 1 ||
-                        !(keys[0].chars().count() == 1 || matches!(keys[0].as_str(), "comma" | ",")) {
-                        self.info = "Use the current platform's Ctrl/Cmd+key with optional Shift/Alt.".into();
-                        return Task::none();
+                for (name, chord) in &self.shortcut_draft {
+                    if chord.is_empty() && self.shortcuts.get(name).is_some_and(String::is_empty) {
+                        continue;
                     }
                     let replacement = Shortcut {
-                        command: name.to_owned(), scope: "global".into(), keys: vec![chord],
+                        command: name.clone(), scope: "application".into(), keys: vec![chord.clone()],
                     };
-                    match creator_ui::cc_055::rebind_editor_command(
-                        &context, &candidates, &replacement,
-                    ) {
+                    match creator_ui::cc_055::rebind_editor_command(&context, &candidates, &replacement) {
                         Ok(next) => candidates = next,
                         Err(_) => {
-                            self.info = "A shortcut is invalid, duplicated or reserved by the system.".into();
+                            let valid = creator_ui::cc_055::rebind_editor_command(&context, &[], &replacement).is_ok();
+                            let conflict = candidates.iter().find(|other| valid &&
+                                creator_ui::cc_055::rebind_editor_command(&context, std::slice::from_ref(*other), &replacement).is_err());
+                            self.info = if let Some(other) = conflict {
+                                format!("{chord} conflicts with {} and {name}. Choose another shortcut.", other.command)
+                            } else {
+                                format!("Check {name}. Use an available Ctrl/Cmd chord.")
+                            };
                             return Task::none();
                         }
                     }
@@ -2589,47 +2780,45 @@ impl Editor {
             ShortcutLoaded(result) => {
                 self.shortcuts_ready = true;
                 if let Err(reason) = &result { self.info = reason.clone(); }
-                if let Ok(saved) = result && self.menu != Some("Shortcuts") {
+                if let Ok(mut saved) = result && self.menu != Some("Shortcuts") {
                     use creator_contracts::domain::Shortcut;
-                    let expected = ["new", "open", "save", "import", "undo", "redo", "settings", "quit"];
-                    if saved.len() == expected.len() &&
-                        expected.iter().all(|key| saved.contains_key(*key)) {
-                        let context = creator_contracts::TaskContext::default();
-                        let mut candidates = Vec::new();
-                        let mut valid = true;
-                        for name in expected {
-                            let parts: Vec<_> = saved[name].split('+')
-                                .map(|part| part.trim().to_ascii_lowercase()).collect();
-                            let primary = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
-                            let has_primary = parts.iter().any(|part| {
-                                part == primary ||
-                                    (primary == "cmd" && matches!(part.as_str(), "command" | "meta")) ||
-                                    (primary == "ctrl" && part == "control")
-                            });
-                            let foreign = parts.iter().any(|part| {
-                                if primary == "cmd" { matches!(part.as_str(), "ctrl" | "control") }
-                                else { matches!(part.as_str(), "cmd" | "command" | "meta") }
-                            });
-                            let keys: Vec<_> = parts.iter().filter(|part| !matches!(part.as_str(),
-                                "ctrl" | "control" | "cmd" | "command" | "meta" | "alt" | "option" | "shift")
-                            ).collect();
-                            if !has_primary || foreign || keys.len() != 1 ||
-                                !(keys[0].chars().count() == 1 || matches!(keys[0].as_str(), "comma" | ",")) {
-                                valid = false;
-                                break;
-                            }
-                            let replacement = Shortcut { command: name.into(), scope: "global".into(),
-                                keys: vec![saved[name].clone()] };
+                    let original = ["new", "open", "save", "import", "undo", "redo", "settings", "quit"];
+                    if saved.is_empty() { return Task::none(); }
+                    if original.iter().any(|key| !saved.contains_key(*key))
+                        || saved.keys().any(|key| !self.shortcuts.contains_key(key)) {
+                        self.info = "Incomplete shortcut preferences. Using defaults.".into();
+                        return Task::none();
+                    }
+                    // CC-55.03. Validate saved bindings first. Never take a
+                    // user's existing chord for a newly introduced command.
+                    let context = creator_contracts::TaskContext::default();
+                    let mut candidates = Vec::new();
+                    for existing in [true, false] {
+                        for (name, default) in self.shortcuts.iter() {
+                            if existing != saved.contains_key(name) { continue; }
+                            let chord = saved.get(name).unwrap_or(default);
+                            if chord.is_empty() && !original.contains(&name.as_str()) { continue; }
+                            let replacement = Shortcut {
+                                command: name.clone(), scope: "application".into(), keys: vec![chord.clone()],
+                            };
                             match creator_ui::cc_055::rebind_editor_command(&context, &candidates, &replacement) {
-                                Ok(next) => candidates = next,
-                                Err(_) => { valid = false; break; }
+                                Ok(next) => {
+                                    candidates = next;
+                                    if !existing { saved.insert(name.clone(), default.clone()); }
+                                }
+                                Err(_) if !existing => {
+                                    saved.insert(name.clone(), String::new());
+                                    self.info = "An existing shortcut was preserved. Assign blank commands in Keyboard shortcuts.".into();
+                                }
+                                Err(_) => {
+                                    self.info = format!("Invalid saved shortcut for {name}. Using defaults.");
+                                    return Task::none();
+                                }
                             }
-                        }
-                        if valid {
-                            self.shortcuts = std::sync::Arc::new(saved.clone());
-                            self.shortcut_draft = saved;
                         }
                     }
+                    self.shortcuts = std::sync::Arc::new(saved.clone());
+                    self.shortcut_draft = saved;
                 }
             }
             ShortcutEdit(..) | ShortcutDefaults | ShortcutApply => (),
@@ -2644,7 +2833,6 @@ impl Editor {
                 }
             }
             SaveAs => {
-                self.auto_save_failed = false;
                 return self.begin(Job::SaveAs(self.session.clone()));
             }
             Upload(kind) if matches!(kind, "video" | "audio" | "image") => {
@@ -2654,7 +2842,7 @@ impl Editor {
             AutoSaveToggle if !self.auto_save_pending => {
                 let enabled = !self.auto_save;
                 self.auto_save_pending = true;
-                self.auto_save_error.clear();
+                if !self.auto_save_failed { self.auto_save_error.clear(); }
                 return Task::perform(async move {
                     let result = tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
                         let file = creator_resources::Settings::path()?.with_file_name("editor.json");
@@ -2979,6 +3167,7 @@ impl Editor {
                 // when the clipboard belongs to another source.
                 return self.dispatch(Scrub(clicked));
             }
+            Show(Panel::Action("Split", "CC-82")) |
             ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
                 use creator_contracts::domain::Splice;
                 use creator_timeline::{
@@ -3054,6 +3243,64 @@ impl Editor {
                     v.range_track
                 } else { picked.and_then(|p| p.track).unwrap_or_default() };
                 let result = match message {
+                    // CC-55.01–03. The scissors and the editable Split chord
+                    // both route to the same trim and one undoable commit.
+                    Show(Panel::Action("Split", "CC-82")) => {
+                        if (!v.sequence && self.session.splices.is_some()) || self.export.busy || v.playing {
+                            self.info = "Pause the timeline and select a clip to split.".into();
+                            return Task::none();
+                        }
+                        at = v.position;
+                        let crosses = |p: &Splice| p.start < at && at < p.start + p.len;
+                        let target = if v.piece.is_some() {
+                            picked.filter(|p| crosses(p))
+                        } else {
+                            current.iter().filter(|p| crosses(p) && (p.lanes & 1 != 0 || current.len() == 1))
+                                .max_by_key(|p| p.track.unwrap_or_default())
+                        };
+                        let Some(target) = target else {
+                            self.info = "Place the playhead inside the clip to split it.".into();
+                            return Task::none();
+                        };
+                        let partner = target.paired_audio.or_else(|| current.iter()
+                            .find(|p| p.paired_audio == Some(target.id)).map(|p| p.id));
+                        if let Some(id) = partner && !current.iter().any(|p| p.id == id
+                            && p.start == target.start && p.len == target.len && p.source == target.source)
+                        {
+                            self.info = "The linked sound no longer matches this clip.".into();
+                            return Task::none();
+                        }
+                        let max_id = current.iter().map(|p| p.id).max().unwrap_or(0);
+                        if max_id > u64::MAX - 2 {
+                            self.info = "No free clip identifiers.".into();
+                            return Task::none();
+                        }
+                        let mut pieces = Vec::with_capacity(current.len() + 2);
+                        for p in current {
+                            if p.id != target.id && Some(p.id) != partner {
+                                pieces.push(*p);
+                                continue;
+                            }
+                            let parts = plan_magnetic_trim(std::slice::from_ref(p), at, at,
+                                p.lanes, 0, p.track.unwrap_or_default());
+                            let [left, right] = parts.as_slice() else { return Task::none(); };
+                            if left.source_len.unwrap_or(left.len) + right.source_len.unwrap_or(right.len)
+                                != p.source_len.unwrap_or(p.len)
+                            {
+                                self.info = "Move the cut farther from the source boundary.".into();
+                                return Task::none();
+                            }
+                            pieces.push(*left);
+                            pieces.push(Splice {
+                                id: if p.id == target.id { max_id + 1 } else { max_id + 2 },
+                                paired_audio: p.paired_audio.map(|id|
+                                    if id == target.id { max_id + 1 } else { max_id + 2 }),
+                                ..*right
+                            });
+                        }
+                        pieces.sort_by_key(|p| (p.start, p.id));
+                        pieces
+                    }
                     ApplySpeed(target, milli, revision) => {
                         if revision != self.media_revision || self.export.busy || !(250..=4000).contains(&milli)
                             || (!v.sequence && self.session.splices.is_some())
@@ -3724,11 +3971,22 @@ impl Editor {
                     return self.update(TitlebarRestore);
                 }
             }
-            Back | Cancel => {
-                self.panel = self.parents.pop().unwrap_or(Panel::Hidden);
-                self.tools_drawer = self.panel != Panel::Hidden;
+            Back | Cancel | Close => {
+                if matches!(message, Close) {
+                    self.show(Panel::Hidden);
+                } else {
+                    self.panel = self.parents.pop().unwrap_or(Panel::Hidden);
+                    self.tools_drawer = self.panel != Panel::Hidden;
+                }
+                if self.panel == Panel::Chooser && !self.viewer.playing
+                    && self.viewer.duration.is_some_and(|n| n > 0)
+                {
+                    return iced::widget::text_input::focus("timeline-position");
+                }
+                if ui::media_docked(self) {
+                    return iced::widget::text_input::focus("media-search");
+                }
             }
-            Close => self.show(Panel::Hidden),
             Mode(value) => {
                 self.pan = value;
                 self.viewer.drag = None;
@@ -3838,6 +4096,93 @@ impl Editor {
                 }
             }
             Pulse => {
+                // Capture only after the destination has actually painted, including
+                // scroll offsets and the File/Help flyout. No screenshot is saved.
+                if let Some(spot) = &mut self.spotlight && !spot.capturing
+                    && let Some(rect) = spot.bounds.get()
+                {
+                    spot.capturing = true;
+                    let size = spot.window.get();
+                    let owner = spot.start;
+                    return window::get_latest().then(move |id| {
+                        let Some(id) = id else { return Task::done(GuideReady(owner, None)); };
+                        window::screenshot(id).then(move |shot| Task::stream(iced::stream::channel(2, move |mut tx| async move {
+                            use iced::futures::SinkExt;
+                            let mut first = tx.clone();
+                            let result = tokio::task::spawn_blocking(move || {
+                                use iced::widget::image::Handle;
+                                let (w, h) = (shot.size.width, shot.size.height);
+                                if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 33_554_432
+                                    || size.width < 1. || size.height < 1. { return None; }
+                                let rect = rect.intersection(&iced::Rectangle::with_size(size))?;
+                                let sx = w as f32 / size.width;
+                                let sy = h as f32 / size.height;
+                                let pixels = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(w, h, shot.bytes)?;
+                                let x = (rect.x * sx).round() as u32;
+                                let y = (rect.y * sy).round() as u32;
+                                let cw = ((rect.width * sx).round() as u32).min(w.saturating_sub(x));
+                                let ch = ((rect.height * sy).round() as u32).min(h.saturating_sub(y));
+                                if cw == 0 || ch == 0 { return None; }
+                                let crop = image::imageops::crop_imm(&pixels, x, y, cw, ch).to_image();
+                                let item = Handle::from_rgba(cw, ch, crop.into_raw());
+                                let smooth = |t: f32| { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) };
+                                // CC-55. Match the horizontal blueAqua gradient in
+                                // assets/brand/concept-04/nexyra-mark.svg. Alpha
+                                // depends only on distance from the control.
+                                let width = (rect.width.ceil() as u32 + 28) * 2;
+                                let height = (rect.height.ceil() as u32 + 28) * 2;
+                                let colors: Vec<[u8; 3]> = (0..width).map(|x| {
+                                    let u = x as f32 / (width - 1) as f32;
+                                    let (a, b, fraction) = if u <= 0.43 {
+                                        ([0x16, 0x50, 0xff], [0x0d, 0x85, 0xff], u / 0.43)
+                                    } else {
+                                        ([0x0d, 0x85, 0xff], [0x02, 0xd2, 0xe8], (u - 0.43) / 0.57)
+                                    };
+                                    std::array::from_fn(|i| (a[i] as f32 * (1. - fraction)
+                                        + b[i] as f32 * fraction).round() as u8)
+                                }).collect();
+                                let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+                                for y in 0..height {
+                                    let dy = (y as f32 + 0.5 - height as f32 * 0.5).abs() * 0.5 - rect.height * 0.5;
+                                    for (x, &[r, g, b]) in colors.iter().enumerate() {
+                                        let dx = (x as f32 + 0.5 - width as f32 * 0.5).abs() * 0.5 - rect.width * 0.5;
+                                        let d = ((dx + 3.).max(0.).powi(2) + (dy + 3.).max(0.).powi(2)).sqrt() - 3.;
+                                        let t = (d / 14.).clamp(0., 1.);
+                                        let alpha = smooth(1. - (2. * t - 1.).abs());
+                                        rgba.extend([r, g, b, (255. * alpha) as u8]);
+                                    }
+                                }
+                                let halo = Handle::from_rgba(width, height, rgba);
+                                // Send the sharp crop and halo before the full-window
+                                // reduction. Both replies share this click's identity.
+                                first.try_send(GuideReady(owner, Some(ui::GuideFrame {
+                                    rect, item, halo, shown: Instant::now(), background: None,
+                                }))).ok()?;
+                                // CC-55 / CC-58. Bound the blur like the modal backdrop.
+                                // A circular opening surrounds the sharp rectangular crop.
+                                let ratio = (480. / w.max(h) as f32).min(1.);
+                                let small = image::imageops::thumbnail(&pixels,
+                                    (w as f32 * ratio).round().max(1.) as u32,
+                                    (h as f32 * ratio).round().max(1.) as u32);
+                                let mut blurred = image::imageops::blur(&small, 1.95);
+                                let (bw, bh) = blurred.dimensions();
+                                let radius = rect.width.hypot(rect.height) * 0.5 + 75.;
+                                for (x, y, pixel) in blurred.enumerate_pixels_mut() {
+                                    let dx = (x as f32 + 0.5) * size.width / bw as f32 - rect.center_x();
+                                    let dy = (y as f32 + 0.5) * size.height / bh as f32 - rect.center_y();
+                                    let dim = 1. - 0.5 * smooth(((dx * dx + dy * dy).sqrt() - radius) / 25.);
+                                    for channel in &mut pixel.0[..3] {
+                                        *channel = (f32::from(*channel) * dim).round() as u8;
+                                    }
+                                    pixel.0[3] = 255;
+                                }
+                                let background = Handle::from_rgba(bw, bh, blurred.into_raw());
+                                Some(GuideBackdrop(owner, background))
+                            }).await.ok().flatten();
+                            let _ = tx.send(result.unwrap_or(GuideReady(owner, None))).await;
+                        })))
+                    });
+                }
                 if let Some((started, initial)) = self.viewer.controls_fade {
                     let progress = (started.elapsed().as_secs_f32() / 0.16).min(1.);
                     let target = if self.viewer.hovering { 1. } else { 0. };
@@ -4341,7 +4686,7 @@ impl Editor {
                     Some((Message::Pulse, i + 1))
                 })));
         }
-        if self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_goal != self.track_scroll {
+        if self.spotlight.is_some() || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_goal != self.track_scroll {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
         }
         if self.modal.animating() {
@@ -4387,7 +4732,11 @@ impl Editor {
             // repeat guard if focus has moved to a field during playback.
             streams.push(iced::event::listen_with(|event, status, _| match event {
                 iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
-                    if status == iced::event::Status::Ignored => Some(Message::KeyPressed(key, modifiers)),
+                    // CC-56.02. Text fields consume function keys even when
+                    // they have no editing action. F6 alone moves panel focus.
+                    if status == iced::event::Status::Ignored ||
+                        matches!(key, keyboard::Key::Named(keyboard::key::Named::F6))
+                        => Some(Message::KeyPressed(key, modifiers)),
                 iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. })
                     if matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Space)
                         | keyboard::Key::Character(" ")) => Some(Message::SpaceReleased),
@@ -5158,7 +5507,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         previous(info);
     }));
     let shutdown=sender.clone();
-    let app=iced::application(PRODUCT, Editor::update, Editor::view)
+    // CC-56.03. Expose discrete status changes in the native window name.
+    // Omit project paths, free-form errors, playback time and sample counters.
+    let app=iced::application(|editor: &Editor| {
+        use creator_ipc::capture::Update;
+        let state = if editor.recorder.challenge.is_some() { "Recording permission" }
+            else if editor.report_open { "Report an issue" }
+            else if editor.confirm.is_some() { "Confirmation required" }
+            else if editor.menu == Some("Shortcuts") { "Keyboard shortcuts" }
+            else if editor.auto_save_failed { "Save needs attention" }
+            else if editor.recorder.commands.is_some() {
+                match editor.recorder.status.as_ref() {
+                    Some(Update::Live { camera_gap: true, .. }) => "Recording · Camera interrupted",
+                    Some(Update::Live { paused: true, .. }) => "Recording paused",
+                    Some(Update::Live { .. }) => "Recording",
+                    Some(Update::Finalizing) => "Finalizing recording",
+                    Some(Update::Countdown(_)) => "Recording countdown",
+                    Some(Update::Error(_)) => "Recording failed",
+                    _ => "Recording setup",
+                }
+            }
+            else if editor.export.busy { "Export in progress" }
+            else if editor.panel == Panel::Export && !editor.export.error.is_empty() { "Export failed" }
+            else if editor.panel == Panel::Export && editor.export.output.is_some() { return format!("{PRODUCT} · {}", editor.export.status); }
+            else if editor.perf.open { "Settings" }
+            else if editor.perf.failed { "Analysis stopped" }
+            else if editor.viewer.playing { "Playing" }
+            else if editor.viewer.range.is_some() { "Timeline range selected" }
+            else if let Some(id) = editor.viewer.piece { return format!("{PRODUCT} · Clip {id} selected"); }
+            else if editor.viewer.sequence { "Timeline" }
+            else if editor.session.selected.is_some() { "Source viewer" }
+            else { return PRODUCT.to_owned(); };
+        format!("{PRODUCT} · {state}")
+    }, Editor::update, Editor::view)
         .subscription(Editor::subscription)
         .theme(Editor::theme)
         .scale_factor(Editor::ui_scale)

@@ -11,9 +11,9 @@ apps/creator-desktop/src/accessibility.rs	CC-49, CC-56	Shared Rust implementatio
 apps/creator-desktop/src/diagnostics.rs	CC-54, CC-55	Shared Rust implementation
 apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust implementation
 apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
-apps/creator-desktop/src/icons.rs	CC-48, CC-51	Shared Rust implementation
+apps/creator-desktop/src/icons.rs	CC-48, CC-51, CC-55	Shared Rust implementation
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
-apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-182	Native executable entry point
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-182	Native executable entry point
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-43, CC-44, CC-45, CC-50, CC-52, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
@@ -24,7 +24,7 @@ apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, 
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
 apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-140-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
-apps/creator-desktop/src/ui/settings.rs	CC-49, CC-56, CC-193	Shared Rust implementation
+apps/creator-desktop/src/ui/settings.rs	CC-49, CC-55, CC-56, CC-193	Shared Rust implementation
 apps/creator-desktop/src/versions.rs	CC-32, CC-36, CC-50, CC-51, CC-55	Shared Rust implementation
 assets/brand/cc-pro-v7.png	CC-08, CC-11, CC-48	Revision 7 application icon
 assets/brand/cc-pro-v7.svg	CC-08, CC-11, CC-48	Revision 7 application icon

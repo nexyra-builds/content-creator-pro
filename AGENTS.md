@@ -68,3 +68,25 @@ Only populate numeric performance results from actual comparable measurements. I
 - Preserve the original 279 tickets and numbered requirements while including explicitly authorized additive subtickets in execution order, dependency gates and progress totals.
 - The proposed color workflow must improve camera footage while protecting screen-recording and brand colors, with reversible edits and consistent preview/export intent. Extensive preset libraries, specialized film effects, explicit ACES/OCIO integration and proprietary plug-in compatibility are not established by the current color tickets.
 - Real-time 4K and application-wide near-zero perceived latency remain goals requiring measurements. Do not claim them from source inspection, CPU-only experiments or offscreen UI rendering.
+- Continuosly update the How-to Guide with any short cut keys that are newly created.
+
+## Mandatory Cross-Platform and Hardware-Aware Engineering Directive
+
+Strictly adhere to the following requirements throughout implementation:
+
+- **Cross-platform compatibility:** All code must support Windows 10/11 on x86-64 and macOS 14+ on Apple Silicon (M1 or newer).
+- **Vendor-specific research:** Proactively research the latest official vendor documentation, SDKs, APIs, drivers, and compatibility requirements whenever functionality may require platform-specific or hardware-specific implementation. Never assume compatibility.
+- **Hardware awareness:** Automatically detect available hardware, processor architecture, instruction sets, memory, accelerators, and runtime capabilities.
+- **Adaptive acceleration:** Automatically select the optimal supported execution backend:
+  - NVIDIA GPU: CUDA and compatible accelerated libraries.
+  - Apple Silicon: Apple MLX for supported workloads.
+  - CPU fallback: Architecture-optimized HPC methods for x86-64 and ARM64.
+- **HPC optimization:** Where applicable, leverage SIMD, BLAS, OpenMP, memory mapping, parallelization, concurrency, vectorization, and advanced caching.
+- **Automatic configuration:** Optimize execution, resource allocation, and performance settings based on detected hardware without requiring manual configuration.
+- **User overrides:** Respect explicit hardware and execution preferences configured under **Settings > Performance**.
+- **Graceful fallback:** Accelerator dependencies must remain optional. All core functionality must work without dedicated GPU acceleration.
+- **Architectural consistency:** Encapsulate platform-specific and vendor-specific implementations behind common interfaces to maintain portability and avoid unnecessary code duplication.
+- Choose Rayon for independent Rust tasks that take different amounts of time, like processing video chunks. Idle workers can pick up extra work.
+- Choose OpenMP for CPU-heavy loops in C or C++, like applying a filter across image rows. Use static scheduling for even work and dynamic scheduling when costs vary.
+
+**These are non-negotiable engineering requirements. Persist them in `AGENTS.md`, reread them when resuming work or recovering from context compaction, and enforce them against every implementation task. Do not introduce platform-specific dependencies or functionality that violates these requirements.**

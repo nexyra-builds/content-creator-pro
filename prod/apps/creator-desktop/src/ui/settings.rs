@@ -6,6 +6,59 @@ use crate::accessibility::{Action, Ink, MAX_FONT_PERCENT, MIN_FONT_PERCENT};
 use creator_ipc::capture::Scene;
 use iced::widget::column;
 
+// CC-55. Stable command, binding, glyph, heading and instruction. Register new
+// commands here alongside their dispatch and spotlight target. Primary entries
+// also populate the shortcut editor, defaults and preference migration.
+pub(crate) type ShortcutRow = (&'static str, &'static str, &'static str, &'static str, &'static str);
+pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
+    ("Projects & media", &[
+        ("new", "Primary+N", "New", "New project", "Start a fresh project. You’ll get an empty timeline for your next edit."),
+        ("open", "Primary+O", "Media", "Open project", "Choose a saved project. Your timeline and edits reopen together."),
+        ("save", "Primary+S", "Save", "Save project", "Save your current edits. You can pick up where you left off."),
+        ("save-as", "Mod+Shift+S", "Save as", "Save as", "Choose a different name or location. Your original project stays intact."),
+        ("import", "Primary+I", "Import", "Import media", "Choose one or more files. They appear in Project media for editing."),
+        ("export", "Primary+E", "Export", "Export video", "Open the export panel. You can choose output settings before rendering."),
+    ]),
+    ("Timeline", &[
+        ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
+        ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
+        ("split", "Primary+K", "Split", "Split at playhead", "Place the playhead inside a clip and split it. You can edit each side independently."),
+        ("copy", "Primary+C", "Copy", "Copy range", "Select a clip or range and copy it. The original stays in place for reuse."),
+        ("paste", "Primary+V", "Paste", "Paste range", "Move the playhead and paste your copied range. A copy appears at the chosen position."),
+        ("delete", "Delete|Backspace", "Trash", "Delete selection", "Select a clip, layer or range. Review the confirmation before removing it."),
+        ("select", "↑|↓", "Layers", "Select a clip", "Move to the previous or next timeline clip. Your next edit targets that clip."),
+        ("nudge", "Alt+←|Alt+→", "Nudge", "Nudge a clip", "Move the selected clip one frame earlier or later. You can fine-tune its timing without dragging."),
+        ("position", "F6", "Focus", "Go to a time", "Pause the video and enter a position in milliseconds. The playhead jumps to that time."),
+        ("rename", "Enter", "Text", "Finish renaming", "Double-click a layer name and type a new one. Press Enter to keep the new label."),
+    ]),
+    ("Playback", &[
+        ("play", "Primary+L", "Play", "Play or pause", "Start or pause playback. Pause on a frame to inspect the cut."),
+        ("space", "Space", "Pause", "Quick play or pause", "Press Space outside a text field. Playback toggles without moving your pointer."),
+        ("stop", "Primary+Shift+L", "Stop", "Stop playback", "Stop the preview. The playhead returns to the start of the playback range."),
+        ("previous", "←", "Previous", "Previous frame", "Step back one frame. You can inspect the moment just before a cut."),
+        ("next", "→", "Next", "Next frame", "Step forward one frame. You can check exactly where motion begins."),
+        ("ten", "Shift+←|Shift+→", "Nudge", "Step ten frames", "Hold Shift and step backward or forward. The playhead moves ten frames at a time."),
+        ("in", "Primary+[", "In", "Mark in", "Set the start at the playhead. Playback begins at this point."),
+        ("out", "Primary+]", "Out", "Mark out", "Set the end at the playhead. Playback stops at this point."),
+    ]),
+    ("Recording", &[
+        ("record", "Primary+R", "Record", "Recording controls", "Open Record. You can choose your capture sources before starting."),
+        ("take", "Primary+Shift+R", "Video", "Start, pause or resume", "With the editor focused, start from a live preview. Press again to pause or resume the same take."),
+        ("finish", "Primary+Alt+R", "Stop", "Stop and save", "Finish the active recording with the editor focused. The saved take is imported into your project."),
+    ]),
+    ("Navigation & help", &[
+        ("settings", "Primary+Comma", "Settings", "Settings", "Open Settings. You can adjust performance, accessibility and device preferences."),
+        ("search", "Shift+F6", "Search", "Search media", "Jump to the media search field and type part of a name. The list narrows to matching files."),
+        ("tab", "Tab", "Next", "Next field", "Move focus to the next field. You can type there without reaching for the mouse."),
+        ("backtab", "Shift+Tab", "Previous", "Previous field", "Move focus back one field. You can correct an earlier entry."),
+        ("escape", "Esc", "Back", "Go back", "Dismiss a menu or cancel a layer rename. You return to editing without choosing a command."),
+        ("file", "Alt+F", "Media", "File menu", "Open File. Project, import and save commands appear together."),
+        ("help", "Alt+H", "Help", "Help menu", "Open Help. You can find documentation or report a problem."),
+        ("docs", "F1", "Book", "Documentation", "Open the documentation when configured. The guide opens in your browser."),
+        ("quit", "Primary+Q", "Close", "Quit", "Close the editor. You can save unsaved project changes before leaving."),
+    ]),
+];
+
 // CC-193. Tiny pre-rendered RGBA thumbnails have stable handle identities.
 // Full-resolution JPEGs stay in the capture worker, outside the UI draw path.
 static SCENE_TILES: std::sync::LazyLock<[(Scene, &str, w::image::Handle); 10]> =
@@ -109,13 +162,14 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         .align_y(Center)
         .height(top);
     // Keep the tab strip reachable before allocating space to the wordmark.
-    let show_label = width >= 900.;
-    let room = width - icon_size - 34. - 608. - 4. * header_gap
+    let show_label = width >= 1170.;
+    let room = width - icon_size - 34. - 752. - 4. * header_gap
         - if show_label { 126. } else { 0. };
-    if width >= 746. {
+    let stacked = width < 1010.;
+    if stacked || room > 92. {
         header = header.push(
             art(w::image(WORDMARK.clone())
-                .width((width * 0.31).min(415.).min(room))
+                .width((width * 0.31).min(415.).min(if stacked { width * 0.55 } else { room }))
                 .height(top * 0.5)
                 .content_fit(iced::ContentFit::Contain)),
         );
@@ -138,7 +192,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         pill(
             name,
             M::Appearance(Action::Tab(access)),
-            if !devices && !security && reading == access {
+            if !e.guide && !devices && !security && reading == access {
                 2
             } else {
                 0
@@ -178,30 +232,156 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     )
     .width(Fill)
     .height(34);
-    let strip = container(if capturing && e.recorder.check.is_none() {
-        row![security_tab]
+    let guide = pill("How-to Guide", M::Guide, if e.guide { 2 } else { 0 })
+        .on_press_maybe((!capturing && !e.perf.saving && !display.saving).then_some(M::Guide))
+        .width(Fill).height(34);
+    let logs = pill("Logs", M::Diagnostics(crate::diagnostics::Action::Open), 0)
+        .width(Fill).height(34);
+    let tabs: El = if capturing && e.recorder.check.is_none() {
+        row![security_tab].into()
+    } else if width < 700. {
+        column![
+            row![tab(performance, false), tab(accessibility_label, true), devices_tab].spacing(3),
+            row![security_tab, logs, guide].spacing(3),
+        ].spacing(3).into()
     } else {
-        row![
-            tab(performance, false),
-            tab(accessibility_label, true),
-            devices_tab,
-            security_tab,
-            pill("Logs", M::Diagnostics(crate::diagnostics::Action::Open), 0).width(Fill).height(34)
-        ]
-        .spacing(3)
-    })
-    .style(quiet)
-    .padding(3)
-    .width((width - icon_size - 34. - 3. * header_gap).clamp(
-        1.,
-        if capturing && e.recorder.check.is_none() {
-            120.
-        } else {
-            608.
-        },
-    ));
-    header = header.push(strip);
-    let page = if devices {
+        row![tab(performance, false), tab(accessibility_label, true),
+            devices_tab, security_tab, logs, guide].spacing(3).into()
+    };
+    let strip = container(tabs).style(quiet).padding(3)
+        .width(if capturing && e.recorder.check.is_none() { 120. } else if stacked { width } else { 752. });
+    let header: El = if stacked {
+        column![header, strip].width(Fill).into()
+    } else { header.push(strip).into() };
+    let content_height = if stacked {
+        (content_height - if width < 700. { 77. } else { 40. }).max(1.)
+    } else { content_height };
+    let pending = display.active != display.draft || display.saving || e.perf.saving
+        || e.perf.config.as_ref().is_some_and(|c| c.settings != e.perf.draft);
+    let page = if e.guide {
+        let narrow = page_width < 925.;
+        let names = ["macOS", "Windows", "Linux"];
+        let current = if cfg!(target_os = "macos") { 0 } else if cfg!(windows) { 1 } else { 2 };
+        let lane = (page_width * 0.165).clamp(169., 230.);
+        let platform = |index: usize| text(names[index]).size(13).style(move |t| text::Style {
+            color: Some(tone(t, if current == index { CYAN } else { INK })),
+        });
+        let intro = column![
+            text("How-to Guide").size(if compact { 22 } else { 28 }),
+            text("Select an icon to find its control in the editor. Your platform’s keys are highlighted.")
+                .size(14),
+        ].spacing(5).width(Fill);
+        let hero = row![
+            container(glyph("Keys").width(38).height(38)).center_x(60).center_y(60)
+                .style(|t| surface(t, blend(iced::color!(0x674aff), iced::color!(0x0684cb)), CYAN, 17., 1., true)),
+            intro,
+        ].align_y(Center).spacing(18);
+        let mut list = column![
+            container(hero).width(Fill).padding([19, 22]).style(|t|
+                surface(t, blend(iced::color!(0x272c62), iced::color!(0x093d52)), LINE, 16., 1., true))
+        ].spacing(4);
+        let save_as = matches!(e.shortcut_action(
+            iced::keyboard::Key::Character("s".into()),
+            iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
+        ), Some(M::SaveAs));
+        for &(group, commands) in SHORTCUTS {
+            let mut heading = row![
+                text("Goto item").size(13).width(82).align_x(Center)
+                    .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
+                text(group).size(17).width(Fill).style(|t| text::Style { color: Some(tone(t, CYAN)) })
+            ].spacing(14).align_y(Center);
+            if !narrow {
+                for i in 0..3 { heading = heading.push(container(platform(i)).center_x(lane)); }
+            }
+            list = list.push(container(heading)
+                .padding(iced::Padding::from([9, 16]).top(18)).width(Fill));
+            for (row_index, &(id, default, icon, label, description)) in commands.iter().enumerate() {
+                let mut compact_keys = column![].spacing(5);
+                let binding = if id == "save-as" && !save_as { "" }
+                    else { e.shortcuts.get(id).map_or(default, String::as_str) };
+                let mut columns = row![].spacing(14).align_y(Center);
+                let mut local_keys = String::new();
+                for i in 0..3 {
+                    let mac = i == 0;
+                    let active = i == current;
+                    let mut keys = row![].align_y(Center).spacing(4);
+                    if mac && matches!(id, "file" | "help") {
+                        keys = keys.push(hint("—"));
+                    } else if binding.is_empty() {
+                        if active { local_keys = "Unassigned".into(); }
+                        keys = keys.push(hint("Unassigned"));
+                    } else {
+                        let choices = if e.shortcuts.contains_key(id) { 1 } else { 2 };
+                        for (n, chord) in binding.splitn(choices, '|').enumerate() {
+                            if n > 0 {
+                                keys = keys.push(hint("or"));
+                                if active { local_keys.push_str(" or "); }
+                            }
+                            for (part, token) in chord.split('+').enumerate() {
+                                let key = match token.trim().to_ascii_lowercase().as_str() {
+                                    "ctrl" | "cmd" | "command" | "control" | "meta" | "primary" | "mod" =>
+                                        if mac { "Cmd" } else { "Ctrl" },
+                                    "alt" | "option" => if mac { "Option" } else { "Alt" },
+                                    "shift" => "Shift", "comma" => ",",
+                                    "backspace" if mac => "Delete",
+                                    "delete" if mac => "Fwd Del",
+                                    _ => token.trim(),
+                                };
+                                if active {
+                                    if part > 0 { local_keys.push_str(" + "); }
+                                    local_keys.push_str(key);
+                                }
+                                // The second arrow shares the modifier shown to its left.
+                                if n > 0 && part == 0 && chord.contains('+') { continue; }
+                                let cap = container(text(key.to_owned()).size(12))
+                                    .padding([5, 7]).style(move |t| {
+                                        let mut c = surface(t,
+                                            if active { iced::color!(0x104059) } else { iced::color!(0x0a1a2a) },
+                                            if active { CYAN } else { iced::color!(0x42617e) }, 6., 1., true);
+                                        c.text_color = Some(tone(t, if active { CYAN } else { INK }));
+                                        c
+                                    });
+                                keys = keys.push(cap);
+                            }
+                        }
+                    }
+                    if narrow {
+                        compact_keys = compact_keys.push(row![platform(i).width(82), keys].align_y(Center));
+                    } else {
+                        columns = columns.push(container(keys).center_x(lane));
+                    }
+                }
+                let show = M::RevealShortcut(id, local_keys);
+                let control = button(container(row![
+                    glyph(icon).width(22).height(22),
+                    glyph("Go to").width(17).height(17).style(|t, _| svg::Style {
+                        color: Some(tone(t, CYAN)),
+                    }),
+                ].spacing(12).align_y(Center)).center_x(82).center_y(43)).padding(0)
+                    .style(|t, status| {
+                        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        let mut b = style(t, if hot { 2 } else { 1 }, status);
+                        b.border = Border::default().rounded(13).width(1)
+                            .color(tone(t, if hot { CYAN } else { iced::color!(0x2881a4) }));
+                        b
+                    }).on_press_maybe((!pending).then_some(show));
+                let link = tooltip(control, text(if pending {
+                    "Apply or cancel changes before leaving Settings.".to_owned()
+                } else { format!("Show {label} in the editor") }).size(12),
+                    tooltip::Position::Right).style(panel).gap(6);
+                let title = column![text(label).size(16), hint(description).size(13)]
+                    .spacing(4).width(Fill);
+                let mut line = row![link, title].spacing(14).align_y(Center).width(Fill);
+                if !narrow { line = line.push(columns); }
+                let body = if narrow { column![line, compact_keys].spacing(12) } else { column![line] };
+                list = list.push(container(body).padding([14, 16]).width(Fill)
+                    .style(move |t| surface(t,
+                        if row_index % 2 == 0 { iced::color!(0x112a40) } else { iced::color!(0x0d2134) },
+                        LINE, 10., 0., row_index % 2 == 0)));
+            }
+        }
+        list.into()
+    } else if devices {
         use creator_ipc::capture::{Backdrop as B, Check, Control, Update};
         let r = &e.recorder;
         let t = r.defaults.tuning;
@@ -569,7 +749,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     };
     let note = if reading { &display.note } else { &e.perf.note };
     let mut content = column![page].width(page_width).spacing(gap);
-    if !devices && !security && !note.is_empty() {
+    if !e.guide && !devices && !security && !note.is_empty() {
         content = content.push(text(note.clone()).size(13).style(|t| text::Style {
             color: Some(tone(t, iced::color!(0xffc96b))),
         }));
@@ -653,7 +833,18 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             .width(if compact { 83 } else { 189 })
             .height(39),
         );
-    if devices {
+    if e.guide {
+        footer = if pending {
+            row![hint("Apply or cancel your changes before opening the editor.").width(Fill),
+                pill("Review settings", M::Appearance(Action::Tab(display.draft != display.active)), 1)
+                    .width(142).height(39)].align_y(Center)
+        } else {
+            row![horizontal_space(),
+                pill("Edit shortcuts", M::MenuCommand(Box::new(M::ShortcutOpen)), 1).width(140).height(39),
+                pill("Back to editor", M::Performance(Perf::Close), 2).width(145).height(39)]
+                .spacing(10).align_y(Center)
+        };
+    } else if devices {
         footer = row![
             text(e.recorder.note.clone()).size(13).width(Fill),
             pill(

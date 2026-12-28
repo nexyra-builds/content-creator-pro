@@ -37,12 +37,28 @@ at about 00:52.533 on Video 2. Use the same clips and layout for both timings.
 
 ## 4 · Help and Logs
 
+**GitHub reporting accepted on 2026-12-28.** The user reported UAT complete for
+[CC-54](../planning/tickets/CC-54.md), [CC-55](../planning/tickets/CC-55.md)
+and [CC-56](../planning/tickets/CC-56.md) and confirmed both submission paths.
+The build and operating system were unspecified.
+
+| Entry point | Human UAT result |
+| --- | --- |
+| Help → Report a bug or request a feature | Passed. GitHub reporting worked. |
+| Settings → Logs | Passed. GitHub reporting worked. |
+
+The planner tracks full-ticket completion separately. Background job recovery
+(CC-54), shared keyboard commands (CC-55) and assistive editing (CC-56) still
+have open engineering requirements.
+
+### Additional review items
+
 - [ ] Help → Report a bug or request a feature opens the compact form with report type, labels, title, description and direct submit. No diagnostic selection or system information appears.
 - [ ] Leave an unfinished Help draft. Open Settings → Logs. Confirm the independent report pane stays on the right as the table scrolls.
 - [ ] Select a log and review the Markdown. Toggle system information and confirm only the chosen diagnostics appear. Reopen Help and confirm its draft is unchanged.
 - [ ] Use Copy Markdown or Export report to inspect the content locally. Live submission creates a public issue or comment. Skip it unless you intend to publish.
 
-**Result** ☐ Accepted  ☐ Needs changes  ☐ Blocked
+**Overall viewer and reporting checklist** ☐ Accepted  ☐ Needs changes  ☐ Blocked
 
 Record any failure with the source, timeline position, cold or prepared state,
 selected layer, speed, preview quality, elapsed seconds and what appeared.

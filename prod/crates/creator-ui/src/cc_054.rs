@@ -28,5 +28,69 @@ pub fn summarize_background_jobs(
     ctx: &TaskContext,
     jobs: &[JobProgress],
 ) -> Result<Vec<UiNotice>, Failure> {
-    ctx.pending("CC-54")
+    use std::sync::atomic::Ordering;
+    let check = || {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-54"));
+        }
+        Ok(())
+    };
+    check()?;
+    // The feed can contain several updates per worker. Keep the last one
+    // in its original tray slot. Never read a file to estimate progress.
+    let project = ctx.project.map(|id| id.to_string());
+    let job = ctx.job.map(|id| id.to_string());
+    let mut slots = std::collections::BTreeMap::new();
+    let mut notices = Vec::new();
+    for progress in jobs {
+        check()?;
+        let handle = match progress {
+            JobProgress::Queued(h)
+            | JobProgress::Running(h, ..)
+            | JobProgress::Failed(h, _)
+            | JobProgress::Cancelled(h)
+            | JobProgress::Finished(h, _) => h,
+        };
+        if project.as_ref().is_some_and(|id| id != &handle.project_id)
+            || ctx.revision.is_some_and(|r| r != handle.revision.0)
+            || job.as_ref().is_some_and(|id| id != &handle.job_id)
+        {
+            continue;
+        }
+        if handle.job_id.trim().is_empty() || handle.project_id.trim().is_empty() {
+            return Err(Failure::Invalid("CC-54"));
+        }
+        let key = (&handle.project_id, handle.revision.0, &handle.job_id);
+        let slot = *slots.entry(key).or_insert(notices.len());
+        // Reaching the last byte is not a commit. Only the worker's
+        // terminal event can report completion. A retry is a request to
+        // revalidate the inputs, never an instruction to publish output.
+        let message_key = match progress {
+            JobProgress::Queued(_) => "job.queued",
+            JobProgress::Running(_, done, Some(total)) if *total > 0 && done >= total => {
+                "job.finalizing"
+            }
+            JobProgress::Running(_, _, Some(1..)) => "job.progress",
+            JobProgress::Running(..) => "job.running",
+            JobProgress::Failed(..) => "job.failed",
+            JobProgress::Cancelled(_) => "job.cancelled",
+            JobProgress::Finished(..) => "job.finished",
+        };
+        let retry_command = matches!(
+            progress,
+            JobProgress::Failed(..) | JobProgress::Cancelled(_)
+        )
+        .then(|| handle.job_id.clone());
+        let notice = UiNotice {
+            message_key: message_key.into(),
+            retry_command,
+        };
+        if slot == notices.len() {
+            notices.push(notice);
+        } else {
+            notices[slot] = notice;
+        }
+    }
+    check()?;
+    Ok(notices)
 }

@@ -1,8 +1,27 @@
-//! CC-48 / CC-51. Local line artwork for the compact native tool rail.
+//! CC-48 / CC-51 / CC-55. Local line artwork for the compact native tool rail.
 use iced::widget::svg;
 /// CC-51. 24-unit stroke paths paired with text or tooltips by the caller.
 pub fn glyph(id: &str) -> svg::Svg<'static> {
     let d = match id {
+        "Go to" => "M4 12H20 M13 5L20 12L13 19",
+        "Keys" => "M2 5H22V19H2Z M5 9H6 M9 9H10 M13 9H14 M17 9H18 M5 12H6 M9 12H10 M13 12H14 M17 12H18 M8 15H16",
+        "New" => "M5 3H14L19 8V21H5Z M14 3V8H19 M9 14H15 M12 11V17",
+        "Save" => "M4 3H16L21 8V21H3V3Z M8 3V9H16V3 M8 21V14H16V21",
+        "Save as" => "M9 21H3V3H16L20 7 M8 3V9H15V3 M12 18L20 10L23 13L15 21H12Z",
+        "Copy" => "M8 8H20V21H8Z M4 16H3V3H15V4",
+        "Paste" => "M8 5H4V21H20V5H16 M8 3H16V7H8Z M8 12H16 M8 16H13",
+        "Trash" => "M3 6H21 M9 6V3H15V6 M5 6L7 21H17L19 6 M10 10V17 M14 10V17",
+        "Layers" => "M2 8L12 3L22 8L12 13Z M2 12L12 17L22 12 M2 16L12 21L22 16",
+        "Nudge" => "M2 12H22 M7 7L2 12L7 17 M17 7L22 12L17 17 M12 4V20",
+        "Pause" => "M7 5V19 M17 5V19",
+        "Stop" => "M5 5H19V19H5Z",
+        "Previous" => "M5 5V19 M19 5L10 12L19 19Z",
+        "Next" => "M19 5V19 M5 5L14 12L5 19Z",
+        "In" => "M11 4H5V20H11 M9 12H21 M13 8L9 12L13 16",
+        "Out" => "M13 4H19V20H13 M3 12H15 M11 8L15 12L11 16",
+        "Search" => "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10 M15 15L21 21",
+        "Book" => "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+        "Help" => "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M9 9C9 4 18 6 14 11L12 13V14 M12 17V17.3",
         "Check" => "M4 12L10 18L20 6",
         "Settings" => {
             "M2 6H8 M12 6H22 M2 18H13 M17 18H22 M2 12H4 M8 12H22 M8 4H12V8H8Z M13 16H17V20H13Z M4 10H8V14H4Z"
