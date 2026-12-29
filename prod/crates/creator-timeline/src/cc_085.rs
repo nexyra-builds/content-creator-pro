@@ -28,6 +28,7 @@ pub fn plan_media_placement(
     at: i64,
     incoming: &[Splice],
     insert: bool,
+    descendants: &mut Vec<(u64,u64)>,
 ) -> Vec<Splice> {
     // CC-85.01–04. Insert linked cuts in both rows. A one-row paste
     // replaces only the chosen interval, preserving the other row.
@@ -37,17 +38,25 @@ pub fn plan_media_placement(
     let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
     let duration = incoming.iter().map(|p| p.start + p.len).max().unwrap_or(0);
     let mut result = if insert {
-        crate::cc_082::plan_magnetic_trim(pieces, at, at, 7, duration, 0)
+        crate::cc_082::plan_magnetic_trim(pieces, at, at, 7, duration, 0, descendants)
     } else {
         let mask = incoming.iter().fold(0, |mask, p| mask | p.lanes);
-        crate::cc_082::plan_magnetic_trim(pieces, at, at + duration, mask, 0, incoming[0].track.unwrap_or_default())
+        crate::cc_082::plan_magnetic_trim(pieces, at, at + duration, mask, 0, incoming[0].track.unwrap_or_default(), descendants)
     };
     next = next.max(result.iter().map(|p| p.id).max().unwrap_or(0));
+    // CC-82.03. Rebind each duplicated picture to the new occurrence
+    // of its own sound. A lane-only paste cannot own the old partner.
+    let ids: std::collections::BTreeMap<_,_> = incoming.iter().enumerate()
+        .map(|(i,p)| (p.id, next.saturating_add(i as u64 + 1))).collect();
     for p in incoming {
         let start = at + p.start;
         next = next.saturating_add(1);
+        if p.id != 0 { descendants.push((p.id, next)); }
         result.push(Splice {
             id: next,
+            // A new import (id zero) may already have placed its soundtrack.
+            paired_audio: if p.id == 0 { p.paired_audio }
+                else { p.paired_audio.and_then(|old| ids.get(&old).copied()) },
             start,
             ..*p
         });

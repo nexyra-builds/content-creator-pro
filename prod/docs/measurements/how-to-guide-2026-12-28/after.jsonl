@@ -1,0 +1,6 @@
+{"stage": "input_to_render_return", "at_us": 20428480, "elapsed_us": 37419, "window": 1}
+{"stage": "screenshot", "at_us": 20444616, "elapsed_us": 13744, "window": 1}
+{"stage": "input_to_render_return", "at_us": 60150614, "elapsed_us": 28597, "window": 1}
+{"stage": "screenshot", "at_us": 60159037, "elapsed_us": 6191, "window": 1}
+{"stage": "input_to_render_return", "at_us": 86198213, "elapsed_us": 32921, "window": 1}
+{"stage": "screenshot", "at_us": 86207971, "elapsed_us": 7202, "window": 1}

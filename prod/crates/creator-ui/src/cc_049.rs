@@ -81,7 +81,9 @@ pub fn arrange_workspace(
         .clamp(min_view, room - min_timeline);
     let timeline_h = room - view_h;
     let rail = grid(42., 52., 60.).min(content / 4.);
-    let dock = room >= 244. + 180.;
+    // CC-49. A short host cannot fit both docked bodies. Keep the
+    // timeline reachable in the scrolling workspace and open side drawers.
+    let dock = room >= 244. + 180. && height >= 600.;
     let assets = (dock && width >= 650.).then(|| grid(144., 188., 230.));
     let inspector = (dock && width >= 900.).then(|| grid(194., 244., 290.));
     let left = inset + rail + gap;

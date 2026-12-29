@@ -30,9 +30,15 @@ pub fn plan_magnetic_trim(
     lanes: u8,
     shift: i64,
     track: u32,
+    // CC-82.04. Original occurrence -> descendant, never guessed by media name.
+    descendants: &mut Vec<(u64,u64)>,
 ) -> Vec<Splice> {
     // CC-82.01–03. Split only the targeted lanes. Split linked sound
     // from picture when an edit affects just one side of the pair.
+    // CC-82.04. A split on paired rows produces two different audio IDs.
+    // Keep their lineage until both rows have been partitioned.
+    let paired = pieces.iter().any(|p| p.paired_audio.is_some());
+    let mut lineage = std::collections::BTreeMap::new();
     let mut kept = Vec::new();
     let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
     for p in pieces {
@@ -66,16 +72,29 @@ pub fn plan_magnetic_trim(
                 } else {
                     part.offset += lo - p.start;
                 }
+                if id != p.id { descendants.push((p.id,id)); }
+                if paired && mask == 2 { lineage.insert(id, p.id); }
                 kept.push(Splice {
                     id,
                     start: lo + delta,
                     len: hi - lo,
                     lanes: mask,
                     gain: if mask & 2 != 0 { p.gain } else { None },
+                    paired_audio: p.paired_audio,
                     ..part
                 });
                 next = next.saturating_add(1);
                 id = next;
+            }
+        }
+    }
+    if paired && pieces.len() > 1 {
+        let audio: std::collections::BTreeMap<_,_> = kept.iter().filter(|p| p.lanes == 2)
+            .map(|p| ((lineage.get(&p.id).copied().unwrap_or(p.id),p.start,p.len,p.offset,p.source_len),p.id))
+            .collect();
+        for p in &mut kept {
+            if let Some(old) = p.paired_audio {
+                p.paired_audio = audio.get(&(old,p.start,p.len,p.offset,p.source_len)).copied();
             }
         }
     }

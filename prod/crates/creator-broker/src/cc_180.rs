@@ -2,7 +2,10 @@
 //! Assignment: planning/tickets/CC-180.md
 //! Prerequisites: CC-154, CC-168
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use crate::cc_154::{CONFLICT, CORRUPT, Host, Reply};
+use creator_contracts::{TaskContext, domain::ToolInvocation};
+use rusqlite::Transaction;
+use serde_json::{Value, json};
 
 /// CC-180 · manim_restore_revision — Restore project source as a new revision
 ///
@@ -24,13 +27,28 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach versioned request, response and denial fixtures with secrets removed, schema validation results and a host integration test.
-#[allow(unused_variables)]
-pub fn manim_restore_revision(
+pub(crate) fn manim_restore_revision(
     ctx: &TaskContext,
-    call: &AuthorizedCall,
-    expected: &AnimationRevision,
-    restore_from: Revision,
-    key: &IdempotencyKey,
-) -> Result<AnimationManifest, Failure> {
-    ctx.pending("CC-180")
+    host: &Host<'_>,
+    args: &Value,
+    tx: &Transaction<'_>,
+    call: &ToolInvocation,
+) -> Reply {
+    let (_, recovered) = crate::cc_165::manim_inspect_project(
+        ctx,
+        host,
+        &json!({"project_id":args["project_id"],"revision":args["restore_from_revision"]}),
+        false,
+    )?;
+    let target = args["expected_revision"]
+        .as_str()
+        .and_then(|s| s.parse::<i64>().ok())
+        .ok_or(CONFLICT)?;
+    if recovered["revision"].as_i64().ok_or(CORRUPT)? >= target {
+        return Err(CONFLICT);
+    }
+    // The same writer authorizes the expected revision, checks the retry receipt
+    // before the head, verifies source chunks and appends the recovered tree.
+    // No timeline or render reference is writable through this operation.
+    crate::cc_168::manim_apply_files(ctx, host, args, tx, call, Some(&recovered))
 }

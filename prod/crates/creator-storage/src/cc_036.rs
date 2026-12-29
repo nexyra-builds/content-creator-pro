@@ -241,7 +241,7 @@ pub fn consolidate_portable_project(
         }
         check()
     };
-    let file_record = |path: &Path| -> Result<FileRecord, Failure> {
+    let file_record = |path: &Path, mut stage: Option<&mut fs::File>| -> Result<FileRecord, Failure> {
         check()?;
         let before = inspect(path, false)?;
         // CC-36.03 / .05. Hash the pinned output once. The old second
@@ -278,6 +278,11 @@ pub fn consolidate_portable_project(
         };
         let mut options = fs::OpenOptions::new();
         options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
@@ -293,6 +298,9 @@ pub fn consolidate_portable_project(
             let n = remaining.min(BLOCK as u64) as usize;
             file.read_exact(&mut buffer[..n]).map_err(|_| IO)?;
             hash.update(&buffer[..n]);
+            if let Some(copy) = stage.as_mut() {
+                copy.write_all(&buffer[..n]).map_err(|_| IO)?;
+            }
             remaining -= n as u64;
         }
         stable(file.metadata().map_err(|_| IO)?)?;
@@ -412,7 +420,8 @@ pub fn consolidate_portable_project(
     // CC-36.03, .05. Read only our declared tables and bounded blobs.
     // A foreign schema is never installed into the reopened project.
     let read_bundle = |path: &Path,
-                       scratch: &Path|
+                       scratch: &Path,
+                       extracting: bool|
      -> Result<(ProjectSnapshot, Manifest), Failure> {
         check()?;
         let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -595,7 +604,7 @@ pub fn consolidate_portable_project(
                 .map_err(storage)?;
         let model = restored.project;
         let expected = inventory(&model)?;
-        dependencies(&model)?;
+        let licensed = dependencies(&model)?.is_empty();
         let mut manifest = BTreeMap::new();
         {
             let mut statement = db
@@ -624,6 +633,15 @@ pub fn consolidate_portable_project(
         }
         if manifest.len() != expected.len() {
             return Err(INVALID);
+        }
+        // CC-36.03–06. A complete document proceeds straight to private
+        // extraction below. That pass already validates every block's
+        // ordinal, length and digest, then verifies the flushed file. Keep
+        // the standalone pass for creation and dependency review, where
+        // extraction may never run.
+        if extracting && licensed && manifest.values().all(|(_, _, included)| *included) {
+            db.close().map_err(|_| IO)?;
+            return Ok((model, manifest));
         }
         let mut blocks = db.prepare("SELECT ordinal,length(payload),substr(payload,1,65536) FROM bundle_blocks WHERE path=?1 ORDER BY ordinal").map_err(sql)?;
         for (path, (bytes, digest, included)) in &manifest {
@@ -811,14 +829,14 @@ pub fn consolidate_portable_project(
             db.close().map_err(|_| IO)?;
             // Reopen and verify every declaration and byte before the
             // immutable file becomes visible to a collaborator.
-            read_bundle(&image, &private.path().join("verified.ccp"))?;
+            read_bundle(&image, &private.path().join("verified.ccp"), false)?;
             fs::OpenOptions::new()
                 .read(true)
                 .write(true)
                 .open(&image)
                 .and_then(|f| f.sync_all())
                 .map_err(|_| IO)?;
-            let mut record = file_record(&image)?;
+            let mut record = file_record(&image, None)?;
             vacant()?;
             check()?;
             image.persist_noclobber(&target).map_err(|_| IO)?;
@@ -834,7 +852,7 @@ pub fn consolidate_portable_project(
                 maintenance_pending,
             })
         }
-        PortableCommand::Open { bundle, originals } => {
+        opening => {
             // CC-36.03–06. Pin a complete private copy first. All later
             // validation reads this copy; an external change cannot race
             // the manifest inspection or replace verified media blocks.
@@ -844,10 +862,22 @@ pub fn consolidate_portable_project(
                 .create_new(true)
                 .open(&image)
                 .map_err(|_| IO)?;
-            stream_file(bundle, &mut |block| copy.write_all(block).map_err(|_| IO))?;
+            let originals = match opening {
+                PortableCommand::Open { bundle, originals } => {
+                    stream_file(bundle, &mut |block| copy.write_all(block).map_err(|_| IO))?;
+                    originals
+                }
+                PortableCommand::OpenDocument { path, identity } => {
+                    // No prior digest for a freshly selected document. Hash
+                    // the exact bytes we stage, then validate the private copy.
+                    *identity = Some(file_record(path, Some(&mut copy))?);
+                    &[][..]
+                }
+                PortableCommand::Create { .. } => unreachable!(),
+            };
             copy.sync_all().map_err(|_| IO)?;
             drop(copy);
-            let (mut model, manifest) = read_bundle(&image, &private.path().join("validated.ccp"))?;
+            let (mut model, manifest) = read_bundle(&image, &private.path().join("validated.ccp"), true)?;
             let mut issues = dependencies(&model)?;
             let mut external = BTreeMap::new();
             for (key, (bytes, digest, included)) in &manifest {
@@ -969,12 +999,46 @@ pub fn consolidate_portable_project(
                 item.file.path = assets.path().join(&item.file.path);
             }
             let local = private.path().join("reopened.ccp");
-            let mut update = super::cc_032::save_transactional_snapshot(
-                ctx,
-                ProjectCommand::Create(&model),
-                &local,
-            )
-            .map_err(storage)?;
+            // CC-82.06. A portable file still has a single verified head.
+            // Recreate its last timeline transaction in private staging so
+            // Undo and Redo use exactly the regular validated command path.
+            let mut update = if let Some(previous) = model.settings.intent.timeline_inverse.take() {
+                let revision = model.revision;
+                let mut current = model.settings.clone();
+                model.revision = Revision(revision.0.checked_sub(1).ok_or(INVALID)?);
+                // File → Open has no inherited project owner. Bind the
+                // internal edit to the validated packet's own identity.
+                let owner = model.project_id.parse::<u128>().map_err(|_| INVALID)?;
+                let prior = TaskContext { project: Some(owner), revision: Some(model.revision.0),
+                    ..TaskContext::default() };
+                let i = &mut model.settings.intent;
+                i.splices = previous.splices.clone();
+                i.captions = previous.captions.clone();
+                i.effects = previous.effects.clone();
+                i.automation = previous.automation.clone();
+                i.audio_rows = previous.audio_rows;
+                i.track_types = previous.track_types.clone();
+                i.transitions = previous.transitions.clone();
+                i.acoustic = previous.acoustic.clone();
+                i.layer_labels = previous.layer_labels.clone();
+                let seed = super::cc_032::save_transactional_snapshot(
+                    &prior, ProjectCommand::Create(&model), &local).map_err(storage)?;
+                if seed.maintenance_pending { return Err(IO); }
+                check()?;
+                let edit = EditRequest { expected: model.revision, action: EditAction::Settings(&current),
+                    scope: &Selection::WholeVideo, locked: &[], audio_locked: false,
+                    retention: HistoryRetention::KeepAll };
+                let replay = super::cc_032::save_transactional_snapshot(
+                    &prior, ProjectCommand::Edit(&edit), &local).map_err(storage)?;
+                current.intent.timeline_inverse = Some(previous);
+                if replay.project.revision != revision || replay.project.settings != current {
+                    return Err(INVALID);
+                }
+                replay
+            } else {
+                super::cc_032::save_transactional_snapshot(ctx, ProjectCommand::Create(&model), &local)
+                    .map_err(storage)?
+            };
             if update.maintenance_pending {
                 return Err(IO);
             }
@@ -996,7 +1060,7 @@ pub fn consolidate_portable_project(
                 .open(&published)
                 .and_then(|file| file.sync_all())
                 .map_err(|_| IO)?;
-            let mut record = file_record(&published)?;
+            let mut record = file_record(&published, None)?;
             // Flush files and nested directories before the project can
             // reference them. No active project or old target is modified.
             #[cfg(unix)]

@@ -51,6 +51,9 @@ impl Ink {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preferences {
+    // CC-49. A logical Y position, independent of document and monitor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub divider: Option<u16>,
     pub font_percent: u16,
     pub ultra_dark: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -62,6 +65,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             // CC-49 / CC-56.04. Only new profiles and explicit resets use this scale.
+            divider: None,
             font_percent: 80,
             ultra_dark: false,
             red_light: false,
@@ -205,6 +209,7 @@ pub enum Action {
     Defaults,
     Apply,
     Saved(Result<Preferences, String>),
+    LayoutSaved(Result<Preferences, String>),
     Cancel,
 }
 
@@ -263,6 +268,16 @@ impl Editor {
                         state.draft = settings;
                     }
                     Err(message) => state.note = message,
+                }
+            }
+            Action::LayoutSaved(result) => {
+                state.saving = false;
+                match result {
+                    Ok(settings) => {
+                        state.active.divider = settings.divider;
+                        state.draft.divider = settings.divider;
+                    }
+                    Err(error) => self.info = error,
                 }
             }
             Action::Saved(result) => {

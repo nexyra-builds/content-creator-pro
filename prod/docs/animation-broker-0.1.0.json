@@ -1,0 +1,646 @@
+[
+  {
+    "request": {
+      "arguments": {
+        "asset_bindings": [
+          {
+            "asset_id": "font",
+            "binding_name": "Label",
+            "usage": "font"
+          }
+        ],
+        "idempotency_key": "first",
+        "initial_files": [
+          {
+            "logical_path": "scene.py",
+            "role": "python_source",
+            "text": "raise RuntimeError('Do not import')\n# Café\n"
+          },
+          {
+            "logical_path": "helpers/label.py",
+            "role": "python_source",
+            "text": "title = 'Nexyra'"
+          }
+        ],
+        "name": "Arrow and label",
+        "runtime_pin_id": "offline"
+      },
+      "tool": "manim_create_project",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "files": [
+          {
+            "byte_length": 44,
+            "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0",
+            "logical_path": "scene.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "27eb9977f4456df8aac5cd4d665e689ddaa4244af4dc7f61dcd28823c3b61042"
+          },
+          {
+            "byte_length": 16,
+            "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773",
+            "logical_path": "helpers/label.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb"
+          }
+        ],
+        "replayed_idempotent_result": false,
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "1",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "864a4cd815e699355793c621fa73977d0c6dd0ece2afbdc501f2a7a6a7d0fcaa"
+        }
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:40.926722145+00:00",
+        "request_id": "manual-create_project",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "1",
+        "idempotency_key": "change",
+        "operations": [
+          {
+            "expected_sha256": "27eb9977f4456df8aac5cd4d665e689ddaa4244af4dc7f61dcd28823c3b61042",
+            "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0",
+            "operation": "replace",
+            "text": "raise RuntimeError('Do not import')\nfrom manimlib import Scene\nclass Arrow(Scene):\n    pass\ndef factory():\n    return Arrow\n"
+          },
+          {
+            "expected_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773",
+            "new_logical_path": "helpers/title.py",
+            "operation": "rename"
+          }
+        ],
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "summary": "Revise title and module"
+      },
+      "tool": "manim_apply_files",
+      "version": "0.1.0"
+    },
+    "response": {
+      "error": {
+        "code": "REVISION_CONFLICT",
+        "details": {},
+        "message": "Refresh the revision or use a new key for a different operation.",
+        "retryable": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:40.954857769+00:00",
+        "request_id": "manual-apply_files",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": false
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "files": [
+          {
+            "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0"
+          },
+          {
+            "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773"
+          }
+        ],
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "revision": "1"
+      },
+      "tool": "manim_read_files",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "files": [
+          {
+            "content": {
+              "complete": true,
+              "encoding": "utf-8",
+              "line_range": {
+                "end_line": 2,
+                "start_line": 1
+              },
+              "text": "raise RuntimeError('Do not import')\n# Café\n"
+            },
+            "file": {
+              "byte_length": 44,
+              "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0",
+              "logical_path": "scene.py",
+              "media_type": "text/x-python",
+              "role": "python_source",
+              "sha256": "27eb9977f4456df8aac5cd4d665e689ddaa4244af4dc7f61dcd28823c3b61042"
+            }
+          },
+          {
+            "content": {
+              "complete": true,
+              "encoding": "utf-8",
+              "line_range": {
+                "end_line": 1,
+                "start_line": 1
+              },
+              "text": "title = 'Nexyra'"
+            },
+            "file": {
+              "byte_length": 16,
+              "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773",
+              "logical_path": "helpers/label.py",
+              "media_type": "text/x-python",
+              "role": "python_source",
+              "sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb"
+            }
+          }
+        ],
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "revision": "1"
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:40.957097783+00:00",
+        "request_id": "manual-read_files",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "1",
+        "idempotency_key": "change",
+        "operations": [
+          {
+            "expected_sha256": "27eb9977f4456df8aac5cd4d665e689ddaa4244af4dc7f61dcd28823c3b61042",
+            "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0",
+            "operation": "replace",
+            "text": "raise RuntimeError('Do not import')\nfrom manimlib import Scene\nclass Arrow(Scene):\n    pass\ndef factory():\n    return Arrow\n"
+          },
+          {
+            "expected_sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb",
+            "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773",
+            "new_logical_path": "helpers/title.py",
+            "operation": "rename"
+          }
+        ],
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "summary": "Revise title and module"
+      },
+      "tool": "manim_apply_files",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "changed_files": [
+          {
+            "byte_length": 124,
+            "file_id": "9e591ba695d6d073dd70eff0ee30e52a71d859710c510637f04e6268081f9c7b",
+            "logical_path": "scene.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "8c70791ce58da4be4bee3851a660288b406fb24d8adb3682cfc3c177d9891b84"
+          },
+          {
+            "byte_length": 16,
+            "file_id": "3cef0d8b4ea5c634919fc338b275992f2a23f45fa829b03ea6133261a926f9f3",
+            "logical_path": "helpers/title.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb"
+          }
+        ],
+        "deleted_file_ids": [],
+        "previous_revision": "1",
+        "replayed_idempotent_result": false,
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "2",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "1529e99bc3465054a1cd4d77237d84792042220d1e10f691980c8504e675aa7b"
+        }
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:40.975288111+00:00",
+        "request_id": "manual-apply_files",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "1",
+        "idempotency_key": "change",
+        "operations": [
+          {
+            "expected_sha256": "27eb9977f4456df8aac5cd4d665e689ddaa4244af4dc7f61dcd28823c3b61042",
+            "file_id": "d09987977324bf6499d8039ca12150bb95829a2b2f2e58aeb2855cc7600ea5e0",
+            "operation": "replace",
+            "text": "raise RuntimeError('Do not import')\nfrom manimlib import Scene\nclass Arrow(Scene):\n    pass\ndef factory():\n    return Arrow\n"
+          },
+          {
+            "expected_sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb",
+            "file_id": "775b98f869d3cbfa6da309cd5afd9ffb070c48cf86740a77cc2a23fb93035773",
+            "new_logical_path": "helpers/title.py",
+            "operation": "rename"
+          }
+        ],
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "summary": "Revise title and module"
+      },
+      "tool": "manim_apply_files",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "changed_files": [
+          {
+            "byte_length": 124,
+            "file_id": "9e591ba695d6d073dd70eff0ee30e52a71d859710c510637f04e6268081f9c7b",
+            "logical_path": "scene.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "8c70791ce58da4be4bee3851a660288b406fb24d8adb3682cfc3c177d9891b84"
+          },
+          {
+            "byte_length": 16,
+            "file_id": "3cef0d8b4ea5c634919fc338b275992f2a23f45fa829b03ea6133261a926f9f3",
+            "logical_path": "helpers/title.py",
+            "media_type": "text/x-python",
+            "role": "python_source",
+            "sha256": "cc9d596eda6a01fe084911455cdd2add38ac1d8a3bc3c1b948473bde0e4989bb"
+          }
+        ],
+        "deleted_file_ids": [],
+        "previous_revision": "1",
+        "replayed_idempotent_result": true,
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "2",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "1529e99bc3465054a1cd4d77237d84792042220d1e10f691980c8504e675aa7b"
+        }
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:40.999198996+00:00",
+        "request_id": "manual-apply_files",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "revision": "2"
+      },
+      "tool": "manim_list_scenes",
+      "version": "0.1.0"
+    },
+    "response": {
+      "error": {
+        "code": "UNAUTHORIZED",
+        "details": {},
+        "message": "This request is outside the current grant.",
+        "retryable": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.000865454+00:00",
+        "request_id": "manual-list_scenes",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": false
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "revision": "2"
+      },
+      "tool": "manim_list_scenes",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "diagnostics": [
+          {
+            "code": "RUNTIME_DISCOVERY_REQUIRED",
+            "column": 1,
+            "details_ref": null,
+            "file_id": "9e591ba695d6d073dd70eff0ee30e52a71d859710c510637f04e6268081f9c7b",
+            "line": 5,
+            "message": "A factory or conditional definition may expose additional scenes. Use isolated discovery.",
+            "severity": "info"
+          }
+        ],
+        "discovery_complete": false,
+        "python_executed": false,
+        "scenes": [
+          {
+            "class_name": "Arrow",
+            "discovery": "static_direct",
+            "module_file_id": "9e591ba695d6d073dd70eff0ee30e52a71d859710c510637f04e6268081f9c7b",
+            "replay_locator_id": null,
+            "runtime_resolution_required": true,
+            "scene_id": "2c484243865ebcfcce665334324cfca71a4b56bde722cda22be15f9b778065f0",
+            "source_revision": "2"
+          }
+        ],
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "2",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "1529e99bc3465054a1cd4d77237d84792042220d1e10f691980c8504e675aa7b"
+        }
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.003999698+00:00",
+        "request_id": "manual-list_scenes",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "2",
+        "idempotency_key": "recover",
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "restore_from_revision": "1"
+      },
+      "tool": "manim_restore_revision",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "previous_revision": "2",
+        "replayed_idempotent_result": false,
+        "restored_from_revision": "1",
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "3",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "b4ea44fdd9c5fa5b699a6a7089693fad7ff297f7704b59b89bd43440270d5ad2"
+        },
+        "timeline_changed": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.028635303+00:00",
+        "request_id": "manual-restore_revision",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "2",
+        "idempotency_key": "recover",
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "restore_from_revision": "1"
+      },
+      "tool": "manim_restore_revision",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "previous_revision": "2",
+        "replayed_idempotent_result": true,
+        "restored_from_revision": "1",
+        "snapshot": {
+          "asset_manifest_sha256": "9cdba06255b06dce4c98a7d1bf6540e0e36c8673982dcd7d6f881879bd201990",
+          "parameter_values_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+          "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+          "revision": "3",
+          "runtime_pin": {
+            "adapter_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "adapter_version": "0.1.0-local",
+            "dependency_lock_sha256": "ad6bcf76ebbe4f7f5e68fd1bfaaf3794b1fd6dea8a5b228c632d107c8e32a42d",
+            "engine": "manimgl",
+            "package_version": "0.1.0-local",
+            "python_version": "3.12",
+            "runtime_id": "manual",
+            "runtime_image_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "runtime_pin_id": "offline",
+            "source_commit": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86",
+            "source_repository": "https://github.com/3b1b/manim",
+            "source_tree_sha256": "693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86"
+          },
+          "source_digest": "b4ea44fdd9c5fa5b699a6a7089693fad7ff297f7704b59b89bd43440270d5ad2"
+        },
+        "timeline_changed": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.052490944+00:00",
+        "request_id": "manual-restore_revision",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "expected_revision": "2",
+        "idempotency_key": "stale",
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "restore_from_revision": "1"
+      },
+      "tool": "manim_restore_revision",
+      "version": "0.1.0"
+    },
+    "response": {
+      "error": {
+        "code": "REVISION_CONFLICT",
+        "details": {},
+        "message": "Refresh the revision or use a new key for a different operation.",
+        "retryable": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.069189499+00:00",
+        "request_id": "manual-restore_revision",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": false
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "idempotency_key": "request",
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "requests": [
+          {
+            "ecosystem": "python_package",
+            "name": "untrusted-module",
+            "reason": "Animation dependency",
+            "requested_version": null
+          }
+        ],
+        "revision": "1"
+      },
+      "tool": "manim_propose_dependencies",
+      "version": "0.1.0"
+    },
+    "response": {
+      "data": {
+        "affected_runtime_pin_id": "offline",
+        "authorization": "additional_authorization_required",
+        "installed_anything": false,
+        "next_action": "app_managed_resolution",
+        "proposal_id": "503845dd1775751c6baa863e85b5fc686296b4889902b436f8fbcf2b208738bc",
+        "proposed_new_lock_sha256": null,
+        "requested_dependencies": [
+          {
+            "artifact_sha256": null,
+            "availability": "unresolved",
+            "candidate_version": null,
+            "name": "untrusted-module"
+          }
+        ],
+        "status": "requires_resolution"
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.072893431+00:00",
+        "request_id": "manual-propose_dependencies",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": true
+    }
+  },
+  {
+    "request": {
+      "arguments": {
+        "idempotency_key": "foreign",
+        "project_id": "929b6a35a4a2698f2da39b560281bcc98861e00962d0c4759be031f8c01bf9bb",
+        "requests": [
+          {
+            "ecosystem": "python_package",
+            "name": "https://example.invalid/untrusted",
+            "reason": "Animation dependency",
+            "requested_version": null
+          }
+        ],
+        "revision": "1"
+      },
+      "tool": "manim_propose_dependencies",
+      "version": "0.1.0"
+    },
+    "response": {
+      "error": {
+        "code": "INVALID_INPUT",
+        "details": {},
+        "message": "Check the arguments, ranges and resource identifiers.",
+        "retryable": false
+      },
+      "meta": {
+        "completed_at": "2026-12-29T05:09:41.075597394+00:00",
+        "request_id": "manual-propose_dependencies",
+        "tool_version": "0.1.0",
+        "warnings": []
+      },
+      "ok": false
+    }
+  }
+]

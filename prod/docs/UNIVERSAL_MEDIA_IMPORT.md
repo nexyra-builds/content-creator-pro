@@ -1,7 +1,7 @@
 # Universal media import implementation
 
-2026-12-13 · CC-84 and the connected CC-52 source viewer. Both tickets remain
-**Partial**. This records the implemented import expansion and its verification;
+2026-12-13 · CC-84 and the connected CC-52 source viewer. Both tickets were
+**Partial** on that date. See the CC-52 update below. This records the implemented import expansion and its verification;
 it does not certify every format/profile or native platform.
 
 ## Implemented routes
@@ -142,9 +142,9 @@ Timed GIF, APNG and animated WebP routes need native qualification across hosts.
 transparent media, wide codec/profile coverage, missing-runtime behavior and
 cross-platform save/reopen/playback/export require native qualification.
 
-CC-52 still needs target picking and edited-sequence inspection integration,
-plus live display/audio behavior qualification on the supported hosts. This
-source-viewer expansion does not complete the edited-sequence viewer.
+The December 13 source viewer left CC-52 target picking, edited sequence
+inspection and live display and audio qualification open. See the December 28
+inspection results below.
 
 ## Progress and performance
 
@@ -567,3 +567,81 @@ Stills and animated WebP retain dedicated handling. The viewer cache never
 enters delivery. A 30 fps proxy cannot expose every distinct 60 fps sample.
 See the [profile](measurements/scrub-2026-12-28/README.md) and
 [UAT checklist](VIEWER_UAT.md).
+
+## CC-52 · Inspect a paused detail and handle missing originals · 2026-12-28
+
+The existing transport, In/Out range, fullscreen, hand tool and recording
+indicators remain in place. With a paused picture and the Select tool, open
+Focus and click a detail. The viewer doubles the magnification up to 8×
+and centers the detail as far as the picture edges allow. Click the percentage
+to fit the whole picture. The hand tool still pans. The viewer applies these
+gestures to the displayed frame, including composited layers. They return before
+the dispatcher edits the project or submits playback. Delivery takes no viewer
+transform. CC-92 owns authored camera moves.
+
+The playback worker now retains the original file metadata for each resolved
+clip interval, including graphics and audio. It checks the active originals
+as cuts start and on the existing periodic check. A staged file or proxy
+cannot keep a missing original playing indefinitely. An error stops the
+worker and the current generation clears the picture. No new disk checks
+run on the pointer path. Inspection adds no saved fields or migration.
+
+### Native observations
+
+Linux x86-64, Iced desktop preview in an isolated 1440 × 900 Xvfb session,
+reduced motion, temporary copies of aktiver.mp4 and videogame1.webm.
+The previous preview binary SHA-256 was
+`850ba1d30c65d95ae3d27efd7e14ed91fccb432c9e211b095cecb511d73c2515`.
+The final preview SHA-256 was
+`2ff4a9854ea04e7fb4115631a3728dce43dc7dba659cd3e0354324c5287b1eef`.
+
+| Action | Before | After |
+| --- | --- | --- |
+| Scrub back and forth, pause at 00:19.300, zoom to 156% and open Focus | The status stayed Paused and the panel said In development. | The viewer offered click zoom. Clicking WO-248 centered it at 312%. Fit returned to 100%. The displayed position stayed at 00:19.300. |
+| Move the working copy and seek to 00:35.633 | The missing-source message appeared and the picture cleared. | The picture cleared, the missing-source message stayed visible and the viewer asked for reconnection. |
+| During playback of the second clip, move its working copy | No earlier two-clip observation recorded. | Playback stopped at 01:08.871 and the missing-source warning replaced the picture. The initial run also said Preparing preview. The final wording removes that conflict. |
+
+After auto-save settled, the project SHA-256 before and after the zoom, Fit
+and disconnect sequence was
+`a5366be9a82513b605771d3dfe8d3b7d2a124cd8794b697603db83afa317f9fc`.
+Native captures are local under `target/cc-52-review/` to keep media out of Git.
+The existing `cargo test --locked --offline -p creator-ui --doc cc_052`
+check passed, including the generation, range and inspection assertions.
+`cargo build --locked --offline --profile preview -p creator-desktop` passed.
+Export isolation was checked in the data flow. No pixel comparison of exports
+or timing benchmark was performed.
+
+Human UAT and physical display, audio and format qualification remain open
+on supported hosts, including timed GIF/APNG, complex composites and proxy
+timing. Cancellation teardown timing, long cold and warm 90-minute seeks,
+indexed WebM recovery and first correct displayed frame remain unmeasured
+in this check. Keep the existing [scrub profile](measurements/scrub-2026-12-28/README.md)
+and [UAT checklist](VIEWER_UAT.md) for CC-43 and CC-59. Compare prepared
+and cold jumps separately. Backend timings do not establish the one-second
+input-to-picture goal.
+
+### CC-52.01 · Timeline playhead correction · 2026-12-28
+
+Previously, pressing the ruler, releasing a click in an empty lane or selecting
+a clip could seek to that time. Timeline pointer scrubbing now starts only
+on the playhead handle or line. The slider under the viewer, keyboard
+navigation and media-card navigation keep their existing behavior.
+
+In the Linux preview on a private Xvfb display with two clips, the playhead
+stayed at 00:30.166 through a ruler click, a drag starting elsewhere on the
+ruler, an empty-lane click and a clip click. The second clip was selected.
+Shift-drag still highlighted a range. Double-click and hold lifted the clip
+and Escape cancelled the move. Grabbing the line through a clip then moved
+the playhead to 00:43.883. The existing CC-52 doctest and desktop preview
+build passed. These observations cover Linux only. No timing benchmark ran.
+
+## Timeline gesture update · 2026-12-28
+
+Use **Select range** in the left timeline toolbar to drag a yellow interval on
+one row. The ruler targets all rows. Use **Move clip** to drag a clip body
+horizontally or trim its edge. Shift-drag temporarily selects time in Move
+clip mode. Hold Alt to bypass snapping. Double-click and hold the second
+press in Move clip mode to move between compatible layers. An ordinary
+horizontal move keeps its original layer when the pointer strays vertically.
+Overlapping followers shift to make room. Use **Overwrite** for a deliberate
+replacement. Only grabbing the playhead scrubs the timeline.

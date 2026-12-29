@@ -520,8 +520,12 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             audio_rows: session.audio_rows,
             track_types: (*session.track_types).clone(),
             layer_labels: (*session.layer_labels).clone(),
+            acoustic: session.acoustic.clone(),
+            transitions: session.transitions.clone(),
             trade_show: (*session.trade_show).clone(),
             splices: snapshot.settings.intent.splices.clone(),
+            // CC-82.06. Only the current head contributes rendered frames.
+            timeline_inverse: snapshot.settings.intent.timeline_inverse.clone(),
             ..Default::default()
         }) || !snapshot.dependencies.is_empty() || !snapshot.dependency_versions.is_empty()) {
         return Err("The timeline changed or contains edits this renderer cannot preserve.".into());
@@ -1036,7 +1040,9 @@ pub(super) fn render_splices(
     output: Option<&std::path::Path>,
     threads: usize,
     delivery: Option<(&DeliveryProfile, &EncodingOptions, &str, Option<&std::path::Path>, Option<(u32, u32)>)>,
-    playback: Option<(bool, i64, i64, u32, u32, Option<&creator_ui::cc_052::ChunkMap>)>,
+    playback: Option<(bool, i64, i64, u32, u32, Option<(
+        &creator_ui::cc_052::ChunkMap, &creator_ui::cc_052::MonitorSources,
+    )>)>,
     inputs: &mut TimelineInputs,
 ) -> Result<(std::process::Command, Option<std::fs::File>), String> {
     use creator_delivery::cc_214::{audio_encoder, tool};
@@ -1125,6 +1131,63 @@ pub(super) fn render_splices(
         visible.sort_by_key(|p| (p.start, p.id));
         pieces = visible;
     }
+    // CC-89. Replace just the visible picture interval with two synchronized
+    // decode windows. Keep all sound and graphics on their original clocks.
+    use creator_contracts::domain::TransitionStyle::*;
+    let mut blends = std::collections::BTreeMap::new();
+    let mut fades = String::new();
+    if lanes & 1 != 0 {
+        let originals = session.splices.as_deref().ok_or("No video sequence.")?;
+        for t in session.transitions.iter().filter(|t| !t.bypass && t.start < end && t.end > begin) {
+            let (checked, pair, _) = creator_timeline::cc_089::plan_cut_transition(
+                originals, (t.start,t.end), None, t.style, |p| session.items.iter()
+                    .find(|a| a.source_id.or_else(||a.identity.map(|i|i.0)) == Some(p.source))
+                    .map(|a| (a.duration_ms as i64).saturating_mul(48)))?;
+            if checked != *t { return Err("Video or handles changed. Review the transition.".into()); }
+            let start = t.start.max(begin) - begin;
+            let stop = t.end.min(end) - begin;
+            if matches!(t.style, FadeIn|FadeOut|Fade) {
+                // The gap between two shots is already black. Complete the
+                // outgoing fade before it, then start the incoming one at zero.
+                let left_end=originals.iter().find(|p|p.id==t.left)
+                    .map_or(t.cut,|p|t.cut.min(p.start+p.len));
+                let right_start=originals.iter().find(|p|p.id==t.right)
+                    .map_or(t.cut,|p|t.cut.max(p.start));
+                for (direction,a,b) in [
+                    ("out",t.start,if t.style==Fade {left_end} else {t.end}),
+                    ("in",if t.style==Fade {right_start} else {t.start},t.end),
+                ] {
+                    if (direction=="in" && t.style==FadeOut) || (direction=="out" && t.style==FadeIn) { continue; }
+                    let sec = |tick:i64|tick as f64 / 48000.;
+                    let gate = format!("gte(t,{:.9})*lt(t,{:.9})",sec(a),sec(b));
+                    fades.push_str(&format!(",fade=t={direction}:st={:.9}:d={:.9}:enable='{gate}'",sec(a),sec(b-a)));
+                }
+                continue;
+            }
+            if t.style==SmashCut { continue; }
+            let mut next = Vec::with_capacity(pieces.len()+3);
+            for p in pieces {
+                if p.lanes & 1 == 0 || p.start >= stop || p.start+p.len <= start {
+                    next.push(p);
+                    continue;
+                }
+                if p.lanes & 2 != 0 { next.push(Splice{lanes:2,..p}); }
+                for (lo,hi) in [(p.start,start),(stop,p.start+p.len)] {
+                    if lo<hi {
+                        let part = creator_timeline::cc_081::resolve_selection_drag(
+                            std::slice::from_ref(&p),lo,hi,7,0)[0];
+                        next.push(Splice{lanes:1,start:lo,..part});
+                    }
+                }
+            }
+            let windows = creator_timeline::cc_081::resolve_selection_drag(&pair,begin,end,7,0);
+            if windows.len()!=2 {return Err("Cannot resolve transition inputs.".into());}
+            next.extend(windows);
+            next.sort_by_key(|p|p.start);
+            pieces=next;
+            blends.insert(start,*t);
+        }
+    }
     let (dw, dh, num, den) = if let Some((profile, opts, ..)) = delivery {
         opts.validate(profile)?;
         let v = profile.video.as_ref().ok_or("Video profile required.")?;
@@ -1148,6 +1211,7 @@ pub(super) fn render_splices(
     let mut buffer = vec![0; 256 * 1024];
     let mut sequential = BTreeSet::new();
     let mut indexed = std::collections::BTreeMap::new();
+    let mut originals = std::collections::BTreeMap::new();
     // Stage each approved original once. The decoder never reopens a mutable
     // external path after verification, including on a seek backwards.
     for piece in pieces.iter() {
@@ -1175,11 +1239,14 @@ pub(super) fn render_splices(
         if !stat.is_file() || stat.len() != bytes {
             return Err("Timeline original changed.".into());
         }
+        if matches!(playback, Some((.., Some(_)))) {
+            originals.insert(piece.source, std::sync::Arc::new((asset.path.clone(), stat.clone())));
+        }
         // CC-43 / CC-52. Only the visual monitor can use derivatives.
         // All cuts on this input must be ready. Never substitute for sound,
         // a composited graphic, high resolution inspection or delivery.
         if output.is_none() && delivery.is_none()
-            && let Some((true, _, _, _, 0..=720, Some(chunks))) = playback
+            && let Some((true, _, _, _, 0..=720, Some((chunks, _)))) = playback
             && let Some(slot) = chunks.get(&digest)
             && !slot.cancelled.load(Ordering::Acquire)
             && let Some((folder, old)) = slot.folder.get()
@@ -1254,9 +1321,27 @@ pub(super) fn render_splices(
             .map_err(|_| "Cannot finish staging timeline media.")?;
         paths.insert(piece.source, (path, digest, stat));
     }
+    // CC-52.04. Only resolved, visible cuts and audible lanes participate.
+    // The graph uses relative times. The presentation clock is absolute.
+    if let Some((.., Some((_, sources)))) = playback {
+        sources.borrow_mut().extend(pieces.iter().map(|piece| {
+            let start = begin + piece.start;
+            (start, start + piece.len, originals[&piece.source].clone())
+        }));
+    }
     let mut cmd = Command::new(tool("ffmpeg")?);
     cmd.args(["-nostdin", "-v", "error", "-filter_complex_threads"])
         .arg((threads / 3).clamp(1, 4).to_string());
+    // CC-118. A private, fixed filename avoids interpolating media paths
+    // into filter syntax. Only static model data goes in scratch storage.
+    let stems=session.monitor_stems && lanes==2 && output.is_none() && delivery.is_none();
+    if lanes&2!=0 && (stems || !session.acoustic.is_empty()) {
+        let path=scratch.path().join("voice-v1.rnnn");
+        if !path.is_file() {
+            std::fs::write(path,creator_media::cc_041::VOICE_MODEL).map_err(|_|"Cannot stage the local speech model.")?;
+        }
+        cmd.current_dir(scratch.path());
+    }
     let mut observed: Option<File> = None;
     let mut decode_threads = 1;
     if playback.is_some() && output.is_none() && lanes == 1 {
@@ -1305,6 +1390,7 @@ pub(super) fn render_splices(
         }
         let mut cursor = 0;
         let mut parts = Vec::new();
+        let mut outgoing:Option<String>=None;
         for piece in pieces
             .iter()
             .filter(|p| p.lanes & mask != 0 && (mask == 1 || p.track.unwrap_or_default() == track))
@@ -1324,12 +1410,14 @@ pub(super) fn render_splices(
                 if mask == 1 && count == 0 {
                     continue;
                 }
-                let filter = if let Some(p) = segment {
+                let mut filter = if let Some(p) = segment {
                     // Independent demux cursors keep a long uncut sound bed
                     // from queuing the remainder of an unrelated video cut.
                     // Observe the first sequential preroll through a duplicate
                     // of the staged input descriptor. The decoder alone moves it.
-                    let watch = output.is_none() && playback.is_some() && observed.is_none()
+                    // CC-118. The tracker can replay this command for a long
+                    // preview. Give each decoder its own source file offset.
+                    let watch = !stems && output.is_none() && playback.is_some() && observed.is_none()
                         && sequential.contains(&p.source) && p.offset > 0;
                     let source_len = p.source_len.unwrap_or(p.len);
                     let shard = indexed.get(&p.source);
@@ -1421,6 +1509,174 @@ pub(super) fn render_splices(
                 } else {
                     "anullsrc=r=48000:cl=stereo,aformat=sample_fmts=fltp".into()
                 };
+                // CC-118 / NEA-06,07. One separation graph for audition and
+                // delivery. Four stereo pairs sum to the original. Frequencies
+                // characterize the residual only, never a speaker identity.
+                if mask==2 && segment.is_none() && stems {
+                    filter="anullsrc=r=48000:cl=hexadecagonal,aformat=sample_fmts=fltp".into();
+                }
+                if mask==2 && let Some(p)=segment {
+                    let span=p.source_len.unwrap_or(p.len);
+                    let edits:Vec<_>=session.acoustic.iter().filter(|e|e.clip==p.id
+                        && e.start<p.offset+span && e.end>p.offset).collect();
+                    if stems || !edits.is_empty() {
+                        let n=p.len;
+                        let key=format!("ast{inputs}");
+                        // Pad and flush one recurrent block. Align the estimate
+                        // before subtraction so Removed never contains a dry echo.
+                        graph.push(format!("{filter},atrim=end_sample={n},asetpts=N/SR/TB,asplit=2[{key}dry][{key}net]"));
+                        graph.push(format!("[{key}net]apad=pad_len=960,arnndn=m=voice-v1.rnnn,atrim=start_sample=480:end_sample={},asetpts=N/SR/TB,asplit=2[{key}voice][{key}sub]",n+480));
+                        graph.push(format!("[{key}dry][{key}sub]amix=inputs=2:weights='1 -1':normalize=0:duration=first,asplit=3[{key}bed][{key}l][{key}h]"));
+                        graph.push(format!("[{key}l]lowpass=f=160:p=2,asplit=2[{key}low][{key}ls]"));
+                        graph.push(format!("[{key}h]highpass=f=5500:p=2,asplit=2[{key}high][{key}hs]"));
+                        graph.push(format!("[{key}bed][{key}ls][{key}hs]amix=inputs=3:weights='1 -1 -1':normalize=0:duration=first[{key}mid]"));
+                        // Explicit channel mapping avoids amerge's layout guessing.
+                        // CC-118. The four low-pass taps and their differences
+                        // telescope back to the unmodified voice at unity. Keep
+                        // original channels 0..7 for legacy edits and bypass.
+                        let detailed=stems || edits.iter().any(|e|e.bands.is_some());
+                        if detailed {
+                            graph.push(format!("[{key}voice]asplit=5[{key}v][{key}a][{key}b][{key}c][{key}d]"));
+                            for (id,f) in [("a",320),("b",800),("c",1800),("d",3600)] {
+                                graph.push(format!("[{key}{id}]lowpass=f={f}:p=1[{key}{id}lp]"));
+                            }
+                            filter=format!("[{key}v][{key}mid][{key}low][{key}high][{key}alp][{key}blp][{key}clp][{key}dlp]join=inputs=8:channel_layout=hexadecagonal:map=0.0-FL|0.1-FR|1.0-FC|1.1-BL|2.0-BR|2.1-BC|3.0-SL|3.1-SR|4.0-TFL|4.1-TFC|5.0-TFR|5.1-TBL|6.0-TBC|6.1-TBR|7.0-WL|7.1-WR");
+                        } else {
+                        filter=format!("[{key}voice][{key}mid][{key}low][{key}high]join=inputs=4:channel_layout=7.1:map=0.0-FL|0.1-FR|1.0-FC|1.1-LFE|2.0-BL|2.1-BR|3.0-SL|3.1-SR");
+                        }
+                        if !stems {
+                            // Evaluate against the occurrence's source clock,
+                            // including partial seeks and constant speed edits.
+                            let sample=|x:i64| (i128::from((x-p.offset).clamp(0,span))*i128::from(n)/i128::from(span)) as i64;
+                            let channel=|c:usize| {
+                                // Balance the interval lookup so a long series of
+                                // separate selections doesn't create a deep parser
+                                // stack or scan the entire edit list per sample.
+                                let dry=format!("val({c})+val({})+val({})+val({})",c+2,c+4,c+6);
+                                let mut intervals=Vec::new();
+                                let mut cursor=0;
+                                for e in &edits {
+                                    let (lo,hi)=(sample(e.start),sample(e.end));
+                                    if hi<=lo {continue;}
+                                    if cursor<lo {intervals.push((cursor,dry.clone()));}
+                                    let mut gains=e.gains;
+                                    if c==1 && let Some(right)=e.right_speech {gains[0]=right;}
+                                    let mut weights=[0i16;8];
+                                    for i in 0..4 { weights[i]=i16::from(gains[i]); }
+                                    if let Some(b)=e.bands {
+                                        // Voice high remainder, background, rumble, air,
+                                        // then successive differences of low-pass taps.
+                                        for i in 0..4 { weights[i]=i16::from(b[2*i+c]); }
+                                        for i in 4..8 {
+                                            weights[i]=i16::from(b[2*i+c])-i16::from(b[2*((i+1)%8)+c]);
+                                        }
+                                    }
+                                    let mut mix=String::from("0");
+                                    for (i,&g) in weights.iter().enumerate() {
+                                        if g!=0 {mix.push_str(&format!("{:+}*val({})",f64::from(g)/100.,2*i+c));}
+                                    }
+                                    intervals.push((lo,mix));
+                                    cursor=hi;
+                                }
+                                if cursor<n {intervals.push((cursor,dry.clone()));}
+                                while intervals.len()>1 {
+                                    let mut pairs=intervals.into_iter();
+                                    intervals=Vec::new();
+                                    while let Some((lo,left))=pairs.next() {
+                                        let expr=if let Some((split,right))=pairs.next() {
+                                            format!("if(lt(n,{split}),{left},{right})")
+                                        } else {left};
+                                        intervals.push((lo,expr));
+                                    }
+                                }
+                                intervals.pop().map_or(dry,|(_,expr)|expr)
+                            };
+                            filter.push_str(&format!(",aeval='{}|{}':c=stereo,aformat=sample_fmts=fltp:channel_layouts=stereo",channel(0),channel(1)));
+                        }
+                    }
+                }
+                // Both sides share the same [from,to). Only their combined
+                // output joins the timeline. Negative offsets retain the phase
+                // when a paused seek lands partway through a transition.
+                if mask==1 && segment.is_some() && let Some(t)=blends.get(&from) {
+                    let label=format!("[scene_{inputs}]");
+                    // xfade accepts at most 60 seconds. Compress only its time
+                    // base for longer ranges and restore the frame clock below.
+                    let scale=((t.end-t.start-1)/(60*48000)+1) as f64;
+                    let native=matches!(t.style,CrossFade|Dissolve|Iris|Wipe|Passing|WhipPan|RadialWipe|Pixelate|Slide|Stretch|RandomDissolve);
+                    let format=if native {"yuv444p"}else{"yuv420p"};
+                    graph.push(format!("{filter},trim=end_frame={count},settb={den}/({num}*{scale}),setpts=N,format={format}{label}"));
+                    if let Some(first)=outgoing.take() {
+                        let part=format!("[v0_{}]",parts.len());
+                        let length=(t.end-t.start) as f64 / (48000.*scale);
+                        let elapsed=(begin+from-t.start) as f64 / (48000.*scale);
+                        let cut=(t.cut-t.start) as f64/(t.end-t.start) as f64;
+                        let finish=format!("trim=end_frame={count},format=yuv420p,settb={den}/{num},setpts=N{part}");
+                        let progress=format!("clip((t+{elapsed:.9})/{length:.9},0,1)");
+                        // Compute the layout once per frame. swscale and overlay
+                        // handle the pixel loops in the original 4:2:0 format.
+                        if t.style==PictureArrange {
+                            graph.push(format!("{first}split[base{inputs}][left{inputs}]"));
+                            graph.push(format!("[left{inputs}]scale=w='max(2,2*ceil(iw*(1-{progress})/2))':h=ih:eval=frame:flags=bilinear,setsar=1[small{inputs}]"));
+                            graph.push(format!("{label}scale=w='max(2,2*floor(iw*{progress}/2))':h=ih:eval=frame:flags=bilinear,setsar=1[right{inputs}]"));
+                            graph.push(format!("[base{inputs}][small{inputs}]overlay=0:0:shortest=1[placed{inputs}]"));
+                            graph.push(format!("[placed{inputs}][right{inputs}]overlay=x='main_w-overlay_w':y=0:shortest=1:enable='gt(t+{elapsed:.9},0)',{finish}"));
+                        } else if t.style==PictureInPicture {
+                            let factor=format!("(0.22+0.78*{progress})");
+                            graph.push(format!("{label}scale=w='max(2,2*round(iw*{factor}/2))':h='max(2,2*round(ih*{factor}/2))':eval=frame:flags=bilinear,setsar=1[inset{inputs}]"));
+                            graph.push(format!("{first}[inset{inputs}]overlay=x='main_w*0.08*(1-{progress})':y='main_h*0.1*(1-{progress})':shortest=1,{finish}"));
+                        } else if matches!(t.style,MatchCut|JCut|LCut) {
+                            let boundary=match t.style {JCut=>(1.+cut)*0.5,LCut=>cut*0.5,_=>0.5};
+                            graph.push(format!("{first}{label}overlay=shortest=1:enable='gte({progress},{boundary:.9})',{finish}"));
+                        } else if native {
+                            let mode=match t.style {
+                            CrossFade=>"fade",
+                            Dissolve=>"distance",
+                            Iris=>"circleopen",
+                            Wipe=>"wiperight",
+                            Passing=>"hlwind",
+                            WhipPan=>"hblur",
+                            RadialWipe=>"radial",
+                            Pixelate=>"pixelize",
+                            Slide=>"slideleft",
+                            Stretch=>"squeezeh",
+                            RandomDissolve=>"dissolve",
+                            _=>return Err("Invalid transition pair.".into())
+                            };
+                            graph.push(format!("{first}{label}xfade=transition={mode}:duration={length:.9}:offset=-{elapsed:.9},{finish}"));
+                        } else {
+                            // Evaluate one alpha mask, never three expressions per
+                            // output pixel. Only the monitor downsamples the mask.
+                            let threshold=match t.style {
+                            TriangleWipe=>"abs(Y/H-0.5)-abs(X/W-0.5)+0.5",
+                            VWipe=>"(Y/H+abs(X/W-0.5)*2)/2",
+                            SawtoothWipe=>"(X/W+0.12*abs(mod(Y/H*12,2)-1))/1.12",
+                            SpecialWipe=>"2*max(abs(X/W-0.5),abs(Y/H-0.5))",
+                            ArrowheadWipe=>"min(1,max(0.001,0.5-Y/H*0.5+abs(X/W-0.5)*1.6))",
+                            ShapeWipe=>"hypot(X/W-0.5,Y/H-0.5)*cos(mod(atan2(Y/H-0.5,X/W-0.5)+7.54,1.256637)-0.628319)*1.4",
+                            MatrixWipe=>"(floor(Y/H*8)+if(mod(floor(Y/H*8),2),1-X/W,X/W))/8",
+                            WaterfallWipe=>"(floor(X/W*10)+if(mod(floor(X/W*10),2),1-Y/H,Y/H))/10",
+                            JpegImageWipe=>"(X/W+0.16*mod(abs(sin(floor(X/8)*12.9898+floor(Y/8)*78.233)*43758.5453),1))/1.16",
+                            CheckerBoard=>"(mod(floor(X/W*12)+floor(Y/H*8),2)+mod(X/W*12,1))/2",
+                            ChromaKeyColor=>"min(1,hypot(cb(X,Y)-54,cr(X,Y)-34)/270)",
+                            NonRed=>"cr(X,Y)/255",
+                            Luminance=>"lum(X,Y)/255",
+                            Hue=>"(atan2(cr(X,Y)-128,cb(X,Y)-128)+PI)/(2*PI)",
+                            _=>return Err("Invalid transition mask.".into())
+                            };
+                            let (mw,mh)=if playback.is_some() {(w.min(224),h.min(126))}else{(w,h)};
+                            let threshold=threshold.replace("X/8",&format!("X*{w}/W/8")).replace("Y/8",&format!("Y*{h}/H/8"));
+                            graph.push(format!("{first}split[base{inputs}][key{inputs}]"));
+                            graph.push(format!("[key{inputs}]scale={mw}:{mh},format=yuv444p,geq=lum='if(lte({threshold},(T+{elapsed:.9})/{length:.9}),255,0)':cb=128:cr=128:interpolation=nearest,extractplanes=y,scale={w}:{h}:flags=bilinear[alpha{inputs}]"));
+                            graph.push(format!("{label}[alpha{inputs}]alphamerge[fg{inputs}]"));
+                            graph.push(format!("[base{inputs}][fg{inputs}]overlay=shortest=1,{finish}"));
+                        }
+                        parts.push(part);
+                    } else {
+                        outgoing=Some(label);
+                    }
+                    continue;
+                }
                 let part = format!("[{kind}{track}_{}]", parts.len());
                 graph.push(if mask == 1 {
                     format!("{filter},trim=end_frame={count},setpts=PTS-STARTPTS{part}")
@@ -1434,7 +1690,8 @@ pub(super) fn render_splices(
             }
         }
         let tail = if mask == 1 {
-            let label = if graphics.is_empty() { "video" } else { "base0" };
+            let label = if !graphics.is_empty() { "base0" } else if fades.is_empty() { "video" } else { "scene" };
+            if outgoing.is_some() {return Err("Missing transition input.".into());}
             format!("v=1:a=0,settb={den}/{num},setpts=N[{label}]")
         } else {
             let label = format!("[mix{track}]");
@@ -1464,13 +1721,20 @@ pub(super) fn render_splices(
         }
         cmd.args(["-threads", "1", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size"])
             .arg(format!("{}x{}", asset.width, asset.height)).arg("-i").arg(raw);
-        let next = if i + 1 == graphics.len() { "video".into() } else { format!("base{}", i + 1) };
+        let next = if i + 1 < graphics.len() {format!("base{}",i+1)}
+            else if fades.is_empty() {"video".into()} else {"scene".into()};
         let start = frame(piece.start);
         let end = frame(piece.start + piece.len);
         graph.push(format!(
             "[{inputs}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p[still{i}];[base{i}][still{i}]overlay=(W-w)/2:(H-h)/2:enable='gte(n,{start})*lt(n,{end})'[{next}]"
         ));
         inputs += 1;
+    }
+    // CC-89. Fade the actual scene. An opaque opening graphic could
+    // otherwise cover every frame of the animation. Both monitor and
+    // delivery use the same absolute timeline clock, also on a mid-fade seek.
+    if !fades.is_empty() {
+        graph.push(format!("[scene]settb=1/48000,setpts=N*48000*{den}/{num}+{begin}{fades},settb={den}/{num},setpts=N[video]"));
     }
     if !mix.is_empty() {
         let sum = if mix.len() > 1 {
@@ -1493,7 +1757,7 @@ pub(super) fn render_splices(
         };
         // Preserve float headroom in the editable submix. Only the final
         // monitor and delivery buses should clip the sum of all lanes.
-        let master = if playback.is_some() && output.is_some() {
+        let master = if stems || playback.is_some() && output.is_some() {
             "anull"
         } else {
             "asoftclip=type=hard"
@@ -1572,7 +1836,7 @@ pub(super) fn render_splices(
                 "-threads",
                 "1",
                 "-ac",
-                "2",
+                if stems {"16"} else {"2"},
                 "-c:a",
                 "pcm_f32le",
                 "-f",

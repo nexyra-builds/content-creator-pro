@@ -6,9 +6,17 @@ CC-32, CC-36 and CC-50. The navigation surface is also mapped to CC-51.
 ## Implemented behavior
 
 File's right-aligned Auto Save On/Off toggle defaults to enabled when no saved
-choice exists and respects an explicit previous choice. Completed changes use a short one-shot coalescing
-deadline, then save only when the application reaches its safe processing
-boundary. The existing public `.ccpro` is atomically replaced; an unnamed
+choice exists and respects an explicit previous choice. Starting on 2026-12-28, the first dirty edit starts a
+one-minute batch. More edits join the same batch. Clean projects have no
+save timer. A held clip, foreground transaction, recording, export or open
+confirmation can postpone launch. At most one automatic packet write runs.
+The blocking worker handles disk and media operations independently of
+the editor's foreground job. While it writes, the header shows an ellipsis.
+The bottom progress bar is reserved for opening a project. Failed saves
+stay visible with a manual retry. A superseded batch leaves newer edits
+dirty for the next batch. A colliding manual file operation waits for
+the packet receipt. Each committed timeline edit still enters the working
+journal independently for Undo and recovery. The existing public `.ccpro` is atomically replaced; an unnamed
 project receives `projects/project-*/Untitled project.ccpro` in the application
 profile without opening a dialog. Auto-save does not create a historical
 version for every edit.
@@ -192,3 +200,50 @@ Human UAT of timed snapshots, deferred processing, restart deduplication,
 restoration and cross-platform native behavior remains outstanding. No
 comparable latency, throughput or physical input-to-present benchmark was run;
 no numeric performance improvement is claimed.
+
+## Open Recent · 2026-12-28
+
+CC-36, CC-50, CC-51 and CC-54. Startup queues the five most recent paths in
+the background. The menu can display the list while refreshing it. Only the
+latest database request can replace the list. When the Performance budget is
+available, a single worker reads up to the smaller of 16 MiB or 1/40 of the
+cache budget per eligible .ccpro in descending recency order. It uses one
+64 KiB buffer. The OS controls how long the pages stay cached. A single
+worker thread budget or insufficient cache skips this optional work.
+Foreground file activity, playback, recording, export and closing cancel
+warmup. No additional project is opened or extracted at startup.
+
+Selecting a recent .ccpro starts the existing staged file operation directly
+after any unsaved-changes prompt. The bottom white Auto Save bar displays
+“Opening [filename]…” until the operation finishes, including cancellation or
+error. This indicates activity without estimating a percentage. The existing
+reduced-motion setting applies. The prior session remains active until
+replacement succeeds.
+
+An ordinary document's SHA-256 is computed during the private copy. Historical
+and previously identified bundles retain their expected identity checks.
+Fully embedded documents validate block order, size and hashes as they
+extract to private files, then verify the flushed files before publication.
+Creation and dependency review retain standalone payload validation.
+
+The existing five-entry Open Recent exercise ran with a private profile and
+working copies on Linux x86-64, Xvfb at 1440 × 900. An openat trace during
+development showed five document reads in newest-first order before menu use.
+In the final preview, opening the first 459 MiB packet showed the moving bar
+with the selected filename, restored the timeline and cleared the bar.
+The preview binary SHA-256 was
+`b9e7281051005799fd6236673b2e976dd2f5d90f79e46e1845e696cbaf9b7850`.
+The local capture is in `target/open-recent-review/opening.png`.
+Both `cargo build --locked --offline --profile preview -p creator-desktop`
+and `cargo test --locked --offline -p creator-storage --test cc_036` passed.
+No matched before/after latency measurement, human acceptance or native
+macOS or Windows verification was performed.
+
+## Open Recent typography · 2026-12-29
+
+CC-50. The project list pairs bold dark slate filenames (#2F414F) with
+regular sans-serif paths (#52575C). The Linux preview build passed.
+The existing five-entry review in an isolated Xvfb session showed both
+the gray background and blue hover fill with sans-serif paths, including
+abbreviated folders. Local capture at `target/open-recent-review/typography.png`.
+Windows and macOS appearance remain unverified.

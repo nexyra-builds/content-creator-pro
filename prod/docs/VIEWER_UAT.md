@@ -51,6 +51,11 @@ The planner tracks full-ticket completion separately. Background job recovery
 (CC-54), shared keyboard commands (CC-55) and assistive editing (CC-56) still
 have open engineering requirements.
 
+**How-to Guide accepted on 2026-12-28 (CC-55).** The user confirmed that
+the revised guide looked good and worked during UAT after the Goto item
+buttons, earlier highlight and seven-second duration were added. Platform
+coverage was unspecified. See the [Linux timing notes](measurements/how-to-guide-2026-12-28/README.md).
+
 ### Additional review items
 
 - [ ] Help → Report a bug or request a feature opens the compact form with report type, labels, title, description and direct submit. No diagnostic selection or system information appears.

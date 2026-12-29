@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="66" viewBox="0 0 100 66" role="img" aria-label="Arrowhead Wipe">
+  <defs>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#FFE4BD"/><stop offset="1" stop-color="#F3B683"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="100" height="66" fill="#C783A3"/><path d="M50 9L72 53L50 43L28 53Z" fill="url(#orange)" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 33 L13 33 M17.0 36.0 L13 33 L17.0 30.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M80 33 L87 33 M83.0 30.0 L87 33 L83.0 36.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M50 54 L50 62 M53.0 58.0 L50 62 L47.0 58.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

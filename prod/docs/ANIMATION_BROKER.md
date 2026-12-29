@@ -1,0 +1,232 @@
+# Local animation source and tool contracts
+
+CC-146, CC-148, CC-154, CC-161–169, CC-176 and CC-180 implement the source and
+inspection part of Lesson 10. The host uses the Rust libraries directly.
+CC-147 owns the Graphics panel. CC-149–153 own isolated execution and engine
+adapters. The desktop animation executable remains diagnostic-only.
+
+## Trust and invocation
+
+Use a worker-owned SQLite connection for the portable archive and a separate
+one for the local registry. The host opens these stores. Never accept a
+connection, path, trusted checksum or grant from tool arguments.
+
+- Pass the editor project, revision, principal, scoped resources and an
+  active grant to `cc_154::authorize_animation_call`. The host must hold a
+  consistent view of the grant through dispatch. Its `current` callback
+  covers revocation, project changes and selection replacement. Use an
+  archive scoped to the authorized editor project.
+- A request of `None` negotiates definitions. Only implemented tools in
+  the grant are included. A call supplies a host request ID, contract version
+  0.1.0 and the SHA-256 of the compact serialized argument value. Never trust
+  an argument digest supplied by a provider. The broker validates both
+  halves of the embedded Draft 2020-12 contract, including error replies.
+  Failed registry initialization or an invalid error envelope is a host
+  failure and must not be forwarded as a tool result.
+- Runtime access requires the pin ID and trusted catalog digest. Project
+  access requires an opaque project ID and the authorized revision numbers
+  and source digests. Only disclose file text when the request also names
+  explicitly authorized file IDs. An omitted inventory revision resolves
+  to the latest authorized one. The pinned inventory contract supplies no
+  cursor or limit. It returns all file identities for that revision.
+- Supply selected clip descriptors and authorized mutation scopes only.
+  Bind asset metadata separately from access to asset content. Details
+  require an explicit request. File reads use inclusive line numbers.
+  Binary responses contain scoped references, never bytes or host paths.
+- Creation uses one immediate transaction. A matching retry returns the
+  original receipt. A changed payload under the same key fails. The host
+  must explicitly grant any subsequent read, including reads of newly
+  created files. Saving Python never imports it.
+
+## Runtime packs
+
+The host supplies a catalog digest obtained independently of the downloaded
+bytes. The catalog is compact JSON with OS and architecture from Rust's
+target constants, exact image byte length, the contract runtime record,
+source, recipe, notices, a dependency lock string and a reference inventory.
+The lock records font and plugin digest maps and a TeX availability boolean.
+Each reference has an ID, kind, title and SHA-256. Text is supplied separately.
+Match the record to the machine's qualified capabilities and Performance
+settings before publication. An engine name alone grants no accelerator,
+execution or isolation capability.
+
+`manage_scene_runtime` reports zero and the total size before invoking the
+host's deferred reader. This lets the caller show size and decline. The
+reader may be a managed download, an offline file or an existing runtime
+image. The host owns transfer deadlines. Partial payloads are transactional.
+Rollback rechecks a retained image without opening the reader. Replacing
+a pin requires a new ID. No automatic uninstall or Python setup runs.
+This library does not ship an engine, a release catalog or a network client.
+
+## Local MCP decision
+
+Do not ship a listening MCP transport in this release. An absent session
+is disabled. A host that already authenticated a local peer can use
+`cc_161::resolve_local_mcp_call` with a matching peer, grant ID and negotiated
+subset. It narrows the grant and invokes the same broker. No model profile
+can start a server, authenticate a peer or enable this interface.
+
+See [project state and restore coverage](../../docs/PROJECT_STATE_PERSISTENCE.md)
+for storage, migration and desktop integration limits.
+
+## Implementation evidence · 2026-12-28
+
+Linux x86-64, Rust 1.100.1, working tree based on 89dea1cf8bdfbc3850dd5979ed40d26770afac01.
+The manual checks invoked the mapped Rust APIs against the local development
+libraries. The pack input was the 24,346 bytes of the repository's
+`planning/specifications/MANIM_INTEGRATION.md` with synthetic, non-executable
+pack metadata, no render backends and no isolation claims. Its SHA-256 was
+`693a5441ba52e6a8a96a80707f9fe7fd21525b212f3088f8f7eeff3f227c7f86`.
+This checks storage and tool behavior only. It proves nothing about a real
+engine distribution, adapter, publisher signature or render output.
+
+| Ticket | Mapped implementation and observations |
+| --- | --- |
+| [CC-146](../crates/creator-animation/src/cc_146.rs) | Closed and reopened an on-disk scene archive with two Python modules and Noto Sans. Removing the font chunks in a disposable copy returned DEPENDENCY_MISSING. |
+| [CC-148](../crates/creator-animation/src/cc_148.rs) | Imported the local sample. A changed byte failed the digest check. Cancelling replacement kept the previous pin active. An uninterrupted replacement added a second pin. |
+| [CC-154](../crates/creator-broker/src/cc_154.rs) | Registry initialization compiled all 38 schemas and negotiated six definitions. Missing and wrong-type engine arguments failed. A parent path returned INVALID_INPUT and left one revision. |
+| [CC-161](../crates/creator-broker/src/cc_161.rs) | The absent local session was disabled. A narrowed local grant and a denied direct call both returned UNAUTHORIZED. Desktop self-check and offscreen video preview ran without MCP. |
+| [CC-162](../crates/creator-broker/src/cc_162.rs) | An empty registry returned no runtimes. The approved pin was visible after import. An unknown pin returned RUNTIME_UNAVAILABLE. |
+| [CC-163](../crates/creator-broker/src/cc_163.rs) | The original pin found the local handbook. Reading line 1 returned its header, digest and range. The second pin had no documents and returned NOT_FOUND. |
+| [CC-164](../crates/creator-broker/src/cc_164.rs) | At 60 fps, ticks 1080 through 1500 returned the exact half-open range 18–25 seconds. Changing the timeline denied the old request. |
+| [CC-165](../crates/creator-broker/src/cc_165.rs) | Inspection returned the pinned source and font inventory without executing an import-time exception. A foreign project was denied. |
+| [CC-166](../crates/creator-broker/src/cc_166.rs) | Reading the second line preserved Café and the newline. Combining an authorized module and a sibling file returned only UNAUTHORIZED. |
+| [CC-167](../crates/creator-broker/src/cc_167.rs) | The first creation returned revision 1. An identical retry reported replay. A changed name under the same key returned REVISION_CONFLICT. The archive still contained one revision after reopening. |
+
+Commands run from `prod` included
+
+```sh
+cargo check --offline --locked -p creator-broker
+cargo check --offline --locked -p creator-desktop
+cargo build --locked --offline -p creator-animation-api -p creator-broker --message-format json
+cargo test --offline --locked -p creator-broker -p creator-animation-api
+cargo fmt --check -p creator-animation-api -p creator-broker
+cargo +stable clippy --locked --offline -p creator-broker -p creator-animation-api --no-deps --message-format short
+cargo build --offline --locked --profile preview -p creator-desktop -p creator-animation
+target/preview/creator-desktop --self-check
+target/preview/creator-desktop --media-frame "$PWD/docs/media/hd.mp4" | wc -c
+```
+
+The HD command emitted 5,184,000 bytes. The same CLI applied to the brand
+PNG reported invalid media bounds. No application changes were made for
+that separate observation. Cargo discovered zero tests in the two libraries.
+The pinned toolchain lacked Clippy, so the matching stable toolchain ran it.
+The existing CC-179 argument-count warning is outside this batch.
+
+Remaining qualification includes Windows and Apple silicon, cross-machine
+transfer, a real engine pack and external provenance, the complete 19-tool
+request matrix, OS isolation and rendered-output recovery. No new regression
+tests or test cases were added. No human UAT or measured speedup is claimed.
+Portable name handling follows [Windows file naming](https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file)
+and [Apple filesystem normalization](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html).
+
+## Local register changes and performance
+
+| Ticket | Code complete | Partial | Remaining | Human UAT | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CC-146 | 36 → 37 | 53 → 53 | 204 → 203 | 0 → 0 | 293 |
+| CC-148 | 37 → 38 | 53 → 53 | 203 → 202 | 0 → 0 | 293 |
+| CC-154 | 38 → 39 | 53 → 53 | 202 → 201 | 0 → 0 | 293 |
+| CC-161 | 39 → 40 | 53 → 53 | 201 → 200 | 0 → 0 | 293 |
+| CC-162 | 40 → 41 | 53 → 53 | 200 → 199 | 0 → 0 | 293 |
+| CC-163 | 41 → 42 | 53 → 53 | 199 → 198 | 0 → 0 | 293 |
+| CC-164 | 42 → 43 | 53 → 53 | 198 → 197 | 0 → 0 | 293 |
+| CC-165 | 43 → 44 | 53 → 53 | 197 → 196 | 0 → 0 | 293 |
+| CC-166 | 44 → 45 | 53 → 53 | 196 → 195 | 0 → 0 | 293 |
+| CC-167 | 45 → 46 | 53 → 53 | 195 → 194 | 0 → 0 | 293 |
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| CC-146 · Archive revision | Pending handler | Not benchmarked | No comparison |
+| CC-148 · Manage runtime | Pending handler | Not benchmarked | No comparison |
+| CC-154 · Authorize and dispatch | Pending handler | Not benchmarked | No comparison |
+| CC-161 · Local adapter | Pending handler | Not benchmarked | No comparison |
+| CC-162 · Runtime inventory | Pending handler | Not benchmarked | No comparison |
+| CC-163 · Reference lookup | Pending handler | Not benchmarked | No comparison |
+| CC-164 · Read selection | Pending handler | Not benchmarked | No comparison |
+| CC-165 · Inspect source | Pending handler | Not benchmarked | No comparison |
+| CC-166 · Read files | Pending handler | Not benchmarked | No comparison |
+| CC-167 · Create project | Pending handler | Not benchmarked | No comparison |
+
+## Editing, static discovery and dependency review · 2026-12-28
+
+The desktop Graphics panel and rendering workers are separate work. The
+broker now exposes ten tools, subject to the host grant. The
+[local 0.1.0 transcript](animation-broker-0.1.0.json) contains the manual
+requests and validated responses, including denials. It uses the synthetic
+offline catalog described above, Noto Sans and two local example modules.
+The local host used in-memory SQLite stores, the same Linux development
+profile and the public Rust dispatch entry point. It granted revision 1,
+then granted revision 2 and its files in separate steps. All requests went
+through the embedded input and output schemas. No desktop user data,
+credentials, provider calls or executable runtime pack were used.
+
+- [CC-168](../crates/creator-broker/src/cc_168.rs) stages all four file
+  operations using the original IDs and hashes. Writes stay inside the
+  archive, so logical paths cannot follow symlinks. The final namespace
+  passes the CC-146 portable-name checks. Source hashes stream once per
+  distinct content and size. A bad hash on the final rename returned
+  `REVISION_CONFLICT`. Reading both files returned the unchanged 44 and
+  16 bytes, including the original UTF-8 text and newline. Correcting the
+  hash committed revision 2 and a retry returned that same revision.
+- [CC-169](../crates/creator-broker/src/cc_169.rs) parses one authorized
+  module at a time with Tree-sitter. It follows named imports, aliases and
+  class relationships without evaluating Python. Registered scene references
+  are revision-bound. The first request lacked file grants and returned
+  `UNAUTHORIZED`. With grants it found Arrow, reported the factory at line 5,
+  column 1 and returned incomplete discovery with no execution. The module's
+  top-level exception did not run. Syntax locations use one-based lines and
+  UTF-8 byte columns. A static candidate still requires isolated validation.
+- [CC-180](../crates/creator-broker/src/cc_180.rs) checks both revisions
+  and reuses the atomic writer. Restoring revision 1 at head 2 twice
+  returned revision 3 twice. A fresh stale request failed. The archive
+  contained exactly revisions 1, 2 and 3. This source-only path has no
+  timeline or output writer. No live timeline or rendered artifact was
+  available for a byte comparison.
+- [CC-176](../crates/creator-broker/src/cc_176.rs) records a local review
+  proposal. An unknown package returned `requires_resolution`, no new lock,
+  and `installed_anything=false`. A URL in place of a package name returned
+  `INVALID_INPUT`. The default pin remained `offline`. Linux
+  `strace -f -qq -e trace=network,execve` recorded only the initial host
+  executable launch across the transcript.
+
+### App-managed dependencies
+
+The host supplies an independently trusted pack manifest to CC-148. Its
+optional `dependency_catalog` and the lock's optional `dependencies` are
+objects keyed by ecosystem and normalized name, such as
+`python_package:example-module`. Each value gives an exact `version`,
+a publisher or catalog `source` ID and `artifact_sha256`. Unknown requests
+and unsupported constraints require resolution. Only approved pack metadata
+can provide provenance. The response schema exposes hashes and the host
+review record retains source IDs and the exact proposed lock.
+
+A proposal never opens a package, calls an installer or switches the active
+runtime. Only the local host may pass a reviewed `approved_dependency_proposal`
+and authorize a matching, independently trusted pack to CC-148. A change
+requires a fresh pin, matching engine, lock bytes and lock digest. The manager
+checks the complete pack image before committing. Earlier pins stay available.
+A live publisher pack and host approval workflow still require qualification.
+
+### Verification and register
+
+Ran the existing Cargo build for both libraries, formatting checks, stable
+Clippy, library and doc-test discovery and the desktop Cargo check with the
+commands above. The two libraries still contain zero automated tests.
+Clippy reported the existing CC-179 argument-count warning. No installer,
+GPU workload, native Windows or Apple silicon execution, human UAT or
+comparable performance benchmark was involved.
+
+| Ticket | Code complete | Partial | Remaining | Human UAT | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CC-168 | 46 → 47 | 53 → 53 | 194 → 193 | 0 → 0 | 293 |
+| CC-169 | 47 → 48 | 53 → 53 | 193 → 192 | 0 → 0 | 293 |
+| CC-180 | 48 → 49 | 53 → 53 | 192 → 191 | 0 → 0 | 293 |
+| CC-176 | 49 → 50 | 53 → 53 | 191 → 190 | 0 → 0 | 293 |
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| CC-168 · Atomic source editing | Pending handler | Not benchmarked | No comparison |
+| CC-169 · Static discovery | Pending handler | Not benchmarked | No comparison |
+| CC-180 · Restore source | Pending handler | Not benchmarked | No comparison |
+| CC-176 · Dependency proposal | Pending handler | Not benchmarked | No comparison |

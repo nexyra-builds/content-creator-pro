@@ -131,7 +131,9 @@ pub fn rebind_editor_command(
         // are not available for capture. Native registration must still
         // confirm platform-specific grants for global recording shortcuts.
         let has = |m: &str| modifiers.contains(m);
-        if (has("ctrl") && has("alt") && base == "delete")
+        if (has("cmd") && (matches!(base.as_str(), "h" | "m")
+                || has("alt") && matches!(base.as_str(), "d" | "w" | "escape")))
+            || (has("ctrl") && has("alt") && base == "delete")
             || (has("alt") && base == "f4")
             || (has("alt") && base == "tab")
             || (has("cmd") && matches!(base.as_str(), "tab" | "space"))

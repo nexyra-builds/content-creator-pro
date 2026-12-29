@@ -293,7 +293,7 @@ pub struct DuckingSettings {
 }
 
 /// CC-30.02. Ordered instances, including disabled adjustments.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectEffect {
     pub target: ClipId,
     pub effect: String,
@@ -304,7 +304,7 @@ pub struct ProjectEffect {
 
 /// CC-30.04. A manual decision may have no model. Keep both identity
 /// and version for model-generated decisions, even on another machine.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AutomationDecision {
     pub target: ClipId,
     pub operation: String,
@@ -338,11 +338,55 @@ pub struct Splice {
     pub paired_audio: Option<u64>,
 }
 
+/// CC-118/119. Half-open source ticks on one specific audio occurrence.
+/// Gains in percent for speech, background, low noise and high noise.
+/// The schema version pins the separator and reconstruction order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcousticEdit {
+    pub clip: u64,
+    pub start: i64,
+    pub end: i64,
+    pub gains: [u8;4],
+    /// CC-118. Split interview channels can carry different voices during
+    /// the same turn. Missing means both use the first percentage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_speech: Option<u8>,
+    /// CC-118. Optional stereo gains for the five speech bands and
+    /// three residual pairs, in render order. No voice profiles or PCM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bands: Option<[u8;16]>,
+    /// CC-118. Retired event estimates for this interval (bit 0 burst,
+    /// bit 1 impact, bit 2 residual noise). Gains fully define playback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_events: Option<u8>,
+}
+
+/// CC-82.06. The inverse of a timeline edit in a portable packet.
+/// Never includes a path, media bytes, a nested inverse or a device grant.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimelineInverse {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acoustic: Vec<AcousticEdit>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transitions: Vec<Transition>,
+    pub splices: Option<Vec<Splice>>,
+    pub captions: Vec<SubtitleTrack>,
+    pub effects: Vec<ProjectEffect>,
+    pub automation: Vec<AutomationDecision>,
+    pub audio_rows: u32,
+    pub track_types: std::collections::BTreeMap<u32, String>,
+    pub layer_labels: std::collections::BTreeMap<u64, String>,
+}
+
 /// CC-30.02–05 / CC-185.05. Empty fields describe an earlier v2
 /// document with no explicit choice. Device probes, UI preferences and
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    pub acoustic: Vec<AcousticEdit>,
+    pub transitions: Vec<Transition>,
     /// CC-85 / CC-119. Historical high-water mark for additional rows.
     pub audio_rows: u32,
     /// Typed additions keyed by track index. Missing entries use legacy audio roles.
@@ -351,6 +395,7 @@ pub struct ProjectIntent {
     /// Absent means the default label. An empty value retires an unoccupied row.
     pub layer_labels: std::collections::BTreeMap<u64, String>,
     pub splices: Option<Vec<Splice>>,
+    pub timeline_inverse: Option<Box<TimelineInverse>>,
     /// CC-118. Original source and audio stream, absent when bypassed.
     pub trade_show: std::collections::BTreeMap<[u8; 32], u32>,
     pub delivery: Option<DeliveryProfile>,
@@ -429,6 +474,12 @@ pub enum PortableCommand<'a> {
         bundle: &'a FileRecord,
         originals: &'a [FileRecord],
     },
+    /// CC-36 / CC-50. Compute the selected document's identity while
+    /// pinning it. Snapshots and known bundles still require Open.
+    OpenDocument {
+        path: &'a Path,
+        identity: &'a mut Option<FileRecord>,
+    },
 }
 /// CC-36.06. Missing dependencies never replace the live project.
 pub enum PortableResult {
@@ -496,6 +547,8 @@ pub enum ProjectCommand<'a> {
     Create(&'a ProjectSnapshot),
     Save(&'a ProjectSnapshot),
     Open,
+    /// CC-32. Read an already committed revision for background publication.
+    ReadRevision,
     Edit(&'a EditRequest<'a>),
 }
 /// CC-32 / CC-33. A durable WAL commit remains authoritative if follow-up
@@ -775,6 +828,8 @@ pub enum ViewerAction {
     Fill,
     Pan(Point),
     Zoom(f32),
+    /// CC-52.04. A point in the fitted picture, in logical viewer units.
+    PickTarget { point: Point, fitted: [f32; 2] },
     Playback(TransportAction),
 }
 /// CC-53 · Current level of the nested inspector.
@@ -987,7 +1042,15 @@ pub struct Drag {
     pub revision: Revision,
 }
 /// CC-82 · Distinct editing commands retain handle semantics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrimKind {
+    // CC-81–83. Direct edges and explicit precision actions share the planner.
+    Head,
+    Tail,
+    Join,
+    Duplicate,
+    Link,
+    Overwrite { from: i64, to: i64 },
     Split,
     RippleDelete,
     Before,
@@ -1004,11 +1067,57 @@ pub enum PlacementMode {
     Overlay,
     PictureOverVoice,
 }
-/// CC-89 · Transition overlap and blend mode.
+/// CC-89. Closed set of filter choices. Project files cannot supply filter expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all="snake_case")]
+pub enum TransitionStyle {
+    FadeIn,
+    FadeOut,
+    Fade,
+    Dissolve,
+    MatchCut,
+    Iris,
+    Wipe,
+    Passing,
+    WhipPan,
+    SmashCut,
+    JCut,
+    LCut,
+    PictureInPicture,
+    TriangleWipe,
+    VWipe,
+    SawtoothWipe,
+    SpecialWipe,
+    ArrowheadWipe,
+    ShapeWipe,
+    RadialWipe,
+    MatrixWipe,
+    WaterfallWipe,
+    JpegImageWipe,
+    CrossFade,
+    Pixelate,
+    CheckerBoard,
+    Slide,
+    Stretch,
+    RandomDissolve,
+    PictureArrange,
+    ChromaKeyColor,
+    NonRed,
+    Luminance,
+    Hue,
+}
+/// Half-open range in 48 kHz sequence ticks, anchored to video occurrences.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Transition {
-    pub style: String,
-    pub overlap: Duration,
-    pub crossfade_audio: bool,
+    pub style: TransitionStyle,
+    pub start: i64,
+    pub end: i64,
+    pub cut: i64,
+    pub left: u64,
+    pub right: u64,
+    pub fit: bool,
+    pub bypass: bool,
 }
 /// CC-92 · Timed source or viewer rectangle.
 #[derive(Clone, PartialEq)]
@@ -1084,7 +1193,7 @@ pub struct Transcript {
     pub words: Vec<SpokenWord>,
 }
 /// CC-108 · Word identity remains stable as the edit changes.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WordId(pub u128);
 /// CC-108 · No invented alignment for unmeasured speech.
 #[derive(Clone, PartialEq)]
@@ -1097,7 +1206,7 @@ pub struct SpokenWord {
     pub speaker: Option<String>,
 }
 /// CC-109 · Display text may differ from original recognition.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CaptionCue {
     pub text: String,
     pub scope: Option<TimeSpan>,
@@ -1121,7 +1230,7 @@ pub struct CaptionStyle {
     pub position: Point,
 }
 /// CC-113 · Structured subtitle track with language and cues.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SubtitleTrack {
     pub format: String,
     pub language: String,

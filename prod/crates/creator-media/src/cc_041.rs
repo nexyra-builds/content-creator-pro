@@ -3,7 +3,7 @@
 //! Prerequisites: CC-38, CC-39
 
 pub use creator_audio::cc_119::place_waveform_clip;
-pub use creator_audio::cc_118::TRADE_SHOW_FILTER;
+pub use creator_audio::cc_118::{SPEAKER_MODEL, TRADE_SHOW_FILTER, VOICE_MODEL};
 
 use creator_contracts::{Failure, TaskContext, domain::*};
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="66" viewBox="0 0 100 66" role="img" aria-label="Waterfall Wipe">
+  <defs>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#FFE4BD"/><stop offset="1" stop-color="#F3B683"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="100" height="66" fill="#C783A3"/><path d="M0 0H63V25H49V66H0Z" fill="url(#orange)"/><path d="M63 0V25H49V66" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 35 L14 25 M11.0 29.0 L14 25 L17.0 29.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 25 L28 35 M31.0 31.0 L28 35 L25.0 31.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 35 L42 25 M39.0 29.0 L42 25 L45.0 29.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M72 25 L72 35 M75.0 31.0 L72 35 L69.0 31.0" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

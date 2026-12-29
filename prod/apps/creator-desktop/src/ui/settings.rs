@@ -22,6 +22,14 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
+        ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
+        ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
+        ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
+        ("join", "Primary+J", "Link", "Join consecutive cuts", "Select the first of two adjacent cuts from the same source. Matching cuts become one clip."),
+        ("snap", "Primary+Shift+M", "Snap", "Toggle snapping", "Drag near another cut to align boundaries. Hold Alt to bypass snapping."),
+        ("link", "Primary+Shift+K", "Link", "Link or unlink audio", "Select a clip to separate its audio or link matching cuts. Unlinked edges can move independently."),
+        ("before", "Primary+Alt+B", "Split", "Cut before playhead", "Review the time before the playhead. Confirm to remove it and shift later clips left."),
+        ("after", "Primary+Alt+E", "Split", "Cut after playhead", "Review the time after the playhead. Confirm to end your edit here."),
         ("split", "Primary+K", "Split", "Split at playhead", "Place the playhead inside a clip and split it. You can edit each side independently."),
         ("copy", "Primary+C", "Copy", "Copy range", "Select a clip or range and copy it. The original stays in place for reuse."),
         ("paste", "Primary+V", "Paste", "Paste range", "Move the playhead and paste your copied range. A copy appears at the chosen position."),
@@ -380,7 +388,11 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                         LINE, 10., 0., row_index % 2 == 0)));
             }
         }
-        list.into()
+        list.push(container(column![text(format!("Audio · {ACOUSTIC_TRACING}")).size(16),
+            hint(if cfg!(target_os="macos") {"Click a trace to hear it alone. Cmd-click other traces to build the mix before applying it to the track or highlight."}
+                else {"Click a trace to hear it alone. Ctrl-click other traces to build the mix before applying it to the track or highlight."}),
+            hint("Drag inside a yellow selection to move it along its row. Hold Shift and drag to draw a new range.")
+        ].spacing(5)).padding(15).width(Fill).style(panel)).into()
     } else if devices {
         use creator_ipc::capture::{Backdrop as B, Check, Control, Update};
         let r = &e.recorder;

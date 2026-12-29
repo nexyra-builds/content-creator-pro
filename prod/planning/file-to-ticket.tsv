@@ -6,23 +6,27 @@ LICENSE	CC-10	Project license
 README-FULLSCREEN-TITLEBAR.md	CC-02	Shared project material for requirements review
 README.md	CC-02, CC-08	Workspace setup and first run
 TASK_COMPLETION_LIST.md	CC-02, CC-279	Progress, outstanding work and evidence by ticket
-apps/creator-desktop/Cargo.toml	CC-08, CC-30, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-51, CC-52, CC-55, CC-58, CC-84, CC-131, CC-133, CC-142, CC-182	Cargo package or workspace manifest
+apps/creator-desktop/Cargo.toml	CC-08, CC-30, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-51, CC-52, CC-55, CC-58, CC-84, CC-118, CC-131, CC-133, CC-142, CC-182	Cargo package or workspace manifest
 apps/creator-desktop/src/accessibility.rs	CC-49, CC-56	Shared Rust implementation
+apps/creator-desktop/src/acoustic_detection.rs	CC-118	Shared Rust implementation
+apps/creator-desktop/src/acoustic_mask.rs	CC-118	Shared Rust implementation
+apps/creator-desktop/src/acoustic_monitor.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/diagnostics.rs	CC-54, CC-55	Shared Rust implementation
 apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust implementation
-apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
-apps/creator-desktop/src/icons.rs	CC-48, CC-51, CC-55	Shared Rust implementation
+apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-89, CC-118, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
+apps/creator-desktop/src/icons.rs	CC-48, CC-51, CC-55, CC-89	Shared Rust implementation
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
-apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-182	Native executable entry point
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-89, CC-118, CC-182	Native executable entry point
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
-apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-43, CC-44, CC-45, CC-50, CC-52, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
+apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-43, CC-44, CC-45, CC-50, CC-51, CC-52, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
 apps/creator-desktop/src/recording.rs	CC-51, CC-63, CC-64, CC-193	Shared Rust implementation
-apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-84, CC-85, CC-119, CC-214	Shared Rust implementation
+apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-119, CC-214	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
-apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-84, CC-87, CC-119, CC-142, CC-182	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-83, CC-84, CC-87, CC-118, CC-119, CC-142	Shared Rust implementation
+apps/creator-desktop/src/ui/acoustic.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
-apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
+apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-50, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-140-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/ui/settings.rs	CC-49, CC-55, CC-56, CC-193	Shared Rust implementation
 apps/creator-desktop/src/versions.rs	CC-32, CC-36, CC-50, CC-51, CC-55	Shared Rust implementation
@@ -40,6 +44,37 @@ assets/brand/concept-04/type/FONT_NOTICES.txt	CC-10, CC-48	Brand typeface or lic
 assets/brand/concept-04/type/MONTSERRAT_LICENSE.txt	CC-10, CC-48	Brand typeface or license notice
 assets/brand/concept-04/type/OFL.txt	CC-10, CC-48	Brand typeface or license notice
 assets/brand/report-thank-you.png	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
+assets/iconography/arrowhead-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/checker-board.svg	CC-02	Shared project material for requirements review
+assets/iconography/chroma-key-color.svg	CC-02	Shared project material for requirements review
+assets/iconography/cross-fade.svg	CC-02	Shared project material for requirements review
+assets/iconography/dissolve.svg	CC-02	Shared project material for requirements review
+assets/iconography/fade.svg	CC-02	Shared project material for requirements review
+assets/iconography/hue.svg	CC-02	Shared project material for requirements review
+assets/iconography/iris.svg	CC-02	Shared project material for requirements review
+assets/iconography/j-cut-l-cut.svg	CC-02	Shared project material for requirements review
+assets/iconography/jpeg-image-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/luminance.svg	CC-02	Shared project material for requirements review
+assets/iconography/match-cut.svg	CC-02	Shared project material for requirements review
+assets/iconography/matrix-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/non-red.svg	CC-02	Shared project material for requirements review
+assets/iconography/passing.svg	CC-02	Shared project material for requirements review
+assets/iconography/picture-arrange.svg	CC-02	Shared project material for requirements review
+assets/iconography/picture-in-picture.svg	CC-02	Shared project material for requirements review
+assets/iconography/pixelate.svg	CC-02	Shared project material for requirements review
+assets/iconography/radial-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/random-dissolve.svg	CC-02	Shared project material for requirements review
+assets/iconography/sawtooth-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/shape-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/slide.svg	CC-02	Shared project material for requirements review
+assets/iconography/smash-cut.svg	CC-02	Shared project material for requirements review
+assets/iconography/special-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/stretch.svg	CC-02	Shared project material for requirements review
+assets/iconography/triangle-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/v-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/waterfall-wipe.svg	CC-02	Shared project material for requirements review
+assets/iconography/whip-pan.svg	CC-02	Shared project material for requirements review
+assets/iconography/wipe.svg	CC-02	Shared project material for requirements review
 crates/creator-accelerate/Cargo.toml	CC-132, CC-133, CC-135, CC-142, CC-143, CC-144	Cargo package or workspace manifest
 crates/creator-accelerate/src/cuda.rs	CC-132, CC-135, CC-139, CC-142	Shared Rust implementation
 crates/creator-accelerate/src/lib.rs	CC-132, CC-133, CC-135, CC-139, CC-142, CC-142-sub-1, CC-143, CC-144	Engine::mean_abs_diff() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker; Engine::open() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker
@@ -60,6 +95,10 @@ crates/creator-animation/src/cc_156.rs	CC-156	plan_animation_placement() · Fit 
 crates/creator-animation/src/lib.rs	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Crate API and public module declarations
 crates/creator-audio/Cargo.toml	CC-118, CC-119, CC-120, CC-121, CC-122, CC-123	Cargo package or workspace manifest
 crates/creator-audio/NNNOISELESS-LICENSE.txt	CC-02	Shared project material for requirements review
+crates/creator-audio/assets/WeSpeaker-NOTICE.md	CC-02	Shared project material for requirements review
+crates/creator-audio/assets/nnnoiseless-LICENSE	CC-118	Local speech estimator weights and redistribution notice
+crates/creator-audio/assets/voice-v1.rnnn	CC-118	Local speech estimator weights and redistribution notice
+crates/creator-audio/assets/voxceleb_resnet34.onnx	CC-02	Shared project material for requirements review
 crates/creator-audio/src/cc_118.rs	CC-118, CC-145-sub-2	enhance_narration() · Additive scope: Offload bounded offline audio analysis while preserving CPU playback and cleanup; enhance_narration() · Clean and level narration with reversible processing
 crates/creator-audio/src/cc_119.rs	CC-119	place_waveform_clip() · Arrange music and effects using editable waveform lanes
 crates/creator-audio/src/cc_120.rs	CC-120	suggest_beats_and_shots() · Build beat and shot suggestions with dialogue protection
@@ -414,6 +453,7 @@ crates/creator-ui/src/cc_062.rs	CC-62	search_workspace_commands() · Support sea
 crates/creator-ui/src/lib.rs	CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-61, CC-62	Crate API and public module declarations
 docs/ACCELERATORS.md	CC-131–CC-135, CC-142–CC-144	Device qualification and fallback
 docs/ACCELERATOR_PARITY_PLAN.md	CC-02	Shared project material for requirements review
+docs/ANIMATION_BROKER.md	CC-02	Shared project material for requirements review
 docs/ARCHITECTURE.md	CC-04, CC-08, CC-38	Architecture and integration boundaries
 docs/BUILD_RECORD.md	CC-01, CC-08, CC-09, CC-13	Observed development builds and limitations
 docs/CCPRO_PROJECTS.md	CC-02	Shared project material for requirements review
@@ -427,10 +467,36 @@ docs/STARTUP_STATUS.md	CC-08, CC-48, CC-49, CC-50, CC-58, CC-61	Startup requirem
 docs/UI_LATENCY.md	CC-02	Shared project material for requirements review
 docs/UNIVERSAL_MEDIA_IMPORT.md	CC-02	Shared project material for requirements review
 docs/VIEWER_UAT.md	CC-02	Shared project material for requirements review
+docs/animation-broker-0.1.0.json	CC-02	Shared project material for requirements review
 docs/measurements/CC-01.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/CC-05.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/CC-08-startup-fullscreen.txt	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/CC-37.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/CC-89/README.md	CC-89	Scene transition review and throughput observations
+docs/measurements/CC-89/fade.png	CC-89	Scene transition review and throughput observations
+docs/measurements/CC-89/gallery.png	CC-89	Scene transition review and throughput observations
+docs/measurements/CC-89/reopen.png	CC-89	Scene transition review and throughput observations
+docs/measurements/CC-89/transition-and-voice-review.md	CC-89	Scene transition review and throughput observations
+docs/measurements/acoustic-2026-12-29/README.md	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/applied.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/burst-preview.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/diagonal.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/fade.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/full-clip.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/full-lanes.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/full-track-final.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/full-track.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/inset.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/kept-speech.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/open-recent.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/scroll.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/shape-wipe.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/signal-confirmation.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/signal-menu.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/signal-preview.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/tracker.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/trade-show-panel.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
+docs/measurements/acoustic-2026-12-29/zoom.png	CC-81, CC-89, CC-118, CC-119	Native selection, transition and acoustic mix observations
 docs/measurements/backend-latency-2026-12-13/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/backend-latency-2026-12-13/after-probe-uhd-trace.516074	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/backend-latency-2026-12-13/after-probe-uhd-trace.516075	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
@@ -644,6 +710,9 @@ docs/measurements/export-workflow-2026-12-13/updated-publication-1-submit.time	C
 docs/measurements/export-workflow-2026-12-13/updated-publication.trace	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/export-workflow-2026-12-13/updated-source-and-binary-sha256.txt	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/export-workflow-2026-12-13/updated.trace	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/how-to-guide-2026-12-28/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/how-to-guide-2026-12-28/after.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/how-to-guide-2026-12-28/before.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/recording-2026-12-27/README.md	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/SOURCES.md	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/active12.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
@@ -725,6 +794,11 @@ docs/measurements/recording-2026-12-27/waycheck9.png	CC-07, CC-11, CC-30, CC-32,
 docs/measurements/recording-2026-12-27/waypause9.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/results.jsonl	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/scrub-2026-12-28/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/timeline-2026-12-28/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/timeline-2026-12-28/before-timeline.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/timeline-2026-12-28/file.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/timeline-2026-12-28/move.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
+docs/measurements/timeline-2026-12-28/range.png	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/uhd.json	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-cache-2026-12-27/README.md	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
 docs/measurements/ui-cache-2026-12-27/comparison-before-cache-hidpi/candidate.sha256	CC-04, CC-45, CC-131, CC-134, CC-142	Observed command output from the extracted Linux development package
@@ -815,6 +889,7 @@ planning/specifications/FEATURE_GAP_AUDIT.md	CC-02	Specification indexed by the 
 planning/specifications/FEATURE_GAP_MATRIX.csv	CC-02	Specification indexed by the source-to-ticket register
 planning/specifications/MANIM_INTEGRATION.md	CC-02	Specification indexed by the source-to-ticket register
 planning/specifications/MANIM_TOOLS.json	CC-02	Specification indexed by the source-to-ticket register
+planning/specifications/Nexyra_Acoustic_Source_Tracker_Implementation_Guide.md	CC-02	Specification indexed by the source-to-ticket register
 planning/specifications/PRODUCT_SPEC.md	CC-02	Specification indexed by the source-to-ticket register
 planning/specifications/README.md	CC-02	Specification indexed by the source-to-ticket register
 planning/specifications/VALIDATION.md	CC-02	Specification indexed by the source-to-ticket register

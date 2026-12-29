@@ -186,6 +186,8 @@ pub fn commit_reversible_edit(
             draft.settings.intent.trade_show.remove(&id.0);
             if let Some(cuts) = &mut draft.settings.intent.splices {
                 cuts.retain(|p| p.source != id.0);
+                draft.settings.intent.acoustic.retain(|e|cuts.iter().any(|p|p.id==e.clip));
+                draft.settings.intent.transitions.retain(|t| [t.left,t.right].iter().all(|id|cuts.iter().any(|p|p.id==*id)));
             }
             draft
         }
@@ -807,6 +809,20 @@ pub fn commit_reversible_edit(
     // CC-30.02–03. Delivery-only choices and locks do not repaint frames.
     // Cover both the old and new presentation, including removed captions.
     if settings_changed {
+        if saved.acoustic != next.acoustic {
+            let rate = Rate { numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap() };
+            for intent in [saved,next] {
+                for p in intent.splices.iter().flatten().filter(|p|intent.acoustic.iter().any(|e|e.clip==p.id)) {
+                    include(TimeSpan {start:Timestamp{ticks:p.start,rate},end_exclusive:Timestamp{ticks:p.start+p.len,rate}})?;
+                }
+            }
+        }
+        if saved.transitions != next.transitions {
+            let rate = Rate { numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap() };
+            for effect in saved.transitions.iter().chain(&next.transitions) {
+                include(TimeSpan {start:Timestamp{ticks:effect.start,rate},end_exclusive:Timestamp{ticks:effect.end,rate}})?;
+            }
+        }
         let picture = project.settings.layouts != candidate.settings.layouts
             || saved.working_color != next.working_color
             || project.settings.timeline_rate != candidate.settings.timeline_rate;
@@ -939,6 +955,25 @@ pub fn commit_reversible_edit(
     if (settings_changed || media_changed || !invalidated.is_empty())
         && !matches!(request.action, EditAction::Preview(_))
     {
+        // CC-82.06. Carry the last timeline edit across a current-head
+        // packet transfer. Local undo/redo still uses the full journal.
+        // Inverses are never chained or inherited by an unrelated edit.
+        if !matches!(request.action, EditAction::Undo | EditAction::Redo) {
+            let intent = &mut candidate.settings.intent;
+            intent.timeline_inverse = (matches!(request.action, EditAction::Settings(_))
+                && (saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
+                .then(|| Box::new(TimelineInverse {
+                    acoustic: saved.acoustic.clone(),
+                    transitions: saved.transitions.clone(),
+                    splices: saved.splices.clone(),
+                    captions: saved.captions.clone(),
+                    effects: saved.effects.clone(),
+                    automation: saved.automation.clone(),
+                    audio_rows: saved.audio_rows,
+                    track_types: saved.track_types.clone(),
+                    layer_labels: saved.layer_labels.clone(),
+                }));
+        }
         candidate.revision = Revision(project.revision.0.checked_add(1).ok_or(INVALID)?);
     }
     Ok(ProjectUpdate {

@@ -17,12 +17,27 @@ do not promote their internal files. Opening a recent path uses normal project
 validation and the unsaved-changes prompt. The list does not travel in project
 packets, historical revisions or portable archives.
 
+CC-36/50/51/54. Startup reads this same five-entry list in the background.
+Eligible local .ccpro files can have their first pages warmed in the OS cache
+under the existing Performance budget. No cache files, project data, open
+handles or permissions are saved by warmup. Selecting a document still
+validates its current contents before switching projects. The bottom opening
+indicator belongs to the active file job only. Save, Auto Save, snapshot and
+restore formats are unchanged and require no migration.
+
 Live previews, the temporary pending take path, encoder timings and delivery
 progress are session state. A finalized take waiting for a file operation
 remains local until import and project save. Reopening a project does not
 resume that queue. No change to authored media schemas.
 
-## Timeline Trade show speech processing
+## Legacy timeline Trade show speech processing
+
+CC-118. The editor now offers Acoustic Signal Tracing as the only cleanup
+tool. The old checkbox, button and command have been removed. Existing
+projects still render their saved preset in preview and export. Opening,
+saving or restoring an older revision does not convert the preset into
+tracing edits. The existing schema and save paths are unchanged. The
+checkbox observations below are historical.
 
 CC-30/32/33/36/38/41/52/118/214. The optional canonical revision field
 `settings.intent.trade_show_v1` is a source-ID-sorted JSON array. Each
@@ -500,3 +515,243 @@ packet and reopening it verified the linked, silent and secondary
 placements. Historical restore and explicit Save were not separately exercised for this change.
 Scrub resumption, the displayed thumbnail, indexing, progress counters,
 ETA and drag feedback are transient and excluded from all snapshots.
+
+### Timeline tools and background saving · 2026-12-28
+
+CC-49, CC-51, CC-53, CC-55 and CC-81. The divider is a local optional
+logical coordinate in the existing accessibility.json preferences, clamped
+to the current window. Existing preferences without it use the default grid.
+The local Library reads older three-item media records and can store a
+display title and summary alongside them. Neither a title nor a catalog entry
+grants access to media. Guide bindings, thumbnails, open panels, selection,
+snap guides, active tools and pointer previews are outside project history.
+
+CC-82 and CC-83. The project retains each occurrence in the existing
+`settings.intent.splices_v1` array. The source digest and `offset` refer
+to the original. The half-open sequence interval uses `start` and `len`
+in 48 kHz ticks. Optional `source_len`, `track`, `gain` and `paired_audio`
+retain rate, layer, volume and the separate embedded sound occurrence.
+Combined clips use lane bits 1 and 2. A J/L edit unlinks the occurrences
+before changing just one side. No rendered frames or new media files are
+required for these edits. Linked captions use existing word IDs and scopes.
+Occurrence effects and automation use the target ID and the source map.
+The transient parent-to-child map is discarded after the transaction.
+
+CC-118 / CC-119. The optional v2 JSON array `settings.intent.acoustic_v1`
+stores sorted, nonoverlapping gain regions for each sound occurrence.
+`clip` references an audio-bearing `splices_v1` ID. `start` and exclusive
+`end` are 48 kHz ticks in that original's source clock. `gains` contains
+four integer percentages (0–200) in speech, background, low noise and
+hiss order. Unity removes the override. Region boundaries follow the
+retained source interval through trims and splits. The inverse uses the
+optional `acoustic` field inside `timeline_inverse_v1`. Both arrays default
+to empty for older packets and are omitted when empty. Older readers
+may reject packets with these fields. No schema rewrite is required.
+
+Apply commits the mix to the same CC-32 revision used by Save, Auto Save
+and historical snapshots. CC-36 reads this state on restore, including
+the previous mix for undo. Rendering requires the existing verified
+originals, an FFmpeg build with arnndn and the application's embedded
+`prod/crates/creator-audio/assets/voice-v1.rnnn` weights. No processed
+audio, speaker identities or model files are saved in the packet.
+Unapplied controls, the yellow time selection, comparison mode, device,
+queued samples and chart history are session-only. Historical restore and
+automatic save of this field still need independent native qualification.
+
+CC-118 Acoustic Signal Tracing. Track voices optionally runs the bundled
+`prod/crates/creator-audio/assets/voxceleb_resnet34.onnx` model locally.
+Apply maps the estimated speaker turns back to the selected clips' source
+intervals and stores the resulting speech levels alongside the three
+residual levels in the same `acoustic_v1` array. Adjacent identical gains
+merge. For independent stereo speech, `gains[0]` gives the left speech
+percentage. The optional integer `right_speech` (0–200) gives the right
+percentage when it differs. CC-30 validates the bounds. Absent values
+use `gains[0]` on both sides, so existing packets need no rewrite. Older
+readers with strict field checking can reject this addition. Save, Auto Save, snapshots,
+undo and restore use those gain intervals. Playback and export of saved
+edits do not repeat voice matching. Reopening restores the rendered mix.
+The individual speaker controls cannot be reconstructed from that mix.
+Track voices computes a local turn map for the selected scope. The map,
+voice embeddings, candidate profiles, appearance counts, cumulative
+matched durations, dominant profile, source labels, similarity estimates,
+analysis buffers, the match cutoff, chart zoom, grip size and animation state stay in memory
+only. Reopening requires fresh analysis for these estimates. This adds
+no asset, schema field or migration. The transient tracker layout leaves the saved workspace divider
+unchanged. The normal workspace divider still saves independently.
+Native observation covered local gain regions and manual Save on the
+timing fixture. Per-speaker restoration, Auto Save and history restore
+still require qualification on suitable speech material.
+
+CC-118 signal removal is staged on an in-memory preview of one audio
+occurrence. The menu, confirmation choice, source-slot mask, identity
+anchors and temporary audition are discarded on scope change or close.
+Delete alone writes neither a media file nor a project revision. Add to
+timeline intersects the confirmed removal mask with the occurrence's
+saved mix over its entire retained source span, even if the original
+selection was shorter. Other gains, clips and project assets remain
+unchanged. Resulting levels and their inverse use the same
+`acoustic_v1` and `timeline_inverse_v1` records. No additional proxy
+asset, schema or migration is needed for deletion. After commit use
+project Undo to restore the previous intervals.
+
+CC-89. The optional v2 JSON array `settings.intent.transitions_v1` stores
+the ordered, nonoverlapping transitions. Each entry records `style` (snake
+case), `start`, `cut` and exclusive `end` (48 kHz timeline ticks), `left`
+and `right` (video occurrence IDs in `splices_v1`), `fit` (stretch the
+selected picture windows when extra original frames are unavailable)
+and `bypass`. One occurrence may supply both sides. For two shots
+separated by empty video time, `cut` is the integer midpoint of the gap.
+Blends fit the selected parts across that interval. Fade through black
+reaches black at the outgoing edge and starts again at the incoming edge.
+Scene fades now include overlapping graphics, including on reopened
+projects. No new fields, migration or media copies are needed. Older
+readers that require touching clips can reject transitions across gaps.
+Type, range and references are checked on load. Rendering checks the original handles
+again. A recut that invalidates the pair retires the transition in the
+same edit. Undo can restore it. No rendered intermediates or gallery
+icons are project assets. The existing verified originals remain required.
+
+Save, Auto Save and historical snapshots share CC-32 serialization.
+CC-36 reads the same state on restore, including the optional previous
+`transitions` array in `timeline_inverse_v1`. Both arrays default to empty
+for earlier v2 data and are omitted when empty. Older readers may reject
+authored transitions. The selected card, highlighted range and temporary
+Original preview remain local to the viewer. Protected source effects
+cannot yet be combined with transitions. Nonlinear timing and linked
+event remapping across a blend remain outstanding. The Linux preview
+reopened a published packet with the saved Iris range. Auto Save and
+manual Save were not isolated from each other in this check. Historical
+restore was not exercised for transitions.
+
+CC-32, CC-33 and CC-36. A splice change through the settings transaction
+can include an optional `timeline_inverse_v1` JSON string in the canonical
+intent. It holds the previous placements, layer labels and types, additional
+row count, captions, effects and automation. It carries no nested history
+or path grants. Missing means a normal earlier v2 document. An unrelated
+commit clears the portable inverse. During packet extraction the application
+validates and journals the previous and current states in private staging,
+checking the resulting settings and revision before publishing the working
+database. This restores the last timeline operation when present. The full
+local revision journal remains separate. Earlier builds lack inverse support.
+
+Save, Auto Save and historical snapshots use the same authored settings and
+original inventory. Restore uses the same packet reader. The one-minute
+deadline, pending receipt and background job are session-only. Local journal
+commits still precede packet publication. The timer batches dirty changes and
+defers while recording, exporting or finishing an edit. Only the captured
+revision can become clean. Historical restore, linked caption/effect fixtures
+and other native platforms were not exercised in this pass.
+
+### CC-146, CC-148, CC-154, CC-161–169, CC-176 and CC-180 · Authored animation sources
+
+The broker uses two separate host-opened SQLite stores. No path comes from a
+tool argument. A scene archive travels with the user. The machine's installed
+runtime registry stays local. These are new version-one tables, created on
+the first successful write. There is no earlier animation schema to migrate.
+The reader rejects unknown scene document versions.
+
+- `scene_revision_v1` uses the animation project ID and integer revision as
+  its key. Each row contains a compact UTF-8 JSON document, its SHA-256
+  digest and the contract snapshot. The document includes the logical source
+  tree, file IDs, media types, roles, byte sizes, text/binary distinction,
+  asset and font bindings, entry ID, seed, parameter values, optional
+  parameter manifest, engine and adapter pins and dependency lock. A blank
+  project has no selected entry. Older rows remain immutable.
+- `scene_resource_v1` stores SHA-256 addressed chunks of at most 256 KiB
+  for source, bound media and fonts. Empty resources have the empty digest
+  and no chunks. The archive must include the entire table, including data
+  referenced only by older revisions. Derived previews and render caches
+  are separate. No credential store, provider profile, network grant,
+  runtime installation directory or original media path is serialized.
+  Authored text and explicitly supplied resources remain user content.
+  Common credential patterns are rejected, but this cannot guarantee that
+  arbitrary user files are free of secrets.
+- `scene_creation_v1` binds the principal, editor project, operation and
+  idempotency key through a digest to a request digest and original receipt.
+  The first revision and receipt commit together after output validation.
+  A retry reuses the first result even after later revisions.
+- The optional document field `known_scenes` contains registered scene
+  references for this revision. Absent means an empty list. Existing v1
+  documents and hashes remain unchanged. Registrations for retained modules
+  receive fresh module and scene IDs. Replacement clears obsolete registrations.
+  Parsed candidates and diagnostics are recomputed, with no persisted Python objects.
+- `scene_mutation_v1` is created on the first successful edit or restore.
+  Its text key hashes the principal, editor project, tool, animation project
+  and idempotency key. The request digest is a BLOB and the original response
+  data is compact UTF-8 JSON. Back it up with the archive to retain retry
+  behavior. The same transaction appends one revision, reuses verified
+  resource chunks and saves its receipt. A restore copies the selected source,
+  entry, runtime pin, bindings, parameters, lock and seed forward. Existing
+  revisions, timeline clips and verified renders stay untouched. No prior
+  receipt schema needs migration.
+- `scene_runtime_v1`, `scene_image_v1`, `scene_reference_v1` and
+  `scene_default_v1` hold the approved catalog, dependency lock, immutable
+  runtime payload, pinned documentation and default per engine. A compatible
+  pack is needed on the destination machine. Changing a default leaves all
+  existing project pins untouched. Use a consistent SQLite backup when
+  copying a live archive, including any committed WAL data.
+
+CC-176 stores pending proposals locally in `scene_proposal_v1` on the
+runtime registry connection. The key is a digest scoped to principal, editor
+project, tool, animation project and request key. Each record includes a
+request digest BLOB and review JSON containing the source snapshot, selectors,
+source identifiers, optional proposed lock string and response data. Free-form
+reasons stay out of storage. The table is created on demand. Legacy catalogs
+and locks without dependency maps have no declared candidates. No animation
+revision changes on proposal. A separately approved pack has its own pin.
+Proposals stay local and are excluded from desktop saves and history.
+
+**Save and restore boundary.** Broker creation, edits and restores save directly in the animation
+archive. The broker reads immutable revisions and verifies source identity
+independently of the desktop session. Normal desktop Save, Save As, Auto Save,
+historical snapshots, portable project bundles and timeline restore do not
+yet attach or reopen these stores. No desktop v2 migration is required by
+this batch. Graphics authoring, timeline insertion
+and derivative handling have separate tickets. Grants, current selection,
+MCP sessions and connection handles are transient and require fresh host
+authorization on every call.
+
+### CC-118 · Individual bursts and frequency-dependent speech edits
+
+The optional `bands` field on an `acoustic_v1` interval is an array of
+16 integer percentages in 0–200. Stereo pairs are ordered by high speech
+remainder, background, rumble, hiss, then four successive speech bands
+ending at 320, 800, 1800 and 3600 Hz. The filter taps use the existing
+48 kHz RNNoise output. The four tap differences plus the remainder
+reconstruct that speech. The array takes precedence over `gains` and
+`right_speech` when present. Uniform edits omit it. Existing projects
+without this field use the previous four levels and optional right speech
+level. No migration is needed. Older strict readers may reject this field.
+
+A single event uses the selected onset and exclusive end within the same
+audio occurrence. Its saved per-band gains multiply the previously saved
+mix only across those intervals. Save, Auto Save, history and inverse
+packets use the existing CC-32/36 project paths, validation and media.
+The native Linux session verified a committed burst and Undo. The new
+field still needs independent Auto Save and historical restore checks.
+No new file accompanies a project. The rolling event audio, detector
+features, model activations, tuning sliders, provisional speaker masks
+and event highlight stay local to the tracker. Reopening restores the
+committed gain intervals. It does not restore the detector session.
+
+The optional integer `removed_events` uses bit 0 for a transient, bit 1
+for an impact and bit 2 for Residual noise within a gain interval. Missing
+means no estimate was retired. CC-30 accepts nonzero masks from 1 through
+7. Older projects require no migration. Readers that accept only 1–3
+will reject edits carrying the new bit. It prevents a second subtraction
+of the same residual estimate from the saved mix. The saved stereo band
+gains already encode the chosen isolation strength.
+Only the gains determine rendered sound. A tracker opened on existing
+edits starts from those gains. Subsequent changes multiply the saved
+levels up to the project maximum of 200%. Original temporarily bypasses
+the edits, while All prepares a reset. Only Apply commits that reset.
+
+CC-118 · Adaptive spectral masking uses the same `acoustic_v1` source
+intervals and `timeline_inverse_v1` records above. Save, Auto Save and
+snapshots serialize the committed levels and retirement bits. Manual
+Save and reopening a private Linux copy retained the edited mix on
+clip 7. Undo and Save restored the prior empty edit list on revision
+157. Auto Save and history restore of this mask still need separate
+qualification. The 64-cell profile, turn estimates,
+display data, audition controls and uncommitted deletion stay in RAM.
+No extra asset, audio proxy or identity information enters the project.

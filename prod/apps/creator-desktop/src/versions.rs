@@ -65,30 +65,43 @@ impl Editor {
     /// perform no disk I/O and never poll the clock while waiting for safe work.
     pub(crate) fn background_saves(&mut self) -> Task<Message> {
         if self.closing || self.splash.is_some() { return Task::none(); }
-        if !self.auto_save || self.auto_save_failed || self.auto_save_pending {
+        if !self.auto_save || self.auto_save_failed || self.auto_save_pending
+            || (!self.session.dirty && !self.session.maintenance_pending)
+        {
             self.auto_save_deadline = None;
             self.auto_save_due = false;
-        } else if (self.session.dirty || self.session.maintenance_pending)
-            && !self.auto_save_in_flight && !self.auto_save_due
+        } else if !self.auto_save_in_flight && !self.auto_save_due
             && self.auto_save_deadline.is_none()
         {
-            // Coalesce a short burst of committed changes, not keystrokes in
-            // unrelated forms. Further edits do not continually move the deadline.
-            self.auto_save_deadline = Some(Instant::now() + Duration::from_millis(350));
+            // CC-32. One deadline per dirty batch. Neither every drop
+            // nor an unrelated UI event can reset it or create a backlog.
+            self.auto_save_deadline = Some(Instant::now() + Duration::from_secs(60));
         }
-        let safe = !self.busy && self.confirm.is_none() && self.after_save.is_none()
-            && !self.project_processing()
+        if self.auto_save_in_flight { return Task::none(); }
+        let safe = !self.busy && self.piece_press.is_none() && self.confirm.is_none() && self.after_save.is_none()
             && self.relink.is_none() && !self.portable && self.portable_review.is_none()
             && self.dependency_issues.is_none();
         if !safe { return Task::none(); }
-        if self.auto_save_due && self.auto_save && !self.auto_save_pending && !self.auto_save_failed {
+        if self.auto_save_due && self.auto_save && !self.auto_save_pending && !self.auto_save_failed
+            && self.recorder.commands.is_none() && !self.export.busy
+        {
             self.auto_save_due = false;
             self.auto_save_deadline = None;
-            if self.session.dirty || self.session.maintenance_pending {
-                self.auto_save_in_flight = true;
-                return self.begin(Job::AutoSave(self.session.clone()));
-            }
+            self.auto_save_in_flight = true;
+            let generation = self.media_revision;
+            let owner = self.session.project;
+            let context = std::sync::Arc::new(creator_contracts::TaskContext {
+                project: owner.map(|p| p.0), revision: owner.map(|p| p.1),
+                ..Default::default()
+            });
+            // session::handle runs SQLite, packing, hashing and syncing on
+            // blocking worker threads. Do not claim Editor::begin's busy
+            // flag, native picker, foreground task context or progress UI.
+            return Task::perform(crate::session::handle(Job::AutoSave(self.session.clone()),
+                context, rfd::AsyncFileDialog::new(), None),
+                move |reply| Message::AutoSaveFinished(generation, reply));
         }
+        if self.project_processing() { return Task::none(); }
         if self.history.pending && !self.history.snapshot_in_flight {
             self.history.pending = false;
             if self.session.project.is_some() || !self.session.items.is_empty() {

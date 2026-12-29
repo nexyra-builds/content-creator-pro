@@ -135,6 +135,8 @@ pub struct State {
     pub active: Option<Arc<Progress>>,
     pub failed: bool,
     pub live: creator_analysis::Live,
+    // CC-51. Reuse reduced covers, never full playback frames.
+    pub covers: Arc<std::collections::BTreeMap<[u8;32], image::Handle>>,
     pub bars: Arc<std::collections::BTreeMap<[u8;32],creator_analysis::Live>>,
     pub analyzing: Option<[u8;32]>,
     pub chunks: Arc<creator_ui::cc_052::ChunkMap>,
@@ -1244,6 +1246,11 @@ impl Editor {
                             )
                         };
                         if let Some(digest) = f.analyzing.take() {
+                            if let Some(cover) = view.cover.clone() {
+                                let covers = Arc::make_mut(&mut f.covers);
+                                if covers.len() >= 128 { covers.pop_first(); }
+                                covers.insert(digest, cover);
+                            }
                             Arc::make_mut(&mut f.bars).insert(
                                 digest,
                                 creator_analysis::Live {

@@ -112,9 +112,11 @@ pub fn navigate_timeline_inspector(
             // Repeating a click on the open drawer does not grow the stack
             // or create a duplicate history position. Tools, More and Export
             // remain browsable without selecting an effect scope.
-            if !next.last().is_some_and(|previous| {
+            if let Some(position) = next.iter().rposition(|previous| {
                 std::mem::discriminant(previous) == std::mem::discriminant(&panel)
             }) {
+                next.truncate(position + 1);
+            } else {
                 next.push(panel);
             }
         }

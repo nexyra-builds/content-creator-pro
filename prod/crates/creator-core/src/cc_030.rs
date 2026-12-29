@@ -328,6 +328,49 @@ pub fn snapshot_project_v2(
             || !matches!(kind.as_str(), "Graphics" | "Video" | "Audio" | "Music" | "Narration" | "Effects")
         { return Err(INVALID); }
     }
+    // CC-118. Never let a missing audio occurrence silently target a different row.
+    let mut last = None;
+    for item in &intent.acoustic {
+        let p = intent.splices.as_deref().and_then(|s|s.iter().find(|p|p.id==item.clip && p.lanes&2!=0)).ok_or(INVALID)?;
+        if item.start < p.offset || item.end <= item.start
+            || item.end > p.offset.checked_add(p.source_len.unwrap_or(p.len)).ok_or(INVALID)?
+            || last.is_some_and(|key| key > (item.clip,item.start))
+            || item.removed_events.is_some_and(|mask| !(1..=7).contains(&mask))
+            || item.bands.is_some_and(|b|b.iter().any(|g|*g>200))
+            || item.right_speech.is_some_and(|g|g>200)
+            || item.gains.iter().any(|g|*g>200) { return Err(INVALID); }
+        last=Some((item.clip,item.end));
+    }
+    // CC-89. Reject dangling, overlapping or out-of-bounds authored ranges.
+    let mut previous_end = 0;
+    for t in &intent.transitions {
+        let pieces = intent.splices.as_deref().ok_or(INVALID)?;
+        let video = |id| pieces.iter().find(|p| p.id == id && p.lanes & 1 != 0).ok_or(INVALID);
+        let a = video(t.left)?;
+        let b = video(t.right)?;
+        if t.start < previous_end || t.cut <= t.start || t.end <= t.cut
+            || a.start > t.start || b.start.checked_add(b.len).ok_or(INVALID)? < t.end
+        {
+            return Err(INVALID);
+        }
+        if a.id != b.id {
+            let left_end = a.start.checked_add(a.len).ok_or(INVALID)?;
+            if left_end <= t.start || b.start >= t.end || left_end > b.start
+                || t.cut != left_end.midpoint(b.start) {
+                return Err(INVALID);
+            }
+            if left_end < b.start {
+                use TransitionStyle::*;
+                if matches!(t.style, JCut | LCut | SmashCut)
+                    || !t.fit && !matches!(t.style, Fade | FadeIn | FadeOut)
+                    || pieces.iter().any(|p| p.lanes & 1 != 0 && p.start < b.start
+                        && p.start.saturating_add(p.len) > left_end) {
+                    return Err(INVALID);
+                }
+            }
+        }
+        previous_end = t.end;
+    }
     if (intent.audio_rows > 0 || !intent.layer_labels.is_empty()) && intent.splices.is_none() {
         return Err(INVALID);
     }
@@ -471,6 +514,9 @@ pub fn snapshot_project_v2(
     }
     let mut other_targets = BTreeSet::new();
     if !intent.locked.is_empty() || !intent.effects.is_empty() || !intent.automation.is_empty() {
+        // CC-82.04. Desktop occurrences own effects, automation and locks
+        // in the same ID namespace as the mutually exclusive clip graph.
+        other_targets.extend(intent.splices.iter().flatten().map(|p| u128::from(p.id)));
         other_targets.extend(graphics.iter().map(|layer| layer.id.0));
         other_targets.extend(
             attachments

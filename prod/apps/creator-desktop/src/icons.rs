@@ -1,7 +1,51 @@
 //! CC-48 / CC-51 / CC-55. Local line artwork for the compact native tool rail.
 use iced::widget::svg;
+use creator_contracts::domain::TransitionStyle;
+// CC-89. Keep labels and vector artwork with the same typed choices as the renderer.
+pub static TRANSITIONS: std::sync::LazyLock<Vec<(TransitionStyle,&'static str,svg::Handle)>> =
+    std::sync::LazyLock::new(|| {
+    use TransitionStyle::*;
+    [
+        (Fade, "Fade In / Out", include_bytes!("../../../assets/iconography/fade.svg").as_slice()),
+        (Dissolve, "Dissolve", include_bytes!("../../../assets/iconography/dissolve.svg").as_slice()),
+        (MatchCut, "Match Cut", include_bytes!("../../../assets/iconography/match-cut.svg").as_slice()),
+        (Iris, "Iris", include_bytes!("../../../assets/iconography/iris.svg").as_slice()),
+        (Wipe, "Wipe", include_bytes!("../../../assets/iconography/wipe.svg").as_slice()),
+        (Passing, "Passing", include_bytes!("../../../assets/iconography/passing.svg").as_slice()),
+        (WhipPan, "Whip Pan", include_bytes!("../../../assets/iconography/whip-pan.svg").as_slice()),
+        (SmashCut, "Smash Cut", include_bytes!("../../../assets/iconography/smash-cut.svg").as_slice()),
+        (JCut, "J-Cut / L-Cut", include_bytes!("../../../assets/iconography/j-cut-l-cut.svg").as_slice()),
+        (PictureInPicture, "Picture-in-Picture", include_bytes!("../../../assets/iconography/picture-in-picture.svg").as_slice()),
+        (TriangleWipe, "Triangle Wipe", include_bytes!("../../../assets/iconography/triangle-wipe.svg").as_slice()),
+        (VWipe, "V-Wipe", include_bytes!("../../../assets/iconography/v-wipe.svg").as_slice()),
+        (SawtoothWipe, "Sawtooth Wipe", include_bytes!("../../../assets/iconography/sawtooth-wipe.svg").as_slice()),
+        (SpecialWipe, "Special Wipe", include_bytes!("../../../assets/iconography/special-wipe.svg").as_slice()),
+        (ArrowheadWipe, "Arrowhead Wipe", include_bytes!("../../../assets/iconography/arrowhead-wipe.svg").as_slice()),
+        (ShapeWipe, "Shape Wipe", include_bytes!("../../../assets/iconography/shape-wipe.svg").as_slice()),
+        (RadialWipe, "Radial Wipe", include_bytes!("../../../assets/iconography/radial-wipe.svg").as_slice()),
+        (MatrixWipe, "Matrix Wipe", include_bytes!("../../../assets/iconography/matrix-wipe.svg").as_slice()),
+        (WaterfallWipe, "Waterfall Wipe", include_bytes!("../../../assets/iconography/waterfall-wipe.svg").as_slice()),
+        (JpegImageWipe, "JPEG Image Wipe", include_bytes!("../../../assets/iconography/jpeg-image-wipe.svg").as_slice()),
+        (CrossFade, "Cross Fade", include_bytes!("../../../assets/iconography/cross-fade.svg").as_slice()),
+        (Pixelate, "Pixelate", include_bytes!("../../../assets/iconography/pixelate.svg").as_slice()),
+        (CheckerBoard, "Checker Board", include_bytes!("../../../assets/iconography/checker-board.svg").as_slice()),
+        (Slide, "Slide", include_bytes!("../../../assets/iconography/slide.svg").as_slice()),
+        (Stretch, "Stretch", include_bytes!("../../../assets/iconography/stretch.svg").as_slice()),
+        (RandomDissolve, "Random Dissolve", include_bytes!("../../../assets/iconography/random-dissolve.svg").as_slice()),
+        (PictureArrange, "Picture Arrange", include_bytes!("../../../assets/iconography/picture-arrange.svg").as_slice()),
+        (ChromaKeyColor, "Chroma Key Color", include_bytes!("../../../assets/iconography/chroma-key-color.svg").as_slice()),
+        (NonRed, "Non Red", include_bytes!("../../../assets/iconography/non-red.svg").as_slice()),
+        (Luminance, "Luminance", include_bytes!("../../../assets/iconography/luminance.svg").as_slice()),
+        (Hue, "Hue", include_bytes!("../../../assets/iconography/hue.svg").as_slice()),
+    ].into_iter().map(|(kind,label,bytes)| (kind,label,svg::Handle::from_memory(bytes))).collect()
+});
 /// CC-51. 24-unit stroke paths paired with text or tooltips by the caller.
 pub fn glyph(id: &str) -> svg::Svg<'static> {
+    if id=="Transitions" {
+        static ICON:std::sync::LazyLock<svg::Handle>=std::sync::LazyLock::new(||svg::Handle::from_memory(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="15.55" cy="8.45" r="7.7" fill="#ffa3ca"/><circle cx="8.45" cy="15.55" r="7.7" fill="#087bff"/><path d="M8 16L17 7M11 7H17V13" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##.as_slice()));
+        return iced::widget::svg(ICON.clone());
+    }
     let d = match id {
         "Go to" => "M4 12H20 M13 5L20 12L13 19",
         "Keys" => "M2 5H22V19H2Z M5 9H6 M9 9H10 M13 9H14 M17 9H18 M5 12H6 M9 12H10 M13 12H14 M17 12H18 M8 15H16",
@@ -42,6 +86,8 @@ pub fn glyph(id: &str) -> svg::Svg<'static> {
         "Clean up" => {
             "M9 4L11 10L17 12L11 14L9 20L7 14L1 12L7 10Z M18 2V8M15 5H21 M19 16V21 M16.5 18.5H21.5"
         }
+        "Select range" => "M7 3H3V21H7 M17 3H21V21H17 M8 7V17H16V7Z",
+        "Move clip" => "M2 12H22 M7 7L2 12L7 17 M17 7L22 12L17 17",
         "Select" => "M4 3L20 12L13 13L10 20Z",
         "Pan" => {
             "M8 13V5Q10 2 11 5V11V3Q13 0 14 3V11V5Q17 3 17 6V12V9Q20 6 20 10V15Q19 22 13 22Q9 22 6 18L3 13Q3 10 6 12L8 14"

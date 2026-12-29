@@ -18,8 +18,8 @@ pub(super) fn loading_bar(reduced: bool) -> Element<'static, Message> {
     Element::new(LoadingBar { reduced, height: 6., color: None })
 }
 
-/// CC-32 / CC-54. The requested bottom save indicator is white and exactly
-/// three logical pixels high; it runs only while a real Auto Save owns work.
+/// CC-32 / CC-50 / CC-54. Shared three-pixel bottom indicator for Auto Save
+/// and opening a selected project.
 pub(super) fn auto_save_bar(reduced: bool) -> Element<'static, Message> {
     Element::new(LoadingBar { reduced, height: 3., color: Some(Color::WHITE) })
 }

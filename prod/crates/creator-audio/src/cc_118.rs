@@ -2,6 +2,15 @@
 //! Assignment: planning/tickets/CC-118.md
 //! Prerequisites: CC-52
 
+/// NEA-07. The same BSD-licensed nnnoiseless 0.5.2 weights used at
+/// capture, transcribed into FFmpeg's six-layer RNNoise text format.
+/// See assets/nnnoiseless-LICENSE. No model download or user path.
+pub const VOICE_MODEL: &[u8] = include_bytes!("../assets/voice-v1.rnnn");
+
+/// CC-118.01 / NEA-09. Local, volatile speaker matching for Acoustic Signal Tracing.
+/// See assets/WeSpeaker-NOTICE.md for the exact revision and attribution.
+pub const SPEAKER_MODEL: &[u8] = include_bytes!("../assets/voxceleb_resnet34.onnx");
+
 /// CC-118. Full wet speech preset before lane gain and mixing. At 48 kHz
 /// afftdn uses 600-sample hops and 1200 samples of latency. Flush the
 /// final partial hop before compensating. Callers trim to the source span.

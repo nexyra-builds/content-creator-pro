@@ -12,6 +12,13 @@ publish = false
 gpu-ui = ["iced/wgpu"]
 
 [dependencies]
+# CC-118 / NEA-03,06. Same native output and SPSC versions as the viewer.
+cpal = "=0.18.2"
+rtrb = "=0.3.2"
+realfft = "=3.5.1"
+# CC-118. Reuse the pinned native runtime already linked for presenter masks.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "=0.28.0"
 rayon = "1.12"
 regex = "=1.13.2"
 getrandom = "=0.4.4"

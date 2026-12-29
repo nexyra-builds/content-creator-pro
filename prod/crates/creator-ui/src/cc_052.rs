@@ -78,6 +78,11 @@ pub struct PreviewChunks {
 
 pub type ChunkMap = std::collections::BTreeMap<Digest, Arc<PreviewChunks>>;
 
+/// CC-52.04. Resolved playback intervals and their original files, local to one worker.
+pub type MonitorSources = std::cell::RefCell<
+    Vec<(i64, i64, Arc<(std::path::PathBuf, Metadata)>)>,
+>;
+
 /// CC-40.01–06 / CC-52.01–05. A single explicitly imported source on
 /// the blocking preview owner. Never store handles in a project. The
 /// owner serializes seeks so no two demuxers share a descriptor offset.
@@ -89,7 +94,7 @@ pub struct Preview<'a> {
     pub prefer_device: bool,
     pub proxy: Option<(Arc<ScrubProxy>, creator_probe::StreamInfo)>,
     /// CC-119. Feed the same trimmed graph as export into the bounded playback queues.
-    pub timeline: Option<&'a mut dyn FnMut(bool, u32) -> Result<(std::process::Command, Option<File>), String>>,
+    pub timeline: Option<&'a mut dyn FnMut(bool, u32, &MonitorSources) -> Result<(std::process::Command, Option<File>), String>>,
     pub timeline_audio: bool,
     /// First live microphone block, compensated for captured sample time.
     pub narration_origin: Option<std::time::Instant>,
@@ -227,6 +232,27 @@ pub fn apply_viewer_navigation(
         ViewerAction::Pan(delta) => {
             next.pan.x += delta.x;
             next.pan.y += delta.y;
+        }
+        // CC-52.03–04. Recenter the actual fitted picture, including the
+        // current hand offset. Letterboxing is never a selectable target.
+        ViewerAction::PickTarget { point, fitted } => {
+            next.zoom = (view.zoom * 2.).min(8.);
+            let center = |p: f32, origin: f32, extent: f32, fit: f32, pan: f32| {
+                if !p.is_finite() || !fit.is_finite() || fit <= 0. || fit > extent + 0.001
+                    || p < origin || p > origin + extent
+                {
+                    return Err(BAD);
+                }
+                let limit = ((fit * view.zoom - extent) * 0.5).max(0.);
+                let offset = p - origin - extent * 0.5 - pan.clamp(-limit, limit);
+                if offset.abs() > fit * view.zoom * 0.5 {
+                    return Err(BAD);
+                }
+                let limit = ((fit * next.zoom - extent) * 0.5).max(0.);
+                Ok((-offset * next.zoom / view.zoom).clamp(-limit, limit))
+            };
+            next.pan.x = center(point.x, rect.origin.x, rect.width, fitted[0], view.pan.x)?;
+            next.pan.y = center(point.y, rect.origin.y, rect.height, fitted[1], view.pan.y)?;
         }
         ViewerAction::Playback(command) => {
             let old = view.transport.as_ref().ok_or(UNAVAILABLE)?;
@@ -1112,14 +1138,20 @@ pub fn apply_viewer_navigation(
             }
             Some(list)
         } else { None };
+        let sources = MonitorSources::default();
         let mut prepare = |input_file: &mut File,
                            visual: bool,
                            indexed_webm: bool,
                            device: Option<(&str, &str)>|
          -> Result<(Command, Option<File>), &'static str> {
             if let Some(make) = output.timeline.as_mut() {
-                return make(visual, rate)
-                    .map_err(|_| "Cannot stream timeline · Check sources and disk space");
+                return make(visual, rate, &sources).map_err(|reason| match reason.as_str() {
+                    "Missing timeline original." | "Reconnect the timeline original."
+                    | "Timeline source unavailable." | "Timeline original changed."
+                    | "Timeline original truncated." | "Cannot open timeline original."
+                    | "Cannot read timeline original." => MISSING,
+                    _ => "Cannot stream timeline · Check sources and disk space",
+                });
             }
             let mut cmd = Command::new(&decoder);
             let part_dir = chunk.filter(|_| visual);
@@ -2055,6 +2087,12 @@ pub fn apply_viewer_navigation(
             let mut pump = || -> Result<(), &'static str> {
                 let mut at = begin;
                 let mut last_probe = Instant::now();
+                // CC-52.04–05. Staged copies can outlive an original. Follow
+                // the resolved cuts, checking only live lanes on the worker.
+                let mut cuts = sources.take();
+                cuts.sort_unstable_by_key(|cut| cut.0);
+                let mut upcoming = cuts.into_iter().peekable();
+                let mut live = Vec::new();
                 let mut progress = last_probe;
                 let mut timeline = None;
                 let mut media_clock = VecDeque::with_capacity(16);
@@ -2070,7 +2108,20 @@ pub fn apply_viewer_navigation(
                     if broken.load(Ordering::Acquire) {
                         return Err(AUDIO);
                     }
-                    if last_probe.elapsed() >= Duration::from_millis(100) {
+                    let probe = last_probe.elapsed() >= Duration::from_millis(100);
+                    let entering = upcoming.peek().is_some_and(|cut| cut.0 <= at);
+                    if entering || probe {
+                        while let Some((_, until, original)) = upcoming.next_if(|cut| cut.0 <= at) {
+                            live.push((until, original));
+                        }
+                        live.retain(|(until, _)| at < *until);
+                        for (_, original) in &live {
+                            if !original.0.symlink_metadata().is_ok_and(|now| same(&original.1, &now)) {
+                                return Err(MISSING);
+                            }
+                        }
+                    }
+                    if probe {
                         if !present(stat) {
                             return Err(MISSING);
                         }

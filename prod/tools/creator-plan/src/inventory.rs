@@ -122,6 +122,15 @@ fn shared(path: &str) -> (&'static str, &'static str) {
             "CC-44, CC-49, CC-119, CC-142",
             "Native analysis view and timeline",
         ),
+        "crates/creator-audio/assets/voice-v1.rnnn" | "crates/creator-audio/assets/nnnoiseless-LICENSE" => (
+            "CC-118", "Local speech estimator weights and redistribution notice",
+        ),
+        p if p.starts_with("docs/measurements/acoustic-2026-12-29/") => (
+            "CC-81, CC-89, CC-118, CC-119", "Native selection, transition and acoustic mix observations",
+        ),
+        p if p.starts_with("docs/measurements/CC-89/") => (
+            "CC-89", "Scene transition review and throughput observations",
+        ),
         p if p.starts_with("docs/measurements/recording-2026-12-27/") => (
             "CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221",
             "Linux recording, timeline and export observations and source references",

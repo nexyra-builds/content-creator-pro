@@ -1,11 +1,12 @@
 //! CC-47–CC-54 / CC-81. Interactive workspace structure and honest availability states.
 //! Timeline navigation operates on the selected container duration, never sample clips.
+mod acoustic;
 mod performance_page;
 mod export_page;
 mod modal_card;
 mod settings;
 use super::performance::Msg as Perf;
-use super::{Editor, Intent, Message as M, Panel as P, icons::glyph, launch};
+use super::{ACOUSTIC_TRACING, Editor, Intent, Message as M, Panel as P, icons::glyph, launch};
 use iced::widget::{
     self as w, Space, button, canvas, column, container, horizontal_space, opaque, row, scrollable,
     stack, svg, text, text_input, tooltip, vertical_space,
@@ -183,8 +184,14 @@ impl iced::advanced::Widget<M, Theme, Renderer> for MenuKeys<'_> {
         -> Option<iced::advanced::overlay::Element<'a, M, Theme, Renderer>> {
         if self.translation.is_some() { self.translation = Some(translation); }
         let overlay = self.content.as_widget_mut().overlay(&mut tree.children[0], layout, renderer, translation);
-        // Tooltips and popovers cannot float above the guide or its capture.
-        if self.translation.is_none() && self.spotlight.is_some() { None } else { overlay }
+        // CC-51 / CC-55. Top menus are drawn in the window stack.
+        // Suppress the higher Iced tooltip layer for the entire flyout,
+        // including Open Recent, without rebuilding the editor beneath.
+        if self.active || (self.translation.is_none() && self.spotlight.is_some()) {
+            None
+        } else {
+            overlay
+        }
     }
 }
 // CC-48 / CC-50 / CC-51. The supplied SVG embeds a large bitmap. Rasterize
@@ -546,7 +553,9 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
     if width >= 842. {
         // CC-51.01. Use the same guarded Open command as File and the
         // keyboard. Keep the chooser in the existing header allocation.
-        let state = if e.session.dirty {
+        let state = if e.auto_save_in_flight {
+            "Saving in background"
+        } else if e.session.dirty {
             "Unsaved changes"
         } else if e.session.maintenance_pending {
             "Saved · Backup pending"
@@ -564,7 +573,7 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
                             .size(13)
                             .width(Fill)
                             .wrapping(iced::widget::text::Wrapping::None),
-                        text(if e.session.dirty { "•" } else { "" }).size(13)
+                        text(if e.auto_save_in_flight { "…" } else if e.session.dirty { "•" } else { "" }).size(13)
                     ]
                     .spacing(5)
                     .align_y(Center),
@@ -644,15 +653,17 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
         .into()
 }
 fn rail(e: &Editor, width: f32, h: f32) -> El<'static> {
-    let mut list = w::Column::new().align_x(Center).width(Fill);
-    let side = (width - 10.).min(46.).min((h - 16.) / 8.);
+    // CC-51.03. Icon-only tools with hover labels. Give new tools
+    // scroll space rather than shrinking their hit areas below 30px.
+    let count = RAIL.len() as f32;
+    let side = (width - 10.).min(46.).min(((h - 14.) / count).max(30.));
+    let gap = ((h - 14. - side * count) / (count - 1.).max(1.)).max(0.);
+    let mut list = w::Column::new().align_x(Center).width(Fill).spacing(gap);
     for (i, id) in RAIL.iter().enumerate() {
-        if i != 0 {
-            list = list.push(vertical_space());
-        }
         list = list.push(tool(id, M::Rail(i), i == e.rail, side));
     }
-    container(list)
+    container(scrollable(list).height(Fill).direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new().width(0).scroller_width(0))))
         .width(width)
         .height(Fill)
         .padding([7, 0])
@@ -663,155 +674,85 @@ fn rail(e: &Editor, width: f32, h: f32) -> El<'static> {
 fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     // CC-51 / CC-84. Analysis progress, menu actions and inspector changes
     // must not rebuild every media card. Styles read the active theme at draw time.
+    // CC-49 / CC-51. Materialize only the visible pages plus overscan.
     let dependencies = (
-        e.media_revision,
-        std::sync::Arc::as_ptr(&e.session.items),
-        e.session.selected,
-        e.rail,
-        e.library,
-        std::sync::Arc::as_ptr(&e.library_cards),
-        e.library_note.as_str(),
-        e.search.as_str(),
-        width.to_bits(),
+        (e.media_revision, e.session.project, std::sync::Arc::as_ptr(&e.session.items)),
+        e.session.selected, e.library, std::sync::Arc::as_ptr(&e.library_cards),
+        e.library_note.as_str(), e.search.as_str(), width.to_bits(), height.to_bits(),
+        std::sync::Arc::as_ptr(&e.perf.covers), e.media_row,
     );
     let tiles = w::lazy(dependencies, move |_| {
-        let mut tiles = w::Column::new().spacing(6).width(Fill);
-        if e.library {
-            // CC-51.04 / CC-182. Library items came from a revision-checked
-            // blocking worker. Search is an in-memory filter, and clicking a
-            // source from another project never grants access to its path.
-            let needle = e.search.to_lowercase();
-            // Preserve first-match selection for repeated source IDs.
-            let sources: std::collections::HashMap<_, _> = e.session.items.iter()
-                .enumerate().rev().filter_map(|(index, asset)| asset.source_id.map(|id| (id, index)))
-                .collect();
-            let mut count = 0usize;
-            for item in e.library_cards.iter() {
-                if !needle.is_empty() && !item.title.to_lowercase().contains(&needle) {
-                    continue;
-                }
-                count += 1;
-                let existing = sources.get(&item.source_id);
-                let caption = format!("{} · {}{}", item.title, item.state,
-                    if item.favorite { " · Favorite" } else { "" });
-                let mut card = button(text(caption).size(12))
-                    .width(Fill).padding(8).style(|t, status| style(t, 1, status));
-                if let Some(&index) = existing { card = card.on_press(M::Select(index)); }
-                tiles = tiles.push(card);
-            }
-            if count == 0 {
-                tiles = tiles.push(hint(if e.library_note.is_empty() {
-                    "No matching library assets."
-                } else { e.library_note.as_str() }));
-            }
-        } else if e.rail != 0 {
-            tiles = tiles.push(hint("Choose a tool in the inspector."));
-        } else {
-            let filter = e.search.to_lowercase();
-            // CC-51.03–04 / CC-49.04. Group the *filtered* indices in
-            // complete two-column rows. Only the pages containing the old
-            // and new selection need to reconstruct their card widgets.
-            // The source revision also invalidates relinked labels and state.
-            let mut matches = e.session.items.iter().enumerate().filter_map(|(i, a)| {
-                (filter.is_empty() || a.name().to_lowercase().contains(&filter)).then_some(i)
-            });
-            let mut empty = true;
-            loop {
-                let indices: Vec<_> = matches.by_ref().take(32).collect();
-                if indices.is_empty() {
-                    break;
-                }
-                empty = false;
-                let selected = e.session.selected.filter(|i| indices.contains(i));
-                let key = (e.media_revision, width.to_bits(), indices, selected);
-                // Do not pin a second strong reference in a cached page.
-                // That would force the next import to clone every existing asset.
-                let items = std::sync::Arc::downgrade(&e.session.items);
-                let cuts = e.session.splices.clone();
-                tiles = tiles.push(w::lazy(key, move |&(revision, _, ref indices, ref selection)| {
-                    let mut page = w::Column::new().width(Fill).spacing(6);
-                    let Some(items) = items.upgrade() else {
-                        return page;
-                    };
-                    for pair in indices.chunks(2) {
-                        let mut row = w::Row::new().spacing(5);
-                        for &i in pair {
-                            let a = &items[i];
-                            let label = short(&a.name(), ((width - 61.) / 15.).max(5.) as usize);
-                            let selected = *selection == Some(i);
-                            let card = button(
-                                column![
-                                    row![
-                                        glyph(if creator_probe::is_still(&a.format) { "Background" } else if a.width > 0 { "Video" } else { "Audio" }),
-                                        w::horizontal_space(),
-                                        w::pick_list(["Delete"], None::<&str>, move |_| M::DeleteMedia(i, revision))
-                                            .placeholder("   •••").handle(w::pick_list::Handle::None)
-                                            .width(46).padding([2, 4]).text_size(12)
-                                            .style(|theme: &Theme, status| w::pick_list::Style {
-                                                background: Color::TRANSPARENT.into(),
-                                                border: Border::default(),
-                                                placeholder_color: theme.palette().text,
-                                                ..w::pick_list::default(theme, status)
-                                            })
-                                    ].align_y(Center),
-                                    text(label).size(12),
-                                    hint(if creator_probe::is_still(&a.format) { "Still image".into() } else { clock(a.duration_ms) }),
-                                    hint(a.unavailable.unwrap_or(if a.inspected {
-                                        if cuts.as_ref().is_some_and(|list| !list.iter().any(|p| Some(p.source)==a.source_id)) {
-                                            "Add to timeline"
-                                        } else { "On timeline" }
-                                    } else {
-                                        "Needs verification"
-                                    }))
-                                ]
-                                .spacing(4),
-                            )
-                            .width((width - 40.) / 2.)
-                            .padding(6)
-                            .style(move |t, s| button::Style {
-                                border: Border::default().rounded(8).width(1).color(if mono(t) {
-                                    if selected { t.palette().text } else { EDGE }
-                                } else if selected {
-                                    CYAN
-                                } else {
-                                    LINE
-                                }),
-                                ..style(t, 1, s)
-                            })
-                            .on_press(M::Select(i));
-                            row = row.push(card);
-                        }
-                        page = page.push(row);
-                    }
-                    page
-                }));
-            }
-            if empty {
-                let empty = column![
-                    glyph("Import").width(25).height(25),
-                    text(if filter.is_empty() {
-                        "Drop media here"
-                    } else {
-                        "No matches"
-                    })
-                    .size(13)
-                    .style(|t| text::Style {
-                        color: Some(tone(t, INK))
-                    }),
-                    hint("Video, audio and image files").align_x(Center)
-                ]
-                .spacing(9)
-                .align_x(Center);
-                tiles = tiles.push(
-                    container(empty)
-                        .padding(5)
-                        .center_x(Fill)
-                        .center_y(128)
-                        .style(quiet),
-                );
-            }
+        use creator_contracts::{TaskContext,domain::AssetLibrary};
+        let owner = e.session.project;
+        let ctx = TaskContext { project: owner.map(|p| p.0), revision: owner.map(|p| p.1), ..Default::default() };
+        let mut tiles = w::Column::new().width(Fill);
+        let hits = creator_ui::cc_051::search_asset_browser(&ctx, owner,
+            if e.library { AssetLibrary::Local } else { AssetLibrary::Project }, &e.search,
+            e.session.items.iter().map(|a| (a.name().into(), a.format.as_str())),
+            e.library_cards.iter().map(|a| (a.title.as_str().into(),
+                a.summary.as_ref().map_or("", |m| m.0.as_str()))));
+        let Ok(hits) = hits else { return tiles.push(hint("Media search unavailable.")); };
+        if hits.is_empty() {
+            return tiles.push(hint(if !e.search.is_empty() { "No matches" }
+                else if e.library { "No library assets" } else { "Drop media here" }));
         }
-        tiles
+        let sources: std::collections::HashMap<_, _> = e.session.items.iter()
+            .enumerate().rev().filter_map(|(i, a)| a.source_id.or_else(|| a.identity.map(|s|s.0)).map(|id| (id, i))).collect();
+        let rows = hits.len().div_ceil(2);
+        let first = e.media_row.min(rows.saturating_sub(1)).saturating_sub(4);
+        let last = (first + (height/118.).ceil() as usize + 12).min(rows);
+        tiles = tiles.push(Space::with_height(first as f32 * 118.));
+        for pair in hits[first*2..(last*2).min(hits.len())].chunks(2) {
+            let mut row = w::Row::new().spacing(5).height(118);
+            for &index in pair {
+                let local = e.library.then(|| &e.library_cards[index]);
+                let selected = local.map_or(Some(index), |c| sources.get(&c.source_id).copied());
+                let asset = selected.map(|i| &e.session.items[i]);
+                let (name, metadata, state, id) = if let Some(c) = local {
+                    (c.title.clone(), c.summary.clone(), c.state, Some(c.source_id))
+                } else {
+                    let a = &e.session.items[index];
+                    let status = a.unavailable.unwrap_or_else(|| {
+                        if a.format.is_empty() || (a.width == 0 && a.streams.is_empty()) { "Unsupported" }
+                        else if !a.inspected { "Verify" }
+                        else if e.session.splices.as_ref().is_some_and(|v| v.iter().any(|p| Some(p.source)==a.source_id)) { "On timeline" }
+                        else { "Ready" }
+                    });
+                    (a.name(), Some((a.format.clone(),a.duration_ms,a.width)), status, a.source_id.or_else(|| a.identity.map(|s|s.0)))
+                };
+                let still = metadata.as_ref().is_some_and(|m| creator_probe::is_still(&m.0));
+                let icon = if still { "Background" } else if metadata.as_ref().is_some_and(|m| m.2 > 0) { "Video" } else { "Audio" };
+                let caption = if still { "Still".to_owned() } else { metadata.as_ref().map_or("—".to_owned(), |m| clock(m.1)) };
+                let cover: El<'static> = if let Some(handle) = id.and_then(|id| e.perf.covers.get(&id)) {
+                    w::image(handle.clone()).height(32).width(Fill).content_fit(iced::ContentFit::Contain).into()
+                } else { container(glyph(icon)).center_x(Fill).center_y(32).into() };
+                let revision = e.media_revision;
+                let mut top = row![cover].align_y(Center);
+                if !e.library {
+                    top = top.push(w::pick_list(["Delete"], None::<&str>, move |_| M::DeleteMedia(index, revision))
+                        .placeholder("•••").handle(w::pick_list::Handle::None)
+                        .width(30).padding([1, 2]).text_size(12).style(|theme: &Theme, status| w::pick_list::Style {
+                            background: Color::TRANSPARENT.into(), border: Border::default(),
+                            placeholder_color: theme.palette().text, ..w::pick_list::default(theme, status)
+                        }));
+                }
+                let active = selected.is_some() && selected == e.session.selected;
+                let status = if asset.is_some_and(|a| a.unavailable.is_some()) { "Relink" } else { state };
+                let mut card = button(column![top, text(short(&name, ((width-52.) / 15.).max(4.) as usize)).size(12),
+                    hint(caption.clone()), text(status).size(11)].spacing(4))
+                    .width((width-37.)/2.).height(112).padding(5)
+                    .style(move |t,s| button::Style {
+                        border: Border::default().rounded(8).width(1).color(if active { tone(t,CYAN) } else { LINE }),
+                        ..style(t,1,s)
+                    });
+                if let Some(i) = selected { card = card.on_press(M::Select(i)); }
+                let star = if local.is_some_and(|c| c.favorite) { " · Favorite" } else { "" };
+                row = row.push(tooltip(card, text(format!("{name} · {caption} · {state}{star}")).size(12),
+                    tooltip::Position::Top).padding(6).style(quiet));
+            }
+            tiles = tiles.push(row);
+        }
+        tiles.push(Space::with_height((rows - last) as f32 * 118.))
     });
     let tabs = row![
         pill("Project", M::Library(false), if e.library { 0 } else { 2 }).width(Fill),
@@ -856,21 +797,27 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     if drawer {
         heading = heading.push(tool("Close", M::ToggleMedia, false, 26.));
     }
-    let compact = height < 344.;
-    let tiles: El<'a> = if compact {
-        tiles.into()
-    } else {
-        scroll_area(tiles).height(Fill).into()
-    };
+    let compact = height < 408.;
+    let tiles = scroll_area(tiles).id(scrollable::Id::new("asset-cards"))
+        .on_scroll(|v| M::MediaScroll((v.absolute_offset().y / 118.) as usize))
+        .height(if compact { iced::Length::Fixed(140.) } else { Fill });
     let mut body = column![
         heading,
         locate!(e, "search", search),
         tabs,
         tiles,
-        act("Import", "Import", M::Import(None), 2).width(Fill),
+        match e.rail {
+            4 => pill("Add graphic", M::Upload("image"), 2).width(Fill),
+            5 => pill("Insert clip", M::Upload("video"), 2).width(Fill),
+            6 => pill("Add sound", M::Upload("audio"), 2).width(Fill),
+            _ => act("Import", "Import", M::Import(None), 2).width(Fill),
+        },
         act("Record", "Record", M::Show(P::Record), 1).width(Fill)
     ]
     .spacing(if height < 420. { 7 } else { 10 });
+    if e.import_progress.is_some() {
+        body = body.push(hint("Importing…"));
+    }
     if e.library && e.session.project.is_some() {
         body = body.push(
             row![
@@ -882,12 +829,12 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
             body = body.push(hint(e.library_note.clone()));
         }
     }
-    if e.session.project.is_some() && e.rail == 0 && !e.library {
+    if e.session.project.is_some() && !e.library {
         // CC-35.02. Locate uses the selected source; folder search previews
         // every project source without modifying an original reference.
         body = body.push(
             row![
-                pill("Locate", M::Locate, 1).width(Fill),
+                pill("Relink", M::Locate, 1).width(Fill),
                 pill("Relink folder", M::RelinkFolder, 1).width(Fill),
             ]
             .spacing(5),
@@ -962,6 +909,11 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             None
         }
     });
+    // CC-52.04. A focus target on a stable, paused frame is a viewer
+    // gesture only. A pending seek or missing input takes precedence.
+    let picking = matches!(e.panel, P::Action(_, "CC-92")) && !e.pan
+        && !view.playing && view.owner.is_none() && view.status.is_none()
+        && video.is_some() && handle.is_some();
     let center: El = match (video, handle) {
         (None, _) => art(w::image(WORDMARK.clone())
             .width(inner_width * 0.60)
@@ -969,6 +921,8 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             .content_fit(iced::ContentFit::Contain)),
         (Some(_), None) if view.sequence && view.status == Some("Video gap") =>
             container(Space::new(Fill, Fill)).style(|_| container::Style::default().background(Color::BLACK)).into(),
+        (Some(_), None) if view.status.is_some_and(|s| s.starts_with("Missing")) =>
+            hint("Reconnect the original file to resume playback.").into(),
         (Some(a), None) => column![
             glyph("Video").width(36).height(36),
             text(if view.sequence {"Timeline".to_string()} else {short(&a.name(), (inner_width / 13.).min(50.) as usize)}).size(15),
@@ -1022,7 +976,23 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 })
                 .into()
             };
-            if e.pan && zoom > 1. {
+            if picking {
+                let source = match handle {
+                    w::image::Handle::Rgba { width, height, .. } =>
+                        Some(Size::new(*width as f32, *height as f32)),
+                    _ => None,
+                };
+                let target = w::responsive(move |size| {
+                    let fit = iced::ContentFit::Contain.fit(source.unwrap_or(size), size);
+                    w::mouse_area(Space::new(Fill, Fill))
+                        .interaction(mouse::Interaction::Crosshair)
+                        .on_move(move |p| M::TargetCursor(Some((p, size, fit))))
+                        .on_exit(M::TargetCursor(None))
+                        .on_press(M::PickTarget)
+                        .into()
+                });
+                stack![image, target].into()
+            } else if e.pan && zoom > 1. {
                 // Avoid sending motion events until a hand drag is armed.
                 let hand = w::mouse_area(image)
                     .on_press(M::Hand(true))
@@ -1048,6 +1018,8 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 reason
             } else if !a.inspected {
                 "Missing source · Import to reconnect"
+            } else if picking {
+                if view.zoom >= 8. { "Click a detail to center it" } else { "Click a detail to zoom in" }
             } else if !view.sequence && creator_probe::is_still(&a.format) {
                 "Image"
             } else if view.playing {
@@ -1670,6 +1642,55 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
             .width(Fill),
         )
         .push(tool("Close", M::Close, false, 25.));
+    // CC-53 / CC-81. Retain exact half-open scope while browsing nested tools.
+    let v = &e.viewer;
+    // CC-81 / CC-83. A first imported video already has a visible
+    // occurrence even before its first edit creates a stored sequence.
+    let raw = loaded(e).filter(|a| e.session.splices.is_none() && a.inspected && a.duration_ms > 0)
+        .and_then(|a| Some(creator_contracts::domain::Splice {
+            id: 1, source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
+            start: 0, offset: 0, len: i64::try_from(a.duration_ms).ok()?.checked_mul(48)?,
+            lanes: u8::from(a.width > 0) | (u8::from(a.streams.iter().any(|s| s.kind == "audio")) << 1),
+            gain: None, source_len: None, track: None, paired_audio: None,
+        }));
+    let pieces = if v.sequence { e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(&[]) }
+        else { raw.as_slice() };
+    let picked = pieces.iter().find(|p| Some(p.id) == v.piece);
+    let interval = v.range.or_else(|| picked.map(|p| (p.start,p.start+p.len,p.lanes)));
+    let time = |tick:i64| format!("{}.{:03}", clock((tick/48) as u64),tick/48%1000);
+    let scope = if let Some((a,b,mask)) = interval {
+        let name = if picked.is_some() { "This clip" }
+            else if a == 0 && Some(b) == v.duration && mask == 7 { "Whole video" }
+            else { "This moment" };
+        format!("{name} · {}–{} · {:.3} s",time(a),time(b),(b-a) as f64 / 48_000.)
+    } else if let Some(end) = v.duration.filter(|t| *t > v.position) {
+        format!("At playhead · {} · {:.3} s proposed",time(v.position),(end-v.position).min(48_000) as f64 / 48_000.)
+    } else { "Select a moment".into() };
+    if matches!(e.panel, P::Chooser | P::More | P::Action(..)) {
+        list = list.push(hint(scope));
+    }
+    if let Some((a,b,mask)) = v.range.filter(|_| v.sequence) {
+        let mut selected = pieces.iter().filter(|p| p.start < b && p.start+p.len > a
+            && (mask == 7 || (mask & p.lanes != 0 && p.track.unwrap_or_default() == v.range_track)));
+        if let Some(first) = selected.next() {
+            let mut gain = None;
+            let mut mixed = false;
+            let mut speed = false;
+            let mut tracks = false;
+            for p in std::iter::once(first).chain(selected) {
+                tracks |= p.track != first.track || p.lanes != first.lanes;
+                speed |= i128::from(p.source_len.unwrap_or(p.len)) * i128::from(first.len)
+                    != i128::from(first.source_len.unwrap_or(first.len)) * i128::from(p.len);
+                if p.lanes & mask & 2 != 0 {
+                    let value = p.gain.unwrap_or(100);
+                    mixed |= gain.replace(value).is_some_and(|old| old != value);
+                }
+            }
+            if mixed { list = list.push(hint("Volume · Mixed")); }
+            if speed { list = list.push(hint("Speed · Mixed")); }
+            if tracks { list = list.push(hint("Layers · Mixed")); }
+        }
+    }
     match e.panel {
         P::Tools => {
             let d = ((width - 42.) / 5.).min(39.);
@@ -1739,16 +1760,6 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
         P::Chooser | P::More => {
             // CC-53.03–04. Display the actual selection rather than silently
             // treating an empty range as Whole Video. Times are 48 kHz ticks.
-            let scope = if e.session.selected.is_none() {
-                "Choose a source before applying an edit".to_owned()
-            } else if e.viewer.end > e.viewer.start {
-                format!("Selected {}–{} · {:.2} seconds",
-                    clock((e.viewer.start.max(0) as u64) / 48),
-                    clock((e.viewer.end.max(0) as u64) / 48),
-                    (e.viewer.end - e.viewer.start) as f64 / 48_000.)
-            } else {
-                format!("At playhead · {}", clock((e.viewer.position.max(0) as u64) / 48))
-            };
             let actions = if e.panel == P::More {
                 [
                     ("Pan across", "CC-93"),
@@ -1769,34 +1780,37 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
                 ]
             };
             list = list
-                .push(title("Choose an action"))
-                .push(hint(scope));
+                .push(title("Choose an action"));
             // CC-55.05. Numeric fields edit the same temporary position
             // and selection as pointer input. No project write on typing.
             if e.panel == P::Chooser && !e.viewer.playing
                 && let Some(duration) = e.viewer.duration.filter(|d| *d > 0)
             {
                 let position = e.viewer.position;
-                let (lo, hi, lanes) = e.viewer.range.unwrap_or((0, duration, 7));
-                let track = e.viewer.range_track;
+                let (lo,hi,_) = v.range.unwrap_or((position,position,7));
                 let position_ms = (position / 48).to_string();
-                let start_ms = (lo / 48).to_string();
-                let length_ms = ((hi - lo) / 48).to_string();
+                let start_ms = v.range_fields[0].clone().unwrap_or_else(|| (lo/48).to_string());
+                let end_ms = v.range_fields[1].clone().unwrap_or_else(|| (hi/48).to_string());
                 let ticks = |s: &str| s.trim().parse::<i64>().ok()
                     .filter(|n| *n >= 0).and_then(|n| n.checked_mul(48));
                 list = list.push(hint("Playhead · milliseconds"))
                     .push(locate!(e, "position", text_input("Position", &position_ms).id("timeline-position")
                         .on_input(move |s| M::Scrub(ticks(&s).filter(|t| *t < duration).unwrap_or(position)))
                         .size(13).padding(6)))
-                    .push(hint(if lanes == 7 { "Range · all layers · ms" } else { "Range · selected layer · ms" }))
-                    .push(row![hint("Start").width(Fill), hint("Length").width(Fill)].spacing(4))
+                    .push(hint(if v.range.is_none_or(|r| r.2 == 7) { "All layers · ms" } else { "Selected layer · ms" }))
+                    .push(row![hint("From").width(Fill), hint("To").width(Fill)].spacing(4))
                     .push(row![
-                        text_input("Start", &start_ms).id("timeline-start").size(13).padding(6)
-                            .on_input(move |s| M::SetSelection(ticks(&s).filter(|t| *t < hi).unwrap_or(lo), hi, lanes, track)),
-                        text_input("Length", &length_ms).id("timeline-length").size(13).padding(6)
-                            .on_input(move |s| M::SetSelection(lo, ticks(&s).filter(|t| *t > 0 && *t <= duration - lo)
-                                .map_or(hi, |length| lo + length), lanes, track))
-                    ].spacing(4));
+                        text_input("From", &start_ms).id("timeline-start").size(13).padding(6)
+                            .on_input(|s| M::RangeField(0,s)).on_submit(M::ApplyRange),
+                        text_input("To", &end_ms).id("timeline-end").size(13).padding(6)
+                            .on_input(|s| M::RangeField(1,s)).on_submit(M::ApplyRange)
+                    ].spacing(4))
+                    .push(pill("Select range", M::ApplyRange, 2).width(Fill))
+                    .push(pill("Whole video", M::SetSelection(0,duration,7,0), 1).width(Fill))
+                    .push(pill("Precision edits", open("Precision edits","CC-83"),1).width(Fill));
+                if !e.session.transcript.is_empty() {
+                    list = list.push(pill("Transcript",open("Transcript","CC-81"),1).width(Fill));
+                }
             }
             for (s, id) in actions {
                 list = list.push(
@@ -1804,6 +1818,9 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
                         s,
                         if s == "More" {
                             M::Show(P::More)
+                        } else if s == "Add graphic" { M::Upload("image")
+                        } else if s == "Add music" { M::Upload("audio")
+                        } else if s == "Insert clip" { M::Upload("video")
                         } else {
                             open(s, id)
                         },
@@ -2083,6 +2100,473 @@ fn inspector(e: &Editor, width: f32, height: f32) -> El<'_> {
                 }
             }
         }
+        P::Action("Transcript", "CC-81") => {
+            list = list.push(title("Select spoken words"));
+            // Source words can occur repeatedly or be partially trimmed.
+            for p in pieces.iter().filter(|p| p.lanes & 2 != 0) {
+                let span = p.source_len.unwrap_or(p.len);
+                let map = |t: i64| p.start + (i128::from(t-p.offset)*i128::from(p.len)/i128::from(span)) as i64;
+                for (id, word, a, b) in e.session.transcript.iter() {
+                    if *id != p.source || *a >= p.offset+span || *b <= p.offset { continue; }
+                    let lo = map((*a).max(p.offset));
+                    let hi = map((*b).min(p.offset+span));
+                    if lo >= hi { continue; }
+                    let (from,to) = v.range.map_or((lo,hi), |(a,b,_)| (a.min(lo),b.max(hi)));
+                    list = list.push(row![button(text(format!("{}  {}", time(lo),word)).size(12))
+                        .width(Fill).on_press(M::SetSelection(lo,hi,7,0)),
+                        pill("+",M::SetSelection(from,to,7,0),1)].spacing(4));
+                }
+            }
+        }
+        P::Action("Transitions","CC-89") => {
+            use creator_contracts::domain::{Transition,TransitionStyle::*};
+            let gallery = &*super::icons::TRANSITIONS;
+            let name = |kind| match kind {
+                FadeIn=>"Fade In", FadeOut=>"Fade Out", JCut=>"J-Cut", LCut=>"L-Cut",
+                _=>gallery.iter().find(|(k,..)|*k==kind).map_or("Transition",|entry|entry.1)
+            };
+            let current=e.session.transitions.iter().find(|t|interval.map_or(
+                t.start<=v.position && v.position<t.end, |(a,b,_)| t.start==a && t.end==b));
+            // Reselect only the affected video row for a same-layer edit.
+            // A cut between different layers still needs the ruler scope.
+            let select = |t:&Transition,a,b| {
+                let track=|id| pieces.iter().find(|p|p.id==id).map(|p|p.track.unwrap_or_default());
+                match (track(t.left),track(t.right)) {
+                    (Some(left),Some(right)) if left==right=>M::SetSelection(a,b,1,left),
+                    _=>M::SetSelection(a,b,7,0),
+                }
+            };
+            let choice=e.transition_style.or(current.map(|t|t.style));
+            let selection=interval.or_else(||current.map(|t|(t.start,t.end,7)));
+            let plan = selection.ok_or("Drag a range on the video row or across a cut on the ruler.")
+                .and_then(|(a,b,mask)| {
+                    if mask&1==0 {return Err("Drag a range on a video row or the ruler.");}
+                    creator_timeline::cc_089::plan_cut_transition(pieces,(a,b),
+                        (mask!=7).then_some(if v.range.is_some() {v.range_track}
+                            else {picked.and_then(|p|p.track).unwrap_or_default()}),choice.unwrap_or(CrossFade),
+                        |p|e.session.items.iter().find(|a|a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source))
+                            .filter(|a|a.inspected && a.unavailable.is_none())
+                            .map(|a|(a.duration_ms as i64).saturating_mul(48)))
+                });
+            // Keep click feedback in view even at the bottom of the gallery.
+            let mut header=column![top,title("Scene transitions")].spacing(4);
+            let mut controls = w::Column::new().spacing(6);
+            if let Some(style)=choice {
+                let modes:&[(creator_contracts::domain::TransitionStyle,&'static str)] = match style {
+                    Fade|FadeIn|FadeOut=>&[(FadeIn,"In"),(FadeOut,"Out"),(Fade,"Out / In")],
+                    JCut|LCut=>&[(JCut,"J-Cut"),(LCut,"L-Cut")],
+                    _=>&[],
+                };
+                if modes.is_empty() {
+                    controls=controls.push(text(name(style)).size(14).color(Color::from_rgb8(67,211,249)));
+                } else {
+                    let mut options=w::Row::new().spacing(4);
+                    for &(kind,label) in modes {
+                        options=options.push(pill(label,M::ChooseTransition(kind),if style==kind {2}else{1}).width(Fill));
+                    }
+                    controls=controls.push(options);
+                }
+            }
+            match plan {
+                Err(why)=>{
+                    header=header.push(if let Some(style)=choice {
+                        text(format!("{} · {why}",name(style))).size(12).color(iced::color!(0xffbb81))
+                    } else {hint(why)});
+                },
+                Ok((t,_,shorter))=>{
+                    let seconds=(t.end-t.start) as f64/48000.;
+                    let feedback = if e.queued_transition.is_some() && e.transition_style.is_some() {
+                        format!("{} · Will play after saving", name(t.style))
+                    } else if e.file_operation==Some("transition-edit") {
+                        format!("Applying {}…",name(t.style))
+                    } else if e.transition_style.is_some() && current!=Some(&t) && !e.info.is_empty() {
+                        e.info.clone()
+                    } else if current.is_some() && !v.playing && let Some(reason)=v.status
+                        && !matches!(reason,"Scrubbing…"|"Buffering…"|"Video gap") {
+                        format!("{} · {reason}",name(t.style))
+                    } else if current.is_some() {
+                        let status=if current.is_some_and(|x|x.bypass) {"Off".to_owned()}
+                            else if v.playing && v.status==Some("Buffering…") {
+                                if let Some((_,_,digest,needed))=v.warming_review
+                                    && let Some(slot)=e.perf.chunks.get(&digest) {
+                                    let ready=slot.ready.load(std::sync::atomic::Ordering::Acquire);
+                                    format!("Preparing preview · {} / {needed} parts",ready.min(needed))
+                                } else {"Buffering…".to_owned()}
+                            }
+                            else if v.playing && (t.start..t.end).contains(&v.position) {
+                                format!("Playing {:.1} / {seconds:.1} s",(v.position-t.start) as f64/48000.)
+                            } else {format!("Applied · {seconds:.2} s")};
+                        format!("{} · {status}",name(t.style))
+                    } else {
+                        let scope=if v.range.is_none() && picked.is_some() {"Entire clip · "} else {""};
+                        format!("{scope}{} – {}  ·  {seconds:.2} s",time(t.start),time(t.end))
+                    };
+                    header=header.push(hint(feedback));
+                    if t.left!=t.right
+                        && let Some(left)=pieces.iter().find(|p|p.id==t.left)
+                        && let Some(right)=pieces.iter().find(|p|p.id==t.right)
+                        && right.start>left.start+left.len {
+                        let ms=(right.start-left.start-left.len) as f64/48.;
+                        controls=controls.push(hint(format!("{ms:.0} ms video gap · Clips and sound stay in place.")));
+                    }
+                    let description=match t.style {
+                        JCut=>"Incoming sound leads its picture. Audio stays at the cut.",
+                        LCut=>"Outgoing sound continues under the next picture.",
+                        MatchCut=>"Align similar poses at the midpoint for a direct cut.",
+                        SmashCut=>"Cut abruptly at the edit. No blend or audio change.",
+                        Fade=>"Fade video and graphics through black. Sound stays in place.",
+                        FadeIn=>"Fade video and graphics in from black. Sound stays in place.",
+                        FadeOut=>"Fade video and graphics out to black. Sound stays in place.",
+                        _ if t.fit=>"Fit both halves to the range by slowing picture only.",
+                        _=>"Blend the extra footage around the cut. Audio stays in place.",
+                    };
+                    controls=controls.push(hint(if choice.is_none() {
+                        if t.fit {"Click to apply and play. Blends slow the selected picture to fit."}
+                        else {"Click to apply and play this range."}
+                    } else {description}));
+                    if !matches!(t.style,Fade|FadeIn|FadeOut)
+                        && pieces.iter().any(|p|p.lanes==4 && p.start<t.end && p.start+p.len>t.start) {
+                        controls=controls.push(hint("A graphics layer covers this video. Scene fades include graphics."));
+                    }
+                    if t.fit && matches!(t.style,JCut|LCut|MatchCut) {
+                        controls=controls.push(hint("Short handles · fit picture to range"));
+                    }
+                    let overlaps=e.session.transitions.iter().filter(|old|old.start<t.end&&old.end>t.start).count();
+                    if overlaps>0 && current.is_none() {
+                        controls=controls.push(hint(format!("Apply replaces {overlaps} overlapping transition(s).")));
+                    }
+                    if let Some((a,b))=shorter {
+                        controls=controls.push(pill("Shorten to handles",select(&t,a,b),1).width(Fill));
+                    }
+                    if current.is_some() {
+                        controls=controls.push(row![
+                            pill("Replay",M::ReviewTransition(t,e.media_revision),1).width(Fill),
+                            pill("Original",M::ReviewTransition(Transition{bypass:true,..t},e.media_revision),1).width(Fill)
+                        ].spacing(5));
+                    }
+                }
+            }
+            if let Some(old)=current {
+                controls=controls.push(row![
+                    pill(if old.bypass {"Enable"}else{"Bypass"},
+                        M::SaveTransition(Transition{bypass:!old.bypass,..*old},e.media_revision,false),1).width(Fill),
+                    pill("Remove",M::SaveTransition(*old,e.media_revision,true),1).width(Fill)
+                ].spacing(5));
+            }
+            let mut tiles=w::Column::new().spacing(7).width(Fill);
+            // Three equal columns. Reserve two lines for the longer labels
+            // and keep the last, incomplete row aligned with the rows above.
+            let art_height=((width-24.-8.-12.-24.)/3.*0.66).max(1.);
+            for chunk in gallery.chunks(3) {
+                let mut line=w::Row::new().width(Fill).spacing(6);
+                for (kind,label,art) in chunk {
+                    let selected=choice==Some(*kind) || matches!((*kind,choice),(Fade,Some(FadeIn|FadeOut))|(JCut,Some(LCut)));
+                    line=line.push(button(column![
+                        w::svg(art.clone()).width(Fill).height(art_height).content_fit(iced::ContentFit::Contain),
+                        text(*label)
+                            .size(if matches!(kind,Fade|JCut) {10.} else {11.}).width(Fill).height(28.).align_x(Center).align_y(Center)
+                    ].spacing(3).align_x(Center)).width(Fill).padding(4)
+                        .style(move |theme,status| {
+                            let tile=style(theme,if selected{2}else{1},status);
+                            button::Style {border:tile.border.rounded(8),..tile}
+                        })
+                        .on_press(M::ChooseTransition(*kind)));
+                }
+                for _ in chunk.len()..3 { line=line.push(horizontal_space()); }
+                tiles=tiles.push(line);
+            }
+            if !e.session.transitions.is_empty() {
+                tiles=tiles.push(title("On the timeline"));
+                for t in &e.session.transitions {
+                    tiles=tiles.push(button(text(format!("{}  ·  {}{}",time(t.start),name(t.style),
+                        if t.bypass {"  ·  Off"}else{""})).size(12)).width(Fill)
+                        .on_press(select(t,t.start,t.end)).style(|t,s|style(t,1,s)));
+                }
+            }
+            let cards=scroll_area(column![controls,tiles].spacing(9)
+                .padding(iced::Padding::new(0.).right(8))).id(scrollable::Id::new("edit-inspector")).height(Fill);
+            return container(column![header,cards].spacing(9))
+                .padding(12).width(width).height(Fill).style(panel).into();
+        }
+        P::Action("Precision edits", "CC-83") => {
+            use creator_contracts::domain::TrimKind::*;
+            list = list.push(title("Precision edits"))
+                .push(pill("Cut before playhead",M::CutSide(true),1).width(Fill))
+                .push(pill("Cut after playhead",M::CutSide(false),1).width(Fill));
+            if let Some(p) = picked {
+                let paired = p.paired_audio.or_else(|| pieces.iter().find(|q| q.paired_audio == Some(p.id)).map(|q| q.id));
+                let layer = |p: &creator_contracts::domain::Splice| {
+                    let row = p.track.filter(|n| *n > 0).map_or(match p.lanes { 4 => 0,2 => 2,_ => 1 }, |n| 2 + u64::from(n));
+                    e.session.rows.iter().find(|r| r.0 == row).map_or("Timeline",|r| r.1.as_str())
+                };
+                let mut tracks = if raw.is_some() {
+                    if p.lanes & 1 != 0 { "Video" } else { "Audio" }
+                } else { layer(p) }.to_string();
+                if let Some(sound) = pieces.iter().find(|q| Some(q.id) == paired) {
+                    tracks.push_str(&format!(" + {}",layer(sound)));
+                } else if p.lanes == 3 { tracks.push_str(" + Audio"); }
+                list = list.push(hint(format!("Clip #{} · {tracks}", p.id)))
+                    .push(hint("Signed frames · − earlier, + later"))
+                    .push(text_input("1",v.range_fields[2].as_deref().unwrap_or("1"))
+                        .on_input(|s| M::RangeField(2,s)).size(13).padding(6));
+                for (label, op) in [("Trim start",Head),("Trim end",Tail),("Roll end",Roll),
+                    ("Slip source",Slip),("Slide clip",Slide),("Join next",Join),("Duplicate",Duplicate),
+                    (if paired.is_some() || p.lanes == 3 { "Unlink audio" } else { "Link audio" },Link)] {
+                    list = list.push(pill(label,M::Precision(op,None),1).width(Fill));
+                }
+                list = list.push(hint("Unlink to trim picture and sound independently for J and L cuts."))
+                    .push(pill("Three-point overwrite",open("Overwrite","CC-83"),1).width(Fill));
+            } else { list = list.push(hint("Select a clip on the timeline for precision trims.")); }
+        }
+        P::Action("Overwrite", _) => {
+            if let Some(p) = picked {
+                let names = pieces.iter().filter(|q| q.id == p.id || q.paired_audio == Some(p.id) || Some(q.id) == p.paired_audio)
+                    .flat_map(|q| [1,2].into_iter().filter(move |mask| q.lanes & mask != 0)
+                        .map(move |mask| q.track.map_or(if mask == 1 {1} else {2},|n| u64::from(n)+2)))
+                    .filter_map(|id| e.session.rows.iter().find(|r| r.0 == id).map(|r| r.1.as_str())).collect::<Vec<_>>();
+                list = list.push(title("Overwrite")).push(hint(format!("Replace on {} · ms", names.join(" + "))));
+                for (i,name) in [(2,"Source in"),(3,"Timeline in"),(4,"Timeline out")] {
+                    list = list.push(hint(name)).push(text_input(name,v.range_fields[i].as_deref().unwrap_or(""))
+                        .on_input(move |s| M::RangeField(i,s)).size(13).padding(6));
+                }
+                let number = |i:usize| v.range_fields[i].as_ref()?.parse::<i64>().ok();
+                if let (Some(src),Some(a),Some(b)) = (number(2),number(3),number(4))
+                    && src >= 0 && b > a && a >= 0 {
+                    let out = i128::from(src) + i128::from(b-a)*i128::from(p.source_len.unwrap_or(p.len))/i128::from(p.len);
+                    list = list.push(hint(format!("Source out · {out} ms")))
+                        .push(pill("Overwrite",M::Precision(creator_contracts::domain::TrimKind::Overwrite {from:0,to:0},None),2).width(Fill));
+                }
+            }
+        }
+        P::Action(_, "CC-112") => {
+            list = list.push(title("Captions"));
+            if e.session.transcript.is_empty() {
+                list = list.push(hint("No timed words in this project. Automatic transcription is unavailable."));
+            } else {
+                list = list.push(pill("Select spoken words",open("Transcript","CC-81"),1).width(Fill));
+            }
+        }
+        P::Action(ACOUSTIC_TRACING,"CC-118") => {
+            use std::sync::atomic::Ordering;
+            let tracks:std::collections::BTreeSet<_>=e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(pieces)
+                .iter().filter(|p|p.lanes&2!=0).map(|p|p.track.unwrap_or_default()).collect();
+            let track=e.acoustic.as_ref().map_or(e.audio_target,|a|a.track);
+            let whole=e.acoustic.as_ref().map_or(v.range.is_none(),|a|a.whole);
+            let mut body=w::Column::new().spacing(6);
+            let mut footer=w::Column::new().spacing(5);
+            let cleaned=pieces.iter().any(|p|p.lanes&2!=0 && p.track.unwrap_or_default()==track
+                && e.session.trade_show.contains_key(&p.source));
+            if tracks.is_empty() {
+                body=body.push(hint("Add an audio clip or a video with sound to the timeline."));
+            } else {
+                let options:Vec<_>=tracks.iter().map(|n| {
+                    let name=e.session.rows.iter().find(|r|r.0==2+u64::from(*n)).map_or("Audio",|r|r.1.as_str());
+                    format!("{} · {name}",n+1)
+                }).collect();
+                let current=options.iter().zip(&tracks).find(|(_,n)|**n==track).map(|(s,_)|s.clone());
+                let choose=w::pick_list(options,current,move |name:String|M::ListenScope{
+                    track:name.split_whitespace().next().and_then(|x|x.parse::<u32>().ok()).unwrap_or(1).saturating_sub(1),
+                    whole,play:false,proxy:None}).placeholder("Choose track").width(Fill).text_size(12).padding(6);
+                let range=pill("Highlight",M::ListenScope{track,whole:false,play:false,proxy:None},if !whole{2}else{1}).width(Fill);
+                let range=if v.range.is_none(){button(text("Highlight").size(12)).width(Fill).height(33).style(|t,s|style(t,1,s))}else{range};
+                if let Some(a)=e.acoustic.as_ref().filter(|a|a.proxy.is_some()) {
+                    body=body.push(row![text("Full clip preview").size(14),horizontal_space(),
+                        hint(format!("{} – {}",time(a.start),time(a.end)))].height(33).align_y(Center));
+                } else {
+                    body=body.push(row![choose,pill("Whole track",M::ListenScope{track,whole:true,play:false,proxy:None},if whole{2}else{1}).width(Fill),range].spacing(5));
+                }
+                if let Some(a)=&e.acoustic {
+                    let ready=a.monitor.ready.load(Ordering::Acquire);
+                    let playing=a.monitor.playing.load(Ordering::Relaxed);
+                    let stale=!whole && v.range.map(|(l,r,_)|(l,r))!=Some((a.start,a.end));
+                    let sources=4+a.monitor.voices.load(Ordering::Acquire);
+                    let scanning=a.monitor.finish_mix.load(Ordering::Acquire);
+                    let detected=a.monitor.detected.load(Ordering::Acquire);
+                    let rows=(0..sources).chain((8..11).filter(|i|detected&(1<<i)!=0));
+                    let count=rows.clone().filter(|&i|!a.muted[i] && a.gains[i]>0).count();
+                    let status=if scanning {
+                        format!("Analyzing · {}%",a.monitor.analyzed.load(Ordering::Acquire)*100/(a.end-a.start) as u64)
+                    } else if a.spike.is_some() && a.proxy.is_none() {"Event preview".into()} else if stale {"Refresh highlight".into()}else if a.error.is_some(){"Unavailable".into()}
+                        else if a.tracking && a.monitor.turns.get().is_none() && a.spike.is_none() {
+                            format!("Matching voices · {}%",a.monitor.profile_progress.load(Ordering::Acquire))
+                        } else if !ready {"Preparing audio…".into()}else if a.compare{"Original".into()}
+                        else if count==0 {"None · silent".into()}else if count==1 {"1 source selected".into()}
+                        else{format!("{count} sources selected")};
+                    let voices=pill(if a.tracking {"Forget voices"} else {"Track voices"},M::ListenVoices,if a.tracking{2}else{1}).width(119).height(28);
+                    if let Some(event)=&a.spike {
+                        body=body.push(row![hint(format!("{} · {} · {} ms",if event.slot==8{"Transient"}else{"Impact"},time(event.at),
+                                event.blocks.last().map_or(0,|v|(v.1-event.at)/48))),
+                            horizontal_space(),pill(if a.proxy.is_some(){"Discard"}else{"Back to mix"},M::ListenSpike(None),1).height(28).width(108)].align_y(Center));
+                    } else if let Some((_,mask))=a.proxy {
+                        let name=a.clips.first().map_or("Audio",|p|p.1.as_str());
+                        let removed=rows.clone().filter(|i|mask&(1<<i)!=0).count();
+                        let mut toolbar=row![hint(format!("{} · {removed} removed",short(name,20))),horizontal_space()].spacing(5);
+                        if !a.tracking && mask&1==0 {toolbar=toolbar.push(voices);}
+                        body=body.push(toolbar.push(pill("Discard",M::ListenScope{track,whole:true,play:false,proxy:None},1)
+                                .height(28).width(80)).align_y(Center));
+                    } else {
+                    body=body.push(row![
+                        tooltip(voices,text(if a.tracking {"Clear local profiles. A custom voice mix mutes speech."}
+                            else {"Match speech across pauses. Profiles stay in memory."}).size(12),tooltip::Position::Bottom).style(quiet),
+                        hint(format!("{} – {}",time(a.start),time(a.end))),horizontal_space(),
+                        pill(if a.levels_open{"Chart"}else{"Levels"},M::ListenLevels,if a.levels_open{2}else{1}).height(28).width(75)
+                    ].align_y(Center).spacing(8));
+                    }
+                    let lane_height=if a.tracking {48}else{33};
+                    let chart_h=(height-270.).max((67+rows.clone().count()*lane_height).max(211) as f32);
+                    let mut brand=row![].align_y(Center).spacing(9);
+                    if width>=485. {
+                        brand=brand.push(text("N E X Y R A").size(13).color(Color::WHITE))
+                            .push(text("│").size(16).color(SUB));
+                    }
+                    brand=brand.push(text(ACOUSTIC_TRACING).size(15).color(Color::WHITE))
+                        .push(horizontal_space()).push(text(status).size(12).color(iced::color!(0x76f6ca)));
+                    let plot=w::Canvas::new(acoustic::Plot::Chart(a)).width(Fill).height(chart_h);
+                    let legend=if a.spike.is_some() {"Highlighted event only"}else if a.proxy.is_some() && a.tracking {"Click a speaker to keep only their voice."}
+                        else if a.proxy.is_some() {"Use the dots to remove or restore signals."}else if stale {"Click Highlight to load your new selection."}
+                        else if cfg!(target_os="macos") {"Click a spike to hear it · Cmd-click to combine"}
+                        else {"Click a spike to hear it · Ctrl-click to combine"};
+                    if a.levels_open {
+                        body=body.push(brand);
+                        if a.tracking && let Some(stats)=a.monitor.voice_stats.get() {
+                            let lead=a.monitor.dominant.load(Ordering::Acquire);
+                            if lead!=0 {
+                                body=body.push(hint("Detected before filtering · Similarity compares each voice with the dominant one."));
+                                for (id,&(times,ticks,score)) in stats.iter().enumerate().take(sources-4) {
+                                    let role=if lead==id+4 {"Dominant".to_owned()}else{format!("Similarity {score:.2}")};
+                                    let unit=if times==1 {"appearance"}else{"appearances"};
+                                    body=body.push(text(format!("{} · {times} {unit} · {:.2} s · {role}",acoustic::NAMES[id+4],ticks as f64/48000.)).size(12).color(acoustic::COLORS[id+4]));
+                                }
+                            } else {body=body.push(hint("No consistent voice match. Speech stays in Unresolved."));}
+                        }
+                    } else {
+                    let zoom=if a.zoom>1. || a.zoom_target>1. {
+                        button(text(format!("{:.2}× · Fit",a.zoom)).size(11))
+                            .on_press(M::ListenZoom(0.,Point::ORIGIN)).style(|t,s|style(t,1,s))
+                    } else {
+                        button(text("Scroll to zoom").size(11).color(SUB)).style(|t,s|style(t,0,s))
+                    };
+                    body=body.push(container(column![
+                        brand,plot,row![text(legend).size(12).color(iced::color!(0xe6ebf1)),
+                            horizontal_space(),zoom.padding([2,6])].align_y(Center)
+                    ].spacing(3)).padding(10).width(Fill).style(|_|container::Style{
+                        background: Some(iced::color!(0x111315).into()),
+                        border:iced::Border{color:iced::color!(0x324352),width:1.,radius:10.into()},..Default::default()
+                    }));
+                    }
+                    let button_text=if a.done{"Replay"}else if playing{"Pause"}else{"Listen"};
+                    let mut apply=button(container(text(if a.proxy.is_some(){"Add to timeline"}else if whole{"Apply to track"}else{"Apply to range"}).size(12))
+                        .center_x(Fill).center_y(Fill)).height(33).width(Fill).style(|t,s|style(t,2,s));
+                    if ready && !scanning && !stale && !a.compare && !e.busy && a.error.is_none() && a.proxy.is_none_or(|(_,mask)|mask!=0) {
+                        apply=apply.on_press(M::ListenApply);
+                    }
+                    if let Some(err)=&a.error {footer=footer.push(hint(err.clone()));}
+                    else if scanning {footer=footer.push(hint("Finishing audio analysis before Apply. Close to cancel."));}
+                    else if a.monitor.underruns.load(Ordering::Relaxed)>0 {footer=footer.push(hint("Output buffer ran low. Replay to check this section."));}
+                    else if a.proxy.is_some_and(|(_,mask)|mask==0) {footer=footer.push(hint("All signals restored. No changes to add."));}
+                    else if a.spike.is_some() && a.proxy.is_none() {footer=footer.push(hint("Listen for speech before removing this burst."));}
+                    else if a.spike.is_some() {footer=footer.push(hint("One event removed · Compare with Before or discard to restore."));}
+                    else if a.proxy.is_some() && !a.tracking && !a.muted[0] {footer=footer.push(hint("Speech includes everyone. Use Track voices to isolate one person."));}
+                    else if a.proxy.is_some() {footer=footer.push(hint("Preview only · Other saved levels are preserved."));}
+                    else if a.mixed_regions {footer=footer.push(hint("Listening to the saved mix. All resets it to the original."));}
+                    else if cleaned {footer=footer.push(hint("Original includes the saved voice processing and clip volume."));}
+                    else if a.tracking && a.monitor.turns.get().is_some() && sources==4 {footer=footer.push(hint("No consistent voice match. Speech stays in Unresolved."));}
+                    else if a.tracking {footer=footer.push(hint("Click a voice to isolate it. Levels shows appearances, duration and similarity."));}
+                    else {footer=footer.push(hint("Speech includes everyone. Use Track voices to isolate one person."));}
+                    let grip=w::Canvas::new(acoustic::Plot::Grip(Size::new(width,height))).width(26).height(33);
+                    let controls=row![grip,pill(button_text,M::ListenToggle,1).width(Fill),
+                        pill(if a.compare{"Hear mix"}else if a.proxy.is_some(){"Before"}else{"Original"},M::ListenCompare,if a.compare{2}else{1}).width(Fill)];
+                    let controls=if a.proxy.is_some(){controls}else{controls.push(pill("All",M::ListenReset,1).width(58))};
+                    if let Some(event)=&a.spike && a.proxy.is_none() {
+                        footer=footer.push(row![pill("Hear event",M::ListenSpike(Some(event.at)),1).width(Fill),
+                            pill("Delete event",M::SignalMenu(event.slot),2).width(Fill)].spacing(6));
+                    }else{
+                        footer=footer.push(controls.push(apply).spacing(6));
+                    }
+                    if a.levels_open {
+                    for (i,(name,default)) in [("Voice isolation",75u8),("Transient sensitivity",65),("Speech protection",90)].into_iter().enumerate() {
+                        body=body.push(row![text(name).size(12).width(134),
+                            w::slider(0u8..=100,a.tuning[i],move|g|M::ListenTuning(i,g)).width(Fill),
+                            text(format!("{}%",a.tuning[i])).size(12).width(41),
+                            pill("Reset",M::ListenTuning(i,default),1).height(28).width(65)].align_y(Center).spacing(7));
+                    }
+                    if a.tracking {
+                        let strength=match a.tuning[0] {
+                            0=>"Off", 1..=25=>"Gentle", 26..=50=>"Balanced", 51..=75=>"Aggressive",
+                            _=>"Maximum · May distort speech",
+                        };
+                        body=body.push(hint(format!("Voice isolation · {strength}")));
+                        if detected & (1<<10)!=0 {
+                            body=body.push(hint("Click Residual noise to hear the estimate. Choose All, then mute it to hear the cleanup."));
+                        } else if a.monitor.masks.get().is_some() {
+                            body=body.push(hint("No separate residual noise detected in this selection."));
+                        }
+                    } else {
+                        body=body.push(hint("Use Track voices to estimate residual noise and adjust voice isolation."));
+                    }
+                    body=body.push(hint("Raise sensitivity to catch more bursts. Raise protection to keep consonants."));
+                    for i in rows {
+                        let active=!a.muted[i]&&a.gains[i]!=0;
+                        body=body.push(row![
+                            button(text(if a.tracking && i==0 {"Unresolved"}else{acoustic::NAMES[i]}).color(acoustic::COLORS[if i==0 && !a.tracking {4}else{i}]).size(12)).width(110).padding(4)
+                                .on_press(M::ListenSolo(i,false)).style(|t,s|style(t,0,s)),
+                            w::slider(0u8..=200,a.gains[i],move |g|M::ListenGain(i,g)).width(Fill),
+                            text(format!("{}%",a.gains[i])).width(41).size(11).align_x(iced::alignment::Horizontal::Right),
+                            pill(if active{"Mute"}else{"Add"},M::ListenSolo(i,true),1).height(28).width(65)
+                        ].align_y(Center).spacing(7));
+                    }
+                    if a.tracking {
+                        let cutoff=a.monitor.cutoff.load(Ordering::Acquire);
+                        body=body.push(row![
+                            text("Match cutoff").size(12).width(100),
+                            w::slider(45u8..=85,cutoff,M::ListenCutoff).width(Fill),
+                            text(format!("{:.2}",f32::from(cutoff)/100.)).size(12).width(41),
+                            pill("Reset",M::ListenCutoff(45),1).height(28).width(65)
+                        ].align_y(Center).spacing(7));
+                    }
+                    body=body.push(hint(if a.tracking {
+                            "Solo a speaker and raise the cutoff to reject weaker matches. Speech below that cosine similarity moves to Unresolved."
+                        } else {"Speech includes all voices. Background, low noise and hiss are estimates of the remaining sound."}));
+                    }
+                } else {
+                    body=body.push(hint(if e.info.starts_with("Select a range containing sound") {
+                        e.info.clone()
+                    } else {
+                        "Choose a track and a scope to analyze. Highlight a section with the timeline range tool.".into()
+                    }));
+                }
+            }
+            return container(column![top,scroll_area(body.padding(iced::Padding::new(0.).right(9))).id(scrollable::Id::new("edit-inspector")).height(Fill),footer]
+                .spacing(7)).padding(12).width(width).height(Fill).style(panel).into();
+        }
+        P::Action(_, "CC-117") => {
+            list = list.push(title("Clean up"))
+                .push(pill(ACOUSTIC_TRACING,open(ACOUSTIC_TRACING,"CC-118"),2).width(Fill));
+        }
+        P::Action(_, "CC-85" | "CC-99" | "CC-101" | "CC-119" | "CC-128") => {
+            let (name,kind) = match e.panel {
+                P::Action(_, "CC-119" | "CC-128") => ("Add sound","audio"),
+                P::Action(_, "CC-85") => ("Insert clip","video"),
+                _ => ("Add graphic","image"),
+            };
+            if matches!(e.panel, P::Action("Text","CC-99")) {
+                list = list.push(hint("Editable titles are in development. Add a prepared title image to Graphics."));
+            }
+            list = list.push(pill(name,M::Upload(kind),2).width(Fill));
+            if kind == "audio" { list = list
+                .push(pill(ACOUSTIC_TRACING,open(ACOUSTIC_TRACING,"CC-118"),1).width(Fill))
+                .push(pill("Record narration",open("Record narration","CC-119"),1).width(Fill)); }
+        }
+        P::Action(name, "CC-92") => {
+            list = list
+                .push(title(name))
+                .push(hint("Pause and click a detail to zoom in. Click the percentage to see the full picture again."))
+                .push(hint("This only changes your view. Camera effects are still in development."));
+            if e.pan {
+                list = list.push(pill("Switch to click zoom", M::Mode(false), 1));
+            }
+            list = list.push(pill("Back", M::Back, 1));
+        }
         P::Action(name, id) => {
             list = list
                 .push(title(name))
@@ -2131,6 +2615,10 @@ struct Tracks(
     // CC-44. Borrow the last presented image during a ruler drag, without a second seek.
     Option<(w::image::Handle, i64)>,
     Option<[u8; 32]>,
+    bool, // CC-81. Snap preference.
+    bool, // CC-81. Explicit range mode.
+    bool, // Pending transaction.
+    Vec<creator_contracts::domain::Transition>,
 );
 // CC-49. The timeline is independent of the cursor and of editor controls.
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
@@ -2142,8 +2630,14 @@ struct TrackCache {
     lift_source: Option<u64>,
     dragging: bool,
     shift: bool,
+    bypass: bool,
+    edge: Option<(bool,i64)>,
+    guide: Option<i64>,
+    range_revision: u64,
+    translate_range: bool,
+    previous_range: Option<(i64,i64,u8,u32)>,
     // Lock Shift gestures to the scope at press, even if Shift is released first.
-    anchor: Option<(i64, u8, u32, bool)>,
+    anchor: Option<(i64, u8, u32)>,
     moving: Option<(u64, i64, i64)>,
     // CC-81. Press instant, lane, role and media revision. Labels can be renamed.
     hold: Option<(std::time::Instant, u8, &'static str, u64)>,
@@ -2165,8 +2659,13 @@ impl canvas::Program<M> for Tracks {
             rev == self.16 && self.17 == Some(at)) {
             return mouse::Interaction::Grabbing;
         }
+        if cache.dragging && cache.translate_range {return mouse::Interaction::Grabbing;}
         if cache.dragging && cache.anchor.is_none() && cache.moving.is_none() {
             return mouse::Interaction::Grabbing;
+        }
+        if !cache.dragging && (cache.shift || self.22) && cursor.position_in(bounds)
+            .is_some_and(|p| p.y >= 32. && p.x >= (bounds.width * 0.09).clamp(86.,114.)) {
+            return mouse::Interaction::Crosshair;
         }
         if !cache.dragging && !cache.shift && self.0.unwrap_or(0) > 0 && self.7 > 0
             && let Some(p) = cursor.position_in(bounds)
@@ -2193,14 +2692,21 @@ impl canvas::Program<M> for Tracks {
         use mouse::Event::*;
         if let canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(keys)) = &event {
             cache.shift = keys.shift();
+            cache.bypass = keys.alt();
         }
-        if cache.moving.is_some() && matches!(event, canvas::Event::Keyboard(
+        if cache.dragging && (cache.anchor.is_some() || cache.moving.is_some()) && matches!(event, canvas::Event::Keyboard(
             iced::keyboard::Event::KeyPressed {key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), ..})) {
             cache.dragging = false;
             cache.moving = None;
             cache.last_piece = None;
             cache.lift_source = None;
             cache.hold = None;
+            cache.edge = None;
+            cache.guide = None;
+            if cache.anchor.take().is_some() {
+                let (a,b,m,t) = cache.previous_range.take().unwrap_or((0,0,7,0));
+                return (Captured, Some(M::SetSelection(a,b,m,t)));
+            }
             return (Captured, Some(M::EndPieceDrag));
         }
         let canvas::Event::Mouse(event) = event else {
@@ -2208,7 +2714,6 @@ impl canvas::Program<M> for Tracks {
         };
         let left = (bounds.width * 0.09).clamp(86., 114.);
         let width = (bounds.width - left - 14.).max(1.);
-        let start_drag = matches!(event, ButtonPressed(mouse::Button::Left));
         let (scroll_max, fraction, _) = self.10;
         let line = ((bounds.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
         let lane = |y: f32| {
@@ -2221,6 +2726,29 @@ impl canvas::Program<M> for Tracks {
         let time = |x: f32| {
             ((self.7 as f64 * f64::from(((x - left) / width).clamp(0., 1.))).round() as i64)
                 .clamp(0, self.7)
+        };
+        // CC-81. Compare in timeline ticks using a six-logical-pixel
+        // tolerance. Break equal-distance ties by time, independent of row order.
+        let snap = |tick: i64, exclude: Option<u64>, bypass: bool| {
+            if !self.21 || bypass { return None; }
+            let tolerance = (6. * self.7 as f64 / f64::from(width)).ceil() as u64;
+            self.4.iter().flat_map(|v| v.iter()).filter(|p| Some(p.id) != exclude)
+                .flat_map(|p| [p.start, p.start + p.len]).chain([0, self.3.0, self.7])
+                .filter(|t| t.abs_diff(tick) <= tolerance)
+                .min_by_key(|t| (t.abs_diff(tick), *t))
+        };
+        let translate=|cache:&mut TrackCache,at:i64,grab:i64| {
+            let (a,b,m,t)=cache.previous_range?;
+            let len=b-a;
+            let raw=(a+(at-grab)).clamp(0,self.7-len);
+            cache.guide=snap(raw,None,cache.bypass).filter(|v|*v<=self.7-len);
+            let mut dest=cache.guide.unwrap_or(raw);
+            if cache.guide.is_none() && let Some(tail)=snap(raw+len,None,cache.bypass).filter(|v|*v>=len) {
+                cache.guide=Some(tail);
+                dest=tail-len;
+            }
+            if at==grab {dest=a;cache.guide=None;}
+            Some(M::SetSelection(dest,dest+len,m,t))
         };
         let x = match event {
             WheelScrolled { delta } if scroll_max > 0 && cursor.is_over(bounds) && !cache.dragging => {
@@ -2262,15 +2790,17 @@ impl canvas::Program<M> for Tracks {
             ButtonPressed(mouse::Button::Left) => {
                 cache.dragging = false;
                 cache.anchor = None;
+                cache.translate_range = false;
                 cache.moving = None;
                 cache.hold = None;
                 cache.lift_source = None;
+                cache.edge = None;
+                cache.guide = None;
                 let previous = cache.last_piece.take();
                 let Some(p) = cursor.position_in(bounds) else {
                     return (Ignored, None);
                 };
-                // The first click moves the playhead underneath the pointer.
-                // Test the second press before giving that line the drag.
+                // Give a second press on the same clip priority over the playhead.
                 let second = previous.filter(|&(id, source, rev, point, pressed)| {
                     !cache.shift && self.16 == rev && self.6 == Some(id)
                         && pressed.elapsed().as_millis() < 440 && point.distance(p) <= 5.
@@ -2314,13 +2844,13 @@ impl canvas::Program<M> for Tracks {
                 if p.x < left - 5. || self.0.unwrap_or(0) == 0 {
                     return (Captured, Some(M::Show(P::Chooser)));
                 }
-                cache.dragging = true;
                 let at = time(p.x);
                 // 7 is a selection mask for every row, including offscreen audio.
                 // Only individual media lane masks are stored in the project.
-                if row != 0 || cache.shift {
+                if p.x >= left || row != 0 || cache.shift {
+                    cache.dragging = true;
                     let row = if row == 0 { 7 } else { row };
-                    if !cache.shift
+                    if row != 7 && !cache.shift && !self.22 && !self.23
                         && let Some(piece) = self.4.iter().flat_map(|v| v.iter()).find(|q| {
                             q.lanes & row != 0
                                 && q.track.unwrap_or_default() == track
@@ -2336,14 +2866,37 @@ impl canvas::Program<M> for Tracks {
                             cache.lift_source = Some(source);
                         } else {
                             cache.last_piece = Some((piece.id, source, self.16, p, pressed));
+                            // Preserve a body target on very short occurrences.
+                            let hit = (6.5 * self.7 as f64 / f64::from(width)).ceil() as i64;
+                            let hit = hit.min(piece.len / 4);
+                            if at - piece.start <= hit {
+                                cache.edge = Some((true, piece.start));
+                            } else if piece.start + piece.len - at <= hit {
+                                cache.edge = Some((false, piece.start + piece.len));
+                                cache.moving = Some((piece.id, at - piece.start - piece.len, piece.start + piece.len));
+                            }
                         }
                         cache.hold = Some((pressed, row, role, self.16));
                         return (Captured, Some(M::PickPiece(piece.id, at, Some(pressed), cache.lift_source.is_some())));
                     }
-                    cache.anchor = Some((at, row, track, cache.shift));
-                    return (Captured, Some(M::SetSelection(at, at, row, track)));
+                    cache.press_x = p.x;
+                    cache.previous_range = self.5.map(|(a,b,m)| (a,b,m,self.15));
+                    cache.range_revision = self.16;
+                    // CC-81. Move the existing selection from the exact grab
+                    // point. Shift always draws a replacement. Pointer-mode
+                    // clip and trim hits and playhead capture have priority.
+                    if !cache.shift && let Some((l,r,m,t))=cache.previous_range
+                        && (l..r).contains(&at) && (m==7 || (row==m && track==t))
+                        && r<=self.7 {
+                        cache.translate_range=true;
+                        cache.anchor=Some((at,m,t));
+                    } else {
+                        cache.anchor = Some((snap(at,None,cache.bypass).unwrap_or(at), row, track));
+                    }
+                    return (Captured, None);
                 }
-                p.x
+                // CC-52.01. Only a grab on the playhead arms a scrub.
+                return (Captured, None);
             }
             CursorMoved { position } if cache.dragging => {
                 let at = time(position.x - bounds.x);
@@ -2356,20 +2909,36 @@ impl canvas::Program<M> for Tracks {
                     if cache.last_piece.is_some_and(|s| s.3.distance(position - iced::Vector::new(bounds.x, bounds.y)) > 5.) {
                         cache.last_piece = None;
                     }
-                    cache.moving = Some((id, offset, dest.max(0)));
+                    let mut dest = dest.max(0);
+                    cache.guide = None;
+                    if (position.x - bounds.x - cache.press_x).abs() >= 4. {
+                        cache.guide = snap(dest,Some(id),cache.bypass);
+                        if let Some(t) = cache.guide { dest = t; }
+                        else if cache.edge.is_none()
+                            && let Some(piece) = self.4.iter().flat_map(|v| v.iter()).find(|p| p.id == id)
+                            && let Some(t) = snap(dest+piece.len,Some(id),cache.bypass).filter(|t| *t >= piece.len) {
+                            dest = t-piece.len;
+                            cache.guide = Some(t);
+                        }
+                    }
+                    cache.moving = Some((id, offset, dest));
                     return (Captured, None);
                 }
-                if let Some((from, row, track, locked)) = cache.anchor {
+                if let Some((from, row, track)) = cache.anchor {
+                    if self.16 != cache.range_revision { cache.dragging = false; cache.anchor = None; return (Captured,None); }
+                    if cache.translate_range {
+                        let dest=if (position.x-bounds.x-cache.press_x).abs()<3. {from}else{at};
+                        return (Captured,translate(cache,dest,from));
+                    }
+                    if (position.x - bounds.x - cache.press_x).abs() < 3. { return (Captured,None); }
+                    cache.guide = snap(at,None,cache.bypass);
+                    let at = cache.guide.unwrap_or(at);
                     return (
                         Captured,
                         Some(M::SetSelection(
                             from.min(at),
                             from.max(at),
-                            if !locked && row != 4 && track == 0 && matches!(lane(position.y - bounds.y), (1 | 2, 0)) {
-                                row | lane(position.y - bounds.y).0
-                            } else {
-                                row
-                            },
+                            row,
                             track,
                         )),
                     );
@@ -2378,6 +2947,8 @@ impl canvas::Program<M> for Tracks {
             }
             ButtonReleased(mouse::Button::Left) | CursorLeft if cache.dragging => {
                 cache.dragging = false;
+                cache.guide = None;
+                let edge = cache.edge.take();
                 let movement = cache.moving.take();
                 let anchor = cache.anchor.take();
                 let hold = cache.hold.take();
@@ -2388,32 +2959,59 @@ impl canvas::Program<M> for Tracks {
                 if matches!(event, CursorLeft) || cursor.position_in(bounds).is_none() {
                     cache.last_piece = None;
                     if movement.is_some() { return (Captured, Some(M::EndPieceDrag)); }
-                    return (Captured, anchor.map(|(from, row, track, _)| M::SetSelection(from, from, row, track)));
+                    return (Captured, anchor.filter(|_| cache.range_revision == self.16).map(|_| {
+                        let (a,b,m,t) = cache.previous_range.take().unwrap_or((0,0,7,0));
+                        M::SetSelection(a,b,m,t)
+                    }));
                 }
                 if let Some((id, _, at)) = movement {
                     let Some((pressed, lane, role, revision)) = hold else { return (Captured, Some(M::EndPieceDrag)); };
                     let p = cursor.position_in(bounds).unwrap();
-                    if p.y < 32. || p.x < left || revision != self.16 || self.17 != Some(pressed) {
-                        return (Captured, Some(M::EndPieceDrag));
+                    if revision != self.16 { return (Captured,Some(M::EndPieceDrag)); }
+                    // Only an explicit lift can change rows. Ordinary drags
+                    // stay on the source row even if the mouse drifts vertically.
+                    let destination = if lifted {
+                        if p.y < 32. || p.x < left { return (Captured,Some(M::EndPieceDrag)); }
+                        let index = ((p.y - 32.) / line + fraction) as usize;
+                        let Some(&(dest, _, kind)) = self.12.get(index) else { return (Captured,Some(M::EndPieceDrag)); };
+                        if kind != role { return (Captured,Some(M::EndPieceDrag)); }
+                        Some((lane,dest))
+                    } else { None };
+                    if !lifted && (p.x-cache.press_x).abs() < 4. {
+                        return (Captured,Some(M::TimelineClick(None)));
                     }
-                    let index = ((p.y - 32.) / line + fraction) as usize;
-                    let Some(&(dest, _, kind)) = self.12.get(index) else { return (Captured, Some(M::EndPieceDrag)); };
-                    if kind != role || (!lifted && !self.4.iter().flat_map(|v| v.iter()).any(|piece|
-                        piece.id == id && piece.track.unwrap_or_default() == dest.saturating_sub(2) as u32)) {
-                        return (Captured, Some(M::EndPieceDrag));
+                    if let Some((head,origin)) = edge {
+                        use creator_contracts::domain::TrimKind;
+                        return (Captured,Some(M::Precision(if head { TrimKind::Head } else { TrimKind::Tail },
+                            Some((at-origin,id,revision)))));
                     }
-                    return (Captured, Some(M::MovePiece(id, at, revision, lifted.then_some((lane, dest)))));
+                    return (Captured, Some(M::DropPiece(pressed,id,at,revision,destination)));
                 }
-                if let Some((from, row, track, locked)) = anchor {
-                    if locked && let Some(p) = cursor.position_in(bounds) {
-                        let at = time(p.x);
+                if let Some((from, row, track)) = anchor {
+                    if cache.range_revision != self.16 { return (Captured,None); }
+                    if cache.translate_range {
+                        let p=cursor.position_in(bounds).unwrap();
+                        let dest=if (p.x-cache.press_x).abs()<3. {from}else{time(p.x)};
+                        let result=translate(cache,dest,from);
+                        cache.guide=None;
+                        return (Captured,result);
+                    }
+                    if cursor.position_in(bounds).is_some_and(|p| (p.x-cache.press_x).abs() < 3.) {
+                        // A click still selects the occurrence. Wait for
+                        // release so dragging over it never begins a move.
+                        let at = time(cache.press_x);
+                        let hit = self.4.iter().flat_map(|cuts| cuts.iter()).find(|q|
+                            row != 7 && q.lanes & row != 0 && q.track.unwrap_or_default() == track
+                            && at >= q.start && at < q.start + q.len
+                        ).map(|q| q.id);
+                        return (Captured,Some(M::TimelineClick(hit)));
+                    }
+                    if let Some(p) = cursor.position_in(bounds) {
+                        let at = snap(time(p.x),None,cache.bypass).unwrap_or_else(||time(p.x));
                         if at != from {
                             return (Captured, Some(M::SetSelection(from.min(at), from.max(at), row, track)));
                         }
                         return (Captured, Some(M::SetSelection(from, from, row, track)));
-                    }
-                    if self.5.is_none() {
-                        return (Captured, Some(M::Scrub(from)));
                     }
                 }
                 return (Captured, None);
@@ -2432,7 +3030,7 @@ impl canvas::Program<M> for Tracks {
         let tick = (raw / 800 * 800).max(lo);
         (
             Captured,
-            (start_drag || tick != position).then_some(M::PointerScrub(tick)),
+            (tick != position).then_some(M::PointerScrub(tick)),
         )
     }
 
@@ -2464,7 +3062,8 @@ impl canvas::Program<M> for Tracks {
                 && self.0 == old.0
                 && self.7 == old.7
                 && self.10 == old.10 && self.12 == old.12 && self.13 == old.13
-                && self.4.as_ref().map(Arc::as_ptr) == old.4.as_ref().map(Arc::as_ptr)
+                && (self.4.as_ref().map(Arc::as_ptr) == old.4.as_ref().map(Arc::as_ptr)
+                    || (self.4.as_ref().is_some_and(|p| p.len() == 1) && self.4 == old.4))
                 && Arc::ptr_eq(&self.9, &old.9)
                 && Arc::ptr_eq(&self.8, &old.8)
                 && self.1.as_ref().map(Arc::as_ptr) == old.1.as_ref().map(Arc::as_ptr)
@@ -2472,7 +3071,7 @@ impl canvas::Program<M> for Tracks {
                 && self.2.peaks.as_ref().map(Arc::as_ptr) == old.2.peaks.as_ref().map(Arc::as_ptr)
         });
         if !unchanged || last.as_ref().is_none_or(|(old, _, _)| {
-            old.6 != self.6 || (old.3.1, old.3.2) != (self.3.1, self.3.2)
+            self.24 != old.24 || old.6 != self.6 || (old.3.1, old.3.2) != (self.3.1, self.3.2)
         }) || lift_changed || cache.last_move.get() != movement.filter(|_| lift.is_none()) {
             cache.last_move.set(movement.filter(|_| lift.is_none()));
             cache.overlays.clear();
@@ -2734,6 +3333,12 @@ impl canvas::Program<M> for Tracks {
                     cursor.fill_rectangle(Point::new(edge.round(), 23.), Size::new(2., 12.), color);
                 }
             }
+            for t in &self.24 {
+                for (a,b,c) in [(t.start,t.cut,iced::color!(0x087bff)),(t.cut,t.end,iced::color!(0xffa3ca))] {
+                    cursor.fill_rectangle(Point::new(x(a),32.),Size::new((x(b)-x(a)).max(1.),3.),
+                        tone(theme,c).scale_alpha(if t.bypass {0.35}else{1.}));
+                }
+            }
             let colors = [
                 0x40dde5, 0x958bff, 0xffad72, 0x48d5a3, 0x609eff, 0xf78fc8, 0xf3d073, 0x45bbfd, 0xc78eff,
                 0x80e399, 0xf08b72, 0x78abff, 0xff80aa, 0xd2dc68,
@@ -2742,10 +3347,14 @@ impl canvas::Program<M> for Tracks {
             for piece in self.4.iter().flat_map(|v| v.iter()) {
                 let color = colors[piece.id as usize % colors.len()];
                 let selected = self.6 == Some(piece.id);
-                let start = movement.filter(|_| lift.is_none())
-                    .filter(|m| m.0 == piece.id)
-                    .map_or(piece.start, |m| m.2);
-                let width = (x(start + piece.len) - x(start) - 1.).max(1.);
+                let drag = movement.filter(|m| lift.is_none() && m.0 == piece.id);
+                let (start,end) = match (drag,cache.edge) {
+                    (Some((_,_,at)),Some((true,_))) => (at.min(piece.start+piece.len-1),piece.start+piece.len),
+                    (Some((_,_,at)),Some((false,_))) => (piece.start,at.max(piece.start+1)),
+                    (Some((_,_,at)),None) => (at,at+piece.len),
+                    _ => (piece.start,piece.start+piece.len)
+                };
+                let width = (x(end) - x(start) - 1.).max(1.);
                 let mut caption = format!("#{}", piece.id);
                 if width > 104.
                     && let Some(source) = self.8.iter().find(|a| a.source_id == Some(piece.source))
@@ -2792,10 +3401,13 @@ impl canvas::Program<M> for Tracks {
             }
         });
         let mut cursor = canvas::Frame::new(r, b.size());
+        if let Some(t) = cache.guide.filter(|_| cache.dragging) {
+            cursor.fill_rectangle(Point::new(x(t).round(),0.),Size::new(2.,b.height),tone(theme,iced::color!(0xffce50)));
+        }
         // Range movement only touches this small foreground pass. Clip
         // captions and waveforms stay cached throughout the drag.
         if let Some((from, to, mask)) = self.5 {
-            let shade = tone(theme, iced::color!(0xd6ff36));
+            let shade = tone(theme, iced::color!(0xffdf3d));
             let width = (x(to) - x(from)).max(1.);
             for (index, &(id, _, role)) in self.12.iter().enumerate() {
                 let lane = match role { "Graphics" => 4, "Video" => 1, _ => 2 };
@@ -2807,7 +3419,7 @@ impl canvas::Program<M> for Tracks {
                 cursor.fill_rectangle(
                     Point::new(x(from), y),
                     Size::new(width, (line - 1.).max(1.)),
-                    if cache.dragging { shade.scale_alpha(0.58) } else { tone(theme, iced::color!(0xbad934)) },
+                    if cache.dragging { shade.scale_alpha(0.58) } else { shade.scale_alpha(0.75) },
                 );
                 // Canvas text is drawn above geometry. Keep a contrasting
                 // band in the caption area without measuring text per tick.
@@ -2898,13 +3510,15 @@ impl canvas::Program<M> for Tracks {
 }
 fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     let msg = M::Show(P::Chooser);
-    let side = ((h - 68.) / 6.).clamp(17., 32.);
+    let side = ((h - 70.) / 8.).clamp(14., 32.);
     let rail = column![
-        tool("Select", msg.clone(), true, side),
-        tool("Snap", open("Snap", "CC-81"), false, side),
+        locate!(e,"range-tool",tool("Select range", M::SelectTool(!e.select_range), e.select_range, side)),
+        locate!(e,"move-tool",tool("Move clip", M::SelectTool(false), !e.select_range, side)),
+        locate!(e,"snap",tool("Snap", M::ToggleSnap, e.snap, side)),
         locate!(e, "split", tool("Split", open("Split", "CC-82"), false, side)),
+        tool("Transitions", open("Transitions","CC-89"), e.panel==P::Action("Transitions","CC-89"), side),
         tool("Measure", msg.clone(), false, side),
-        tool("Link", open("Link", "CC-86"), false, side),
+        locate!(e,"link",tool("Link", M::Precision(creator_contracts::domain::TrimKind::Link,None), false, side)),
         tool("Combine", open("Combine", "CC-119"), e.panel==P::Action("Combine","CC-119"),side)
     ]
     .spacing(2);
@@ -2964,7 +3578,16 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             if sequence { None } else { e.perf.result.clone() },
             e.perf.live.clone(),
             (e.viewer.position, e.viewer.start, e.viewer.end),
-            if sequence { e.session.splices.clone() } else { None },
+            e.pending_cuts.clone().or_else(|| if sequence { e.session.splices.clone() }
+                else if e.session.splices.is_none() && ticks > 0 {
+                    let a = loaded(e)?;
+                    let source = a.source_id.or_else(|| a.identity.map(|v| v.0))?;
+                    let lanes = u8::from(a.width > 0) | (u8::from(a.streams.iter().any(|s| s.kind == "audio")) << 1);
+                    Some(std::sync::Arc::new(vec![creator_contracts::domain::Splice {
+                        id:1, source, lanes, offset:0, start:0, len:ticks, gain:None,
+                        paired_audio:None, source_len:None, track:None
+                    }]))
+                } else { None }),
             e.viewer.range,
             e.viewer.piece,
             ticks,
@@ -2985,7 +3608,8 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             e.media_revision, e.piece_press, e.modal.reduced,
             e.viewer.picture.as_ref().filter(|_| !e.viewer.playing && !e.viewer.closed)
                 .map(|image| (image.clone(), e.viewer.picture_tick)),
-            e.perf.analyzing,
+            e.perf.analyzing, e.snap, e.select_range, e.pending_cuts.is_some(),
+            if sequence {e.session.transitions.clone()} else {Vec::new()},
         ))
         .width(Fill)
         .height(Fill),
@@ -3100,17 +3724,14 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     } else {
         None
     };
-    let cleanup = loaded(e).and_then(|asset| {
-        let stream = asset.streams.iter().find(|s| s.kind == "audio")?;
-        let id = asset.source_id.or_else(|| asset.identity.map(|pair| pair.0))?;
-        Some(e.session.trade_show.get(&id) == Some(&stream.index))
-    });
+    let has_audio = e.session.splices.as_deref().is_some_and(|cuts| cuts.iter().any(|p| p.lanes & 2 != 0))
+        || loaded(e).is_some_and(|asset| asset.streams.iter().any(|s| s.kind == "audio"));
     let editing = ticks>0 || e.session.splices.is_some();
     let show_edits = editing || e.spotlight.as_ref()
         .is_some_and(|s| matches!(s.target, "copy" | "paste" | "delete"));
     let browsing = !sequence && e.session.splices.is_some();
     let space = if show_edits { 362. } else { 98. };
-    let compact = width-space < if cleanup.is_some() { 710. } else { 520. };
+    let compact = width-space < if has_audio { 710. } else { 520. };
     let mut head = row![title(if browsing {"Source"} else {"Timeline"})]
         .spacing(if compact { 6. } else { 14. })
         .align_y(Center);
@@ -3121,7 +3742,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         let available = if compact {
             width - 30.
         } else {
-            width - space - 252. - if cleanup.is_some() { 195. } else { 0. } - if action.is_some() { 86. } else { 0. }
+            width - space - 252. - if has_audio { 195. } else { 0. } - if action.is_some() { 86. } else { 0. }
         };
         let label = short(status, (available / 8.).max(1.) as usize);
         let detail = if let Some(view) = &e.perf.result {
@@ -3155,7 +3776,8 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         }
     } else if width - space >= 770. {
         head = head.push(hint(if loaded(e).is_some_and(|asset| asset.duration_ms > 0) {
-            "Shift-drag the ruler for all layers or a row for one"
+            if e.select_range { "Select range · drag on a layer or the ruler" }
+            else { "Move clip · Shift-drag to select time" }
         } else {
             "Click the timeline to choose an action"
         }));
@@ -3218,15 +3840,8 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
                 tooltip::Position::Top).style(quiet)));
         }
     }
-    if let Some(enabled) = cleanup {
-        let label = if width - space < 520. { "Trade show" } else { "Trade show · 100% mix" };
-        let mut toggle = w::checkbox(label, enabled).size(16).text_size(13);
-        if !e.busy && !e.project_processing() {
-            toggle = toggle.on_toggle(|_| M::TradeShow);
-        }
-        head = head.push(tooltip(toggle, container(text(
-            "Full-strength speech cleanup on the selected source. Separate music and effects are preserved. Sound already mixed with speech may change."
-        ).size(12)).max_width(305), tooltip::Position::Top).style(quiet));
+    if has_audio && width-space>=520. {
+        head=head.push(pill(ACOUSTIC_TRACING,open(ACOUSTIC_TRACING,"CC-118"),1).width(182).height(30));
     }
     if let Some((label, message)) = action {
         head = head.push(pill(label, message, 1).width(72).height(30));
@@ -3273,7 +3888,9 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         column![
             head,
             row![
-                container(rail).center_y(Fill).padding([0, 5]).style(quiet),
+                container(scrollable(rail).direction(scrollable::Direction::Vertical(
+                    scrollable::Scrollbar::new().width(0).scroller_width(0))))
+                    .center_y(Fill).padding([0, 5]).style(quiet),
                 area
             ]
             .spacing(10)
@@ -4165,8 +4782,43 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             title(if splice.is_some() { "Delete clip?" } else { "Delete time range?" }),
             text(format!("Delete {} – {} from {scope}?", time(*from), time(*to))),
             hint(impact),
+            hint(if splice.is_some() && *mask != 3 { String::new() } else {
+                let mut shifted = e.session.splices.iter().flat_map(|c| c.iter())
+                    .filter(|p| p.start + p.len > *to && (*mask == 7 ||
+                        p.lanes & mask != 0 && p.track.unwrap_or_default() == *track));
+                let mut preview = shifted.by_ref().take(4).map(|p| {
+                    let old = p.start.max(*to);
+                    format!("#{}   {} → {}",p.id,time(old),time(old-(*to-*from)))
+                }).collect::<Vec<_>>();
+                let rest = shifted.count();
+                if rest > 0 { preview.push(format!("and {rest} more")); }
+                preview.join("\n")
+            }),
             row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
         ].spacing(16).into()
+    } else if let Some(Intent::DeleteSignal(slot,index,_))=&e.confirm {
+        if let Some(a)=&e.acoustic {
+            let signal=if *slot==0 && a.tracking {"Unresolved"}else{acoustic::NAMES[*slot]};
+            let mut dialog=column![title("Delete signal from preview?"),
+                text(if let Some(event)=&a.spike {format!("Remove only this event at {:.3} s? Other occurrences will be preserved.",event.at as f64/48000.)}
+                    else {format!("Remove “{signal}” throughout this audio clip, including outside the highlight?")})].spacing(14);
+            if a.clips.len()>1 && a.spike.is_none() {
+                dialog=dialog.push(w::pick_list(a.clips.iter().map(|p|p.1.clone()).collect::<Vec<_>>(),
+                    a.clips.get(*index).map(|p|p.1.clone()),M::SignalTarget).width(Fill));
+            } else if let Some((_,name))=a.clips.get(*index) {
+                dialog=dialog.push(text(name.clone()).size(14).wrapping(w::text::Wrapping::Glyph));
+            }
+            dialog.push(hint(if *slot==10 {
+                "This removes estimated interference at the selected isolation strength. Some speech may be affected."
+            } else if *slot==0 && a.tracking {
+                "Unresolved includes all unmatched voices. Sounds grouped together here will be removed together."
+            } else if *slot==0 {
+                "Speech includes all voices. Cancel and use Track voices to target an individual speaker."
+            } else {
+                "This is an estimate. Sounds mixed into the same signal may also be affected."
+            })).push(hint("Listen first. Only Add to timeline commits the change. The original file stays untouched."))
+                .push(row![pill("Cancel",M::Cancel,1),pill("Delete",M::Discard,2)].spacing(10)).into()
+        } else {column![hint("The audio selection changed."),pill("Close",M::Cancel,1)].into()}
     } else if let Some(Intent::DeleteMedia(_,name,_)) = &e.confirm {
         column![
             title("Delete from project?"),
@@ -4200,7 +4852,9 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         // retains the working map. Text input never captures its own shortcut.
         let mut list = column![title("Keyboard shortcuts"),
             hint("Use Ctrl/Cmd+key with optional Shift or Alt. Changes apply after Save."),
-            hint("Recording shortcuts work in this window. Open a preview before starting a take."),
+            hint(format!("While this window is focused, use {} for start or pause and {} to finish. Open a preview first.",
+                e.shortcuts.get("take").filter(|s| !s.is_empty()).map_or("the Record controls", String::as_str),
+                e.shortcuts.get("finish").filter(|s| !s.is_empty()).map_or("Stop", String::as_str))),
             hint("F6 focuses timeline position. Shift+F6 focuses media search."),
             hint("↑ / ↓ select clips. ← / → step one frame. Shift steps ten. Alt nudges a selected clip."),
         ].spacing(8);
@@ -4245,7 +4899,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                     glyph("Back").width(16).height(16).style(|_, _| svg::Style {
                         color: Some(Color::BLACK)
                     }),
-                    text("Open Recent").size(15)
+                    text("Open Recent").size(16)
                 ]
                 .align_y(Center)
                 .spacing(10)
@@ -4255,7 +4909,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .style(recent_row)
             .on_press(M::File),
             container(Space::new(Fill, 1))
-                .style(|_| container::Style::default().background(iced::color!(0xc4d4e5))),
+                .style(|_| container::Style::default().background(iced::color!(0xababab))),
         ]
         .spacing(4);
         let notice = |value: String| container(text(value).size(13).color(Color::BLACK)).padding([10, 12]);
@@ -4286,8 +4940,13 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                                 color: Some(iced::color!(0x185aa8))
                             }),
                             column![
-                                text(short(&name, 36)).size(14),
-                                text(location).size(12).wrapping(w::text::Wrapping::Glyph),
+                                text(short(&name, 36)).size(15)
+                                    .color(if e.busy { iced::color!(0x526074) } else { iced::color!(0x2f414f) })
+                                    .font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT })
+                                    .wrapping(w::text::Wrapping::Glyph),
+                                text(location).size(13).color(iced::color!(0x52575c))
+                                    .font(iced::Font::DEFAULT)
+                                    .wrapping(w::text::Wrapping::Glyph),
                             ]
                             .spacing(3)
                         ]
@@ -4545,8 +5204,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             if recent {
                 return container::Style {
                     text_color: Some(Color::BLACK),
-                    background: Some(iced::color!(0xeef7ff).scale_alpha(0.97).into()),
-                    border: Border::default().rounded(10).width(1).color(iced::color!(0xacc6dc)),
+                    background: Some(iced::color!(0xcccccc).into()),
+                    border: Border::default().rounded(10).width(1).color(iced::color!(0xaaaaaa)),
                     shadow: iced::Shadow {
                         color: Color::BLACK.scale_alpha(0.43),
                         offset: iced::Vector::new(0., 7.),
@@ -4580,7 +5239,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .into()
     }
 }
-struct Layout {
+pub(super) const TRACKER_GROW: std::time::Duration = std::time::Duration::from_millis(380);
+pub(super) struct Layout {
     outside: f32,
     inset: f32,
     content_w: f32,
@@ -4588,7 +5248,7 @@ struct Layout {
     row_gap: f32,
     rail_w: f32,
     assets_w: f32,
-    tools_w: f32,
+    pub(super) tools_w: f32,
     head: f32,
     foot: f32,
     room: f32,
@@ -4599,26 +5259,61 @@ struct Layout {
     tools: bool,
     can_dock_media: bool,
 }
-fn layout(e: &Editor, size: Size) -> Layout {
-    let short_axis = size.width.min(size.height);
-    let outside = (short_axis * 0.016).clamp(4., 21.);
-    let inset = (short_axis * 0.018).clamp(5., 23.);
-    let content_w = (size.width - 2. * (outside + inset)).max(1.);
-    let content_h = (size.height - 2. * (outside + inset)).max(1.);
-    let gap = (content_w * 0.01).clamp(6., 18.);
-    let row_gap = (content_h * 0.016).clamp(6., 17.);
-    let rail_w = (content_w * 0.041).clamp(43., 72.);
-    let assets_w = (content_w * 0.147).clamp(182., 290.);
-    let tools_w = (content_w * 0.188).clamp(224., 346.);
-    let head = (content_h * 0.082).clamp(46., 76.);
-    let foot = (content_h * 0.036).clamp(25., 34.);
-    let room = content_h - head - foot - 2. * row_gap;
-    let t = (content_h * 0.315).min(room - 260.).max(180.);
-    let h = (room - t).max(244.);
-    let can_dock_tools = content_w >= 690.;
+pub(super) fn layout(e: &Editor, size: Size) -> Layout {
+    // CC-49. The 32px desktop menu already occupies the top part of
+    // the shell rim. Iced has already converted the monitor scale.
+    use creator_contracts::domain::{Rect, Point};
+    let grid = creator_ui::cc_049::arrange_workspace(
+        &Default::default(), Rect { origin: Point { x: 0., y: 0. },
+            width: size.width.max(280.), height: (size.height + 32.).max(160.) },
+        1., e.divider_drag.filter(|v| *v > 0).or(e.appearance.active.divider).map(f32::from),
+    ).expect("finite logical editor bounds");
+    let outside = (grid.header.origin.x - 23.).max(0.);
+    let inset = grid.header.origin.x - outside;
+    let content_w = grid.header.width;
+    let gap = grid.assets.as_ref().unwrap_or(&grid.viewer).origin.x
+        - grid.rail.origin.x - grid.rail.width;
+    let row_gap = grid.timeline.origin.y - grid.viewer.origin.y - grid.viewer.height;
+    let rail_w = grid.rail.width;
+    let assets_w = grid.assets.as_ref().map_or(260., |r| r.width);
+    let tools_w = grid.inspector.as_ref().map_or(280., |r| r.width);
+    let head = grid.header.height.max(46.);
+    let foot = 24.;
+    let room = size.height - (grid.header.origin.y - 32.).max(0.)
+        - grid.header.origin.y - head - foot - 2. * row_gap;
+    let t = grid.timeline.height.max(180.);
+    let mut h = grid.viewer.height.max(244.);
+    let can_dock_tools = grid.inspector.is_some();
+    // CC-49 / CC-118. Reflow the live chart and its neighbours together.
+    // Keep the media dock stable during the animation and during capture.
+    let tools_w = if e.panel == P::Action(ACOUSTIC_TRACING,"CC-118") {
+        let available = content_w - rail_w - gap;
+        let base = if can_dock_tools {
+            (content_w * 0.39).clamp(420.,740.).min((available - 320. - gap).max(tools_w))
+        } else { available.min(540.) };
+        let media = if grid.assets.is_some() && available - base - 2.*gap - assets_w >= 320. {
+            assets_w + gap
+        } else { 0. };
+        let limit = if can_dock_tools { available - gap - media - 320. }
+            else { available - if grid.assets.is_some() { assets_w + gap } else { 0. } };
+        let grow = e.tracker_opened.map_or(1.33, |instant| {
+            let x = (instant.elapsed().as_secs_f32()/TRACKER_GROW.as_secs_f32()).min(1.);
+            1. + 0.33*x*x*x*(10. + x*(6.*x - 15.))
+        });
+        let target = e.tracker_size.unwrap_or(Size::new(base*grow,h*grow));
+        let max_width = limit.max(1.);
+        let width = target.width.clamp(420_f32.min(max_width), max_width);
+        // The right edge stays pinned. Bound both dimensions by the
+        // same factor. The taller row pushes the intact timeline below it.
+        if target.height > 0. {
+            h = (target.height * width / target.width.max(1.)).max(244.);
+        }
+        width
+    } else { tools_w };
     let tools = e.panel != P::Hidden && can_dock_tools;
     let side = if tools { tools_w + gap } else { 0. };
-    let can_dock_media = content_w - rail_w - gap - side - assets_w - gap >= 374.;
+    let can_dock_media = grid.assets.is_some()
+        && content_w - rail_w - gap - side - assets_w - gap >= 320.;
 
     Layout {
         outside,
@@ -4651,10 +5346,8 @@ pub fn media_docked(e: &Editor) -> bool {
     .can_dock_media
 }
 pub fn show_controls() -> iced::Task<M> {
-    scrollable::snap_to(
-        scrollable::Id::new("workspace-content"),
-        scrollable::RelativeOffset::START,
-    )
+    iced::Task::batch(["workspace-content", "edit-inspector"].map(|id|
+        scrollable::snap_to(scrollable::Id::new(id),scrollable::RelativeOffset::START)))
 }
 
 /// Window dimensions here are already in Iced's post-zoom logical units.
@@ -4728,7 +5421,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             middle = middle.push(
                 stack![
                     preview,
-                    container(opaque(inspector(e, width.min(310.), h)))
+                    container(opaque(inspector(e, width.min(if e.panel==P::Action(ACOUSTIC_TRACING,"CC-118"){tools_w}else{310.}), h)))
                         .align_right(Fill)
                         .height(Fill)
                 ]
@@ -4741,18 +5434,24 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         if tools {
             middle = middle.push(inspector(e, tools_w, h));
         }
-        // CC-49. Give the timeline exactly the former status row.
-        // The viewer, gaps and short-window scroll threshold stay unchanged.
+        // CC-49. A single owned divider, never an edit or a seek.
+        let divider = w::mouse_area(container(container(Space::new(52, 3))
+                .style(|t| face(tone(t, LINE), LINE, 2., 0.)))
+            .center_x(Fill).center_y(row_gap))
+            .interaction(mouse::Interaction::ResizingVertically)
+            .on_press(M::DividerStart);
         let content = column![
-            middle,
-            Space::with_height(row_gap),
-            timeline(e, content_w, t + foot)
+            middle, divider,
+            timeline(e, content_w, t),
+            container(hint(short(&e.info, (content_w / 8.) as usize))).center_y(foot)
         ]
         .width(Fill);
         // At large reading sizes preserve usable controls and accessible lanes.
         // The header stays put while short windows scroll the lower workspace.
-        let section: El<'_> = if h + t > room + 0.5 {
+        let section: El<'_> = if h + t > room + 0.5
+            || tools && e.panel == P::Action(ACOUSTIC_TRACING,"CC-118") {
             scroll_area(content)
+                .on_scroll(|viewport|M::TrackerScroll(viewport.absolute_offset().y))
                 .id(scrollable::Id::new("workspace-content"))
                 .height(Fill)
                 .width(Fill)
@@ -4768,7 +5467,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         .width(Fill)
         .height(Fill);
         let shell = container(body)
-            .padding(inset)
+            .padding(iced::Padding::new(inset).top((outside + inset - 32.).max(0.)))
             .width(Fill)
             .height(Fill)
             .style(|t| {
@@ -4782,7 +5481,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                 )
             });
         let frame = container(shell)
-            .padding(outside)
+            .padding(iced::Padding::new(outside).top(0.))
             .width(Fill)
             .height(Fill)
             .style(|t| {
@@ -4918,16 +5617,13 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     }
     let content: El<'_> = layers.into();
     let app: El<'_> = column![bar, content].width(Fill).height(Fill).into();
-    // CC-32 / CC-54 / CC-58. Overlay the status rather than changing the
-    // workspace's height during a save. The empty stable slot preserves focus.
-    let auto_save: El<'_> = if e.auto_save_in_flight {
-        let name = e.session.document.as_ref().and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Untitled project.ccpro".into());
+    // CC-50 / CC-54. Background saves use the header status only.
+    let file_status: El<'_> = if let Some(name) = &e.opening_project {
+        let message = format!("Opening {}…", short(name, 64));
         column![
             vertical_space(),
             container(column![
-                text(format!("Auto saving to {name}")).size(11).color(Color::WHITE)
+                text(message).size(11).color(Color::WHITE)
                     .width(Fill).align_x(Center).wrapping(w::text::Wrapping::None),
                 modal_card::auto_save_bar(e.modal.reduced),
             ].spacing(3).padding(iced::Padding::new(0.).top(4)))
@@ -4936,7 +5632,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     } else { Space::new(Fill, Fill).into() };
     // CC-55. The guide occupies the last window layer, above all flyouts.
     // The captured crop is independent of clipping in the original menu.
-    let mut window = stack![app, auto_save].width(Fill).height(Fill);
+    let mut window = stack![app, file_status].width(Fill).height(Fill);
     if let Some(spot) = &e.spotlight && let Some(frame) = &spot.frame {
         let elapsed = frame.shown.elapsed().as_secs_f32();
         let smooth = |t: f32| { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) };

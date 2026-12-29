@@ -63,16 +63,17 @@ selection and native accessibility qualification remain outstanding.
 
 ## Settings → How-to Guide · CC-55
 
-Choose an icon to locate a control without running the command. The guide
+Choose an arrow button under **Goto item** to locate a control without running the command. The guide
 shows the current shortcut for macOS, Windows and Linux. A dash indicates a
 platform without that binding. Edit shortcuts opens the existing keyboard
 editor. Apply or cancel pending Settings changes before using either link.
 
-The spotlight uses one in-memory capture of the app window after navigation.
+The first destination draw outlines the target. The card and halo can appear
+before the blur finishes. The spotlight uses one in-memory capture of the app window after navigation.
 The worker creates a blurred backdrop with a circular vignette, a sharp crop
 and a blue-to-aqua Nexyra outline. No screenshot is saved or attached to
 diagnostics. The instruction card and target appear above the File and Help
-menus for 5.5 seconds. Click or press Escape to dismiss early. Reduced Motion
+menus for 7 seconds. Click or press Escape to dismiss early. Reduced Motion
 keeps the size steady. Where an action requires a live recording, the guide
 points to Record without opening any capture device.
 
@@ -321,8 +322,8 @@ does not claim an implemented AMD adapter.
 ## CC-50, CC-51, CC-81 and CC-82 · December 27
 
 File → Open Recent places up to five projects on a light elevated panel.
-Black filenames, compact folder tails and blue hover fills distinguish
-drafts. A tooltip shows the full location. The workspace behind the list
+Bold dark slate filenames sit above medium gray folder paths in the
+same sans-serif family. Hovering highlights the row in blue. A tooltip shows the full location. The workspace behind the list
 does not accept pointer actions or show its own tooltips.
 
 Shift-drag the numbered ruler to select time on every layer, including
@@ -364,7 +365,7 @@ to cut it. Each half keeps its original source and sound.
 | Left or Right | Step one frame. Hold Shift for ten frames. |
 | Alt or Option with Left or Right | Nudge the selected clip by one project frame. |
 
-The Actions fields use a start and length in milliseconds. A range on an
+The Actions fields use From and To in milliseconds. A range on an
 existing row keeps its scope. Otherwise the numeric selection spans all
 layers. Keyboard recording controls require an active preview in the
 focused editor. They do not register system-wide shortcuts.
@@ -385,3 +386,18 @@ The mapped semantic tree has no native screen-reader bridge yet. These
 observations cover the Linux editor only. Save failure injection, export
 cancellation during project replacement, Windows, macOS, global shortcut
 grants and screen-reader sessions at 200% remain unverified.
+
+### Timeline and menu update · 2026-12-28
+
+CC-51 and CC-55. File, Open Recent, State Manager and Help suppress editor
+tooltips until the menu closes. The menu wrapper stays mounted so the
+active editor and scroll positions survive navigation.
+
+In Settings → How-to Guide, Select range and Move clip identify the two
+buttons at the top of the timeline toolbar. The configurable defaults use
+Ctrl on Windows and Linux and Cmd on macOS. Shift+A selects time and
+Shift+D switches to clip movement when combined with that modifier.
+The same modifier with D duplicates a clip, J joins a matching cut,
+Shift+K changes the audio link and Shift+M toggles snapping. Alt+B and
+Alt+E with the modifier open the confirmation for cutting before or after
+the playhead. Use Option for Alt on macOS.

@@ -24,11 +24,12 @@ use creator_contracts::domain::Splice;
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
 pub fn resolve_selection_drag(pieces: &[Splice], from: i64, to: i64, lanes: u8, track: u32) -> Vec<Splice> {
+    if from < 0 || to <= from || lanes == 0 || lanes > 7 { return Vec::new(); }
     // CC-81.01–04. Preserve gaps between pieces and trim at both edges.
     let mut selected = Vec::new();
     for p in pieces {
         let start = p.start.max(from);
-        let end = (p.start + p.len).min(to);
+        let end = p.start.saturating_add(p.len).min(to);
         if start < end && p.lanes & lanes != 0 && (lanes == 7 || p.track.unwrap_or_default() == track) {
             // CC-87. Keep source boundaries in integer ticks, including
             // partial copies, splits and playback starting inside a cut.
@@ -48,6 +49,12 @@ pub fn resolve_selection_drag(pieces: &[Splice], from: i64, to: i64, lanes: u8, 
                 ..*p
             });
         }
+    }
+    // CC-81.01. A row-only copy does not carry an off-row attachment.
+    if lanes != 7 && selected.iter().any(|p| p.paired_audio.is_some()) {
+        let audio: std::collections::BTreeSet<_> = selected.iter()
+            .filter(|p| p.lanes == 2).map(|p| p.id).collect();
+        for p in &mut selected { p.paired_audio = p.paired_audio.filter(|id| audio.contains(id)); }
     }
     selected
 }

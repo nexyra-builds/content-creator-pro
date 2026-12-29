@@ -84,6 +84,9 @@ pub enum LibraryAction<'a> {
 }
 
 pub struct LibraryItem {
+    // CC-51. Display metadata is never a grant to open stored paths.
+    pub label: Option<String>,
+    pub summary: Option<(String, u64, u32)>,
     pub id: SourceId,
     pub path: PathBuf,
     pub organization: Organization,
@@ -316,6 +319,8 @@ pub fn group_alternate_takes(
                                     &media.original.path,
                                     media.original.bytes,
                                     labels,
+                                    &media.display_name,
+                                    media.metadata.as_ref().map(|m| (&m.format, m.duration_ms, m.width)),
                                 )),
                             )
                         }
@@ -572,8 +577,11 @@ pub fn group_alternate_takes(
     let mut sources = BTreeMap::new();
     let mut groups = vec![];
     let mut queries = vec![];
-    let decode = |json: &str| -> Result<(PathBuf, u64, Organization), Failure> {
-        serde_json::from_str(json).map_err(|_| INVALID)
+    let decode = |json: &str| -> Result<(PathBuf, u64, Organization, Option<String>, Option<(String, u64, u32)>), Failure> {
+        serde_json::from_str(json).or_else(|_| {
+            // CC-51. Older local catalogs had no title or duration.
+            serde_json::from_str(json).map(|(path, bytes, labels)| (path, bytes, labels, None, None))
+        }).map_err(|_| INVALID)
     };
     {
         let mut statement = tx
@@ -622,7 +630,7 @@ pub fn group_alternate_takes(
                 .transpose()?
                 .map(|v| v.2)
                 .unwrap_or_default();
-            sources.insert(id, (m.original.path.clone(), m.original.bytes, labels));
+            sources.insert(id, (m.original.path.clone(), m.original.bytes, labels, None, None));
         }
     }
     check()?;
@@ -701,7 +709,7 @@ pub fn group_alternate_takes(
         .map(|w| w.trim().to_lowercase())
         .collect();
     let mut items = vec![];
-    for (key, (path, bytes, organization)) in sources {
+    for (key, (path, bytes, organization, label, summary)) in sources {
         check()?;
         let active = current.get(&key);
         let occurrences = active.map_or(0, |entry| entry.1);
@@ -747,6 +755,8 @@ pub fn group_alternate_takes(
             continue;
         }
         items.push(LibraryItem {
+            label: media.display_name.clone().or(label),
+            summary: media.metadata.as_ref().map(|m| (m.format.clone(), m.duration_ms, m.width)).or(summary),
             id,
             path: media.original.path.clone(),
             organization,

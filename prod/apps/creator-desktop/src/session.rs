@@ -50,6 +50,9 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    // CC-81. Derived from the opened project; never serialize UI selection.
+    pub frame_ticks: i64,
+    pub transcript: Arc<Vec<([u8;32], String, i64, i64)>>,
     /// CC-32. The writable local store; never point writers at a packet.
     pub file: Option<PathBuf>,
     /// CC-36 / CC-50. Public document name, independent of its local working store.
@@ -70,6 +73,9 @@ pub struct Session {
     pub rows: Arc<Vec<(u64, String, &'static str)>>,
     pub implicit: bool,
     pub layer_labels: Arc<std::collections::BTreeMap<u64,String>>,
+    pub acoustic: Vec<creator_contracts::domain::AcousticEdit>,
+    pub monitor_stems: bool,
+    pub transitions: Vec<creator_contracts::domain::Transition>,
     pub splices: Option<Arc<Vec<creator_contracts::domain::Splice>>>,
     pub trade_show: Arc<std::collections::BTreeMap<[u8; 32], u32>>,
     pub active_version: Option<u64>,
@@ -270,11 +276,10 @@ pub enum Job {
     Restore(Session, Version),
     /// CC-32 / CC-36 / CC-50. Publish a named packet without dropping live history.
     SaveAs(Session),
-    TradeShow(Session),
     // Target lane, audio row, 48 kHz insertion point, optional range end and completed mic take.
     Layer(Session, u8, u32, i64, Option<i64>, Option<PathBuf>),
     Retime(Session, Option<creator_contracts::domain::Splice>, u32, creator_contracts::domain::Rate),
-    Splices(Session, Vec<creator_contracts::domain::Splice>, Option<CombineSelection>),
+    Splices(Session, Vec<creator_contracts::domain::Splice>, Option<CombineSelection>, Vec<(u64,u64)>),
     Undo(Session),
     Redo(Session),
     /// CC-35. Preview first; only an explicit Apply writes the project.
@@ -330,7 +335,7 @@ pub async fn handle(
     };
     let (job, retime) = match job {
         Job::Retime(active, raw, track, speed) => (
-            Job::Splices(active, Vec::new(), None), Some((raw, track, speed))
+            Job::Splices(active, Vec::new(), None, Vec::new()), Some((raw, track, speed))
         ),
         other => (other, None),
     };
@@ -433,7 +438,7 @@ pub async fn handle(
             draft_directory = Some(folder);
             Some(path)
         }
-        Job::DeleteMedia(active, _) | Job::Splices(active, ..) | Job::TradeShow(active) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
+        Job::DeleteMedia(active, _) | Job::Splices(active, ..) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
         Job::Restore(..) => return Err("Invalid nested version restore.".into()),
         Job::Undo(active) | Job::Redo(active) => active.file.clone(),
         Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
@@ -465,7 +470,7 @@ pub async fn handle(
     let job = match job {
         Job::OpenPath(_) | Job::OpenSnapshot(_) => Job::Open,
         Job::Upload(_, active) | Job::Import(_, active) if placement.is_some() || picked.len() > 1 =>
-            Job::Splices(active, Vec::new(), None),
+            Job::Splices(active, Vec::new(), None, Vec::new()),
         Job::Upload(kind, active) => {
             if !matches!(kind, "video" | "audio" | "image") { return Err("Unknown media upload type.".into()); }
             Job::Import(Some(path.clone()), active)
@@ -523,7 +528,7 @@ pub async fn handle(
             Job::Layer(..) | Job::Retime(..) => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
-            | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::TradeShow(s) | Job::Undo(s) | Job::Redo(s)
+            | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
             | Job::Locate(s, _) | Job::RelinkFolder(s) | Job::ApplyRelink(s, _)
             | Job::Consolidate(s, _) => s.clone(),
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
@@ -993,12 +998,12 @@ pub async fn handle(
                     job
                 } else {
                     additions.push(asset);
-                    Job::Splices(active.clone(), Vec::new(), None)
+                    Job::Splices(active.clone(), Vec::new(), None, Vec::new())
                 }
             }
             other => other,
         };
-        let new_take = (take || matches!(job, Job::DeleteMedia(..) | Job::TradeShow(_) | Job::Splices(..))) && active.project.is_none();
+        let new_take = (take || matches!(job, Job::DeleteMedia(..) | Job::Splices(..))) && active.project.is_none();
         if matches!(job, Job::Snapshot(..)) || new_take {
             if active.project.is_none() {
                 // An unnamed project can have independent historical versions
@@ -1161,7 +1166,10 @@ pub async fn handle(
             let target_before = verify_target(false)?;
             let mut maintenance_pending = false;
             let project = if let (Some(store), Some((project_id, revision))) = (&active.file, active.project) {
-                let current = save_transactional_snapshot(ctx, ProjectCommand::Open, store)
+                let command = if matches!(job, Job::AutoSave(_)) && !active.maintenance_pending {
+                    ProjectCommand::ReadRevision
+                } else { ProjectCommand::Open };
+                let current = save_transactional_snapshot(ctx, command, store)
                     .map_err(|_| "The project changed or is unavailable. Reopen it before saving.")?;
                 if current.project.project_id != project_id.to_string()
                     || current.project.revision.0 != revision
@@ -1284,13 +1292,18 @@ pub async fn handle(
                     file
                 }
             };
-            let current = save_transactional_snapshot(ctx, ProjectCommand::Open,
-                active.file.as_ref().ok_or("The working project is unavailable.")?)
-                .map_err(|_| "The project changed while saving. The previous packet was kept.")?;
-            if current.project.project_id != project.project_id || current.project.revision != project.revision {
-                return Err("The project changed while saving. The previous packet was kept.".into());
+            // Auto Save packs the immutable, verified revision read above.
+            // A newer local edit is journaled independently and stays dirty.
+            // Manual publication still requires the exact live head.
+            if !matches!(job, Job::AutoSave(_)) {
+                let current = save_transactional_snapshot(ctx, ProjectCommand::Open,
+                    active.file.as_ref().ok_or("The working project is unavailable.")?)
+                    .map_err(|_| "The project changed while saving. The previous packet was kept.")?;
+                if current.project.project_id != project.project_id || current.project.revision != project.revision {
+                    return Err("The project changed while saving. The previous packet was kept.".into());
+                }
+                maintenance_pending |= current.maintenance_pending;
             }
-            maintenance_pending |= current.maintenance_pending;
             let target_after = verify_target(true)?;
             if let (Some(before), Some(after)) = (&target_before, &target_after) {
                 if before.modified().ok() != after.modified().ok() || before.len() != after.len() {
@@ -1386,12 +1399,16 @@ pub async fn handle(
                 path = parent.join(path.file_name().ok_or("Choose a project packet filename.")?);
                 historical_access = history::access(&path)?;
             }
-            let bundle = if let Job::ResolvePortable(review) = &job {
-                FileRecord { path: review.bundle.0.clone(), sha256: review.bundle.1, bytes: review.bundle.2 }
+            let known = if let Job::ResolvePortable(review) = &job {
+                Some(FileRecord { path: review.bundle.0.clone(), sha256: review.bundle.1, bytes: review.bundle.2 })
+            } else if packet_open && historical_access.is_none() && !restoring {
+                // CC-36 / CC-50. Open and Open Recent need only one pass over
+                // the selected packet. Storage hashes as it stages the data.
+                None
             } else {
-                hash_file(&path)?
+                Some(hash_file(&path)?)
             };
-            if historical_access.as_ref().is_some_and(|(version, _)|
+            if let Some(bundle) = &known && historical_access.as_ref().is_some_and(|(version, _)|
                 version.packet_identity != (bundle.sha256, bundle.bytes))
             {
                 return Err("The historical packet changed or is corrupt. Your active project was kept.".into());
@@ -1414,15 +1431,19 @@ pub async fn handle(
             originals.retain(|old| !chosen.iter().any(|new| new.path == old.path
                 || (new.bytes == old.bytes && new.sha256 == old.sha256)));
             originals.extend(chosen);
-            let result = creator_storage::cc_036::consolidate_portable_project(
-                ctx,
-                PortableCommand::Open { bundle: &bundle, originals: &originals },
-                &destination,
-            ).map_err(|failure| match failure {
+            let mut staged = None;
+            let command = if let Some(bundle) = &known {
+                PortableCommand::Open { bundle, originals: &originals }
+            } else {
+                PortableCommand::OpenDocument { path: &path, identity: &mut staged }
+            };
+            let result = creator_storage::cc_036::consolidate_portable_project(ctx, command, &destination)
+            .map_err(|failure| match failure {
                 Failure::Cancelled(_) => "Portable open cancelled.",
                 Failure::Invalid(_) => "This bundle is corrupt, unsafe, or the destination is already in use. The active project was kept.",
                 _ => "Could not reopen the portable project. Check the selected files, destination and free space.",
             })?;
+            let bundle = known.or(staged).ok_or("Could not verify the opened project.")?;
             match result {
                 PortableResult::NeedsDependencies(issues) => {
                     // A .ccpro save includes every source. An incomplete
@@ -1841,7 +1862,7 @@ pub async fn handle(
             cuts.sort_by_key(|p| (p.start, p.id));
             Some(cuts)
         };
-        if matches!(job, Job::DeleteMedia(..) | Job::TradeShow(_) | Job::Splices(..)) {
+        if matches!(job, Job::DeleteMedia(..) | Job::Splices(..)) {
             path = active.file.clone().ok_or("Open the project before editing audio.")?;
         }
         let mut imported = None;
@@ -1911,7 +1932,8 @@ pub async fn handle(
                         .ok_or("This media selection changed.")?;
                     EditAction::RemoveMedia(SourceId(id))
                 }
-                Job::Splices(_, pieces, combine) => {
+                Job::Splices(_, pieces, combine, lineage) => {
+                    let mut descendants = lineage.clone();
                     let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
                         .map_err(|_| "Cannot read the timeline.")?
                         .project;
@@ -1936,7 +1958,7 @@ pub async fn handle(
                                 _ => "Cannot apply this speed to the selected video layer.",
                             })?
                     } else if !additions.is_empty() {
-                        let mut base = match settings.intent.splices.take() {
+                        let mut base = match settings.intent.splices.clone() {
                             Some(cuts) => cuts,
                             None => originals(&active.items).ok_or("Reconnect the original before adding media.")?,
                         };
@@ -2004,7 +2026,7 @@ pub async fn handle(
                             // sound by default. Keep the picker destination unchanged
                             // across a mixed batch of sounding and silent sources.
                             let mut incoming = Splice {
-                                id: 1,
+                                id: 0,
                                 source: source_id,
                                 start: 0,
                                 offset: 0,
@@ -2052,11 +2074,11 @@ pub async fn handle(
                                         track: (audio != 0).then_some(audio),
                                         ..incoming
                                     };
-                                    base = creator_timeline::cc_085::plan_media_placement(&base, at, &[sound], false);
+                                    base = creator_timeline::cc_085::plan_media_placement(&base, at, &[sound], false, &mut descendants);
                                     incoming.paired_audio = base.iter().map(|p| p.id).max();
                                 }
                             }
-                            base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], false);
+                            base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], false, &mut descendants);
                             if destination.is_some() { destination = Some((lanes, track, at + len, end)); }
                         }
                         base
@@ -2251,7 +2273,7 @@ pub async fn handle(
                         };
                         let mut kept = current.clone();
                         for &(lane, track) in rows.values() {
-                            kept = creator_timeline::cc_082::plan_magnetic_trim(&kept, start, end, lane, 0, track);
+                            kept = creator_timeline::cc_082::plan_magnetic_trim(&kept, start, end, lane, 0, track, &mut descendants);
                         }
                         let id = current.iter().chain(&kept).map(|p| p.id).max().unwrap_or(0) + 1;
                         let linked = video == Some(0) && target == 0;
@@ -2312,38 +2334,152 @@ pub async fn handle(
                         .retain(|track, _| *track <= active.audio_rows.saturating_add(1));
                     settings.intent.layer_labels = labels;
                     settings.intent.audio_rows = active.audio_rows;
+                    // CC-82.04. Follow occurrence IDs through the edit before
+                    // journaling. Repeated uses of a source need independent
+                    // effects and cues. There is no lookup by filename.
+                    let intent = &mut settings.intent;
+                    intent.acoustic = active.acoustic.clone();
+                    if let Some(old) = intent.splices.as_deref()
+                        && (!intent.acoustic.is_empty() || !intent.effects.is_empty() || !intent.automation.is_empty()
+                            || !intent.captions.is_empty()) && old != result
+                    {
+                        use std::collections::BTreeMap;
+                        let previous: BTreeMap<_,_> = old.iter().map(|p| (p.id,p)).collect();
+                        let live: BTreeMap<_,_> = result.iter().map(|p| (p.id,p)).collect();
+                        let mut children = BTreeMap::<u64,Vec<&Splice>>::new();
+                        let mut origins = BTreeMap::new();
+                        for (parent, child) in descendants {
+                            check()?;
+                            let root = origins.get(&parent).copied().unwrap_or(parent);
+                            origins.insert(child, root);
+                            if let (Some(p),Some(q)) = (previous.get(&root),live.get(&child))
+                                && p.source == q.source && child != root {
+                                children.entry(root).or_default().push(*q);
+                            }
+                        }
+                        for p in old {
+                            if let Some(q) = live.get(&p.id) && p.source == q.source {
+                                children.entry(p.id).or_default().push(*q);
+                            }
+                        }
+                        for effect in std::mem::take(&mut intent.acoustic) {
+                            for q in children.get(&effect.clip).into_iter().flatten().filter(|q|q.lanes&2!=0) {
+                                let start=effect.start.max(q.offset);
+                                let end=effect.end.min(q.offset+q.source_len.unwrap_or(q.len));
+                                if start<end {
+                                    intent.acoustic.push(creator_contracts::domain::AcousticEdit{clip:q.id,start,end,..effect});
+                                }
+                            }
+                        }
+                        intent.acoustic.sort_by_key(|e|(e.clip,e.start));
+                        intent.acoustic.dedup();
+                        // Visual camera, mask and pointer edits are anchored
+                        // to the occurrence's source clock. Keep the stack
+                        // ordered and avoid copying it onto detached audio.
+                        let targets = |id: ClipId| {
+                            let id = id.0 as u64;
+                            let lane = previous.get(&id).map_or(0, |p|
+                                if p.lanes == 3 { 1 } else { p.lanes });
+                            children.get(&id).into_iter().flatten()
+                                .filter(move |p| p.lanes & lane != 0)
+                                .map(|p| ClipId(u128::from(p.id)))
+                        };
+                        for effect in std::mem::take(&mut intent.effects) {
+                            check()?;
+                            for target in targets(effect.target) {
+                                intent.effects.push(ProjectEffect { target, ..effect.clone() });
+                            }
+                        }
+                        for decision in std::mem::take(&mut intent.automation) {
+                            check()?;
+                            for target in targets(decision.target) {
+                                intent.automation.push(AutomationDecision { target, ..decision.clone() });
+                            }
+                        }
+                        // Word-linked cues follow speech through the same
+                        // rational source map as picture and sound. A manual
+                        // cue with no word links remains pinned in sequence time.
+                        let words: BTreeMap<_,_> = intent.words.iter().map(|w| (w.id.0,w)).collect();
+                        let ticks = |t: Timestamp| i64::try_from(i128::from(t.ticks)
+                            * i128::from(t.rate.denominator.get()) * 48_000
+                            / i128::from(t.rate.numerator.get())).map_err(|_| "Invalid caption time.");
+                        let rate = Rate { numerator: 48000u32.try_into().unwrap(), denominator: 1u32.try_into().unwrap() };
+                        let mut by_source = BTreeMap::<_, Vec<&Splice>>::new();
+                        for p in old { by_source.entry(p.source).or_default().push(p); }
+                        for track in &mut intent.captions {
+                            for cue in std::mem::take(&mut track.cues) {
+                                check()?;
+                                let Some((span,parts)) = cue.scope.zip(cue.words.first()
+                                    .and_then(|id| words.get(&id.0)).and_then(|w| by_source.get(&w.source.0)))
+                                else { track.cues.push(cue); continue; };
+                                let (start,end) = (ticks(span.start)?,ticks(span.end_exclusive)?);
+                                let overlap = |p: &&&Splice| p.start < end && p.start+p.len > start;
+                                let lane = if parts.iter().filter(overlap).any(|p| p.lanes & 2 != 0) { 2 } else { 1 };
+                                let mut matched = false;
+                                for &p in parts.iter().filter(overlap).filter(|p| p.lanes & lane != 0) {
+                                    check()?;
+                                    let cut = creator_timeline::cc_081::resolve_selection_drag(
+                                        std::slice::from_ref(p), start, end, 7, 0);
+                                    let Some(part) = cut.first() else { continue; };
+                                    matched = true;
+                                    for q in children.get(&p.id).into_iter().flatten().filter(|q| q.lanes & lane != 0) {
+                                        let duration = q.source_len.unwrap_or(q.len);
+                                        let a = part.offset.max(q.offset);
+                                        let b = (part.offset + part.source_len.unwrap_or(part.len)).min(q.offset+duration);
+                                        if a >= b { continue; }
+                                        let project = |t| Timestamp { rate, ticks: q.start +
+                                            (i128::from(t - q.offset) * i128::from(q.len) / i128::from(duration)) as i64 };
+                                        let mut linked = cue.clone();
+                                        linked.words.retain(|id| words.get(&id.0).is_some_and(|w| w.source.0 == p.source
+                                            && w.timing.is_none_or(|t| ticks(t.start).is_ok_and(|n| n < b)
+                                                && ticks(t.end_exclusive).is_ok_and(|n| n > a))));
+                                        if !linked.words.is_empty() && project(a).ticks < project(b).ticks {
+                                            linked.scope = Some(TimeSpan { start: project(a), end_exclusive: project(b) });
+                                            track.cues.push(linked);
+                                        }
+                                    }
+                                }
+                                if !matched { track.cues.push(cue); }
+                            }
+                            track.cues.sort_by_key(|c| c.scope.and_then(|t| ticks(t.start).ok()).unwrap_or(i64::MAX));
+                            track.cues.dedup();
+                        }
+                    }
+                    // CC-89. Follow a translated pair, never rebind to other media at
+                    // the old time. A disruptive recut retires its effect in the same undo.
+                    let mut transitions = active.transitions.clone();
+                    let unchanged = settings.intent.splices.as_deref() == Some(result.as_slice());
+                    if !transitions.is_empty() && !settings.intent.effects.is_empty() {
+                        return Err("Remove or bypass protected source effects before adding a transition.".into());
+                    }
+                    if !unchanged && settings.intent.splices.is_some() {
+                        for t in &mut transitions {
+                            if let Some(before)=settings.intent.splices.iter().flatten().find(|p|p.id==t.left)
+                                && let Some(after)=result.iter().find(|p|p.id==t.left && p.source==before.source) {
+                                let shift=after.start-before.start;
+                                t.start=t.start.saturating_add(shift);
+                                t.cut=t.cut.saturating_add(shift);
+                                t.end=t.end.saturating_add(shift);
+                            }
+                        }
+                    }
+                    transitions.retain(|t| {
+                        creator_timeline::cc_089::plan_cut_transition(&result,(t.start,t.end),None,t.style,
+                            |p| active.items.iter().find(|a|a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source))
+                                .map(|a|(a.duration_ms as i64).saturating_mul(48)))
+                            .is_ok_and(|(plan,..)| plan==creator_contracts::domain::Transition{bypass:false,..*t})
+                    });
+                    if unchanged && transitions != active.transitions {
+                        return Err("The cut changed. Select the range again.".into());
+                    }
+                    transitions.sort_by_key(|t|t.start);
+                    settings.intent.transitions=transitions;
                     settings.intent.splices = Some(result);
                     match new_sources.as_slice() {
                         [] => EditAction::Settings(&settings),
                         [media] => EditAction::PlaceMedia(&settings, media),
                         batch => EditAction::PlaceBatch(&settings, batch),
                     }
-                }
-                Job::TradeShow(_) => {
-                    let asset = active.selected.and_then(|i| active.items.get(i))
-                        .ok_or("Select a recording or narration first.")?;
-                    let identity = asset.identity.filter(|id| asset.inspected
-                        && active.approved.get(&asset.path) == Some(id))
-                        .ok_or("Reconnect the selected source before editing.")?;
-                    let id = asset.source_id.unwrap_or(identity.0);
-                    let stream = asset.streams.iter().find(|s| s.kind == "audio")
-                        .ok_or("The selected source has no audio.")?.index;
-                    let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
-                        .map_err(|_| "Cannot read the current audio settings.")?.project;
-                    if snapshot.revision != expected {
-                        return Err("Project changed. Select the recording again.".into());
-                    }
-                    settings = snapshot.settings;
-                    if settings.intent.trade_show.remove(&id).is_none() {
-                        if (!snapshot.clips.is_empty() || !snapshot.audio.is_empty())
-                            && !snapshot.audio.iter().any(|track| track.source.0 == id
-                                && track.stream == stream && matches!(track.role, AudioRole::Voice))
-                        {
-                            return Err("Select a voice source. Music, effects and system lanes bypass Trade show.".into());
-                        }
-                        settings.intent.trade_show.insert(id, stream);
-                    }
-                    EditAction::Settings(&settings)
                 }
                 Job::Undo(_) => EditAction::Undo,
                 Job::Redo(_) => EditAction::Redo,
@@ -2399,8 +2535,20 @@ pub async fn handle(
         }
         active.project = Some((id, project.revision.0));
         active.versions_loaded = None;
+        let rate = project.settings.timeline_rate;
+        active.frame_ticks = (48_000 * i64::from(rate.denominator.get()) + i64::from(rate.numerator.get()) / 2)
+            / i64::from(rate.numerator.get());
+        active.transcript = Arc::new(project.settings.intent.words.iter().filter_map(|word| {
+            let span = word.timing.as_ref()?;
+            let ticks = |t: creator_contracts::domain::Timestamp| i64::try_from(
+                i128::from(t.ticks) * i128::from(t.rate.denominator.get()) * 48_000
+                / i128::from(t.rate.numerator.get())).ok();
+            Some((word.source.0, word.text.clone(), ticks(span.start)?, ticks(span.end_exclusive)?))
+        }).collect());
         active.trade_show = Arc::new(project.settings.intent.trade_show.clone());
         active.audio_rows = project.settings.intent.audio_rows;
+        active.acoustic = project.settings.intent.acoustic.clone();
+        active.transitions = project.settings.intent.transitions.clone();
         active.layer_labels = Arc::new(project.settings.intent.layer_labels.clone());
         active.track_types = Arc::new(project.settings.intent.track_types.clone());
         active.splices = project.settings.intent.splices.clone().map(Arc::new);
@@ -2590,8 +2738,7 @@ pub async fn handle(
         match job {
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
             Job::DeleteMedia(..) => Ok(Change::Edited(active, "Media removed from project. Original file kept.")),
-            Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Drag a splice to move it.")),
-            Job::TradeShow(_) => Ok(Change::Edited(active, "Trade show setting updated. Play to compare or undo to revert.")),
+            Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Use Move clip to reposition a clip.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),
             Job::Redo(_) => Ok(Change::Edited(active, "Edit restored")),
             Job::ApplyRelink(..) => Ok(Change::Edited(active, "Originals relinked. Undo restores the previous references.")),

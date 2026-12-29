@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="66" viewBox="0 0 100 66" role="img" aria-label="Jpeg Image Wipe">
+  <defs>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#FFE4BD"/><stop offset="1" stop-color="#F3B683"/></linearGradient>
+  </defs>
+  <rect x="0" y="0" width="100" height="66" fill="#C783A3"/><path d="M0 0H48L43 9L57 17L45 26L55 36L40 44L50 53L44 66H0Z" fill="url(#orange)"/><path d="M14 8L28 4L36 12L27 20L16 17Z M4 38L16 30L27 40L20 48L5 46Z M30 55L39 50L43 58L35 64Z" fill="#FFFFFF" opacity="0.45"/><path d="M68 12L82 6L94 14L89 25L74 24Z M62 43L76 36L88 48L78 59L64 55Z" fill="url(#orange)" opacity="0.65"/>
+</svg>

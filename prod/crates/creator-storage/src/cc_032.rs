@@ -333,6 +333,12 @@ pub fn save_transactional_snapshot(
             if !i.track_types.is_empty() {
                 value["track_types_v1"] = json!(i.track_types);
             }
+            if !i.acoustic.is_empty() {
+                value["acoustic_v1"] = json!(i.acoustic);
+            }
+            if !i.transitions.is_empty() {
+                value["transitions_v1"] = json!(i.transitions);
+            }
             if !i.layer_labels.is_empty() {
                 value["layer_labels_v1"] = json!(i.layer_labels);
             }
@@ -341,6 +347,13 @@ pub fn save_transactional_snapshot(
             }
             if let Some(pieces) = &i.splices {
                 value["splices_v1"] = json!(pieces);
+            }
+            if let Some(previous) = &i.timeline_inverse {
+                // CC-82.06. Encode directly to retain full u128 word IDs
+                // without routing them through a JSON number value.
+                value["timeline_inverse_v1"] = Value::String(
+                    serde_json::to_string(previous).map_err(|_| INVALID)?
+                );
             }
             if !i.trade_show.is_empty() {
                 let mut entries = Vec::with_capacity(i.trade_show.len());
@@ -607,6 +620,12 @@ pub fn save_transactional_snapshot(
             if i.get("track_types_v1").is_some() {
                 intent.track_types = field!(i, "track_types_v1");
             }
+            if i.get("acoustic_v1").is_some() {
+                intent.acoustic = field!(i, "acoustic_v1");
+            }
+            if i.get("transitions_v1").is_some() {
+                intent.transitions = field!(i, "transitions_v1");
+            }
             if i.get("layer_labels_v1").is_some() {
                 intent.layer_labels = field!(i, "layer_labels_v1");
             }
@@ -615,6 +634,10 @@ pub fn save_transactional_snapshot(
             }
             if i.get("splices_v1").is_some() {
                 intent.splices = Some(field!(i, "splices_v1"));
+            }
+            if let Some(previous) = i.get("timeline_inverse_v1") {
+                intent.timeline_inverse = Some(serde_json::from_str(
+                    previous.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?);
             }
             if let Some(entries) = i.get("trade_show_v1") {
                 for entry in entries.as_array().ok_or(INVALID)? {
@@ -1177,6 +1200,42 @@ pub fn save_transactional_snapshot(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
         Err(_) => Err(IO),
     };
+    // CC-32 / CC-54. Auto Save reads one immutable, already journaled
+    // revision. Never acquire the writer lease, checkpoint the live WAL,
+    // or hold the read connection while hashing and copying the media.
+    if matches!(command, ProjectCommand::ReadRevision) {
+        let project = ctx.project.ok_or(INVALID)?.to_string();
+        let revision = ctx.revision.ok_or(INVALID)?.to_string();
+        if missing(&path)? { return Err(INVALID); }
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sibling = path.as_os_str().to_owned();
+            sibling.push(suffix);
+            missing(Path::new(&sibling))?;
+        }
+        let read = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_NOFOLLOW
+            | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE | OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| IO)?;
+        read.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;").map_err(|_| IO)?;
+        let (stored, document): (Vec<u8>, String) = read.query_row(
+            "SELECT r.digest,r.document FROM revisions r
+             JOIN journal j USING(project_id,revision) JOIN projects p USING(project_id)
+             WHERE p.singleton=1 AND r.project_id=?1 AND r.revision=?2
+               AND (SELECT application_id FROM pragma_application_id)=?3
+               AND (SELECT user_version FROM pragma_user_version)=?4",
+            params![project,revision,APP,VERSION], |row| Ok((row.get(0)?,row.get(1)?)))
+            .map_err(|_| IO)?;
+        drop(read);
+        if stored.as_slice() != &Sha256::digest(document.as_bytes())[..] { return Err(INVALID); }
+        check()?;
+        let (project, _) = validated(&document, &project, &revision)?;
+        return Ok(ProjectUpdate {
+            receipt: CommitReceipt { revision: project.revision, inverse_id: String::new(),
+                invalidated: Vec::new() },
+            project,
+            document_digest: Some(stored.try_into().map_err(|_| INVALID)?),
+            maintenance_pending: false,
+        });
+    }
     // CC-32.03. BEGIN IMMEDIATE serializes the database transaction.
     // A separate OS lock also covers first creation, the checkpoint and
     // snapshot publication. Leave the empty lock file in place so that a

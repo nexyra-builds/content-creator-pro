@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-89.md
 //! Prerequisites: CC-82, CC-88
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use creator_contracts::domain::{Splice, Transition, TransitionStyle};
 
 /// CC-89 · Make cut transitions and jump-cut smoothing reviewable
 ///
@@ -23,13 +23,139 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
+///
+/// Resolve the actual visible cut and both decoder windows. The two windows
+/// share the destination clock. Audio stays on the original sequence clock.
 pub fn plan_cut_transition(
-    ctx: &TaskContext,
-    left: &Occurrence,
-    right: &Occurrence,
-    transition: &Transition,
-    protected: &[Region],
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-89")
+    pieces: &[Splice],
+    (start, end): (i64, i64),
+    track: Option<u32>,
+    style: TransitionStyle,
+    duration: impl Fn(&Splice) -> Option<i64>,
+) -> Result<(Transition, [Splice; 2], Option<(i64, i64)>), &'static str> {
+    use TransitionStyle::*;
+    if start < 0 || end <= start || end - start < 1600 {
+        return Err("Select at least two video frames.");
+    }
+    let visible = |at| {
+        pieces
+            .iter()
+            .filter(|p| p.lanes & 1 != 0 && p.start <= at && at < p.start + p.len)
+            .max_by_key(|p| p.track.unwrap_or_default())
+            .ok_or("Select a continuous video range without gaps.")
+    };
+    let a = visible(start)?;
+    let b = visible(end - 1)?;
+    if track.is_some_and(|t| [a, b].iter().any(|p| p.track.unwrap_or_default() != t)) {
+        return Err("Select the visible video layer or drag on the ruler.");
+    }
+    let outgoing_end = a.start + a.len;
+    let gap = a.id != b.id && outgoing_end < b.start;
+    let cut = if a.id == b.id {
+        start + (end - start) / 2
+    } else {
+        // A small space between adjacent clips can be less than one pixel
+        // on the timeline. Fit the selected pictures across empty time only.
+        // Never erase an intervening shot, even on a lower video layer.
+        if outgoing_end > b.start || gap && pieces.iter().any(|p| {
+            p.lanes & 1 != 0 && p.start < b.start && p.start + p.len > outgoing_end
+        }) {
+            return Err("Highlight one video clip or a single change of shot.");
+        }
+        if gap && matches!(style, JCut | LCut | SmashCut) {
+            return Err("This cut needs touching clips. Close the gap or choose a blend.");
+        }
+        outgoing_end + (b.start - outgoing_end) / 2
+    };
+    for (side, lo, hi) in [(a, start, cut), (b, cut, end)] {
+        if pieces.iter().any(|p| {
+            p.lanes & 1 != 0
+                && p.start < hi
+                && p.start + p.len > lo
+                && p.track.unwrap_or_default() > side.track.unwrap_or_default()
+        }) {
+            return Err("Another video covers part of this range. Select one visible cut.");
+        }
+    }
+    if (cut.min(outgoing_end) - start).min(end - cut.max(b.start)) < 800 {
+        return Err("Include a frame on each side of the cut.");
+    }
+    if style == SmashCut && a.id == b.id {
+        return Err("Select across two touching shots for a hard cut.");
+    }
+    if matches!(style, JCut | LCut) {
+        if a.id == b.id {
+            return Err("Select across a cut with linked sound.");
+        }
+        let sound = if style == JCut { b } else { a };
+        if sound.lanes & 2 == 0
+            && !pieces.iter().any(|p| {
+                Some(p.id) == sound.paired_audio
+                    && p.lanes & 2 != 0
+                    && p.start == sound.start
+                    && p.len == sound.len
+            })
+        {
+            return Err("This side of the cut has no synchronized soundtrack.");
+        }
+    }
+    let mut left =
+        crate::cc_081::resolve_selection_drag(std::slice::from_ref(a), start, cut, 7, 0)[0];
+    let mut right =
+        crate::cc_081::resolve_selection_drag(std::slice::from_ref(b), cut, end, 7, 0)[0];
+    let span = end - start;
+    let mut plan = Transition {
+        style,
+        start,
+        cut,
+        end,
+        left: a.id,
+        right: b.id,
+        fit: false,
+        bypass: false,
+    };
+    let mut shorter = None;
+    let source = |p: &Splice| p.source_len.unwrap_or(p.len);
+    let scale = |n: i64, len: i64, base: i64| {
+        i64::try_from(i128::from(n) * i128::from(len) / i128::from(base)).unwrap_or(i64::MAX)
+    };
+    let tail = duration(a)
+        .ok_or("Reconnect the outgoing original.")?
+        .checked_sub(a.offset + source(a))
+        .filter(|x| *x >= 0)
+        .ok_or("Check the outgoing clip length.")?;
+    if duration(b).is_none_or(|n| n < b.offset + source(b)) {
+        return Err("Reconnect the incoming original.");
+    }
+    let continuous = a.id == b.id || (a.source == b.source && a.offset + source(a) == b.offset);
+    let before = scale(b.offset, b.len, source(b));
+    let after = scale(tail, a.len, source(a));
+    // Contiguous halves would show identical frames at normal speed. Fit
+    // just the selected frames instead, and expose that decision in the inspector.
+    if !matches!(style, FadeIn | FadeOut | Fade | SmashCut) {
+        plan.fit = gap || continuous || before < cut - start || after < end - cut;
+        if plan.fit && !gap && !continuous && before >= 800 && after >= 800 {
+            shorter = Some((
+                cut - (cut - start).min(before),
+                cut + (end - cut).min(after),
+            ));
+        }
+    }
+    let mut l = source(&left);
+    let mut r = source(&right);
+    if !plan.fit && !matches!(style, FadeIn | FadeOut | Fade | SmashCut) {
+        let extra = scale(cut - start, source(b), b.len);
+        right.offset -= extra;
+        r += extra;
+        l += scale(end - cut, source(a), a.len);
+    }
+    for (p, size) in [(&mut left, l), (&mut right, r)] {
+        p.start = start;
+        p.len = span;
+        p.source_len = (size != span).then_some(size);
+        p.lanes = 1;
+        p.track = None;
+        p.paired_audio = None;
+    }
+    Ok((plan, [left, right], shorter))
 }
