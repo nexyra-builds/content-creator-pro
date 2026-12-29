@@ -22,11 +22,12 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
+        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use ChatGPT, Manual or Script library. Preview the animation before placing it on a Graphics layer or over video."),
         ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
         ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
         ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
         ("join", "Primary+J", "Link", "Join consecutive cuts", "Select the first of two adjacent cuts from the same source. Matching cuts become one clip."),
-        ("snap", "Primary+Shift+M", "Snap", "Toggle snapping", "Drag near another cut to align boundaries. Hold Alt to bypass snapping."),
+        ("snap", "Primary+Shift+M", "Snap", "Toggle snapping", "Align nearby cuts as you drag. You can temporarily bypass snapping during a drag."),
         ("link", "Primary+Shift+K", "Link", "Link or unlink audio", "Select a clip to separate its audio or link matching cuts. Unlinked edges can move independently."),
         ("before", "Primary+Alt+B", "Split", "Cut before playhead", "Review the time before the playhead. Confirm to remove it and shift later clips left."),
         ("after", "Primary+Alt+E", "Split", "Cut after playhead", "Review the time after the playhead. Confirm to end your edit here."),
@@ -37,15 +38,15 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("select", "↑|↓", "Layers", "Select a clip", "Move to the previous or next timeline clip. Your next edit targets that clip."),
         ("nudge", "Alt+←|Alt+→", "Nudge", "Nudge a clip", "Move the selected clip one frame earlier or later. You can fine-tune its timing without dragging."),
         ("position", "F6", "Focus", "Go to a time", "Pause the video and enter a position in milliseconds. The playhead jumps to that time."),
-        ("rename", "Enter", "Text", "Finish renaming", "Double-click a layer name and type a new one. Press Enter to keep the new label."),
+        ("rename", "Enter|Tab", "Text", "Finish renaming", "Double-click a layer name and type a new one. Press either key to save it, or Esc to cancel."),
     ]),
     ("Playback", &[
         ("play", "Primary+L", "Play", "Play or pause", "Start or pause playback. Pause on a frame to inspect the cut."),
         ("space", "Space", "Pause", "Quick play or pause", "Press Space outside a text field. Playback toggles without moving your pointer."),
         ("stop", "Primary+Shift+L", "Stop", "Stop playback", "Stop the preview. The playhead returns to the start of the playback range."),
-        ("previous", "←", "Previous", "Previous frame", "Step back one frame. You can inspect the moment just before a cut."),
-        ("next", "→", "Next", "Next frame", "Step forward one frame. You can check exactly where motion begins."),
-        ("ten", "Shift+←|Shift+→", "Nudge", "Step ten frames", "Hold Shift and step backward or forward. The playhead moves ten frames at a time."),
+        ("previous", "←", "Previous", "Step backward", "Pause and move the playhead back 1/60 of a second."),
+        ("next", "→", "Next", "Step forward", "Pause and move the playhead forward 1/60 of a second."),
+        ("ten", "Shift+←|Shift+→", "Nudge", "Take a larger step", "Pause and move backward or forward by 1/6 of a second."),
         ("in", "Primary+[", "In", "Mark in", "Set the start at the playhead. Playback begins at this point."),
         ("out", "Primary+]", "Out", "Mark out", "Set the end at the playhead. Playback stops at this point."),
     ]),
@@ -54,12 +55,25 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("take", "Primary+Shift+R", "Video", "Start, pause or resume", "With the editor focused, start from a live preview. Press again to pause or resume the same take."),
         ("finish", "Primary+Alt+R", "Stop", "Stop and save", "Finish the active recording with the editor focused. The saved take is imported into your project."),
     ]),
+    // CC-55. These gestures depend on a field or pointer target. They are
+    // guide entries only and must never become global keyboard bindings.
+    ("While editing", &[
+        ("gesture-range", "Shift+Drag", "Select range", "Draw a new range", "Drag inside the yellow selection to move it. Hold Shift and drag to start a new range there. Use the ruler for all layers."),
+        ("gesture-snap", "Alt+Drag", "Snap", "Bypass snapping", "Hold the modifier while moving a clip or adjusting a range. Release it to use your usual snap setting."),
+        ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel a clip move or restore the previous range."),
+        ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field."),
+        ("gesture-speed", "Enter", "Play", "Apply custom speed", "In Playback speed, type a value from 0.25 to 4 in the Custom field and confirm."),
+        ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
+        ("gesture-pin", "Enter", "Record", "Confirm recording access", "Type the displayed PIN and confirm. Press Esc to dismiss the request."),
+        ("gesture-background", "Enter", "Video", "Save a background name", "In Settings → Devices, edit the selected camera background’s name and confirm."),
+        ("gesture-studio", "Esc", "Animation studio", "Close Animation studio", "When the studio is idle, close it and return to the editor."),
+    ]),
     ("Navigation & help", &[
         ("settings", "Primary+Comma", "Settings", "Settings", "Open Settings. You can adjust performance, accessibility and device preferences."),
         ("search", "Shift+F6", "Search", "Search media", "Jump to the media search field and type part of a name. The list narrows to matching files."),
         ("tab", "Tab", "Next", "Next field", "Move focus to the next field. You can type there without reaching for the mouse."),
         ("backtab", "Shift+Tab", "Previous", "Previous field", "Move focus back one field. You can correct an earlier entry."),
-        ("escape", "Esc", "Back", "Go back", "Dismiss a menu or cancel a layer rename. You return to editing without choosing a command."),
+        ("escape", "Esc", "Back", "Go back", "Dismiss a menu or guide highlight, clear the current selection, go back a panel or leave full screen."),
         ("file", "Alt+F", "Media", "File menu", "Open File. Project, import and save commands appear together."),
         ("help", "Alt+H", "Help", "Help menu", "Open Help. You can find documentation or report a problem."),
         ("docs", "F1", "Book", "Documentation", "Open the documentation when configured. The guide opens in your browser."),
@@ -200,7 +214,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         pill(
             name,
             M::Appearance(Action::Tab(access)),
-            if !e.guide && !devices && !security && reading == access {
+            if !e.scene.settings && !e.guide && !devices && !security && reading == access {
                 2
             } else {
                 0
@@ -245,16 +259,19 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         .width(Fill).height(34);
     let logs = pill("Logs", M::Diagnostics(crate::diagnostics::Action::Open), 0)
         .width(Fill).height(34);
+    let models = pill("AI", M::Scene(crate::SceneAction::Settings), if e.scene.settings { 2 } else { 0 })
+        .on_press_maybe((!capturing && !e.perf.saving && !display.saving && e.scene.owner.is_none())
+            .then_some(M::Scene(crate::SceneAction::Settings))).width(Fill).height(34);
     let tabs: El = if capturing && e.recorder.check.is_none() {
         row![security_tab].into()
     } else if width < 700. {
         column![
             row![tab(performance, false), tab(accessibility_label, true), devices_tab].spacing(3),
-            row![security_tab, logs, guide].spacing(3),
+            row![security_tab, logs, models, guide].spacing(3),
         ].spacing(3).into()
     } else {
         row![tab(performance, false), tab(accessibility_label, true),
-            devices_tab, security_tab, logs, guide].spacing(3).into()
+            devices_tab, security_tab, logs, models, guide].spacing(3).into()
     };
     let strip = container(tabs).style(quiet).padding(3)
         .width(if capturing && e.recorder.check.is_none() { 120. } else if stacked { width } else { 752. });
@@ -266,7 +283,198 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     } else { content_height };
     let pending = display.active != display.draft || display.saving || e.perf.saving
         || e.perf.config.as_ref().is_some_and(|c| c.settings != e.perf.draft);
-    let page = if e.guide {
+    let page = if e.scene.settings {
+        use crate::{SceneAction as A, SceneJob as J};
+        use secrecy::ExposeSecret;
+        let state = &e.scene;
+        // CC-157. Keep opt-in, connection checks and the local estimate
+        // separate. Model discovery never grants access to project data.
+        let usage = &state.usage;
+        let busy = state.owner.is_some();
+        let enabled = state.cloud && !busy;
+        let fresh = !state.key.expose_secret().is_empty();
+        let saved = state.saved_account.is_some();
+        let checked = state.verified_model.as_deref() == Some(state.model.trim()) && !fresh;
+        let green = iced::color!(0x60e4ba);
+        let amber = iced::color!(0xffc67a);
+        let (status, accent) = if !state.cloud {
+            (if saved {"Off · Key saved"} else {"Off"}, SUB)
+        } else if busy {
+            ("Checking", CYAN)
+        } else if state.connection_error {
+            ("Check settings", amber)
+        } else if checked {
+            ("Model verified", green)
+        } else {
+            (if saved && !fresh {"Saved key"} else {"On · Not verified"}, CYAN)
+        };
+        let stacked_card = page_width < 765.;
+        let pad = if compact { 14 } else { 24 };
+        let field = |t: &Theme, status: text_input::Status| {
+            let focused = status == text_input::Status::Focused;
+            let edge = match status {
+                text_input::Status::Focused => tone(t, CYAN),
+                text_input::Status::Hovered => tone(t, SUB),
+                _ if mono(t) => EDGE,
+                _ => LINE,
+            };
+            text_input::Style {
+                background: if mono(t) { Color::BLACK } else { iced::color!(0x071927) }.into(),
+                border: Border::default().color(edge).width(if focused { 1.6 } else { 1. }).rounded(10),
+                icon: tone(t, CYAN), value: tone(t, INK), selection: tone(t, CYAN).scale_alpha(0.32),
+                placeholder: tone(t, SUB),
+            }
+        };
+        static BLOSSOM: std::sync::LazyLock<svg::Handle> = std::sync::LazyLock::new(||
+            svg::Handle::from_memory(include_bytes!("../../../../assets/brand/openai-blossom-white.svg").as_slice()));
+        let mark = svg(BLOSSOM.clone()).width(56).height(56);
+        let identity = row![
+            container(mark).style(|_|face(Color::BLACK, EDGE, 15., 1.)),
+            column![text("OpenAI").size(25), hint("Animation assistant").size(14)].spacing(2).width(Fill)
+        ].spacing(15).align_y(Center);
+        let mut switch = w::toggler(state.cloud).size(24).style(move |t,s| {
+            let mut style = w::toggler::default(t,s);
+            style.background = if state.cloud { tone(t,green) } else { iced::color!(0x405971) };
+            style.foreground = if state.cloud { DEEP } else { INK };
+            style
+        });
+        if !busy { switch = switch.on_toggle(|on|M::Scene(A::Cloud(on))); }
+        let controls = row![
+            container(text(status).size(13).style(move |t|text::Style{color:Some(tone(t,accent))}))
+                .padding([5,11]).style(move |t|face(tone(t,accent).scale_alpha(0.08),tone(t,accent).scale_alpha(0.32),30.,1.)),
+            switch,
+        ].align_y(Center).spacing(14);
+        let header: El = if page_width < 490. {
+            column![identity,controls].spacing(12).into()
+        } else {
+            row![identity,controls].spacing(8).align_y(Center).into()
+        };
+        let key = text_input(if state.cloud {
+            if saved {"••••••••  Saved on this device · Paste to replace"} else {"Paste your OpenAI API key"}
+        } else { "Turn on OpenAI to use your key" }, state.key.expose_secret())
+            .secure(true).size(14).padding(12).style(field)
+            .on_input_maybe(enabled.then_some(|v:String|M::Scene(A::Key(v.into()))));
+        let from_model = |v| M::Scene(A::Model(v));
+        let model: El = if enabled && let Some(models) = &state.models {
+            w::combo_box(models, "Search available models", (!state.model.is_empty()).then_some(&state.model), from_model)
+                .on_input(from_model)
+                .input_style(field)
+                .menu_style(|t| w::overlay::menu::Style{
+                    background: if mono(t) { MATTE } else { PANEL }.into(),
+                    border: Border::default().width(1.).color(LINE).rounded(9),
+                    text_color: tone(t,INK), selected_text_color: tone(t,CYAN),
+                    selected_background: tone(t,CYAN).scale_alpha(0.12).into(),
+                })
+                .icon(text_input::Icon{font:iced::Font::DEFAULT,code_point:'⌄',size:Some(18.into()),
+                    spacing:8.,side:text_input::Side::Right})
+                .width(Fill).size(14.).padding(12).into()
+        } else {
+            text_input("Enter a model ID or load models", &state.model)
+                .on_input_maybe(enabled.then_some(from_model))
+                .size(14).padding(12).style(field).into()
+        };
+        let fetch = M::Scene(A::Start(J::Discover));
+        let test = M::Scene(A::Start(J::Test));
+        let action = if busy {
+            pill("Stop",M::Scene(A::Stop),1)
+        } else {
+            pill(if fresh {"Test and save key"} else {"Test connection"},test.clone(),2)
+                .on_press_maybe((enabled && !state.model.trim().is_empty()).then_some(test))
+        };
+        let feedback = if !state.cloud {
+            if saved {"Your saved key stays on this device. Turn on OpenAI to use it."}
+            else {"Turn on OpenAI to add a key."}
+        } else if !state.note.is_empty() {
+            state.note.as_str()
+        } else if checked {
+            "Model access verified. Open Graphics → Create animation to write a scene."
+        } else if fresh {
+            "Choose a Responses model. A successful test saves the key in your system credential store."
+        } else {
+            if saved {"Your saved key will be used automatically. Test connection to verify access."}
+            else {"Load models to search, or enter a model ID. Testing sends no scene data."}
+        };
+        let credentials = column![
+            title("OpenAI API key"),key,
+            row![title("Model").width(Fill),
+                pill(if state.models.is_some() {"Refresh models"} else {"Load models"},fetch.clone(),1)
+                    .on_press_maybe(enabled.then_some(fetch)).width(128).height(30)
+            ].align_y(Center).spacing(5),
+            model,
+            container(text(feedback).size(13).style(move |t|text::Style{color:Some(tone(t,
+                if state.connection_error {amber} else if checked {green} else {SUB}))}))
+                .width(Fill).padding([4,0]),
+            action.width(Fill).height(42),
+        ].spacing(11).width(Fill);
+        // Only total tokens are available to this view. Never treat them
+        // as all input or all output, or invent an account spending limit.
+        let positive = |v:&str| v.parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.);
+        let limit = positive(&usage.budget);
+        let rate = positive(&usage.blended_rate);
+        let unreported = usage.drafts > 0 && usage.drafts == usage.missing;
+        let cost = rate.filter(|_| !unreported).map(|r|usage.tokens as f64 * r / 1_000_000.);
+        let ratio = cost.zip(limit).map(|(c,b)| c/b);
+        let progress = ratio.unwrap_or(0.).clamp(0.,1.) as f32;
+        let money = match cost {
+            _ if usage.drafts == 0 => "$0.00".to_owned(),
+            _ if unreported => "Unknown".to_owned(),
+            Some(n) if n>0. && n<0.01 => "< $0.01".to_owned(),
+            Some(n) => format!("$ {n:.2}"),
+            None => "—".to_owned(),
+        };
+        let percent = match ratio {
+            Some(r) if r > 1. => "Over budget".to_owned(),
+            Some(r) if r > 0. && r < 0.01 => "<1% used".to_owned(),
+            Some(r) => format!("{:.0}% used",(r*100.).floor()),
+            None if unreported => "Unavailable".to_owned(),
+            None if limit.is_none() => "No budget".to_owned(),
+            None => "Set price".to_owned(),
+        };
+        let meter = if progress>=0.9 { amber } else { CYAN };
+        let guidance = if usage.saving {
+            "Saving estimate settings…"
+        } else if usage.save_failed {
+            "Couldn’t save these amounts. Edit either field to retry."
+        } else if !usage.budget.is_empty() && limit.is_none() || !usage.blended_rate.is_empty() && rate.is_none() {
+            "Use a dollar amount greater than zero."
+        } else if usage.missing > 0 {
+            "Missing token counts are excluded. See OpenAI for complete usage."
+        } else if rate.is_none() || limit.is_none() {
+            "Set an average price to estimate costs. Your local budget cannot fund API requests."
+        } else {
+            "Based on completed drafts this session. This estimate does not limit spending."
+        };
+        let meter_body = column![
+            row![title("Session estimate").width(Fill),
+                hint(if unreported { "Usage unknown".into() } else { format!("{} tokens",usage.tokens) })
+            ].align_y(Center).spacing(8),
+            row![text(money).size(26).width(Fill),hint(percent).style(move |t|text::Style{color:Some(tone(t,meter))})].align_y(Center),
+            w::progress_bar(0.0..=1.,progress).height(7).style(move |t|w::progress_bar::Style{
+                background: if mono(t){EDGE}else{LINE}.into(),bar:tone(t,meter).into(),border:Border::default().rounded(6)
+            }),
+            row![
+                column![hint("Local budget · USD"),text_input("Amount",&usage.budget).size(13).padding(10).style(field)
+                    .on_input(|s|M::Scene(A::SessionBudget(s)))].spacing(6).width(Fill),
+                column![hint("USD / 1M tokens"),text_input("Avg. price",&usage.blended_rate).size(13).padding(10).style(field)
+                    .on_input(|s|M::Scene(A::BlendedRate(s)))].spacing(6).width(Fill)
+            ].spacing(10),
+            hint(guidance),
+            row![pill("API usage ↗", M::OpenAiUsage,1).width(Fill).height(34),
+                pill("API billing ↗", M::OpenAiBilling,1).width(Fill).height(34)].spacing(8)
+        ].spacing(12);
+        let metrics = container(meter_body).style(quiet).padding(if compact{14}else{18});
+        let body: El = if stacked_card {
+            column![credentials,metrics.width(Fill)].spacing(18).into()
+        } else {
+            row![credentials,metrics.width(316)].spacing(25).into()
+        };
+        let card = container(column![
+            header,w::horizontal_rule(1),body,w::horizontal_rule(1),
+            hint("Model verification checks access only. OpenAI bills API usage separately from ChatGPT.")
+        ].spacing(18)).width(Fill).max_width(850).padding(pad).style(panel);
+        container(card).center_x(Fill).padding(iced::Padding::new(0.)
+            .top(if stacked_card { 6. } else { ((content_height - 520.) * 0.42).max(4.) })).into()
+    } else if e.guide {
         let narrow = page_width < 925.;
         let names = ["macOS", "Windows", "Linux"];
         let current = if cfg!(target_os = "macos") { 0 } else if cfg!(windows) { 1 } else { 2 };
@@ -276,7 +484,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         });
         let intro = column![
             text("How-to Guide").size(if compact { 22 } else { 28 }),
-            text("Select an icon to find its control in the editor. Your platform’s keys are highlighted.")
+            text("Your platform’s keys are highlighted. Use the arrow icons to find controls. Edit bindings in File → Keyboard shortcuts.")
                 .size(14),
         ].spacing(5).width(Fill);
         let hero = row![
@@ -294,7 +502,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         ), Some(M::SaveAs));
         for &(group, commands) in SHORTCUTS {
             let mut heading = row![
-                text("Goto item").size(13).width(82).align_x(Center)
+                text("Control").size(13).width(82).align_x(Center)
                     .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
                 text(group).size(17).width(Fill).style(|t| text::Style { color: Some(tone(t, CYAN)) })
             ].spacing(14).align_y(Center);
@@ -331,6 +539,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                                         if mac { "Cmd" } else { "Ctrl" },
                                     "alt" | "option" => if mac { "Option" } else { "Alt" },
                                     "shift" => "Shift", "comma" => ",",
+                                    "enter" if mac => "Return",
                                     "backspace" if mac => "Delete",
                                     "delete" if mac => "Fwd Del",
                                     _ => token.trim(),
@@ -359,24 +568,28 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                         columns = columns.push(container(keys).center_x(lane));
                     }
                 }
-                let show = M::RevealShortcut(id, local_keys);
-                let control = button(container(row![
-                    glyph(icon).width(22).height(22),
-                    glyph("Go to").width(17).height(17).style(|t, _| svg::Style {
-                        color: Some(tone(t, CYAN)),
-                    }),
-                ].spacing(12).align_y(Center)).center_x(82).center_y(43)).padding(0)
-                    .style(|t, status| {
-                        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                        let mut b = style(t, if hot { 2 } else { 1 }, status);
-                        b.border = Border::default().rounded(13).width(1)
-                            .color(tone(t, if hot { CYAN } else { iced::color!(0x2881a4) }));
-                        b
-                    }).on_press_maybe((!pending).then_some(show));
-                let link = tooltip(control, text(if pending {
-                    "Apply or cancel changes before leaving Settings.".to_owned()
-                } else { format!("Show {label} in the editor") }).size(12),
-                    tooltip::Position::Right).style(panel).gap(6);
+                let link: El = if id.starts_with("gesture-") {
+                    container(glyph(icon).width(22).height(22)).center_x(82).center_y(43).into()
+                } else {
+                    let show = M::RevealShortcut(id, local_keys);
+                    let control = button(container(row![
+                        glyph(icon).width(22).height(22),
+                        glyph("Go to").width(17).height(17).style(|t, _| svg::Style {
+                            color: Some(tone(t, CYAN)),
+                        }),
+                    ].spacing(12).align_y(Center)).center_x(82).center_y(43)).padding(0)
+                        .style(|t, status| {
+                            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                            let mut b = style(t, if hot { 2 } else { 1 }, status);
+                            b.border = Border::default().rounded(13).width(1)
+                                .color(tone(t, if hot { CYAN } else { iced::color!(0x2881a4) }));
+                            b
+                        }).on_press_maybe((!pending).then_some(show));
+                    tooltip(control, text(if pending {
+                        "Apply or cancel changes before leaving Settings.".to_owned()
+                    } else { format!("Show {label} in the editor") }).size(12),
+                        tooltip::Position::Right).style(panel).gap(6).into()
+                };
                 let title = column![text(label).size(16), hint(description).size(13)]
                     .spacing(4).width(Fill);
                 let mut line = row![link, title].spacing(14).align_y(Center).width(Fill);
@@ -388,11 +601,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                         LINE, 10., 0., row_index % 2 == 0)));
             }
         }
-        list.push(container(column![text(format!("Audio · {ACOUSTIC_TRACING}")).size(16),
-            hint(if cfg!(target_os="macos") {"Click a trace to hear it alone. Cmd-click other traces to build the mix before applying it to the track or highlight."}
-                else {"Click a trace to hear it alone. Ctrl-click other traces to build the mix before applying it to the track or highlight."}),
-            hint("Drag inside a yellow selection to move it along its row. Hold Shift and drag to draw a new range.")
-        ].spacing(5)).padding(15).width(Fill).style(panel)).into()
+        list.into()
     } else if devices {
         use creator_ipc::capture::{Backdrop as B, Check, Control, Update};
         let r = &e.recorder;
@@ -761,7 +970,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     };
     let note = if reading { &display.note } else { &e.perf.note };
     let mut content = column![page].width(page_width).spacing(gap);
-    if !e.guide && !devices && !security && !note.is_empty() {
+    if !e.scene.settings && !e.guide && !devices && !security && !note.is_empty() {
         content = content.push(text(note.clone()).size(13).style(|t| text::Style {
             color: Some(tone(t, iced::color!(0xffc96b))),
         }));
@@ -845,7 +1054,22 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             .width(if compact { 83 } else { 189 })
             .height(39),
         );
-    if e.guide {
+    if e.scene.settings {
+        footer = row![
+            horizontal_space(),
+            if pending {
+                pill(
+                    "Review settings",
+                    M::Appearance(Action::Tab(display.draft != display.active)),
+                    1,
+                )
+                .width(170)
+            } else {
+                pill("Back to editor", M::Performance(Perf::Close), 2).width(150)
+            }
+        ]
+        .align_y(Center);
+    } else if e.guide {
         footer = if pending {
             row![hint("Apply or cancel your changes before opening the editor.").width(Fill),
                 pill("Review settings", M::Appearance(Action::Tab(display.draft != display.active)), 1)

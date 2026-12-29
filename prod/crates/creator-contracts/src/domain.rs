@@ -156,6 +156,30 @@ pub struct SourceId(pub Digest);
 /// CC-27 · Timeline instance distinct from every reuse of the same source.
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClipId(pub u128);
+/// CC-84.02. Original stream characteristics travel with the asset identity.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct StreamInfo {
+    pub index: u32,
+    pub kind: String,
+    pub codec: String,
+    pub time_base_num: u32,
+    pub time_base_den: u32,
+    /// CC-214. Exact stream length in native ticks when the container provides it.
+    #[serde(default)]
+    pub duration_ts: Option<u64>,
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate_num: u32,
+    pub frame_rate_den: u32,
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub rotation: i32,
+    pub alpha: bool,
+    /// Source alpha interpretation. None means the container did not declare it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub premultiplied: Option<bool>,
+}
+
 /// CC-32 / CC-50. Saved probe output never grants access to a media path.
 #[derive(Clone, PartialEq)]
 pub struct MediaMetadata {
@@ -314,6 +338,27 @@ pub struct AutomationDecision {
     pub pinned: bool,
 }
 
+/// CC-119. Fade handles in project samples at authoring time. Retain the
+/// original source interval so a seek, trim or split samples the same curve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClipMix {
+    pub muted: bool,
+    pub solo: bool,
+    pub pan: i16,
+    pub envelope: Option<ClipFades>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClipFades {
+    pub offset: i64,
+    pub span: i64,
+    pub duration: i64,
+    pub fade_in: i64,
+    pub fade_out: i64,
+}
+
 /// CC-81/82/85. Half-open source and destination spans in 48 kHz ticks.
 /// Bit 0 targets picture, bit 1 targets sound. A linked placement has both.
 /// Bit 2 alone is a still overlay on the Graphics row.
@@ -330,6 +375,8 @@ pub struct Splice {
     pub track: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gain: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mix: Option<ClipMix>,
     /// CC-87. Original duration at 48 kHz. Missing means normal speed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_len: Option<i64>,
@@ -380,11 +427,47 @@ pub struct TimelineInverse {
     pub layer_labels: std::collections::BTreeMap<u64, String>,
 }
 
+/// CC-147.03. Editable source only. This is never a runtime pin or a render grant.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneSources {
+    pub files: std::collections::BTreeMap<String, String>,
+    pub active: String,
+    pub scene: Option<String>,
+}
+
+/// CC-146/156. Authored inputs and provenance, never a permission to execute.
+#[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneBinding {
+    pub sources: SceneSources,
+    pub runtime_digest: Digest,
+    pub source_digest: Digest,
+    pub output_digest: Digest,
+    pub verification_id: String,
+    pub output_id: String,
+    pub frames: u64,
+    pub fps: u32,
+    pub fps_denominator: u32,
+    pub native_fps: u32,
+    pub timing: String,
+    pub width: u32,
+    pub height: u32,
+    pub source_revision: u64,
+}
+
+
 /// CC-30.02–05 / CC-185.05. Empty fields describe an earlier v2
 /// document with no explicit choice. Device probes, UI preferences and
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    pub animation: Option<std::sync::Arc<SceneSources>>,
+    /// CC-147/156. Occurrence to verification ID and percent-of-canvas translation.
+    pub scene_placements: std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>,
+    pub animation_media: std::collections::BTreeMap<String, SceneBinding>,
+    /// CC-84.02. Older documents have only the basic StreamDescriptor fields.
+    pub stream_info: std::collections::BTreeMap<Digest, Vec<StreamInfo>>,
     pub acoustic: Vec<AcousticEdit>,
     pub transitions: Vec<Transition>,
     /// CC-85 / CC-119. Historical high-water mark for additional rows.
@@ -1366,6 +1449,8 @@ pub struct AnimationManifest {
 }
 /// CC-147 · Editable prompt or local source session.
 pub struct AnimationDraft {
+    pub classes: Vec<String>,
+    pub diagnostic: Option<String>,
     pub selection: Selection,
     pub source: Option<AnimationManifest>,
     pub prompt: Option<String>,
@@ -1376,8 +1461,40 @@ pub struct RuntimeReport {
     pub available: Vec<RuntimePin>,
     pub limitations: Vec<String>,
 }
+/// CC-152/155. Only canonical, verified chapters may reach the viewer.
+/// The session cache holds compressed movies, never executable scene state.
+#[derive(Default)]
+pub struct SceneSegment {
+    pub frames: u64,
+    pub expected: u64,
+    pub media: Option<FileRecord>,
+}
+pub type SceneCache = std::sync::Arc<std::sync::Mutex<
+    std::collections::VecDeque<(Digest, std::sync::Arc<Vec<u8>>, u64, Digest)>
+>>;
+/// CC-147. Only bounded counters and host-defined phases cross into the UI.
+pub struct SceneProgress {
+    pub segments: Vec<SceneSegment>,
+    pub workers: usize,
+    pub reused: usize,
+    pub renderer: &'static str,
+    pub live_size: (u32, u32, u32),
+    /// Completed and total bytes during publication of a verified scene.
+    pub copied: Option<(u64, u64)>,
+    pub phase: &'static str,
+    pub frames: u64,
+    pub expected: u64,
+    pub started: std::time::Instant,
+    pub line: Option<u32>,
+}
 /// CC-149 · Restricted host grants for an untrusted scene.
 pub struct IsolationPolicy {
+    pub cache: SceneCache,
+    pub cache_bytes: u64,
+    pub segment: Option<usize>,
+    pub device: Option<u32>,
+    pub abort_group: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub progress: std::sync::Arc<std::sync::Mutex<SceneProgress>>,
     pub inputs: Vec<SceneFileId>,
     pub budget: ResourceBudget,
     pub deadline: Duration,
@@ -1447,6 +1564,9 @@ pub struct SharedContext {
 }
 /// CC-158 · Model response cannot directly execute a tool.
 pub struct ProviderTurn {
+    pub available_models: Vec<String>,
+    /// CC-157. Only provider-reported totals, including the tool continuation.
+    pub usage_tokens: Option<u64>,
     pub message: String,
     pub requested: Vec<ToolInvocation>,
 }
@@ -1470,6 +1590,7 @@ pub struct ReferenceExcerpt {
     pub text: String,
 }
 /// CC-166 · Scoped host reference, never an arbitrary host path.
+#[derive(Clone)]
 pub struct SceneFileId(pub String);
 /// CC-166 · Binary content stays behind host references.
 pub struct SceneFile {
@@ -1522,6 +1643,7 @@ pub struct TimingPolicy {
 }
 /// CC-172 · Explicit duration handling.
 pub enum LengthPolicy {
+    Retime,
     RequireExact,
     TrimEnd,
     HoldLastFrame,

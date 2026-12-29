@@ -9,6 +9,8 @@ authors = ["Nexyra contributors"]
 publish = false
 
 [features]
+default = ["pipewire-output"]
+pipewire-output = ["cpal/pipewire"]
 opencv-pip = ["creator-studio/opencv-pip"]
 
 [dependencies]
@@ -31,7 +33,6 @@ windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D11", "Win32
 windows-future = "=0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-cpal = { version = "=0.18.2", features = ["pipewire"] }
 x11rb = { version = "0.13.2", features = ["randr"] }
 
 

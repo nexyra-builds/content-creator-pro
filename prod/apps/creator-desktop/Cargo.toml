@@ -46,6 +46,11 @@ creator-ui = {path = "../../crates/creator-ui"}
 creator-platform = {path = "../../crates/creator-platform"}
 # CC-32 / CC-33 / CC-50. Use the workspace transaction owner and source identity.
 creator-contracts = {path = "../../crates/creator-contracts"}
+creator-broker = {path = "../../crates/creator-broker"}
+# CC-11.05. Use the same embedded HTTPS stack as the broker on every OS.
+reqwest = {version="=0.12.28", default-features=false, features=["blocking","rustls-tls","json"]}
+creator-animation-api = {path = "../../crates/creator-animation"}
+secrecy = "=0.10.3"
 # CC-30 / CC-32. Canonical project snapshots identify retained history states.
 creator-core = {path = "../../crates/creator-core"}
 creator-timeline = {path = "../../crates/creator-timeline"}

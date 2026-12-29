@@ -27,7 +27,10 @@ pub fn probe_imported_media(
     ctx: &TaskContext,
     granted_path: &Path,
     expected_digest: Option<Digest>,
-) -> Result<MediaSource, Failure> {
+    pool: Option<&rayon::ThreadPool>,
+    progress: impl Fn(u64) + Sync,
+    inspect: impl FnOnce() -> Result<creator_probe::MediaInfo, Failure> + Send,
+) -> Result<(MediaSource, std::fs::File), Failure> {
     use sha2::{Digest as _, Sha256};
     use std::{fs::File, io::Read, sync::atomic::Ordering};
     const INVALID: Failure = Failure::Invalid("CC-84");
@@ -52,49 +55,61 @@ pub fn probe_imported_media(
     // CC-84.06 / CC-35.03. Feed the versioned relink hint and the
     // authoritative digest from the same sequential read. Overlapping
     // windows always fit in the first block, in fingerprint order.
-    const WINDOW: u64 = 65_536;
-    let window = before.len().min(WINDOW);
-    let last = before.len() - window;
-    let mut sampled = Sha256::new();
-    sampled.update(b"ccp-media-samples/1\0");
-    sampled.update(before.len().to_le_bytes());
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0_u8; before.len().min(3 * WINDOW) as usize];
-    let mut remaining = before.len();
-    while remaining != 0 {
-        check()?;
-        let bytes = remaining.min(buffer.len() as u64) as usize;
-        file.read_exact(&mut buffer[..bytes])
-            .map_err(|_| UNAVAILABLE)?;
-        digest.update(&buffer[..bytes]);
-        let start = before.len() - remaining;
-        let end = start + bytes as u64;
-        let mut previous = None;
-        for offset in [0, last / 2, last] {
-            if previous == Some(offset) {
-                continue;
-            }
-            previous = Some(offset);
-            let lo = offset.max(start);
-            let hi = (offset + window).min(end);
-            if lo < hi {
-                if lo == offset {
-                    sampled.update(offset.to_le_bytes());
-                    sampled.update(window.to_le_bytes());
+    let mut fingerprint = || {
+        const WINDOW: u64 = 65_536;
+        let window = before.len().min(WINDOW);
+        let last = before.len() - window;
+        let mut sampled = Sha256::new();
+        sampled.update(b"ccp-media-samples/1\0");
+        sampled.update(before.len().to_le_bytes());
+        let mut digest = Sha256::new();
+        let mut buffer = vec![0_u8; before.len().min(3 * WINDOW) as usize];
+        let mut remaining = before.len();
+        while remaining != 0 {
+            check()?;
+            let bytes = remaining.min(buffer.len() as u64) as usize;
+            file.read_exact(&mut buffer[..bytes])
+                .map_err(|_| UNAVAILABLE)?;
+            digest.update(&buffer[..bytes]);
+            let start = before.len() - remaining;
+            let end = start + bytes as u64;
+            let mut previous = None;
+            for offset in [0, last / 2, last] {
+                if previous == Some(offset) {
+                    continue;
                 }
-                sampled.update(&buffer[(lo - start) as usize..(hi - start) as usize]);
+                previous = Some(offset);
+                let lo = offset.max(start);
+                let hi = (offset + window).min(end);
+                if lo < hi {
+                    if lo == offset {
+                        sampled.update(offset.to_le_bytes());
+                        sampled.update(window.to_le_bytes());
+                    }
+                    sampled.update(&buffer[(lo - start) as usize..(hi - start) as usize]);
+                }
+            }
+            remaining -= bytes as u64;
+            if remaining == 0 || start / 4_194_304 != end / 4_194_304 {
+                progress(end);
             }
         }
-        remaining -= bytes as u64;
-    }
-    let sha256: Digest = digest.finalize().into();
-    if expected_digest.is_some_and(|expected| expected != sha256) {
-        return Err(INVALID);
-    }
+        let sha256: Digest = digest.finalize().into();
+        if expected_digest.is_some_and(|expected| expected != sha256) {
+            return Err(INVALID);
+        }
+        check()?;
+        Ok((sha256, sampled.finalize().into()))
+    };
+    // CC-84.01/.06. Only the desktop's bounded ingest pool can overlap
+    // the authorized worker inspection with the single identity pass.
+    let (probed, hashes) = match pool {
+        Some(pool) => pool.join(inspect, fingerprint),
+        None => (Ok(inspect()?), fingerprint()),
+    };
     check()?;
-    let probed = creator_probe::inspect(granted_path);
-    check()?;
-    let probed = probed.map_err(|_| INVALID)?;
+    let (sha256, sampled) = hashes?;
+    let probed = probed?;
     let same = |metadata: &std::fs::Metadata| {
         #[cfg(unix)]
         {
@@ -147,31 +162,34 @@ pub fn probe_imported_media(
         .collect::<Result<Vec<_>, Failure>>()?;
     // Container tracks remain flattened originals. No camera/cursor device or
     // independently editable source is invented from their encoded pixels.
-    Ok(MediaSource {
-        id: SourceId(sha256),
-        // CC-30 / CC-36 / CC-84. Keep the user-facing name independently of
-        // the packet's safe content-addressed extraction path.
-        display_name: granted_path
-            .file_name()
-            .map(|name| {
-                name.to_string_lossy()
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                    .collect::<String>()
-            })
-            .filter(|name| !name.is_empty()),
-        original: FileRecord {
-            path: granted_path.to_owned(),
-            sha256,
-            bytes: before.len(),
+    Ok((
+        MediaSource {
+            id: SourceId(sha256),
+            // CC-30 / CC-36 / CC-84. Keep the user-facing name independently of
+            // the packet's safe content-addressed extraction path.
+            display_name: granted_path
+                .file_name()
+                .map(|name| {
+                    name.to_string_lossy()
+                        .chars()
+                        .filter(|ch| !ch.is_control())
+                        .collect::<String>()
+                })
+                .filter(|name| !name.is_empty()),
+            original: FileRecord {
+                path: granted_path.to_owned(),
+                sha256,
+                bytes: before.len(),
+            },
+            streams,
+            metadata: Some(MediaMetadata {
+                format: probed.format,
+                duration_ms: probed.duration_ms,
+                width: probed.width,
+                height: probed.height,
+            }),
+            sampled_sha256: Some(sampled),
         },
-        streams,
-        metadata: Some(MediaMetadata {
-            format: probed.format,
-            duration_ms: probed.duration_ms,
-            width: probed.width,
-            height: probed.height,
-        }),
-        sampled_sha256: Some(sampled.finalize().into()),
-    })
+        file,
+    ))
 }

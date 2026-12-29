@@ -435,8 +435,24 @@ impl Editor {
                     return;
                 }
                 let updates = std::sync::Mutex::new(stream.clone());
+                let has_scenes = !session.scene_placements.is_empty();
                 let result = tokio::task::spawn_blocking(move || -> Result<(), String> {
-                    let dir = tempfile::tempdir().map_err(|_| "No temporary storage.")?;
+                    // CC-156. Animation delivery freezes a project database.
+                    // The OS temp volume can be a RAM disk where CC-32
+                    // cannot guarantee local journal semantics.
+                    let dir = if has_scenes {
+                        let settings = creator_resources::Settings::path()?;
+                        let mut stage = tempfile::Builder::new();
+                        stage.prefix(".scene-delivery-");
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            stage.permissions(std::fs::Permissions::from_mode(0o700));
+                        }
+                        stage.tempdir_in(settings.parent().ok_or("No animation staging folder.")?)
+                    } else {
+                        tempfile::tempdir()
+                    }.map_err(|_| "No temporary storage.")?;
                     let dest = dir.path().join(format!("prepared.{}", profile.container));
                     let (record, key) = run_export(
                         &owner,
@@ -469,13 +485,15 @@ impl Editor {
                         .map_err(|_| "Discarded preparation.".to_owned())
                 })
                 .await;
-                let label = if matches!(result, Ok(Ok(()))) {
-                    "Timeline prepared"
-                } else {
-                    ""
+                // CC-156. Surface stale animation receipts before the user
+                // chooses a destination. Ignore obsolete jobs by epoch.
+                let label = match result {
+                    Ok(Ok(())) => "Timeline prepared".to_owned(),
+                    Ok(Err(reason)) if has_scenes => reason,
+                    _ => String::new(),
                 };
                 let _ = stream
-                    .send(Message::Export(Msg::Prepared(epoch, label.into())))
+                    .send(Message::Export(Msg::Prepared(epoch, label)))
                     .await;
             }));
         }
@@ -517,6 +535,9 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     let spliced = snapshot.settings.intent.splices.is_some();
     if snapshot.settings.intent.splices.as_ref() != session.splices.as_deref()
         || spliced && (snapshot.settings.intent != (ProjectIntent {
+            animation: snapshot.settings.intent.animation.clone(),
+            animation_media:(*session.scene_media).clone(),scene_placements:(*session.scene_placements).clone(),
+            stream_info: snapshot.settings.intent.stream_info.clone(),
             audio_rows: session.audio_rows,
             track_types: (*session.track_types).clone(),
             layer_labels: (*session.layer_labels).clone(),
@@ -546,7 +567,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     }
     let fallback=!spliced && snapshot.clips.is_empty();
     let simple=fallback && snapshot.settings.layouts.is_empty() && snapshot.dependencies.is_empty()
-        && snapshot.dependency_versions.is_empty() && snapshot.settings.intent==ProjectIntent { trade_show:snapshot.settings.intent.trade_show.clone(), ..Default::default() };
+        && snapshot.dependency_versions.is_empty() && snapshot.settings.intent==ProjectIntent { animation:snapshot.settings.intent.animation.clone(),animation_media:snapshot.settings.intent.animation_media.clone(),scene_placements:snapshot.settings.intent.scene_placements.clone(), stream_info:snapshot.settings.intent.stream_info.clone(), trade_show:snapshot.settings.intent.trade_show.clone(), ..Default::default() };
     let selected_id=selected.map(|asset|asset.source_id.or(asset.identity.map(|id|id.0))).flatten();
     let mut required=std::collections::BTreeSet::new();
     if fallback{required.insert(selected_id.ok_or("The selected source identity is unavailable.")?);}else{
@@ -586,6 +607,41 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         media.streams=info.streams.iter().map(|stream|StreamDescriptor{index:stream.index,device:None,codec:stream.codec.clone(),time_base:if creator_probe::is_still(&info.format){Rate{numerator:NonZeroU32::new(1000).unwrap(),denominator:NonZeroU32::new(1).unwrap()}}else{Rate{numerator:NonZeroU32::new(stream.time_base_den).unwrap(),denominator:NonZeroU32::new(stream.time_base_num).unwrap()}},geometry:(stream.width>0).then(||Rect{origin:Point{x:0.,y:0.},width:stream.width as f32,height:stream.height as f32})}).collect();
         media.metadata=Some(MediaMetadata{format:info.format.clone(),duration_ms:info.duration_ms,width:info.width,height:info.height});
         file.rewind().map_err(|_|"Cannot rewind an original.")?;grants.insert(media.id.0,Arc::new(Mutex::new(file)));infos.insert(media.id.0,info);
+    }
+    // CC-156.06. Recheck the archived final receipt against the frozen
+    // original before any delivery cache lookup. An edit may split or move
+    // an occurrence without changing its source revision. Hash each unique
+    // source revision once, even when several cuts reference it.
+    let mut receipts = std::collections::BTreeMap::new();
+    for piece in session.splices.iter().flat_map(|v| v.iter()) {
+        let Some((id, ..)) = session.scene_placements.get(&piece.id) else { continue };
+        check()?;
+        let binding = session.scene_media.get(id).ok_or("Missing animation revision.")?;
+        let duration = if let Some(duration) = receipts.get(id) {
+            *duration
+        } else {
+            let media = snapshot.media.iter().find(|m| m.id.0 == piece.source)
+                .ok_or("Missing animation movie.")?;
+            let info = infos.get(&piece.source).ok_or("Missing animation stream.")?;
+            let [stream] = info.streams.as_slice() else { return Err("Unexpected animation streams.".into()) };
+            if stream.kind != "video" || stream.codec != "qtrle"
+                || info.width != binding.width || info.height != binding.height
+                || u64::from(stream.frame_rate_num) * u64::from(binding.fps_denominator)
+                    != u64::from(stream.frame_rate_den) * u64::from(binding.fps)
+                || stream.frame_rate_den == 0 {
+                return Err("Animation format changed. Reopen its source and render again.".into());
+            }
+            let duration = creator_animation_api::cc_156::plan_animation_placement(
+                ctx, binding, Revision(binding.source_revision), media.original.sha256,
+                0, PlacementMode::Insert, &[],
+            ).map_err(|_| "Cannot verify final animation. Reopen its source and render again.")?;
+            receipts.insert(id, duration);
+            duration
+        };
+        if piece.offset < 0 || piece.offset.checked_add(piece.source_len.unwrap_or(piece.len))
+            .is_none_or(|end| end > duration) {
+            return Err("Animation extends beyond its verified frames.".into());
+        }
     }
     if fallback{
         let id=selected_id.unwrap();let info=infos.get(&id).ok_or("The selected source cannot be inspected.")?;
@@ -1055,6 +1111,8 @@ pub(super) fn render_splices(
     };
 
     let pieces = session.splices.as_ref().ok_or("No authored timeline.")?;
+    // CC-119. A solo outside the playback window still silences other clips.
+    let solo = pieces.iter().any(|p| p.lanes & 2 != 0 && p.mix.is_some_and(|m| m.solo));
     let (begin, end, lanes) = if let Some((visual, begin, end, _, _, _)) = playback {
         (begin, end, if visual { 1 } else { 2 })
     } else {
@@ -1075,6 +1133,11 @@ pub(super) fn render_splices(
     pieces.retain(|p| p.lanes & lanes != 0 || lanes & 1 != 0 && p.lanes == 4);
     // Resolve opaque video at cut boundaries before opening any decoders.
     // Highest video row wins. Retain every linked sound independently.
+    let mut windows = Vec::new();
+    let targeted = session.scene_placements.values().any(|v|v.4.is_some());
+    if targeted && !pieces.iter().any(|p| p.lanes & 1 != 0 && p.track.is_some()) {
+        windows.extend(pieces.iter().filter(|p|p.lanes & 1 != 0).map(|p|(0,p.start,p.start+p.len)));
+    }
     if lanes & 1 != 0 && pieces.iter().any(|p| p.lanes & 1 != 0 && p.track.is_some()) {
         let mut events = Vec::new();
         let mut visible = Vec::new();
@@ -1098,6 +1161,7 @@ pub(super) fn render_splices(
                 && let Some((_, &top)) = stack.last_key_value()
             {
                 let p = pieces[top];
+                if targeted {windows.push((p.track.unwrap_or_default(),last,at));}
                 if let Some(prev) = visible.last_mut()
                     && prev.lanes == 1
                     && prev.id == p.id
@@ -1115,7 +1179,7 @@ pub(super) fn render_splices(
                     visible.push(Splice {
                         start: last,
                         lanes: 1,
-                        gain: None,
+                        gain: None, mix: None,
                         track: None,
                         ..part
                     });
@@ -1499,10 +1563,28 @@ pub(super) fn render_splices(
                         } else {
                             String::new()
                         };
-                        format!(
-                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean}{tempo},volume={:.2},apad",
-                            f64::from(p.gain.unwrap_or(100)) / 100.
-                        )
+                        let mix = p.mix.unwrap_or_default();
+                        let level = if mix.muted || (solo && !mix.solo) { 0. }
+                            else { f64::from(p.gain.unwrap_or(100)) / 100. };
+                        let mut audio = format!(
+                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean}{tempo},volume={level:.2}"
+                        );
+                        // CC-119.06. This graph is shared by timeline audio and
+                        // final delivery. Skip per-sample evaluation at unity.
+                        if level > 0. && (mix.pan != 0 || mix.envelope.is_some()) {
+                            let mut scale = String::new();
+                            if let Some(f) = mix.envelope {
+                                let x = format!("(({}+n*{source_len}/{})*{}/{})",
+                                    p.offset - f.offset, p.len, f.duration, f.span);
+                                if f.fade_in > 0 { scale.push_str(&format!("*clip({x}/{},0,1)", f.fade_in)); }
+                                if f.fade_out > 0 { scale.push_str(&format!("*clip(({}-{x})/{},0,1)", f.duration, f.fade_out)); }
+                            }
+                            let left = 100 - mix.pan.max(0);
+                            let right = 100 + mix.pan.min(0);
+                            audio.push_str(&format!(",aeval='val(0)*{left}/100{scale}|val(1)*{right}/100{scale}':c=stereo,aformat=sample_fmts=fltp:channel_layouts=stereo"));
+                        }
+                        audio.push_str(",apad");
+                        audio
                     }
                 } else if mask == 1 {
                     format!("color=black:s={w}x{h}:r={num}/{den},format=yuv420p")
@@ -1707,6 +1789,35 @@ pub(super) fn render_splices(
         let asset = session.items.iter().find(|a| a.source_id == Some(piece.source))
             .ok_or("Missing graphic.")?;
         let original = &paths[&piece.source].0;
+        if asset.duration_ms>0 {
+            // CC-156. Keep alpha and timestamps through the same compositor for
+            // playback, seeks and delivery. Never repeat the final overlay frame.
+            cmd.args(["-threads","1","-protocol_whitelist","file","-f","mov","-ss"])
+                .arg(format!("{:.9}",piece.offset as f64/48000.)).arg("-t")
+                .arg(format!("{:.9}",piece.len as f64/48000.)).arg("-i").arg(original);
+            let next=if i+1<graphics.len(){format!("base{}",i+1)}
+                else if fades.is_empty(){"video".into()}else{"scene".into()};
+            let start=frame(piece.start);
+            let end=frame(piece.start+piece.len);
+            let (_,x,y,scale,target)=session.scene_placements.get(&piece.id).ok_or("Animation placement missing.")?;
+            // The selected video can be covered by a higher row or absent in a gap.
+            let enable = if let Some(row)=target {
+                let mut expr=String::from("0");
+                for &(track,a,b) in &windows {
+                    if track==*row && frame(a)<end && frame(b)>start {
+                        expr.push_str(&format!("+gte(n,{})*lt(n,{})",frame(a).max(start),frame(b).min(end)));
+                    }
+                }
+                expr
+            } else {format!("gte(n,{start})*lt(n,{end})")};
+            let aw=(w as u64*u64::from(*scale)/200).max(1)*2;
+            let ah=(h as u64*u64::from(*scale)/200).max(1)*2;
+            graph.push(format!(
+                "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p,settb=1/48000,setpts=PTS-STARTPTS+{}[anim{i}];[base{i}][anim{i}]overlay=(W-w)/2+W*({x})/100:(H-h)/2+H*({y})/100:eof_action=pass:repeatlast=0:enable='{enable}'[{next}]",piece.start
+            ));
+            inputs+=1;
+            continue;
+        }
         let raw = original.with_extension("rgba");
         if !raw.exists() {
             let info = creator_probe::MediaInfo {

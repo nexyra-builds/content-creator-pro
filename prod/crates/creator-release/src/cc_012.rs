@@ -202,14 +202,17 @@ pub fn stage_linux_runtime(
                 if host_component(name) {
                     return Err(INVALID);
                 }
-                let is_exe = EXECUTABLES.contains(&name);
+                let interpreter = rel.starts_with("runtimes/linux-x86_64")
+                    && rel.parent().is_some_and(|dir| dir.ends_with("bin"))
+                    && matches!(name, "python" | "python3" | "python3.13");
+                let is_exe = interpreter || EXECUTABLES.contains(&name);
                 let is_lib = name.ends_with(".so") || name.contains(".so.");
                 let dst = if name == "cc-pro-v7.svg" {
                     icon.clone()
                 } else {
                     lib.join(rel)
                 };
-                if (is_exe && dst != lib.join(name)) || dst.exists() {
+                if (is_exe && !interpreter && dst != lib.join(name)) || dst.exists() {
                     return Err(INVALID);
                 }
                 mkdir(dst.parent().ok_or(INVALID)?)?;
@@ -276,16 +279,34 @@ pub fn stage_linux_runtime(
                 let text = std::str::from_utf8(&info.stdout).map_err(|_| INVALID)?;
                 let mut needed = Vec::new();
                 let mut search = Vec::new();
+                if path.starts_with(lib.join("runtimes/linux-x86_64")) {
+                    // CC-149 passes only these two private library directories
+                    // into the namespace. Neither can resolve via a developer PATH.
+                    let pack = path
+                        .ancestors()
+                        .find(|p| {
+                            p.parent()
+                                .is_some_and(|dir| dir.ends_with("runtimes/linux-x86_64"))
+                        })
+                        .ok_or(INVALID)?;
+                    search.extend([pack.join("lib"), lib.join("lib")]);
+                } else if path.starts_with(lib.join("lib")) {
+                    search.push(lib.join("lib"));
+                }
                 let mut needs = false;
                 for line in text.lines() {
                     if line.starts_with("Version ") {
                         needs = line.starts_with("Version needs section");
                     }
-                    if needs
-                        && let Some((_, tail)) = line.split_once("Name: GLIBC_")
-                        && version(tail.split_ascii_whitespace().next().ok_or(INVALID)?)? > baseline
-                    {
-                        return Err(INVALID);
+                    if needs && let Some((_, tail)) = line.split_once("Name: GLIBC_") {
+                        let symbol = tail.split_ascii_whitespace().next().ok_or(INVALID)?;
+                        let minimum = match symbol {
+                            "ABI_DT_RELR" => (2, 36, 0),
+                            _ => version(symbol)?,
+                        };
+                        if minimum > baseline {
+                            return Err(INVALID);
+                        }
                     }
                     if line.contains("(SONAME)")
                         || line.contains("(NEEDED)")
@@ -302,10 +323,21 @@ pub fn stage_linux_runtime(
                                 return Err(INVALID);
                             }
                         } else if line.contains("(NEEDED)") {
-                            if value.is_empty() || value.contains('/') {
+                            if let Some(relative) = value.strip_prefix("$ORIGIN/") {
+                                let resolved = path
+                                    .parent()
+                                    .ok_or(INVALID)?
+                                    .join(relative)
+                                    .canonicalize()
+                                    .map_err(|_| INVALID)?;
+                                if !resolved.starts_with(&lib) || !objects.contains(&resolved) {
+                                    return Err(INVALID);
+                                }
+                            } else if value.is_empty() || value.contains('/') {
                                 return Err(INVALID);
+                            } else {
+                                needed.push(value);
                             }
-                            needed.push(value);
                         } else {
                             for item in value.split(':') {
                                 let suffix = item

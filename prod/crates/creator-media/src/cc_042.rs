@@ -331,20 +331,7 @@ pub fn review_preview_export_parity(
     // Reject external references and nested protocols. No command line,
     // executable, filter, URL or file path is taken from measurements.
     let tool = |name: &str| -> Result<PathBuf, Failure> {
-        let exe = std::env::current_exe()
-            .map_err(|_| UNAVAILABLE)?
-            .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        #[cfg(target_os = "linux")]
-        let exe = if exe.exists() {
-            exe
-        } else {
-            Path::new("/usr/bin").join(name)
-        };
-        if exe.is_file() && !exe.is_symlink() {
-            Ok(exe)
-        } else {
-            Err(UNAVAILABLE)
-        }
+        creator_probe::tool(name).map_err(|_| UNAVAILABLE)
     };
     let probe = tool("ffprobe")?;
     let ffmpeg = tool("ffmpeg")?;

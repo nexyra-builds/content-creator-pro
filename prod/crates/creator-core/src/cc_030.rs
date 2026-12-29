@@ -84,6 +84,24 @@ pub fn snapshot_project_v2(
         {
             return Err(INVALID);
         }
+        // CC-84.02. A cached profile cannot add tracks, change their clock or
+        // substitute a different source. Legacy descriptors remain valid alone.
+        if let Some(details) = settings.intent.stream_info.get(&source.id.0)
+            && (details.is_empty() || details.len() != source.streams.len()
+                || details.iter().zip(&source.streams).any(|(s, d)| {
+                    s.index != d.index || s.codec != d.codec
+                        || s.time_base_num != d.time_base.denominator.get()
+                        || s.time_base_den != d.time_base.numerator.get()
+                        || s.frame_rate_den == 0 && s.frame_rate_num != 0
+                        || match &d.geometry {
+                            Some(rect) => s.kind != "video" || s.width as f32 != rect.width
+                                || s.height as f32 != rect.height,
+                            None => s.kind != "audio" || s.width != 0 || s.height != 0,
+                        }
+                }))
+        {
+            return Err(INVALID);
+        }
         let mut streams = Vec::with_capacity(source.streams.len());
         for stream in &source.streams {
             check()?;
@@ -323,6 +341,45 @@ pub fn snapshot_project_v2(
     // CC-30.02–05. Validate authored preferences against the stage contract,
     // independently of the capabilities measured on the machine opening it.
     let intent = &settings.intent;
+    // CC-147.03. Never interpret document keys as host paths. Reject ambiguous
+    // names on all hosts, including case aliases and Windows device names.
+    for (key,binding) in &intent.animation_media {
+        if key!=&binding.verification_id || key.len()!=64 || !key.bytes().all(|v|v.is_ascii_hexdigit())
+            || binding.output_id.len()!=64 || !(1..=240).contains(&binding.native_fps) || binding.frames==0
+            || binding.fps==0 || binding.fps_denominator==0 || binding.timing.len()>50
+            || binding.frames.checked_mul(48000).and_then(|v|v.checked_mul(u64::from(binding.fps_denominator))).is_none()
+            || binding.width==0 || binding.height==0 {
+            return Err(INVALID);
+        }
+    }
+    for tree in intent.animation.as_deref().into_iter().chain(intent.animation_media.values().map(|b|&b.sources)) {
+        use unicode_normalization::UnicodeNormalization;
+        if !tree.files.contains_key(&tree.active) || tree.files.len() > 1024
+            || tree.scene.as_ref().is_some_and(|s| s.is_empty() || s.len() > 512
+                || s.chars().any(|c| c.is_control() || c.is_whitespace()))
+        { return Err(INVALID); }
+        let mut remaining = 8 * 1024 * 1024usize;
+        let mut names = BTreeSet::new();
+        for (name, text) in &tree.files {
+            check()?;
+            remaining = remaining.checked_sub(text.len()).ok_or(INVALID)?;
+            if name.len() > 1024 || !name.ends_with(".py") || text.contains('\0')
+                || !names.insert(name.nfc().collect::<String>().to_lowercase())
+                || name.split('/').any(|part| {
+                    let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+                    part.is_empty() || part.len() > 255 || part.ends_with(['.', ' '])
+                        || part.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
+                        || part.chars().any(char::is_control)
+                        || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+                        || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+                            .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
+                })
+            { return Err(INVALID); }
+        }
+        if names.iter().any(|path| path.match_indices('/').any(|(i, _)| names.contains(&path[..i]))) {
+            return Err(INVALID);
+        }
+    }
     for (&track, kind) in &intent.track_types {
         if track < 2 || track > intent.audio_rows.saturating_add(1)
             || !matches!(kind.as_str(), "Graphics" | "Video" | "Audio" | "Music" | "Narration" | "Effects")
@@ -390,6 +447,15 @@ pub fn snapshot_project_v2(
             check()?;
             let m = sources.get(&p.source).ok_or(INVALID)?;
             let duration = m.metadata.as_ref().ok_or(INVALID)?.duration_ms;
+            let scene=if let Some((id,x,y,scale,target))=intent.scene_placements.get(&p.id) {
+                let record=intent.animation_media.get(id).ok_or(INVALID)?;
+                if record.output_digest!=m.original.sha256 || !(-100..=100).contains(x)
+                    || !(-100..=100).contains(y) || !(10..=200).contains(scale)
+                    || p.lanes==1 && (*scale!=100 || target.is_some())
+                    || target.is_some_and(|row|row!=0 && !intent.track_types.get(&row).is_some_and(|kind|kind=="Video"))
+                    || !matches!(p.lanes,1|4) {return Err(INVALID);}
+                Some(record)
+            } else {None};
             let end = p.start.checked_add(p.len).ok_or(INVALID)?;
             let source_len = p.source_len.unwrap_or(p.len);
             if source_len <= 0 || p.source_len.is_some() && (p.lanes == 4
@@ -400,8 +466,11 @@ pub fn snapshot_project_v2(
             let source_end = p.offset.checked_add(source_len).ok_or(INVALID)?;
             if !ids.insert(p.id) || p.id == 0 || p.id > u64::MAX / 2 || end > i64::MAX / 4 || !(1..=4).contains(&p.lanes)
                 || p.start < 0 || p.offset < 0 || p.len <= 0
-                || (p.lanes == 4) != (duration == 0)
-                || (p.lanes != 4 && source_end as u64 > duration.saturating_mul(48))
+                || (p.lanes != 4 && duration == 0)
+                || (p.lanes == 4 && duration!=0 && scene.is_none())
+                || (duration!=0 && source_end as u64 > duration.saturating_mul(48)
+                    && !scene.is_some_and(|b| source_end as u64 <= duration.saturating_mul(48).saturating_add(48)
+                        && source_end as u64 <= (b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps))))
             { return Err(INVALID); }
             let track = p.track.unwrap_or_default();
             let row = 2 + u64::from(track);
@@ -416,6 +485,11 @@ pub fn snapshot_project_v2(
                 || track == 0 && p.lanes == 4 && intent.layer_labels.get(&0).is_some_and(String::is_empty)
             { return Err(INVALID); }
             if track > intent.audio_rows.saturating_add(1) || track != 0 && p.lanes != lane
+                || p.mix.is_some_and(|mix| p.lanes & 2 == 0 || !(-100..=100).contains(&mix.pan)
+                    || mix.envelope.is_some_and(|f| f.offset < 0 || f.span <= 0
+                        || f.offset.checked_add(f.span).is_none_or(|end| end as u64 > duration.saturating_mul(48))
+                        || f.duration <= 0 || f.duration > i64::MAX / 4
+                        || !(0..=f.duration).contains(&f.fade_in) || !(0..=f.duration).contains(&f.fade_out)))
                 || p.gain.is_some_and(|gain| gain > 200 || p.lanes & 2 == 0)
             { return Err(INVALID); }
             for lane in 0..3 {
@@ -431,7 +505,8 @@ pub fn snapshot_project_v2(
     }
     let name = |s: &str| !s.trim().is_empty() && !s.chars().any(char::is_control);
     let probability = |p: f32| (0.0..=1.0).contains(&p);
-    if cleanup_streams != intent.trade_show.len()
+    if intent.stream_info.keys().any(|key| !assets.contains(key))
+        || cleanup_streams != intent.trade_show.len()
         || intent.working_color.as_ref().is_some_and(|v| !name(v))
         || intent
             .ducking

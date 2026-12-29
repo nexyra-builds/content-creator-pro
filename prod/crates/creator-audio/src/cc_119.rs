@@ -2,7 +2,7 @@
 //! Assignment: planning/tickets/CC-119.md
 //! Prerequisites: CC-41, CC-82
 
-use creator_contracts::domain::Splice;
+use creator_contracts::domain::{ClipFades, ClipMix, Splice};
 
 /// CC-119 · Arrange music and effects using editable waveform lanes
 ///
@@ -23,9 +23,32 @@ use creator_contracts::domain::Splice;
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-pub fn place_waveform_clip(clip: &mut Splice, track: u32, gain: u16) -> Result<(), &'static str> {
+pub fn place_waveform_clip(
+    clip: &mut Splice,
+    track: u32,
+    gain: u16,
+    edit: Option<(ClipMix, Option<[i64; 2]>)>,
+) -> Result<(), &'static str> {
     if gain > 200 || clip.lanes & 2 == 0 || (track != 0 && clip.lanes != 2) {
         return Err("Choose an audio clip and a level between 0 and 200%.");
+    }
+    if let Some((mut mix, fades)) = edit {
+        if !(-100..=100).contains(&mix.pan) {
+            return Err("Pan must be between −100 and 100.");
+        }
+        if let Some([fade_in, fade_out]) = fades {
+            if fade_in < 0 || fade_out < 0 || fade_in > clip.len || fade_out > clip.len {
+                return Err("Each fade must be between zero and the clip length in samples.");
+            }
+            mix.envelope = (fade_in != 0 || fade_out != 0).then_some(ClipFades {
+                offset: clip.offset,
+                span: clip.source_len.unwrap_or(clip.len),
+                duration: clip.len,
+                fade_in,
+                fade_out,
+            });
+        }
+        clip.mix = (mix != ClipMix::default()).then_some(mix);
     }
     clip.track = (track != 0).then_some(track);
     clip.gain = (gain != 100).then_some(gain);

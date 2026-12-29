@@ -1,4 +1,4 @@
-//! CC-132 / CC-135. Only System32 and standard machine-wide CUDA installations.
+//! CC-132 / CC-135. System32 driver, verified app or machine-wide CUDA runtime.
 use libloading::{
     Library,
     os::windows::{LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as Dll},
@@ -62,6 +62,28 @@ pub(super) fn driver() -> Option<Library> {
     }
 }
 pub(super) fn blas() -> Option<Library> {
+    let app = std::env::current_exe().ok()?.with_file_name("cuda");
+    if app.try_exists().ok()? {
+        for v in [13, 12] {
+            let name = format!("cublas64_{v}.dll");
+            if app.join(&name).try_exists().ok()? {
+                creator_probe::tool(&format!("cublasLt64_{v}.dll")).ok()?;
+                let path = creator_probe::tool(&name).ok()?;
+                // SAFETY: CC-11 validates and holds the pair without write
+                // sharing. Restrict the dependency search to this directory
+                // and OS libraries, never the working directory or PATH.
+                return unsafe {
+                    Dll::load_with_flags(
+                        path,
+                        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+                    )
+                    .ok()
+                    .map(Into::into)
+                };
+            }
+        }
+        return None;
+    }
     let root = base()?
         .join("NVIDIA GPU Computing Toolkit/CUDA")
         .canonicalize()

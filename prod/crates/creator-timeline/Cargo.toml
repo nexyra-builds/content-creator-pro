@@ -10,4 +10,5 @@ publish = false
 [dependencies]
 creator-contracts = { path = "../creator-contracts" }
 creator-probe = { path = "../creator-probe" }
+rayon = "1.12"
 sha2 = "0.10"

@@ -79,7 +79,8 @@ pub fn plan_magnetic_trim(
                     start: lo + delta,
                     len: hi - lo,
                     lanes: mask,
-                    gain: if mask & 2 != 0 { p.gain } else { None },
+                    mix: if mask & 2 != 0 { p.mix } else { None },
+                gain: if mask & 2 != 0 { p.gain } else { None },
                     paired_audio: p.paired_audio,
                     ..part
                 });

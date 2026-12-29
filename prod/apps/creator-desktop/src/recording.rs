@@ -131,13 +131,7 @@ impl Editor {
         let s = &mut self.recorder;
         let active = s.commands.is_some();
         let narration_active = active && s.check == Some(Check::Narration);
-        let worker = || {
-            std::env::current_exe()
-                .map(|p| {
-                    p.with_file_name(format!("creator-capture{}", std::env::consts::EXE_SUFFIX))
-                })
-                .map_err(|_| "Cannot locate the recording worker.".to_string())
-        };
+        let worker = || creator_probe::tool("creator-capture");
         match action {
             Action::Progress(id, update, peaks, picture) if id == s.generation && active => {
                 if matches!(

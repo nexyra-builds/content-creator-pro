@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 libloading = "=0.8.9"
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+creator-probe = { path = "../creator-probe" }

@@ -2,7 +2,11 @@
 //! Assignment: planning/tickets/CC-171.md
 //! Prerequisites: CC-149, CC-150, CC-151, CC-154, CC-169
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use crate::cc_154::{CONFLICT, CORRUPT, DENIED, Host, INVALID, MISSING, Reply, STORAGE};
+use creator_contracts::{TaskContext, domain::ToolInvocation};
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// CC-171 · manim_validate_scene — Validate syntax or run isolated validation
 ///
@@ -26,13 +30,123 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach versioned request, response and denial fixtures with secrets removed, schema validation results and a host integration test.
-#[allow(unused_variables)]
-pub fn manim_validate_scene(
+pub(crate) fn manim_validate_scene(
     ctx: &TaskContext,
-    call: &AuthorizedCall,
-    source: &AnimationRevision,
-    mode: ValidationMode,
-    key: &IdempotencyKey,
-) -> Result<ValidationReport, Failure> {
-    ctx.pending("CC-171")
+    host: &Host<'_>,
+    args: &Value,
+    tx: &Transaction<'_>,
+    call: &ToolInvocation,
+) -> Reply {
+    // Recheck the exact immutable snapshot and current file grants even for
+    // retries. A previous receipt is never sufficient authority to disclose it.
+    let (inventory, doc) = crate::cc_165::manim_inspect_project(ctx, host, args, true)?;
+    let granted: std::collections::BTreeSet<_> =
+        host.scope.files.iter().map(|f| f.0.as_str()).collect();
+    let mut modules = 0;
+    for file in doc["files"].as_array().ok_or(CORRUPT)? {
+        if file["role"] == "python_source"
+            || file["logical_path"]
+                .as_str()
+                .is_some_and(|s| s.ends_with(".py"))
+        {
+            if !granted.contains(file["file_id"].as_str().ok_or(CORRUPT)?) {
+                return Err(DENIED);
+            }
+            modules += 1;
+        }
+    }
+    if modules == 0 {
+        return Err(MISSING);
+    }
+    if args["mode"] == "runtime" {
+        let pin = doc["runtime_pin"]["runtime_pin_id"]
+            .as_str()
+            .ok_or(CORRUPT)?;
+        if !host.pins.contains_key(pin) {
+            return Err(DENIED);
+        }
+        if args
+            .get("parameter_values")
+            .is_some_and(|v| *v != doc["parameters"])
+        {
+            return Err((
+                "UNSUPPORTED_CAPABILITY",
+                "Validate the saved parameter bindings first.",
+            ));
+        }
+        // No executable budget profiles can be assigned without a qualified
+        // native helper. Never issue a successful runtime receipt for a parse.
+        return Err((
+            "ISOLATION_UNAVAILABLE",
+            "No isolated validation worker is available.",
+        ));
+    }
+    if args.get("parameter_values").is_some() || args.get("resource_budget_profile_id").is_some() {
+        return Err(INVALID);
+    }
+    let id = format!(
+        "{:x}",
+        Sha256::digest(
+            json!([
+                host.project.to_string(),
+                host.principal,
+                call.name,
+                args["project_id"],
+                args["idempotency_key"]
+            ])
+            .to_string()
+        )
+    );
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS scene_syntax_v1(
+        id TEXT PRIMARY KEY, request BLOB NOT NULL, receipt TEXT NOT NULL) WITHOUT ROWID",
+    )
+    .map_err(|_| STORAGE)?;
+    let previous: Option<(Vec<u8>, String)> = tx
+        .query_row(
+            "SELECT request,receipt FROM scene_syntax_v1 WHERE id=?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| STORAGE)?;
+    if let Some((digest, data)) = previous {
+        if digest != call.request_digest {
+            return Err(CONFLICT);
+        }
+        let receipt: Value = serde_json::from_str(&data).map_err(|_| CORRUPT)?;
+        if receipt["snapshot"] != inventory["snapshot"]
+            || receipt["mode"] != "syntax"
+            || receipt["validation_id"] != id
+        {
+            return Err(CORRUPT);
+        }
+        return Ok(receipt);
+    }
+    let scan = crate::cc_169::manim_list_scenes(ctx, host, args)?;
+    if scan["snapshot"] != inventory["snapshot"] {
+        return Err(CONFLICT);
+    }
+    if let Some(scene) = args.get("scene_id")
+        && !scan["scenes"]
+            .as_array()
+            .ok_or(CORRUPT)?
+            .iter()
+            .any(|s| s["scene_id"] == *scene)
+    {
+        return Err(MISSING);
+    }
+    let diagnostics = scan["diagnostics"].as_array().ok_or(CORRUPT)?;
+    let failed = diagnostics.iter().any(|d| d["severity"] == "error");
+    let receipt = json!({"validation_id":id,"mode":"syntax","status":if failed{"failed"}else{"passed"},
+        "snapshot":scan["snapshot"],"job_id":null,"isolation_profile_id":null,
+        "checks_performed":["Static Python syntax for the authorized revision"],
+        "checks_not_performed":["Import","Scene construction","Runtime bindings","Visual review"],
+        "diagnostics":diagnostics});
+    tx.execute(
+        "INSERT INTO scene_syntax_v1 VALUES(?1,?2,?3)",
+        params![id, call.request_digest.as_slice(), receipt.to_string()],
+    )
+    .map_err(|_| STORAGE)?;
+    Ok(receipt)
 }

@@ -415,20 +415,7 @@ pub fn apply_viewer_navigation(
         };
         let present = |before: &Metadata| current.path.metadata().is_ok_and(|m| same(before, &m));
         let executable = |name: &str| {
-            let sibling = std::env::current_exe()
-                .map_err(|_| DECODER)?
-                .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-            if sibling.is_file() && !sibling.is_symlink() {
-                return Ok(sibling);
-            }
-            #[cfg(target_os = "linux")]
-            {
-                let system = Path::new("/usr/bin").join(name);
-                if system.is_file() {
-                    return Ok(system);
-                }
-            }
-            Err(DECODER)
+            creator_probe::tool(name).map_err(|_| DECODER)
         };
         let input = |cmd: &mut Command, file: &mut File| {
             file.rewind().map_err(|_| MISSING)?;

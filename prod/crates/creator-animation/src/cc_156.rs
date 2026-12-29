@@ -23,12 +23,66 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
 pub fn plan_animation_placement(
     ctx: &TaskContext,
-    artifact: &VerifiedScene,
-    selection: &Selection,
+    binding: &SceneBinding,
+    revision: Revision,
+    media_digest: Digest,
+    at: i64,
     placement: PlacementMode,
-) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-156")
+    pieces: &[Splice],
+) -> Result<i64, Failure> {
+    use sha2::{Digest as _, Sha256};
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("Placement stopped."));
+    }
+    let invalid = Failure::Invalid("Animation or project changed. Render again.");
+    let source: [u8; 32] =
+        Sha256::digest(serde_json::to_vec(&binding.sources).map_err(|_| invalid.clone())?).into();
+    let receipt = format!(
+        "{:x}",
+        Sha256::digest(
+            serde_json::json!([
+                "scene-verification-v1",
+                binding.output_id,
+                source,
+                media_digest,
+                binding.frames,
+                true
+            ])
+            .to_string()
+        )
+    );
+    if at < 0
+        || revision.0 != binding.source_revision
+        || binding.output_digest != media_digest
+        || binding.source_digest != source
+        || binding.verification_id != receipt
+        || binding.fps == 0
+        || binding.fps_denominator == 0
+        || binding.frames == 0
+    {
+        return Err(invalid);
+    }
+    let ticks = binding
+        .frames
+        .checked_mul(48000)
+        .and_then(|v| v.checked_mul(u64::from(binding.fps_denominator)))
+        .ok_or(invalid.clone())?;
+    let duration =
+        i64::try_from(ticks.div_ceil(u64::from(binding.fps))).map_err(|_| invalid.clone())?;
+    let end = at.checked_add(duration).ok_or(invalid.clone())?;
+    match placement {
+        PlacementMode::Overlay
+            if pieces.iter().any(|p| {
+                p.lanes == 4 && p.track.is_none() && p.start < end && p.start + p.len > at
+            }) =>
+        {
+            Err(Failure::Invalid(
+                "Graphics row occupied. Move the playhead to a clear interval.",
+            ))
+        }
+        PlacementMode::Insert | PlacementMode::Overlay | PlacementMode::Replace => Ok(duration),
+        _ => Err(Failure::Invalid("Choose Insert clip or Overlay.")),
+    }
 }

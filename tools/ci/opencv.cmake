@@ -94,6 +94,14 @@ set(ENV{OPENCV_LINK_LIBS}
 if(DEFINED TARGET_TRIPLE)
     set(target --target "${TARGET_TRIPLE}")
 endif()
-execute_process(COMMAND cargo build --locked --profile "${PROFILE}" --workspace
+# CC-12. Jammy's PipeWire 0.3.48 lacks CPAL's pw_stream_get_time_n.
+# Use ALSA playback on this baseline and retain native portal capture.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    file(STRINGS "/etc/os-release" jammy REGEX "^VERSION_ID=\"?22\\.04\"?$")
+    if(jammy)
+        set(playback --no-default-features)
+    endif()
+endif()
+execute_process(COMMAND cargo build --locked --profile "${PROFILE}" --workspace ${playback}
     --features creator-capture/opencv-pip,creator-ui/opencv-scrub ${target}
     WORKING_DIRECTORY "${root}/prod" COMMAND_ERROR_IS_FATAL ANY)

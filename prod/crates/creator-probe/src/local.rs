@@ -159,24 +159,238 @@ pub fn verify_runtime() -> Result<std::collections::BTreeSet<String>, String> {
     Ok(readers)
 }
 
-fn tool(name: &str) -> Result<PathBuf, String> {
-    let sibling = std::env::current_exe()
-        .map_err(|_| "Cannot locate media tools.")?
-        .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    if sibling.is_file() && !sibling.is_symlink() {
-        return Ok(sibling);
+/// CC-11 / CC-84. The viewer, animation sandbox and workers share one
+/// executable-relative toolchain. Never resolve a caller-supplied path.
+pub fn tool(name: &str) -> Result<PathBuf, String> {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+    let worker = matches!(
+        name,
+        "creator-render"
+            | "creator-capture"
+            | "creator-animation"
+            | "creator-analysis"
+            | "creator-mlx"
+    );
+    let pin = matches!(name, "manimgl-1.7.2.sha256" | "manim-0.22.1.sha256");
+    let cuda = match std::env::consts::OS {
+        "linux" => matches!(name, "libcublas.so.12" | "libcublasLt.so.12" | "libcublas.so.13" | "libcublasLt.so.13"),
+        "windows" => matches!(name, "cublas64_12.dll" | "cublasLt64_12.dll" | "cublas64_13.dll" | "cublasLt64_13.dll"),
+        _ => false,
+    };
+    if !worker && !pin && !cuda && !matches!(name, "ffmpeg" | "ffprobe" | "oiiotool") {
+        return Err("Unknown media tool.".into());
     }
+    let exe = std::env::current_exe().map_err(|_| "Cannot locate media tools.")?;
+    let root = exe.parent().ok_or("Cannot locate media tools.")?;
+    let regular = |path: &Path| {
+        path.symlink_metadata().is_ok_and(|m| {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if m.file_attributes() & 0x400 != 0 {
+                    return false;
+                }
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if !pin && !cuda && m.permissions().mode() & 0o111 == 0 {
+                    return false;
+                }
+            }
+            m.is_file()
+        })
+    };
+    let sibling = |tool: &str| root.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX));
+    // CC-11.03. Only an unstaged Cargo tree may operate without an inventory.
+    // Missing manifests, broken links and unreadable inventories are distinct.
+    let cargo = if root.ends_with("deps") {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    let contents = root.parent().filter(|p| {
+        cfg!(target_os = "macos") && root.ends_with("MacOS") && p.ends_with("Contents")
+    });
+    let inventory = contents.map_or_else(
+        || root.join("runtime-manifest.json"),
+        |p| p.join("Resources/runtime-manifest.json"),
+    );
+    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => "x86_64-unknown-linux-gnu",
+        ("windows", "x86_64") => "x86_64-pc-windows-msvc",
+        ("macos", "aarch64") => "aarch64-apple-darwin",
+        ("macos", "x86_64") => "x86_64-apple-darwin",
+        _ => return Err("Unsupported runtime architecture.".into()),
+    };
+    let invalid = || "The application runtime inventory is missing or invalid.".to_owned();
+    let absent = |path: &Path| {
+        path.symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    let development =
+        contents.is_none() && cargo.join(".cargo-lock").is_file() && absent(&inventory);
+    let relative = if cuda {
+        if development || !root.join("cuda").symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(invalid());
+        }
+        format!("cuda/{name}")
+    } else if pin {
+        format!(
+            "runtimes/{}-{}/{name}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    } else {
+        format!("{name}{}", std::env::consts::EXE_SUFFIX)
+    };
+    let path = if pin && let Some(base) = contents {
+        base.join("Helpers").join(&relative)
+    } else {
+        root.join(&relative)
+    };
+    let pair = matches!(name, "ffmpeg" | "ffprobe");
+    if regular(&path) && (!pair || regular(&sibling("ffmpeg")) && regular(&sibling("ffprobe"))) {
+        if development {
+            return Ok(path);
+        }
+        // Parse once per process. The loaded candidate stays pinned until restart.
+        // Never cache a missing, unreadable or partially staged inventory.
+        type Inventory = BTreeMap<String, (u64, String)>;
+        static FILES: OnceLock<Inventory> = OnceLock::new();
+        if FILES.get().is_none() {
+            let meta = inventory.symlink_metadata().map_err(|_| invalid())?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Err(invalid());
+                }
+            }
+            if !meta.is_file() || meta.len() > 32 << 20 {
+                return Err(invalid());
+            }
+            #[derive(serde::Deserialize)]
+            struct Entry {
+                path: String,
+                size: u64,
+                sha256: String,
+            }
+            #[derive(serde::Deserialize)]
+            struct Manifest {
+                schema: u32,
+                target: String,
+                files: Vec<Entry>,
+            }
+            let input = File::open(&inventory).map_err(|_| invalid())?;
+            let doc: Manifest =
+                serde_json::from_reader(std::io::BufReader::new(input.take((32 << 20) + 1)))
+                    .map_err(|_| invalid())?;
+            if doc.schema != 1 || doc.target != target {
+                return Err(invalid());
+            }
+            let mut files = Inventory::new();
+            for entry in doc.files {
+                // Keep executable and pin rows. CC-152 streams the complete
+                // engine inventory only when an animation is requested.
+                if entry.path.contains('/') && !entry.path.ends_with(".sha256") && !entry.path.starts_with("cuda/") {
+                    continue;
+                }
+                if entry.sha256.len() != 64
+                    || !entry.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                    || files
+                        .insert(entry.path, (entry.size, entry.sha256.to_ascii_lowercase()))
+                        .is_some()
+                {
+                    return Err(invalid());
+                }
+            }
+            let _ = FILES.set(files);
+        }
+        let mismatch =
+            || format!("Runtime integrity check failed for {name}. Restore the application files.");
+        let (size, expected) = FILES
+            .get()
+            .and_then(|m| m.get(&relative))
+            .ok_or_else(mismatch)?;
+        // Bound the cache to the fixed list of executable and pin names. Unix
+        // tracks inode and change time. Windows retains a non-writable handle
+        // denying replacement or mutation until this process exits.
+        #[cfg(unix)]
+        type Identity = (u64, u64, i64, i64);
+        #[cfg(windows)]
+        type Identity = File;
+        static VERIFIED: Mutex<BTreeMap<PathBuf, Identity>> = Mutex::new(BTreeMap::new());
+        #[cfg(unix)]
+        let identity = |m: &std::fs::Metadata| {
+            use std::os::unix::fs::MetadataExt;
+            (m.dev(), m.ino(), m.ctime(), m.ctime_nsec())
+        };
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(1);
+        }
+        let mut handle = options.open(&path).map_err(|_| mismatch())?;
+        let meta = handle.metadata().map_err(|_| mismatch())?;
+        if *size == 0 || *size != meta.len() || !meta.is_file() {
+            return Err(mismatch());
+        }
+        #[cfg(unix)]
+        let key = identity(&meta);
+        #[cfg(unix)]
+        if VERIFIED.lock().map_err(|_| invalid())?.get(&path) == Some(&key) {
+            return Ok(path);
+        }
+        #[cfg(windows)]
+        if VERIFIED.lock().map_err(|_| invalid())?.contains_key(&path) {
+            return Ok(path);
+        }
+        let mut digest = Sha256::new();
+        let bytes = std::io::copy(&mut handle, &mut digest).map_err(|_| mismatch())?;
+        if bytes != *size || format!("{:x}", digest.finalize()) != *expected {
+            return Err(mismatch());
+        }
+        #[cfg(unix)]
+        if identity(&path.symlink_metadata().map_err(|_| mismatch())?) != key {
+            return Err(mismatch());
+        }
+        #[cfg(windows)]
+        let key = handle;
+        VERIFIED
+            .lock()
+            .map_err(|_| invalid())?
+            .insert(path.clone(), key);
+        return Ok(path);
+    }
+    // Only unstaged Linux Cargo runs may use the development toolchain.
+    // A partial pack, link or unreadable marker must never trigger fallback.
     #[cfg(target_os = "linux")]
     {
-        let system = Path::new("/usr/bin").join(name);
-        if system.is_file() {
-            return Ok(system);
+        let absent = |p: PathBuf| {
+            p.symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        if development
+            && !worker
+            && !pin
+            && absent(cargo.join("runtimes"))
+            && absent(sibling(name))
+            && (name == "oiiotool" || absent(sibling("ffmpeg")) && absent(sibling("ffprobe")))
+        {
+            let system = Path::new("/usr/bin").join(name);
+            if regular(&system) {
+                return Ok(system);
+            }
         }
     }
-    Err(
-        "A compatible FFmpeg/FFprobe with fd input support is required beside the application."
-            .into(),
-    )
+    Err(format!(
+        "Missing or invalid local media runtime ({name}). Restore the app's media tools."
+    ))
 }
 
 /// CC-84. Restrict both protocol and container selection; a disguised playlist
@@ -729,6 +943,7 @@ pub fn inspect_local(
                 sample_rate: 0,
                 channels: 0,
                 rotation: 0,
+                premultiplied: Some(false),
                 alpha: magic[20] & 16 != 0,
             }],
         });
@@ -794,6 +1009,7 @@ pub fn inspect_local(
                 sample_rate: 0,
                 channels: 0,
                 rotation: 0,
+                premultiplied: Some(false),
                 alpha: true,
             }],
         });
@@ -802,7 +1018,7 @@ pub fn inspect_local(
         return supplemental_info(&mut file, format);
     }
     let mut probe = command("ffprobe", &mut file)?;
-    probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
+    probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt,alpha_mode:stream_disposition=attached_pic:stream_tags=rotate,alpha_mode,ALPHA_MODE:stream_side_data=rotation",
         "-of", "json", "fd:"]);
     let bytes = match output(probe, 65_536, &stopped) {
         Err(_) if heif => return supplemental_info(&mut file, "HEIF-OIIO"),
@@ -898,7 +1114,16 @@ pub fn inspect_local(
                 .try_into()
                 .map_err(|_| BAD)?,
             rotation: rotation.round() as i32,
-            alpha: pix.contains("rgba")
+            premultiplied: match stream["alpha_mode"].as_str() {
+                Some("premultiplied") => Some(true),
+                Some("straight") => Some(false),
+                _ => None,
+            },
+            alpha: matches!(stream["alpha_mode"].as_str(), Some("straight" | "premultiplied"))
+                || stream["tags"]["alpha_mode"] == "1"
+                || stream["tags"]["ALPHA_MODE"] == "1"
+                || pix.starts_with("ya")
+                || pix.contains("rgba")
                 || pix.contains("bgra")
                 || pix.contains("argb")
                 || pix.contains("abgr")

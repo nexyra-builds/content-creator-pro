@@ -636,7 +636,6 @@ pub fn request_render_buffers<'a>(
     };
     use sha2::{Digest as _, Sha256};
     use std::{
-        env,
         io::{Read, Seek},
         process::{Command, Stdio},
         sync::{Arc, Mutex, TryLockError, Weak, atomic::Ordering},
@@ -1475,18 +1474,7 @@ pub fn request_render_buffers<'a>(
         } else {
             None
         };
-        let exe = env::current_exe()
-            .map_err(|_| Fault::Unsupported)?
-            .with_file_name(format!("ffmpeg{}", env::consts::EXE_SUFFIX));
-        #[cfg(target_os = "linux")]
-        let exe = if !exe.exists() {
-            PathBuf::from("/usr/bin/ffmpeg")
-        } else {
-            exe
-        };
-        if !exe.is_file() || exe.is_symlink() {
-            return Err(Fault::Unsupported);
-        }
+        let exe = creator_probe::tool("ffmpeg").map_err(|_| Fault::Unsupported)?;
 
         let window_slots = if delivery_batch {15} else if routes > 1 || proxy.is_some() {
             0
@@ -1593,18 +1581,7 @@ pub fn request_render_buffers<'a>(
             let entry = if let Some(saved) = cached {
                 saved
             } else {
-                let probe = env::current_exe()
-                    .map_err(|_| Fault::Unsupported)?
-                    .with_file_name(format!("ffprobe{}", env::consts::EXE_SUFFIX));
-                #[cfg(target_os = "linux")]
-                let probe = if !probe.exists() {
-                    PathBuf::from("/usr/bin/ffprobe")
-                } else {
-                    probe
-                };
-                if !probe.is_file() || probe.is_symlink() {
-                    return Err(Fault::Unsupported);
-                }
+                let probe = creator_probe::tool("ffprobe").map_err(|_| Fault::Unsupported)?;
                 file.rewind().map_err(|_| Fault::MissingGrant)?;
                 let mut command = Command::new(probe);
                 #[cfg(windows)]

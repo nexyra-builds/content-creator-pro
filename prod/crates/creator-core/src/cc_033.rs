@@ -183,6 +183,7 @@ pub fn commit_reversible_edit(
             let mut draft = crate::cc_030::snapshot_project_v2(ctx,project,&project.settings).map_err(domain_error)?;
             let index = draft.media.iter().position(|m| m.id == id).ok_or(INVALID)?;
             draft.media.remove(index);
+            draft.settings.intent.stream_info.remove(&id.0);
             draft.settings.intent.trade_show.remove(&id.0);
             if let Some(cuts) = &mut draft.settings.intent.splices {
                 cuts.retain(|p| p.source != id.0);

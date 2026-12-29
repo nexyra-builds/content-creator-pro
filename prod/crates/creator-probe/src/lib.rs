@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod local;
-pub use local::{decode_still, inspect_local, verify_runtime};
+pub use local::{decode_still, inspect_local, tool, verify_runtime};
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,25 +22,7 @@ pub const DEMUXERS: &str = "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,aac,wav,ai
     w64,caf,au,amr,amrnb,amrwb,ac3,eac3,ac4,dts,dtshd,truehd,mlp,ape,wv,tak,tta,shn,mpc,mpc8,dsf,oma,voc,qcp,gsm,loas,sox,spdif,xwma,mmf,nistsphere,ircam,avr,bonk,codec2,ilbc,qoa,aptx,aptx_hd,sbc,\
     4xm,3dostr,anm,bink,binka,bmv,cine,cdxl,dhav,dsicin,dxa,ea,film_cpk,filmstrip,flic,gdv,hnm,idcin,iff,ipmovie,iv8,lvf,lxf,mtv,mxg,nsv,nuv,psxstr,pva,r3d,roq,rpl,ser,smjpeg,smk,thp,ty,vivo,vmd,wsvqa,xmv,yop";
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct StreamInfo {
-    pub index: u32,
-    pub kind: String,
-    pub codec: String,
-    pub time_base_num: u32,
-    pub time_base_den: u32,
-    /// CC-214. Exact stream length in native ticks when the container provides it.
-    #[serde(default)]
-    pub duration_ts: Option<u64>,
-    pub width: u32,
-    pub height: u32,
-    pub frame_rate_num: u32,
-    pub frame_rate_den: u32,
-    pub sample_rate: u32,
-    pub channels: u32,
-    pub rotation: i32,
-    pub alpha: bool,
-}
+pub use creator_contracts::domain::StreamInfo;
 
 /// CC-84. Actual content metadata. Zero duration denotes a static image;
 /// animated WebP/GIF/APNG remain time-based sources rather than flattened stills.
@@ -116,9 +98,7 @@ pub fn inspect(path: &Path) -> Result<MediaInfo, String> {
 /// must not fill a small Windows pipe and deadlock the worker's final write.
 fn invoke(path: Option<&Path>) -> Result<String, String> {
     let missing = "Media worker missing. Build creator-render beside the desktop app.";
-    let worker = std::env::current_exe()
-        .map_err(|_| missing)?
-        .with_file_name(format!("creator-render{}", std::env::consts::EXE_SUFFIX));
+    let worker = tool("creator-render")?;
     let mut command = Command::new(worker);
     if let Some(source) = path {
         command.arg("--probe").arg(source);

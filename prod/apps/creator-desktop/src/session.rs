@@ -50,6 +50,9 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub animation: Option<Arc<creator_contracts::domain::SceneSources>>,
+    pub scene_placements: Arc<std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>>,
+    pub scene_media: Arc<std::collections::BTreeMap<String,creator_contracts::domain::SceneBinding>>,
     // CC-81. Derived from the opened project; never serialize UI selection.
     pub frame_ticks: i64,
     pub transcript: Arc<Vec<([u8;32], String, i64, i64)>>,
@@ -255,7 +258,10 @@ pub struct CombineSelection {
 }
 
 pub enum Job {
-    Import(Option<PathBuf>, Session),
+    SceneClip(Session, Arc<crate::SceneMovie>, bool, i64, Option<u64>, ([i16;2],u16,Option<u32>),
+        Arc<std::sync::Mutex<creator_contracts::domain::SceneProgress>>),
+    SceneRevision(Session, Arc<creator_contracts::domain::SceneSources>),
+    Import(Option<Vec<PathBuf>>, Session),
     DeleteMedia(Session, usize),
     /// CC-36 / CC-78. Import only the finalized HD composite, even in an unnamed draft.
     Take(PathBuf, Session),
@@ -315,7 +321,7 @@ pub async fn handle(
     use sha2::{Digest as _, Sha256};
     use std::{
         hash::{BuildHasher, RandomState},
-        io::{Read, Seek, SeekFrom},
+        io::{Read,Seek},
         sync::atomic::Ordering,
     };
 
@@ -339,6 +345,84 @@ pub async fn handle(
         ),
         other => (other, None),
     };
+    // CC-156. A render stays temporary until the user explicitly places it.
+    // Publish by digest without overwriting prior verified edits.
+    let mut scene_movie=None;
+    let mut scene_progress=None;
+    let mut replace_scene=None;
+    let mut transform=([0,0],100,None);
+    let job=match job {
+        Job::SceneClip(mut active,movie,overlay,at,replace,placement,progress)=>{
+            scene_progress=Some(progress.clone());
+            let mut track=0;
+            if overlay {
+                transform=placement;
+                track=active.audio_rows.checked_add(2).ok_or("Cannot allocate Graphics layer.")?;
+                active.audio_rows+=1;
+                Arc::make_mut(&mut active.track_types).insert(track,"Graphics".into());
+            }
+            replace_scene=replace;
+            if active.project!=Some((movie.project,movie.binding.source_revision)) ||
+                active.animation.as_deref()!=Some(&movie.binding.sources) {
+                return Err("Project changed. Render again.".into());
+            }
+            let render=movie.clone();
+            let workspace=active.workspace.clone().ok_or("Open the project before placing an animation.")?;
+            let worker=context.clone();
+            let path=tokio::task::spawn_blocking(move||->Result<PathBuf,String>{
+                use sha2::{Sha256,Digest as _};
+                use std::io::{Read,Write};
+                // Use the existing private recovery namespace. A packet or
+                // interrupted session can reopen this output without granting
+                // access to any host paths supplied by a saved project.
+                let mut dir=workspace.path().to_owned();
+                for part in ["ccp-assets-animations","media"] {
+                    dir.push(part);
+                    if let Err(e)=std::fs::create_dir(&dir) && e.kind()!=std::io::ErrorKind::AlreadyExists {
+                        return Err("Cannot create managed animation media.".into());
+                    }
+                    let meta=dir.symlink_metadata().map_err(|_|"Cannot check animation storage.")?;
+                    if !meta.is_dir() || dir.canonicalize().ok().as_ref()!=Some(&dir) {
+                        return Err("Unsafe animation storage location.".into());
+                    }
+                    #[cfg(windows)] {
+                        use std::os::windows::fs::MetadataExt;
+                        if meta.file_attributes() & 0x400 != 0 {return Err("Unsafe animation storage location.".into());}
+                    }
+                }
+                let mut temp=tempfile::NamedTempFile::new_in(&dir).map_err(|_|"Cannot create animation media.")?;
+                let mut file=std::fs::File::open(render.staging.path().join("scene.mov")).map_err(|_|"Animation preview expired.")?;
+                let mut sha=Sha256::new();
+                let mut block=vec![0u8;262144];
+                let total=file.metadata().map(|m|m.len()).unwrap_or(0);
+                let mut copied=0u64;
+                loop {
+                    if worker.cancelled.load(std::sync::atomic::Ordering::Acquire){return Err("Placement stopped.".into());}
+                    let n=file.read(&mut block).map_err(|_|"Cannot read the rendered movie.")?;
+                    if n==0{break;}
+                    sha.update(&block[..n]);
+                    temp.write_all(&block[..n]).map_err(|_|"Insufficient space for animation.")?;
+                    copied+=n as u64;
+                    if let Ok(mut p)=progress.try_lock() {p.copied=Some((copied,total));}
+                }
+                if let Ok(mut p)=progress.lock() {p.phase="Checking the saved movie";p.copied=None;}
+                let digest=sha.finalize();
+                if digest[..]!=render.binding.output_digest {return Err("Preview changed. Render again.".into());}
+                let path=dir.join(format!("Animation-{digest:x}.mov"));
+                if path.symlink_metadata().is_ok_and(|meta|!meta.is_file()){
+                    return Err("Invalid animation media path.".into());
+                }
+                if !path.exists(){
+                    temp.as_file().sync_all().map_err(|_|"Cannot flush animation media.")?;
+                    temp.persist_noclobber(&path).map_err(|_|"Cannot save animation media.")?;
+                }
+                Ok(path)
+            }).await.map_err(|_|"Placement interrupted.")??;
+            scene_movie=Some(movie);
+            Job::Layer(active,if overlay{4}else{1},track,at,None,Some(path))
+        }
+        other=>other,
+    };
     let (job, placement) = match job {
         Job::Layer(active, lanes, track, at, end, path) => {
             let kind = match lanes {
@@ -348,7 +432,7 @@ pub async fn handle(
                 _ => return Err("Choose one timeline row.".into()),
             };
             let job = match path {
-                Some(file) => Job::Import(Some(file), active),
+                Some(file) => Job::Import(Some(vec![file]), active),
                 None => Job::Upload(kind, active),
             };
             (job, Some((lanes, track, at, end)))
@@ -356,7 +440,7 @@ pub async fn handle(
         other => (other, None),
     };
     let (job, take) = match job {
-        Job::Take(path, active) => (Job::Import(Some(path), active), true),
+        Job::Take(path, active) => (Job::Import(Some(vec![path]), active), true),
         other => (other, false),
     };
     let restoring = matches!(job, Job::OpenSnapshot(_));
@@ -376,8 +460,12 @@ pub async fn handle(
         picked.first().cloned()
     };
     let target = match &job {
-        Job::Layer(..) | Job::Retime(..) => unreachable!(),
-        Job::Import(Some(path), _) | Job::Take(path, ..) => Some(path.clone()),
+        Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
+        Job::Import(Some(files), _) => {
+            picked.clone_from(files);
+            picked.first().cloned()
+        }
+        Job::Take(path, ..) => Some(path.clone()),
         Job::Import(None, _) => f
             .set_title("Import Media")
             .add_filter("Media", &[video.as_slice(), audio.as_slice(), images.as_slice()].concat())
@@ -438,7 +526,7 @@ pub async fn handle(
             draft_directory = Some(folder);
             Some(path)
         }
-        Job::DeleteMedia(active, _) | Job::Splices(active, ..) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
+        Job::SceneRevision(active, _) | Job::DeleteMedia(active, _) | Job::Splices(active, ..) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
         Job::Restore(..) => return Err("Invalid nested version restore.".into()),
         Job::Undo(active) | Job::Redo(active) => active.file.clone(),
         Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
@@ -473,7 +561,7 @@ pub async fn handle(
             Job::Splices(active, Vec::new(), None, Vec::new()),
         Job::Upload(kind, active) => {
             if !matches!(kind, "video" | "audio" | "image") { return Err("Unknown media upload type.".into()); }
-            Job::Import(Some(path.clone()), active)
+            Job::Import(Some(vec![path.clone()]), active)
         }
         other => other,
     };
@@ -525,10 +613,10 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
-            Job::Layer(..) | Job::Retime(..) => unreachable!(),
+            Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
-            | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
+            | Job::SceneRevision(s, _) | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
             | Job::Locate(s, _) | Job::RelinkFolder(s) | Job::ApplyRelink(s, _)
             | Job::Consolidate(s, _) => s.clone(),
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
@@ -542,8 +630,7 @@ pub async fn handle(
                 return Err("Select this original before creating a project.".into());
             }
             let unreadable = "Cannot read the selected media. Check the original and retry.";
-            let mut file = std::fs::File::open(path).map_err(|_| unreadable)?;
-            let before = file.metadata().map_err(|_| unreadable)?;
+            let before = path.metadata().map_err(|_| unreadable)?;
             if !before.is_file() || before.len() == 0 {
                 return Err(unreadable.into());
             }
@@ -580,42 +667,6 @@ pub async fn handle(
                 }
                 Ok(asset)
             };
-            let mut fingerprint = || -> Result<_, String> {
-                let mut hash = Sha256::new();
-                let mut block = vec![0; 256 * 1024];
-                let mut remaining = before.len();
-                while remaining != 0 {
-                    check()?;
-                    let n = remaining.min(block.len() as u64) as usize;
-                    file.read_exact(&mut block[..n]).map_err(|_| unreadable)?;
-                    hash.update(&block[..n]);
-                    remaining -= n as u64;
-                    let bytes = before.len() - remaining;
-                    if (remaining == 0 || bytes % (4 * 1024 * 1024) == 0)
-                        && let Some(meter) = meter && let Ok(mut info) = meter.try_lock()
-                    {
-                        info.bytes = bytes;
-                    }
-                }
-                // CC-35.03. Persist the same bounded sample fingerprint used by
-                // relinking. Old documents without it retain full-digest checks.
-                let window = before.len().min(65_536);
-                let mut offsets = [0, (before.len() - window) / 2, before.len() - window].to_vec();
-                offsets.sort_unstable();
-                offsets.dedup();
-                let mut sample = Sha256::new();
-                sample.update(b"ccp-media-samples/1\0");
-                sample.update(before.len().to_le_bytes());
-                for offset in offsets {
-                    check()?;
-                    file.seek(SeekFrom::Start(offset)).map_err(|_| unreadable)?;
-                    file.read_exact(&mut block[..window as usize]).map_err(|_| unreadable)?;
-                    sample.update(offset.to_le_bytes());
-                    sample.update(window.to_le_bytes());
-                    sample.update(&block[..window as usize]);
-                }
-                Ok((hash, sample))
-            };
             // CC-84. Overlap independent decode validation and streaming I/O.
             // Keep hash order deterministic and stay within the CPU preference.
             static INGEST: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
@@ -632,24 +683,33 @@ pub async fn handle(
             } else {
                 None
             };
-            let (asset, fingerprints) = if let Some(pool) = pool {
-                pool.join(probe, fingerprint)
-            } else {
-                (Ok(probe()?), fingerprint())
-            };
-            let mut asset = asset?;
-            let (hash, sample) = fingerprints?;
-            let after = path.metadata().map_err(|_| unreadable)?;
-            if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
-                return Err("Media changed during import. Select it again.".into());
-            }
-            let identity = (hash.finalize().into(), before.len());
+            let mut inspected = None;
+            let media = creator_timeline::cc_084::probe_imported_media(
+                ctx, path, previous.and_then(|a| a.identity.map(|pair|pair.0)), pool,
+                |bytes| {
+                    if let Some(meter) = meter && let Ok(mut info) = meter.try_lock() {
+                        info.bytes = bytes;
+                    }
+                },
+                || {
+                    let result = inspected.insert(probe());
+                    let a = result.as_ref().map_err(|_| Failure::Invalid("CC-84"))?;
+                    Ok(creator_probe::MediaInfo {
+                        duration_ms: a.duration_ms, width: a.width, height: a.height,
+                        format: a.format.clone(), streams: a.streams.clone(),
+                    })
+                },
+            );
+            check()?;
+            let mut asset = inspected.ok_or(unreadable)??;
+            let (media, mut file) = media.map_err(|_| "Cannot verify the original. Check whether it changed during import.")?;
+            let identity = (media.original.sha256, media.original.bytes);
             if asset.identity.is_some_and(|stored| stored != identity) {
                 return Err("An imported source changed. Import that file again before saving.".into());
             }
             asset.identity = Some(identity);
             asset.source_id = Some(asset.source_id.unwrap_or(identity.0));
-            asset.sampled_sha256 = Some(sample.finalize().into());
+            asset.sampled_sha256 = media.sampled_sha256;
             asset.unavailable = None;
             if previous.is_none()
                 && let Ok(mut memo) = INSPECTED.lock()
@@ -966,6 +1026,10 @@ pub async fn handle(
                 check()?;
                 let label = file.file_name().unwrap_or_default().to_string_lossy();
                 match verified_source(file, None) {
+                    Ok(asset) if placement.is_none() && active.items.iter().any(|item| {
+                        item.identity == asset.identity && (active.splices.is_none() ||
+                            active.splices.iter().flat_map(|v|v.iter()).any(|cut| Some(cut.source) == item.source_id))
+                    }) => errors.push(format!("{label} · already on the timeline")),
                     Ok(asset) if seen.insert(asset.identity) => additions.push(asset),
                     Ok(_) => errors.push(format!("{label} · duplicate selection")),
                     Err(error) => errors.push(format!("{label} · {error}")),
@@ -988,7 +1052,7 @@ pub async fn handle(
         let job = match job {
             Job::Import(_, _) if active.project.is_some() || active.file.is_none() => {
                 let asset = verified_source(&path, None)?;
-                if active.items.is_empty()
+                if active.project.is_none() && active.items.is_empty()
                     && active.splices.is_none()
                     && asset.width > 0
                     && !matches!(asset.format.as_str(), "WEBP-ANIM" | "WEBM")
@@ -1003,7 +1067,7 @@ pub async fn handle(
             }
             other => other,
         };
-        let new_take = (take || matches!(job, Job::DeleteMedia(..) | Job::Splices(..))) && active.project.is_none();
+        let new_take = (take || matches!(job, Job::SceneRevision(..) | Job::DeleteMedia(..) | Job::Splices(..))) && active.project.is_none();
         if matches!(job, Job::Snapshot(..)) || new_take {
             if active.project.is_none() {
                 // An unnamed project can have independent historical versions
@@ -1021,7 +1085,12 @@ pub async fn handle(
                 let project = ProjectSnapshot {
                     project_id: id.to_string(), revision: Revision(0),
                     settings: ProjectSettings {
-                        intent: Default::default(),
+                        intent: ProjectIntent {
+                            stream_info: verified.iter().filter_map(|a| {
+                                Some((a.source_id?, a.streams.clone()))
+                            }).collect(),
+                            ..Default::default()
+                        },
                         timeline_rate: Rate { numerator: NonZeroU32::new(60).unwrap(), denominator: NonZeroU32::MIN },
                         audio_rate: NonZeroU32::new(48_000).unwrap(), layouts: Vec::new(),
                     },
@@ -1195,7 +1264,12 @@ pub async fn handle(
                 ProjectSnapshot {
                     project_id, revision: Revision(0),
                     settings: ProjectSettings {
-                        intent: Default::default(),
+                        intent: ProjectIntent {
+                            stream_info: active.items.iter().filter_map(|a| {
+                                Some((a.source_id?, a.streams.clone()))
+                            }).collect(),
+                            ..Default::default()
+                        },
                         timeline_rate: Rate { numerator: NonZeroU32::new(60).unwrap(), denominator: NonZeroU32::MIN },
                         audio_rate: NonZeroU32::new(48_000).unwrap(), layouts: Vec::new(),
                     },
@@ -1855,14 +1929,14 @@ pub async fn handle(
                     source_len: None,
                     paired_audio: None,
                     track: (lanes == 2).then_some(1),
-                    gain: None,
+                    gain: None, mix: None,
                 });
                 ends[index] = ends[index].checked_add(len)?;
             }
             cuts.sort_by_key(|p| (p.start, p.id));
             Some(cuts)
         };
-        if matches!(job, Job::DeleteMedia(..) | Job::Splices(..)) {
+        if matches!(job, Job::SceneRevision(..) | Job::DeleteMedia(..) | Job::Splices(..)) {
             path = active.file.clone().ok_or("Open the project before editing audio.")?;
         }
         let mut imported = None;
@@ -1927,6 +2001,37 @@ pub async fn handle(
             let mut mix_dir = None;
             let mut new_sources = Vec::new();
             let action = match &job {
+                // CC-147.03. Commit only the reviewed source against the live
+                // head, including projects without a timeline or a runtime.
+                Job::SceneRevision(_, tree) => {
+                    // CC-147 / CC-158. Keep credential material out of the
+                    // project journal, including files imported as helpers.
+                    for source in tree.files.values() {
+                        check()?;
+                        if source.lines().any(|line| {
+                            let line = line.to_ascii_lowercase();
+                            ["private key-----", "sk-proj-", "ghp_", "github_pat_", "bearer "]
+                                .iter().any(|p| line.contains(p))
+                                || line.split_whitespace().any(|w| w.contains("sk-") && w.len() > 25)
+                                || ["api_key", "apikey", "password", "access_token", "client_secret"]
+                                    .iter().any(|p| line.split_once(p).is_some_and(|(_, tail)|
+                                        tail.trim_start_matches([' ', '"', '\'']).starts_with(['=', ':'])))
+                        }) {
+                            return Err("Remove credentials from Python files before saving a revision.".into());
+                        }
+                    }
+                    let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
+                        .map_err(|_| "Cannot open the animation project.")?.project;
+                    if snapshot.revision != expected || Some(&snapshot.project_id) != active.project.map(|p|p.0.to_string()).as_ref() {
+                        return Err("Project changed. Review this scene again.".into());
+                    }
+                    settings = snapshot.settings;
+                    if settings.intent.animation.as_ref() == Some(tree) {
+                        return Err("This scene revision is already saved.".into());
+                    }
+                    settings.intent.animation = Some(tree.clone());
+                    EditAction::Settings(&settings)
+                }
                 Job::DeleteMedia(_, index) => {
                     let id = active.items.get(*index).and_then(|a| a.source_id)
                         .ok_or("This media selection changed.")?;
@@ -1988,7 +2093,7 @@ pub async fn handle(
                             let valid = match lanes {
                                 1 | 3 => !still && asset.width > 0,
                                 2 => asset.streams.iter().any(|s| s.kind == "audio"),
-                                4 => still,
+                                4 => still || scene_movie.is_some() && asset.width>0,
                                 _ => false,
                             };
                             if !valid || at < 0 || end.is_some_and(|to| to <= at) {
@@ -2004,13 +2109,29 @@ pub async fn handle(
                                 existing.source_id.unwrap_or(identity.0)
                             } else {
                                 Arc::make_mut(&mut active.approved).insert(asset.path.clone(), identity);
+                                settings.intent.stream_info.insert(identity.0, asset.streams.clone());
                                 new_sources.push(source(asset)?);
                                 identity.0
                             };
                             if placement.is_none() && base.iter().any(|p| p.source == source_id) {
                                 return Err(format!("{} is already on the timeline. No files added.", asset.name()));
                             }
-                            let len = if still {
+                            let len = if let Some(movie)=&scene_movie {
+                                if let Some(progress)=&scene_progress && let Ok(mut p)=progress.lock() {
+                                    p.phase="Updating the timeline";
+                                }
+                                let binding=&movie.binding;
+                                if settings.intent.animation.as_deref()!=Some(&binding.sources)
+                                    || asset.width!=binding.width || asset.height!=binding.height {
+                                    return Err("Saved scene changed. Render again.".into());
+                                }
+                                let mode=if replace_scene.is_some(){PlacementMode::Replace}else if lanes==4 {PlacementMode::Overlay}else{PlacementMode::Insert};
+                                let duration=creator_animation_api::cc_156::plan_animation_placement(
+                                    ctx,binding,expected,identity.0,at,mode,if lanes==4 && replace_scene.is_none(){&[]}else{&base}
+                                ).map_err(|e|match e {Failure::Invalid(s)=>s,_=>"Animation placement cancelled."})?;
+                                settings.intent.animation_media.insert(binding.verification_id.clone(),binding.clone());
+                                duration
+                            } else if still {
                                 end.map_or(5 * 48000, |to| to - at)
                             } else {
                                 let ticks = i64::try_from(asset.duration_ms)
@@ -2035,7 +2156,7 @@ pub async fn handle(
                                 source_len: None,
                                 paired_audio: None,
                                 track: (track != 0).then_some(track),
-                                gain: None,
+                                gain: None, mix: None,
                             };
                             if lanes == 1 && asset.streams.iter().any(|s| s.kind == "audio") {
                                 // Only the primary picture and sound can share a splice.
@@ -2078,7 +2199,21 @@ pub async fn handle(
                                     incoming.paired_audio = base.iter().map(|p| p.id).max();
                                 }
                             }
-                            base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], false, &mut descendants);
+                            if let Some(id)=replace_scene {
+                                let old=base.iter_mut().find(|p|p.id==id).ok_or("Clip no longer available.")?;
+                                let record=settings.intent.scene_placements.get_mut(&id).ok_or("Choose an animation clip.")?;
+                                if old.len!=len || old.offset!=0 || old.source_len.is_some() {
+                                    return Err("Match the existing clip duration or place as a new animation.".into());
+                                }
+                                old.source=source_id;
+                                record.0=scene_movie.as_ref().ok_or("Missing animation.")?.binding.verification_id.clone();
+                            } else {
+                                base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], scene_movie.is_some() && lanes==1, &mut descendants);
+                                if let Some(movie)=&scene_movie {
+                                    let id=base.iter().map(|p|p.id).max().ok_or("Placement failed.")?;
+                                    settings.intent.scene_placements.insert(id,(movie.binding.verification_id.clone(),transform.0[0],transform.0[1],transform.1,transform.2));
+                                }
+                            }
                             if destination.is_some() { destination = Some((lanes, track, at + len, end)); }
                         }
                         base
@@ -2109,7 +2244,7 @@ pub async fn handle(
                             }
                             if part.lanes != 0 {
                                 if part.lanes & 2 == 0 {
-                                    part.gain = None;
+                                    part.gain = None; part.mix = None;
                                 }
                                 selected.push(part);
                             }
@@ -2267,6 +2402,7 @@ pub async fn handle(
                                 .and_then(|f| f.sync_all())
                                 .map_err(|_| "Cannot save the combined clip.")?;
                             Arc::make_mut(&mut active.approved).insert(output, identity);
+                            settings.intent.stream_info.insert(identity.0, asset.streams.clone());
                             new_sources.push(source(&asset)?);
                             mix_dir = Some(dir);
                             identity.0
@@ -2287,7 +2423,7 @@ pub async fn handle(
                             source_len: None,
                             paired_audio: None,
                             track: (target != 0).then_some(target),
-                            gain: None,
+                            gain: None, mix: None,
                         };
                         kept.push(clip);
                         if !linked && let Some(track) = video {
@@ -2339,6 +2475,25 @@ pub async fn handle(
                     // effects and cues. There is no lookup by filename.
                     let intent = &mut settings.intent;
                     intent.acoustic = active.acoustic.clone();
+                    // Follow native clip IDs across splits, duplication, movement and undo.
+                    for (id,(key,x,y,scale,target)) in active.scene_placements.iter() {
+                        if let Some(position)=intent.scene_placements.get_mut(id) && &position.0==key {
+                            position.1=*x;
+                            position.2=*y;
+                            position.3=*scale;
+                            position.4=*target;
+                        }
+                    }
+                    for (parent,child) in &descendants {
+                        if let Some(binding)=intent.scene_placements.get(parent).cloned() {
+                            intent.scene_placements.insert(*child,binding);
+                        }
+                    }
+                    if !intent.scene_placements.is_empty() {
+                        let live:std::collections::BTreeMap<_,_>=result.iter().map(|p|(p.id,p)).collect();
+                        intent.scene_placements.retain(|id,(key,..)|live.get(id).is_some_and(|p|
+                            intent.animation_media.get(key).is_some_and(|b|b.output_digest==p.source)));
+                    }
                     if let Some(old) = intent.splices.as_deref()
                         && (!intent.acoustic.is_empty() || !intent.effects.is_empty() || !intent.automation.is_empty()
                             || !intent.captions.is_empty()) && old != result
@@ -2519,6 +2674,9 @@ pub async fn handle(
             Failure::Unavailable("CC-33") if matches!(job, Job::Undo(_) | Job::Redo(_)) => {
                 "There are no more edits in this direction."
             }
+            Failure::Invalid(_) if matches!(job, Job::SceneRevision(..)) => {
+                "Cannot save this revision. Check portable filenames, source size and project version."
+            }
             Failure::Invalid(_) => {
                 "The project changed or is invalid. Reopen a valid project to continue."
             }
@@ -2548,6 +2706,11 @@ pub async fn handle(
         active.trade_show = Arc::new(project.settings.intent.trade_show.clone());
         active.audio_rows = project.settings.intent.audio_rows;
         active.acoustic = project.settings.intent.acoustic.clone();
+        if active.animation != project.settings.intent.animation {
+            active.animation = project.settings.intent.animation.clone();
+        }
+        active.scene_media=Arc::new(project.settings.intent.animation_media.clone());
+        active.scene_placements=Arc::new(project.settings.intent.scene_placements.clone());
         active.transitions = project.settings.intent.transitions.clone();
         active.layer_labels = Arc::new(project.settings.intent.layer_labels.clone());
         active.track_types = Arc::new(project.settings.intent.track_types.clone());
@@ -2682,7 +2845,8 @@ pub async fn handle(
                 selection = Some(items.len());
             }
             let metadata = media.metadata;
-            let streams = media.streams.iter().map(|stream| creator_probe::StreamInfo {
+            let streams = project.settings.intent.stream_info.get(&media.id.0).cloned()
+                .unwrap_or_else(|| media.streams.iter().map(|stream| creator_probe::StreamInfo {
                 index: stream.index,
                 kind: if stream.geometry.is_some() { "video" } else { "audio" }.into(),
                 codec: stream.codec.clone(),
@@ -2692,8 +2856,8 @@ pub async fn handle(
                 width: stream.geometry.as_ref().map_or(0, |rect| rect.width as u32),
                 height: stream.geometry.as_ref().map_or(0, |rect| rect.height as u32),
                 frame_rate_num: 0, frame_rate_den: 0, sample_rate: 0, channels: 0,
-                rotation: 0, alpha: false,
-            }).collect();
+                rotation: 0, alpha: false, premultiplied: None,
+            }).collect());
             items.push(Asset {
                 path: original.path,
                 display_name: media.display_name,
@@ -2737,6 +2901,7 @@ pub async fn handle(
         active.items = Arc::new(items);
         match job {
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
+            Job::SceneRevision(..) => Ok(Change::Edited(active, "Scene revision saved.")),
             Job::DeleteMedia(..) => Ok(Change::Edited(active, "Media removed from project. Original file kept.")),
             Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Use Move clip to reposition a clip.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),

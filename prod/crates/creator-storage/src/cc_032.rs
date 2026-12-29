@@ -336,6 +336,22 @@ pub fn save_transactional_snapshot(
             if !i.acoustic.is_empty() {
                 value["acoustic_v1"] = json!(i.acoustic);
             }
+            if !i.scene_placements.is_empty() {
+                // Preserve the canonical bytes of historical v1 snapshots.
+                if i.scene_placements.values().all(|v| v.3 == 100 && v.4.is_none()) {
+                    let legacy = i.scene_placements.iter().map(|(id,(key,x,y,..))|
+                        (*id,(key,x,y))).collect::<std::collections::BTreeMap<_,_>>();
+                    value["scene_placements_v1"] = json!(legacy);
+                } else {
+                    value["scene_placements_v2"] = json!(i.scene_placements);
+                }
+            }
+            if !i.animation_media.is_empty() {
+                value["animation_media_v1"] = json!(i.animation_media);
+            }
+            if let Some(tree) = i.animation.as_deref() {
+                value["animation_sources_v1"] = json!(tree);
+            }
             if !i.transitions.is_empty() {
                 value["transitions_v1"] = json!(i.transitions);
             }
@@ -354,6 +370,14 @@ pub fn save_transactional_snapshot(
                 value["timeline_inverse_v1"] = Value::String(
                     serde_json::to_string(previous).map_err(|_| INVALID)?
                 );
+            }
+            if !i.stream_info.is_empty() {
+                let mut entries = Vec::with_capacity(i.stream_info.len());
+                for (id, streams) in &i.stream_info {
+                    check()?;
+                    entries.push(json!({"source":source(SourceId(*id)), "streams":streams}));
+                }
+                value["stream_info_v1"] = Value::Array(entries);
             }
             if !i.trade_show.is_empty() {
                 let mut entries = Vec::with_capacity(i.trade_show.len());
@@ -623,6 +647,19 @@ pub fn save_transactional_snapshot(
             if i.get("acoustic_v1").is_some() {
                 intent.acoustic = field!(i, "acoustic_v1");
             }
+            if i.get("scene_placements_v1").is_some() {
+                let legacy: std::collections::BTreeMap<u64,(String,i16,i16)> = field!(i, "scene_placements_v1");
+                intent.scene_placements = legacy.into_iter().map(|(id,(key,x,y))|
+                    (id,(key,x,y,100,None))).collect();
+            } else if i.get("scene_placements_v2").is_some() {
+                intent.scene_placements = field!(i, "scene_placements_v2");
+            }
+            if i.get("animation_media_v1").is_some() {
+                intent.animation_media = field!(i, "animation_media_v1");
+            }
+            if i.get("animation_sources_v1").is_some() {
+                intent.animation = Some(std::sync::Arc::new(field!(i, "animation_sources_v1")));
+            }
             if i.get("transitions_v1").is_some() {
                 intent.transitions = field!(i, "transitions_v1");
             }
@@ -638,6 +675,16 @@ pub fn save_transactional_snapshot(
             if let Some(previous) = i.get("timeline_inverse_v1") {
                 intent.timeline_inverse = Some(serde_json::from_str(
                     previous.as_str().ok_or(INVALID)?).map_err(|_| INVALID)?);
+            }
+            if let Some(entries) = i.get("stream_info_v1") {
+                for entry in entries.as_array().ok_or(INVALID)? {
+                    check()?;
+                    let id = source(&entry["source"])?;
+                    let streams = field!(entry, "streams");
+                    if intent.stream_info.insert(id.0, streams).is_some() {
+                        return Err(INVALID);
+                    }
+                }
             }
             if let Some(entries) = i.get("trade_show_v1") {
                 for entry in entries.as_array().ok_or(INVALID)? {

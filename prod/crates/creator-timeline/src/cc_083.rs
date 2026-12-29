@@ -65,6 +65,7 @@ pub fn plan_precision_trim(
         SplitAudio | Link if clip.lanes == 3 => {
             cuts[index].lanes = 1;
             cuts[index].gain = None;
+            cuts[index].mix = None;
             descendants.push((clip.id,next));
             cuts.push(Splice { lanes: 2, id: next, paired_audio: None, ..clip });
         }
@@ -138,7 +139,7 @@ pub fn plan_precision_trim(
                     }
                     Join => {
                         let right = pieces[neighbor(false)?];
-                        if p.source != right.source || p.gain != right.gain
+                        if p.source != right.source || p.gain != right.gain || p.mix != right.mix
                             || p.offset + duration(p) != right.offset
                             || (source_delta(p, right.len)? - duration(&right)).abs() > 1 { return Err(BAD); }
                         let span = duration(p) + duration(&right);

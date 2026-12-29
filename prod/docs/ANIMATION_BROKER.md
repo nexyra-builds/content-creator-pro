@@ -230,3 +230,131 @@ comparable performance benchmark was involved.
 | CC-169 · Static discovery | Pending handler | Not benchmarked | No comparison |
 | CC-180 · Restore source | Pending handler | Not benchmarked | No comparison |
 | CC-176 · Dependency proposal | Pending handler | Not benchmarked | No comparison |
+
+## Desktop authoring and OpenAI · 2026-12-29
+
+Open **Animation studio** and select **ChatGPT** for a description or
+**Manual** to paste Python for ManimGL 1.7.2 or Manim Community 0.22.1.
+Check the selected engine after pasting. Manual works with OpenAI off.
+Pasting Python into Manual or ChatGPT → Advanced saves the active script locally.
+Choose **Script library** beside **Manual** to edit the title and use case.
+Select **Save to library** to store changes, or **Open** to reuse a script in
+Manual without running it. Avoid pasting secrets. Chat prompts and other files
+in a multi-file scene stay out of the library.
+
+Changing the script clears its old preview, playhead and deployment controls.
+Retrying the same source keeps its verified preview visible while the new
+movie renders. Existing timeline clips stay intact.
+
+**Render preview** checks an uninspected script locally. If several scenes
+are present, select one and click **Render preview** again. Both tabs use
+the editor viewer. Drag the picture or a corner, then choose the destination
+and confirm placement. You can also start with a blank scene or title,
+or import individual UTF-8 Python files or a folder. Folder import keeps relative names in **My graphics**, skips hidden
+entries and non-Python files and rejects symbolic links and Windows reparse
+points. The scan stops at 16,384 entries. The working tree accepts 1,024
+Python files totaling up to 8 MiB. Review all files before saving.
+
+**Render preview** discovers top-level scenes automatically.
+For a single render the Linux renderer estimates total frames with a timing pass inside its
+sandbox. Scene construction may run twice. The counter reports rendered
+frames and estimates the remaining drawing time. Final movie checks can
+take additional time. Find phase changes and categorized failures in
+**Settings → Logs**.
+
+For ManimGL, a single-file scene can be divided into chapters when
+`construct` calls distinct, parameterless scene methods in order. Each
+chapter reconstructs the preceding state using the engine's skip mode.
+Dynamic scripts, unsupported structures, fractional rates and range conversion
+use one render. The worker count uses the CPU and memory budget in
+**Settings → Performance**. CPU mode skips the optional NVIDIA probe.
+On Linux, automatic selection checks NVIDIA load, available device memory
+and an isolated OpenGL draw and readback. The studio displays the active
+backend and worker count. Parallel jobs skip the duration prepass and
+show reported frames, verified sections and an approximate time remaining
+based on section completion. Chapters can have very different costs.
+
+A new standalone preview can play the first verified chapter while the rest render.
+Playback waits at gaps. The full movie becomes available for scrubbing
+and deployment after final verification. Repeating a compatible render
+can reuse verified chapter bytes while the project stays open. Changing
+an earlier chapter invalidates dependent chapters.
+
+**Deploy to timeline** pauses playback and replaces the picture with a progress
+view. Check the layer, resolution and frame rate at the top. A draft goes through
+**Prepare**, **Render**, **Verify** and **Place**. A verified movie that already
+matches the project goes straight to **Place**. The time estimate covers the
+current render or copy. A moving bar shows activity when a phase has no known
+total. **Stop** during rendering returns to the verified preview. The final
+timeline write closes the studio on success. If deployment fails, the preview
+returns with a reason above it.
+
+Static inspection runs on a blocking worker with cancellation and never imports Python. It handles common scene bases, aliases, decorated
+classes and local inheritance. Dynamic factories and cross-file inheritance
+can require runtime discovery. Syntax diagnostics are advisory.
+
+**Save scene revision** commits all open Python files and the current
+scene choice. **Use & save** does the same after replacing the open file
+with the reviewed proposal. **Discard** leaves the working file intact.
+Reopen a saved project or undo a source revision to recover committed
+source. **Restore previous draft** is session-local. Use **File → Save**
+to publish the project packet. The [persistence inventory](../../docs/PROJECT_STATE_PERSISTENCE.md)
+describes the limits of source-only revisions.
+
+**Settings → AI** offers access to the model list and a connection
+check. Testing with a new key saves it in the operating system credential
+store only after model access succeeds. API charges are separate from
+ChatGPT. Discovery and connection checks do not send scene text or generate
+a response. Model access alone does not establish a positive credit balance,
+tool access or streaming support. The model, credential reference, local budget
+and average rate are [device settings](../../docs/PROJECT_STATE_PERSISTENCE.md).
+The session meter estimates cost. The **API billing** link opens the provider's
+billing page for checking the paying organization. A local budget cannot fund
+requests or change provider limits. See the [verification report](RUNTIME_PORTABILITY_2026-12-29.md).
+
+In Animation studio, **Create & preview** sends the description and asks for
+one animation. The editor inspects the complete reply, saves the scene and
+requests an isolated local render. **Update & preview** discloses that it sends
+the generated source and any current scene diagnostic with the change request.
+The editor checks the source against this session's generation or the file explicitly selected with **Use current animation**. Selecting a
+different file, editing manually or reopening a project clears this association.
+Only explicit placement changes the timeline. The app never retries a billed
+request on its own.
+
+In **Advanced** the user may copy timed words from
+the highlighted audio into that visible prompt before sending. The current
+file or proposal (including the selected class when present) and the
+highlighted range with output settings require separate, single-use opt-ins.
+**Add diagnostic to Describe** stages an inspection message in the editable
+prompt. To request another revision before saving, check **Include proposed
+code** and choose **Ask OpenAI to revise**. Each retry needs another user
+action. A failed request leaves the current proposal available. The only tool exposed to OpenAI is the authorized
+`manim_read_selection` contract. It has no asset, file or edit grants.
+Image review is disabled. Closing the panel or changing the selection or
+project cancels pending work. Stop cannot retract an already sent request.
+
+CC-158 accepts the direct OpenAI HTTPS endpoint only. The transport disables
+redirects, environment proxies and response storage requests. It binds streamed
+call IDs to completed arguments, validates a tool request and result through
+CC-154, and returns the corresponding function output in a stateless continuation.
+The final generation turn requests a complete JSON response. Only a completed
+assistant answer can reach inspection. Commentary is excluded. Transport errors,
+provider error bodies and keys are never displayed verbatim. Token totals
+are shown only when the provider supplies usage for all turns.
+
+The broker also accepts scoped `manim_validate_scene` requests for existing
+archived projects. CC-171 checks current revision and module grants before
+replaying a matching syntax receipt. It reuses CC-169 for the whole snapshot.
+The tool-level runtime validation request remains disabled. The desktop
+uses the local Rust adapter for user-initiated rendering, independent of
+the diagnostic executable. See the [desktop rendering report](MANIM_AUTHORING_2026-12-29.md)
+for Linux prerequisites, native platform limits, verification and placement.
+The OpenAI grant does not include execution or timeline mutation.
+
+The implementation follows the [OpenAI function calling contract](https://developers.openai.com/api/docs/guides/function-calling),
+[model listing](https://developers.openai.com/api/reference/resources/models/methods/list/)
+and [streaming events](https://developers.openai.com/api/docs/guides/streaming-responses).
+Credential backends use [Apple Keychain](https://developer.apple.com/documentation/security/keychain-services),
+[Windows credentials](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew)
+and [Secret Service](https://specifications.freedesktop.org/secret-service/latest/)
+through [keyring](https://docs.rs/keyring/3.6.3/keyring/).

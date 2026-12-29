@@ -36,14 +36,12 @@ fn main() -> ExitCode {
         println!("{}", creator_ipc::capture::HEALTH);
         return ExitCode::SUCCESS;
     }
-    let ffmpeg = std::env::current_exe()
-        .unwrap_or_default()
-        .with_file_name(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX));
-    #[cfg(target_os = "linux")]
-    let ffmpeg = if !ffmpeg.is_file() {
-        "/usr/bin/ffmpeg".into()
-    } else {
-        ffmpeg
+    let ffmpeg = match creator_probe::tool("ffmpeg") {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
     };
     if mode.as_deref() == Some("--sources-v1") {
         let flags = std::env::args().nth(2).unwrap_or_default();

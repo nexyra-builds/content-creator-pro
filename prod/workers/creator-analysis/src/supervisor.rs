@@ -178,9 +178,7 @@ fn request(
     calibration: bool,
 ) -> Result<Event, String> {
     s.validate()?;
-    let path = std::env::current_exe()
-        .map_err(|_| "Cannot locate the desktop binary.")?
-        .with_file_name(format!("creator-analysis{}", std::env::consts::EXE_SUFFIX));
+    let path = creator_probe::tool("creator-analysis")?;
     // CC-04.02, .06–07. A persisted stream binds the command and
     // every progress, error and terminal packet to the same attempt.
     // The worker receives no project, database or staging path.

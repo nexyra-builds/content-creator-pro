@@ -645,3 +645,25 @@ press in Move clip mode to move between compatible layers. An ordinary
 horizontal move keeps its original layer when the pointer strays vertically.
 Overlapping followers shift to make room. Use **Overwrite** for a deliberate
 replacement. Only grabbing the playhead scrubs the timeline.
+
+### CC-84 · Verified batch ingest and original profiles
+
+The desktop picker and window drops now use the mapped
+`probe_imported_media` identity pass. The existing two-worker budget can
+overlap the media inspection and hashing. Sampling shares the digest read
+and the verified file handle remains available for timing reuse. No new
+decoder, accelerator or unconditional worker pool is involved.
+
+The drop collector groups the window's per-path events after 65 ms of quiet.
+Each group uses the same staged transaction as the picker. Duplicate or
+invalid inputs report filenames together before a project write. Events
+farther apart can form distinct groups. A document switch clears pending
+paths. Asset hover details report original properties and identify flattened
+pictures. Missing alpha mode remains unknown. New v2 records retain stream
+profiles independently of permission to read the file.
+
+The existing Linux worker self-check, brand PNG and SVG probes, CC-35,
+CC-35 history and CC-36 checks passed. The locked desktop check passed.
+These checks cover worker decoding, identity, history and legacy compatibility.
+Native multi-drop behavior and new-profile restore still need interactive
+verification on each platform. No new tests or timing comparison.

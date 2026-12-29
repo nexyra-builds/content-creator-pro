@@ -3,7 +3,6 @@
 //! FFmpeg and dispose of the child even if a consumer returns early.
 use super::{AUDIO_BYTES, VIDEO_BYTES};
 use std::{
-    env,
     fs::{File, OpenOptions},
     io::{ErrorKind, Read, Seek},
     path::{Path, PathBuf},
@@ -31,20 +30,7 @@ const POLL: Duration = Duration::from_millis(40);
 /// CC-11, CC-12. Avoid PATH lookup, shell expansion and media-specified
 /// binaries. Linux development machines can use the distribution package.
 fn executable() -> Result<PathBuf, String> {
-    let path = env::current_exe()
-        .map_err(|_| DECODER)?
-        .with_file_name(format!("ffmpeg{}", env::consts::EXE_SUFFIX));
-    if path.is_file() && !path.is_symlink() {
-        return Ok(path);
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let packaged = Path::new("/usr/bin/ffmpeg");
-        if packaged.is_file() {
-            return Ok(packaged.to_owned());
-        }
-    }
-    Err(DECODER.into())
+    creator_probe::tool("ffmpeg").map_err(|_| DECODER.into())
 }
 
 /// CC-84. The authorization unit is the open handle. The media filename

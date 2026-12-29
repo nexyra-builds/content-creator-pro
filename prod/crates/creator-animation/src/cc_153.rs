@@ -22,11 +22,108 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
-pub fn render_pinned_manim_community(
+pub(crate) fn render_pinned_manim_community(
     ctx: &TaskContext,
-    session: &IsolatedSession,
     request: &SceneRequest,
-) -> Result<SceneArtifact, Failure> {
-    ctx.pending("CC-153")
+    policy: &IsolationPolicy,
+    runtime: &std::path::Path,
+    source_dir: &std::path::Path,
+    active: &str,
+    raw: &std::path::Path,
+) -> Result<(), Failure> {
+    use crate::cc_152::{Invocation, run};
+    let unsupported =
+        Failure::Unavailable("Manim Community 0.22.1 with Cairo and transparent MOV is required.");
+    if !matches!(request.pin.engine, SceneEngine::ManimCommunity)
+        || request.pin.version != "0.22.1"
+        || request.pin.pin_id != "manim-0.22.1"
+    {
+        return Err(unsupported);
+    }
+    let probe = raw.with_file_name("community-help");
+    let python = "/runtime/bin/python3.13";
+    run(
+        ctx,
+        policy,
+        &Invocation {
+            stage: "community-probe",
+            args: &[python, "-IB", "-m", "manim", "render", "--help"],
+            runtime: Some(runtime),
+            input: None,
+            output: &probe,
+            max_output: 1 << 20,
+            failure: "Cannot start the Manim Community runtime.",
+        },
+    )?;
+    let help = std::fs::read_to_string(probe).map_err(|_| unsupported.clone())?;
+    if [
+        "--renderer",
+        "cairo",
+        "--format",
+        "mov",
+        "--transparent",
+        "--fps",
+        "--resolution",
+    ]
+    .iter()
+    .any(|flag| !help.contains(flag))
+    {
+        return Err(unsupported);
+    }
+    // Load user code only inside the isolated worker. Set project output
+    // parameters after module-level config, without rewriting the source.
+    let bootstrap = r#"import sys, pathlib
+import manim
+from manim.utils.module_ops import get_module
+if manim.__version__ != "0.22.1": raise RuntimeError("Wrong Manim version")
+path, name, w, h, fps = sys.argv[1:]
+sys.path.append("/src")
+scene = getattr(get_module(pathlib.Path(path)), name)
+with manim.tempconfig(dict(renderer="cairo", input_file=path, output_file="scene",
+        media_dir="/work", video_dir="/work", format="mov", transparent=True,
+        pixel_width=int(w), pixel_height=int(h), frame_rate=int(fps),
+        disable_caching=True, preview=False, progress_bar="none", verbosity="ERROR")):
+    with manim.tempconfig(dict(dry_run=True)):
+        plan = scene(skip_animations=True)
+        plan.render()
+        expected = round(plan.renderer.time * int(fps))
+        del plan
+    from manim.renderer.cairo_renderer import CairoRenderer
+    add = CairoRenderer.add_frame
+    def report(renderer, frame, num_frames=1):
+        add(renderer, frame, num_frames)
+        count = round(renderer.time * int(fps))
+        if count == 1 or count % 4 == 0 or num_frames > 1:
+            print(f"\nNX_FRAME {count} {expected}", file=sys.stderr, flush=True)
+    CairoRenderer.add_frame = report
+    scene().render()"#;
+    let rate = request.target.fps;
+    let fps = (rate.numerator.get() as f64 / rate.denominator.get() as f64).round() as u32;
+    run(
+        ctx,
+        policy,
+        &Invocation {
+            stage: "community-render",
+            args: &[
+                "/bin/sh",
+                "-c",
+                r#""$@" >&2 && exec /usr/bin/cat /work/scene.mov"#,
+                "render",
+                python,
+                "-IB",
+                "-c",
+                bootstrap,
+                &format!("/src/{active}"),
+                &request.scene_id,
+                &request.target.width.to_string(),
+                &request.target.height.to_string(),
+                &fps.to_string(),
+            ],
+            runtime: Some(runtime),
+            input: Some(source_dir),
+            output: raw,
+            max_output: policy.budget.scratch_bytes,
+            failure: "Manim Community could not render this scene. Check the Cairo animation methods and local dependencies.",
+        },
+    )
 }

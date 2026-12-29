@@ -755,3 +755,191 @@ clip 7. Undo and Save restored the prior empty edit list on revision
 qualification. The 64-cell profile, turn estimates,
 display data, audition controls and uncommitted deletion stay in RAM.
 No extra asset, audio proxy or identity information enters the project.
+
+### CC-84 · Original stream profiles
+
+The v2 settings intent includes optional `stream_info_v1` entries keyed by
+source digest, each with the ordered stream index, kind, codec, time base,
+native duration when reported, dimensions, frame and audio rates, channel
+count, rotation, alpha and optional premultiplication flag. These observations
+grant no file access. CC-30 validates identity, ordering, stream type, geometry
+and clock against the original descriptors. Missing entries use legacy
+descriptors and unknown extended data. No new asset file is required.
+The shared CC-32 codec carries this data in Save, Auto-save and historical
+packets, including restore. Relink retains the profile and media deletion
+removes it. Old canonical documents omit the new array. Existing legacy
+round-trip checks passed on Linux. Native UI restore of new profiles and
+older-reader compatibility remain unverified.
+
+### CC-119 · Clip mix and sample envelopes · 2026-12-29
+
+The existing `splices_v1` JSON in the CC-32 project snapshot retains clip
+position, source offset, source length and gain. Its new optional `mix`
+object holds `muted`, `solo`, signed `pan` (−100 through 100) and nullable
+`envelope`. The envelope stores `offset` and `span` in source samples and
+`duration`, `fade_in` and `fade_out` in the original 48 kHz edit clock.
+Splits and speed changes keep the envelope anchor. Moving just the picture
+leaves audio settings with the audio occurrence. No new sidecar is required.
+Missing mix means centered, unmuted, no solo or fades. Default mix is omitted
+so existing canonical snapshots require no rewrite. CC-30 validates spans,
+bounds and lane compatibility. The existing Save, Auto-save, history and
+restore paths all carry committed splices. Pending panel fields are local.
+The two CC-41 mixer doctests passed. New mix values have not been verified
+through interactive save, reopen and delivery on each platform.
+
+### CC-147, CC-157, CC-158 and CC-171 · Animation drafts · 2026-12-29
+
+**Chat preview.** Create & preview and Update & preview inspect the returned
+source locally and save a new revision when there is one valid scene.
+This uses the same project transaction and v2 object as manual editing.
+A render failure can leave that source revision in history. No timeline clip
+is added until placement. Chat history, the in-memory copy used to identify
+a follow-up, prompts and unsaved proposals are excluded from Save, Auto-save,
+snapshots and restore. This workflow needs no schema migration.
+
+**Committed source.** In Graphics, **Save revision** commits the
+working tree. **Use & save** replaces the active file with the approved
+OpenAI proposal and commits the tree together. The transaction checks
+project identity and revision before updating the existing CC-32 store.
+The optional v2 JSON object `settings.intent.animation_sources_v1` contains
+`files` (relative slash-separated names to UTF-8 Python source), `active`
+(the open file key) and `scene` (a nullable selected class name). Source
+text is embedded. No external Python directory is needed to edit a saved
+tree. The active file uses the editor's newline convention. CC-30 checks
+portable logical names, case and normalization collisions, active membership,
+NULs and size bounds (1,024 files and 8 MiB). The object is omitted when
+absent, so earlier v2 documents keep their canonical encoding. There is no
+backfill for earlier session-only drafts. Use an updated reader for documents
+containing this field.
+
+**Coverage.** Save, Save As, Auto-save, historical snapshots and recovery
+serialize the committed head through the existing project document. Open,
+historical restore and local undo/redo reload the corresponding source tree
+and class. Portable packets carry the selected head. Local undo history is
+not transferred as a separate journal. This coverage is from code inspection.
+The existing storage checks exercise compatibility, history and portable
+transfer, without a scene-specific fixture.
+
+**Exclusions.** Uncommitted text, unaccepted proposals, scratch history,
+static diagnostics, prompts, selected cues, grants and unverified key input stay
+in memory. Projects contain user-authored code, so review imported files
+before sharing. Common credential markers block a revision, but arbitrary
+sensitive text cannot be identified reliably. A .py export contains only
+the open editor text. The desktop authoring tree has no CC-146 runtime pin,
+locks, fonts, non-Python assets, rendered output or timeline occurrence.
+The separate broker archive described above is unchanged.
+
+An explicitly tested new API key belongs to the OS credential store under
+service `com.nexyra.content-creator-pro`, account `animation-openai`. There
+is no key, request log or credential fallback file in project storage.
+CC-171 can create a local registry table `scene_syntax_v1` on first use.
+It stores a scoped validation ID, request digest and JSON receipt with
+snapshot references and diagnostics. The registry is independent of project
+Save, Auto-save, history and restore. A restored project must authorize its
+files again. No registry data is needed to open the original document.
+
+### CC-147, CC-152, CC-155 and CC-156 · Verified animation media
+
+The CC-152 chapter cache is derived, session-local data. The editor keeps a
+bounded set of compressed, verified chapters in memory. The worker stages
+ordered copies in the private render directory and lends verified files to
+the shared viewer. Partial playback, progress, device grants and cached bytes
+are excluded from Save, Auto-save and snapshots. Restore rebuilds them from
+the saved source on the next render. No schema or migration changes apply.
+Only the assembled movie can receive a placement receipt.
+
+The source-only description above applies until placement. **Insert clip**
+and **Overlay** add the verified silent QTRLE MOV as an original through
+the normal media journal. New renders are staged in a private temporary
+directory. Placing publishes a digest-named file under the live project
+workspace at `ccp-assets-animations/media/Animation-<sha256>.mov`.
+The original's digest and byte length remain subject to the normal media
+checks. Media unpacked from a portable project can have a different path.
+
+The v2 `settings.intent` document includes optional animation maps.
+
+* `animation_media_v1` maps verification IDs to SceneBinding objects.
+  Each includes the complete Python source tree, selected class, source
+  revision, runtime, source and output SHA-256 byte arrays, output and
+  verification IDs, frame count, rational delivery rate (fps numerator and fps_denominator),
+  integer native_fps, timing choice and pixel dimensions.
+* `scene_placements_v1` maps decimal splice IDs to arrays containing the
+  verification ID, horizontal translation and vertical translation. Offsets
+  are signed integer percentages of the canvas. Overlay translations are
+  independent of source. Ordinary insertions keep the video track layout.
+* When any occurrence has a custom size or a video target, the writer
+  uses `scene_placements_v2` for the entire placement map. Each array
+  contains the verification ID, X and Y offsets, integer scale from 10
+  through 200 percent and a nullable video track number. Zero identifies
+  the base video. Null identifies independent Graphics placement. A bound
+  overlay is visible when its video row supplies the visible picture.
+  The new Graphics row uses the existing track count and type metadata.
+  V1 records load at 100 percent with no target. The writer keeps v1
+  for those defaults to preserve historical document bytes.
+
+Absent maps load empty and empty maps are omitted. No schema backfill
+or automatic execution is required. Older readers may reject new records.
+The journal commits media and placement together, propagates links across
+split descendants, and retains prior media for undo. Save, Save As,
+Auto-save and historical snapshots use the same document and portable
+media collection. A receipt in a document cannot authorize a Python job.
+Restoring the committed media requires no API credentials or renderer.
+
+Uncommitted transforms, studio chat, temporary preview samples, running jobs, stage files, credentials, and
+AI preferences and the parked viewer are outside the project.
+The local ManimGL runtime, separate SHA-256 manifest pin, external fonts
+and system libraries are not bundled. A pin alone cannot recreate a missing
+installation. The source tree still excludes imported non-Python resources.
+Frame-specific bindings and separate authored sound are not implemented.
+
+### CC-147 and CC-157 · Animation modes and device preferences · 2026-12-29
+
+ChatGPT and Manual share the existing committed scene tree, verified media,
+placement and revision format described above. Switching tabs does not commit,
+upload or execute a scene. Manual **Render preview** can run local inspection
+first. The project records a revision before rendering. A preview alone creates
+no timeline item. No project schema change or project migration is required.
+
+The application settings directory now contains `ai-connections-v1.sqlite3`.
+Both tables are SQLite STRICT tables created if absent. Each has a TEXT
+primary key `provider` with the value `OpenAI`.
+
+- `ai_profiles_v1` contains TEXT `credential_ref` and `model`. The only
+  accepted reference is `animation-openai` for the OS service named above.
+  On first load without that row, a valid legacy `animation-model-v1`
+  identifier creates the link. The old file is retained. Model verification
+  updates the link. The key remains in the OS credential store. Startup
+  reads metadata without unlocking the vault or enabling cloud use.
+- `ai_estimates_v1` contains TEXT `budget` and `blended_rate` for the USD
+  budget and average USD per million tokens. Empty strings clear the inputs.
+  Background writes coalesce edits independently of model verification.
+  Previously these fields lived in memory, so lost amounts cannot be migrated.
+  Session usage, grants and connection checks reset on restart.
+
+Save, Save As, Auto-save, undo, historical snapshots, portable transfer and
+project restore exclude this database and OS credentials. Reopening a project
+on another device requires a separate local connection there. Losing the
+database loses the local settings. It does not revoke the API key.
+
+
+### CC-147, CC-152, CC-153, CC-155 and CC-156 · Local scripts and preview
+
+Pasting Python in Manual or ChatGPT → Advanced saves a copy of the active script in the local settings
+directory in `animation-library-v1.sqlite3`. The first use creates the
+`scripts` table with INTEGER primary key `id`, unique BLOB `digest` (SHA-256
+of source), TEXT `title`, `description` and `source`, INTEGER `community`
+(1 for Manim Community, 0 for ManimGL) and INTEGER `updated` (Unix seconds).
+Re-pasting the same source retains saved metadata. Saving details updates
+that source. Changed text has its own digest. The Script library tab lists the most recent
+1,024 rows. It loads the selected text without executing it. This first
+version has no predecessor to migrate. The library stores local plain text.
+It contains neither external resources nor the rest of a multi-file project.
+
+The library is independent of Save, Save As, Auto-save, snapshots, undo,
+project restore and portable transfer. Those paths still use the existing
+project scene tree and verified placement records. They do not preserve
+library titles, descriptions, unsaved edits, the UI engine picker, temporary
+movies, progress counters or timing estimates. Confirm the engine when
+reopening a project. Installed engine packs remain device prerequisites.
+Preview receipts cannot authorize timeline insertion. The desktop renders
+and verifies the requested project profile before placing a draft.

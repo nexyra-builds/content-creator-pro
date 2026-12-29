@@ -9,3 +9,4 @@ publish = false
 
 [dependencies]
 creator-contracts = { path = "../creator-contracts" }
+unicode-normalization = "0.1"

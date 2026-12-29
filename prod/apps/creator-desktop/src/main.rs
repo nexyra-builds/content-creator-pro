@@ -72,6 +72,7 @@ enum MonitorMenu {
 }
 #[derive(Debug, Clone)]
 enum Message {
+    Scene(SceneAction),
     // CC-58. Window capture and bounded background filtering carry an owner.
     ModalTick(Instant),
     ModalCaptured(u64, Option<window::Screenshot>),
@@ -141,6 +142,8 @@ enum Message {
     SaveAs,
     Upload(&'static str),
     Documentation,
+    OpenAiUsage,
+    OpenAiBilling,
     DocumentationOpened(Result<(), String>),
     AutoSaveToggle,
     AutoSaveLoaded(Result<bool, String>),
@@ -155,6 +158,7 @@ enum Message {
     Discard,
     Cancel,
     Import(Option<PathBuf>),
+    DropReady(Instant),
     DeleteMedia(usize, u64),
     // CC-35 / CC-36. All mutations follow a detached preview or a new-file action.
     Locate,
@@ -249,6 +253,10 @@ enum Message {
     ToggleLayer(u64,bool),
     Combine,
     ClipLevel(u64, u16),
+    ClipPan(i16),
+    ClipMute,
+    ClipSolo,
+    ClipTiming(usize, String),
     ApplyLevel,
     DismissLevel,
     PickPiece(u64, i64, Option<Instant>, bool),
@@ -311,6 +319,10 @@ struct Viewer {
     range_track: u32,
     piece: Option<u64>,
     level: Option<(u64, u16)>,
+    level_revision: u64,
+    level_mix: creator_contracts::domain::ClipMix,
+    level_fields: [String; 3],
+    fades_changed: bool,
     inputs: std::sync::Arc<std::sync::Mutex<Option<export::TimelineInputs>>>,
     fullscreen: bool,
     restore: Option<(window::Id, window::Mode)>,
@@ -439,7 +451,180 @@ struct AcousticPanel {
     done:bool,
     error:Option<String>,
 }
+// CC-147 / CC-157 / CC-158. Chat previews save an inspected revision.
+// Only a matching generation from this chat is eligible for a follow-up.
+#[derive(Default)]
+struct SceneEditor {
+    studio: bool,
+    render_after_save: bool,
+    manual: bool,
+    community: bool,
+    edited_script: bool,
+    shelf: bool,
+    library: Vec<(i64,String,String)>,
+    library_job: Option<Instant>,
+    library_status: String,
+    script_title: String,
+    use_case: String,
+    progress: Option<std::sync::Arc<std::sync::Mutex<creator_contracts::domain::SceneProgress>>>,
+    phase: &'static str,
+    logged_quarter: u64,
+    started: Option<Instant>,
+    deploy: Option<Option<bool>>,
+    placement_failed: bool,
+    segment_cache: creator_contracts::domain::SceneCache,
+    live: Option<(usize,session::Asset)>,
+    resume_live: Option<i64>,
+    preview_after_inspect: bool,
+    chat_source: Option<(String, String)>,
+    scale: Option<u16>,
+    target: Option<u32>,
+    anchor: i64,
+    conversation: Vec<(String,String)>,
+    operation: Option<SceneJob>,
+    movie: Option<std::sync::Arc<SceneMovie>>,
+    clip: Option<u64>,
+    position: [i16;2],
+    parked: Option<Box<Viewer>>,
+    fit: Option<&'static str>,
+    conform: Option<creator_contracts::domain::Rate>,
+    settings: bool,
+    cloud: bool,
+    model: String,
+    models: Option<iced::widget::combo_box::State<String>>,
+    // CC-157. UI-only session counters. Never store credentials, usage or
+    // budget estimates in the project or send them with a generation.
+    usage: AiUsage,
+    verified_model: Option<String>,
+    // A saved account is distinct from consent and live access verification.
+    saved_account: Option<&'static str>,
+    connection_error: bool,
+    key: secrecy::SecretString,
+    share_source: bool,
+    share_range: bool,
+    prompt: iced::widget::text_editor::Content,
+    editor: iced::widget::text_editor::Content,
+    expanded: bool,
+    files: std::collections::BTreeMap<String, String>,
+    file: String,
+    history: Vec<(String, String)>,
+    classes: Vec<String>,
+    entry: Option<String>,
+    diagnostic: Option<String>,
+    candidate: Option<String>,
+    // The working file's inspection stays intact during proposed revisions.
+    prior_inspection: Option<(Vec<String>, Option<String>, Option<String>)>,
+    note: String,
+    owner: Option<(
+        std::sync::Arc<creator_contracts::TaskContext>,
+        iced::task::Handle,
+    )>,
+}
+#[derive(Default)]
+struct AiUsage {
+    tokens: u64,
+    drafts: u64,
+    missing: u64,
+    budget: String,
+    blended_rate: String,
+    saving: bool,
+    pending: bool,
+    edited: bool,
+    save_failed: bool,
+    quit_after_save: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SceneJob {
+    Render,
+    Discover,
+    Test,
+    Write,
+    Folder,
+    Import,
+    Export,
+    Inspect,
+    Cues,
+}
+#[derive(Debug, Clone)]
+enum SceneAction {
+    OpenStudio,
+    RenderPulse,
+    Shelf,
+    LibraryTitle(String),
+    UseCase(String),
+    LibrarySave(bool),
+    LibraryOpen(i64),
+    LibraryDone(Instant,Result<(Vec<(i64,String,String)>,Option<(String,String,Option<(String,bool)>)>),String>),
+    Final(Option<bool>),
+    Manual(bool),
+    Community(bool),
+    NewAnimation,
+    UseAnimation,
+    SavePreview,
+    CloseStudio,
+    Target(Option<u32>),
+    Transform([i16;2],u16),
+    Place(bool),
+    Clip(u64),
+    Position(usize,i16),
+    ApplyPosition,
+    ReopenSource,
+    ReplaceClip,
+    Fit(&'static str),
+    Conform(bool),
+    OpenSettings,
+    LoadedModel(String, String, String),
+    EstimateSaved(bool),
+    Settings,
+    Cloud(bool),
+    Model(String),
+    SessionBudget(String),
+    BlendedRate(String),
+    Key(secrecy::SecretString),
+    ShareSource(bool),
+    ShareRange(bool),
+    Expand,
+    Prompt(iced::widget::text_editor::Action),
+    Edit(iced::widget::text_editor::Action),
+    Template,
+    Blank,
+    SaveRevision,
+    SelectClass(String),
+    Repair,
+    Switch(String),
+    Accept,
+    Discard,
+    Restore,
+    Stop,
+    Start(SceneJob),
+    Done(u128, Result<SceneResult, String>),
+}
+#[derive(Debug, Clone)]
+enum SceneResult {
+    Movie(std::sync::Arc<SceneMovie>),
+    Models(Vec<String>, String),
+    Cues(String),
+    Note(String),
+    Files(Vec<(String, String)>),
+    Inspected(Vec<String>, Option<String>),
+    Connected(String),
+    Draft(String, String, Vec<String>, Option<String>, Option<u64>),
+}
+#[derive(Debug)]
+struct SceneMovie {
+    asset: session::Asset,
+    draft_for: Option<(u32,u32,creator_contracts::domain::Rate)>,
+    community: bool,
+    staging: tempfile::TempDir,
+    range: Option<(i64,i64,u8)>,
+    project: u128,
+    binding: creator_contracts::domain::SceneBinding,
+    preview: Vec<iced::widget::image::Handle>,
+    step: u64,
+}
 struct Editor {
+    scene_reload: bool,
+    scene: SceneEditor,
     acoustic:Option<AcousticPanel>,
     tracker_opened:Option<Instant>,
     tracker_size:Option<Size>,
@@ -473,7 +658,8 @@ struct Editor {
     audio_target: u32,
     visual_target: [u32; 2],
     narration_track: u32,
-    pending_media: std::collections::VecDeque<std::path::PathBuf>,
+    pending_media: Vec<PathBuf>,
+    drop_deadline: Option<Instant>,
     selected_layer: Option<(u64, String)>,
     rename_layer: Option<(String, iced::Rectangle)>,
     layers: std::collections::BTreeSet<u64>,
@@ -587,7 +773,7 @@ impl Default for Editor {
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
             guide: false, spotlight: None,
-            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, checking_assets: false, track_goal: 0., piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), selected_layer: None, rename_layer: None, layers: Default::default(),
+            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, checking_assets: false, track_goal: 0., piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
                 initial_restore: true,
@@ -609,6 +795,8 @@ impl Default for Editor {
             shortcuts_ready: false,
             space_down: false,
             density: 1.,
+            scene_reload: false,
+            scene: SceneEditor{file:"scene.py".into(),expanded:false,..Default::default()},
             session: Default::default(),
             pending_documents: Default::default(),
             media_revision: 0,
@@ -776,6 +964,18 @@ impl Editor {
             slot.cancelled.store(true, std::sync::atomic::Ordering::Release);
         }
         let cache = std::mem::take(&mut self.perf.client);
+        // CC-147. Retire even a pending request for another copy of this same project.
+        if self.scene.owner.is_some() {
+            let _ = self.dispatch(Message::Scene(SceneAction::Stop));
+        }
+        self.scene = SceneEditor {
+            file: "scene.py".into(),
+            model: std::mem::take(&mut self.scene.model),
+            saved_account: self.scene.saved_account,
+            usage: std::mem::take(&mut self.scene.usage),
+            expanded: false,
+            ..Default::default()
+        };
         let old = std::mem::replace(&mut self.session, session);
         self.clipboard.clear();
         self.sequence_cursor = 0;
@@ -784,6 +984,7 @@ impl Editor {
         self.audio_target = 0;
         self.visual_target = [0; 2];
         self.pending_media.clear();
+        self.drop_deadline = None;
         self.track_scroll = 0.;
         self.track_goal = 0.;
         self.layers.clear();
@@ -858,6 +1059,8 @@ impl Editor {
         self.info.clear();
         self.file_operation = match &job {
             Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
+            Job::SceneRevision(..) => Some("scene-revision"),
+            Job::SceneClip(..) => Some("scene-clip"),
             Job::Retime(..) => Some("retime"),
             Job::Splices(s,..) if s.acoustic != self.session.acoustic => Some("acoustic-edit"),
             Job::Splices(s,..) if s.transitions != self.session.transitions => Some("transition-edit"),
@@ -872,7 +1075,11 @@ impl Editor {
         let op = chrono::Utc::now().timestamp_micros();
         self.diagnostics.job = op;
         self.diagnostics.last_failure = None;
-        let component = self.file_operation.unwrap_or(match &job {
+        let component = self.file_operation.map(|op|match op {
+            "scene-revision"=>"ManimGL source",
+            "scene-clip"=>"ManimGL placement",
+            _=>op,
+        }).unwrap_or(match &job {
             Job::AutoSave(_) => "Auto save",
             Job::Save(_) | Job::SaveAs(_) => "Project save",
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) => "Project open",
@@ -1029,6 +1236,43 @@ impl Editor {
         }
         self.file_navigation = false;
         let operation = self.file_operation.take();
+        // CC-147.03. Only publish an accepted suggestion after the project
+        // writer succeeds. A conflict keeps both copies available for review.
+        if operation==Some("scene-clip") {
+            self.scene.deploy=None;
+            self.scene.progress=None;
+            self.scene.placement_failed=result.is_err();
+            self.scene.note=match &result {
+                Ok(Change::Edited(..))=>{
+                    self.scene.studio=false;
+                    self.sequence_cursor=self.scene.movie.as_ref().and_then(|m|m.range).map_or(self.scene.anchor,|r|r.0);
+                    if let Some(parked) = self.scene.parked.take() {
+                        if let Some(active) = self.viewer.owner.take() {
+                            active.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                        }
+                        self.viewer = *parked;
+                    }
+                    "Animation added to the timeline.".into()
+                },
+                Err(error)=>error.clone(),
+                _=>"Placement cancelled.".into(),
+            };
+        }
+        if operation == Some("scene-revision") {
+            self.scene.render_after_save &= matches!(result,Ok(Change::Edited(..)));
+            self.scene.note = match &result {
+                Ok(Change::Edited(_, _)) => "Revision saved in project history. Use File → Save for a portable copy.".into(),
+                Err(error) => error.clone(),
+                _ => "Scene revision cancelled.".into(),
+            };
+        }
+        if let Ok(Change::Edited(next, _) | Change::Restored(next) | Change::Reopened(next)) = &result
+            && (matches!(&result, Ok(Change::Restored(_) | Change::Reopened(_)))
+                || self.session.animation != next.animation)
+        {
+            // Applied after replace() resets all cross-project permissions.
+            self.scene_reload = true;
+        }
         let history_work = self.history.snapshot_in_flight || self.history.loading || self.history.restoring;
         let snapshot = self.history.snapshot_in_flight;
         self.history.snapshot_in_flight = false;
@@ -1235,6 +1479,15 @@ impl Editor {
                 return analysis;
             }
             Ok(Change::Edited(session, message)) => {
+                // Source revisions change no media, timing or viewer selection.
+                // Retain the highlighted interval for follow-up generation.
+                if self.session.animation != session.animation
+                    && self.session.items == session.items && self.session.splices == session.splices
+                {
+                    self.session = session;
+                    self.info = message.into();
+                    return Task::none();
+                }
                 // CC-33 / CC-50. A failed write cannot reach this branch.
                 // Leave unrelated analysis and the rest of the editor intact.
                 let previous = self
@@ -1265,7 +1518,7 @@ impl Editor {
                 let keep_range = (mix_applied || operation == Some("transition-edit")
                     || transition_changed && self.panel == Panel::Action("Transitions","CC-89"))
                     .then_some(transition_range);
-                let show_sequence = self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
+                let show_sequence = self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
                     (self.viewer.sequence && self.session.trade_show != session.trade_show);
                 let refresh = previous != selected
                     || (self.perf.active.is_some()
@@ -1301,6 +1554,8 @@ impl Editor {
                 };
                 self.info = if self.session.maintenance_pending {
                     "Edit saved. Recovery backup pending. Save to retry.".into()
+                } else if operation==Some("scene-clip") {
+                    "Animation added to the timeline. Undo to revert.".into()
                 } else {
                     message.into()
                 };
@@ -1367,7 +1622,7 @@ impl Editor {
             } else if let Some(id) = self.viewer.piece {
                 Selection::Clips(vec![creator_contracts::domain::ClipId(id.into())])
             } else if self.session.selected.is_none() && !self.viewer.sequence
-                && !matches!(target, Panel::Action(_, "CC-85" | "CC-99" | "CC-119" | "CC-101" | "CC-128")) {
+                && !matches!(target, Panel::Action(_, "CC-85" | "CC-99" | "CC-119" | "CC-101" | "CC-128" | "CC-147")) {
                 Selection::Clips(Vec::new())
             } else if self.viewer.end > self.viewer.start {
                 Selection::Range(TimeSpan {
@@ -1502,6 +1757,7 @@ impl Editor {
             Some("quit") => Some(Message::Intent(Intent::Quit)),
             Some(_) if self.file || self.menu.is_some() || self.perf.open || self.modal.open
                 || self.modal.waiting || self.confirm.is_some() || self.closing => None,
+            Some("animation") => Some(Message::Scene(SceneAction::OpenStudio)),
             Some("record") => Some(Message::Show(Panel::Record)),
             Some("take" | "finish") if self.recorder.pending.is_none()
                 && self.recorder.check.is_none() && self.recorder.commands.is_some() => {
@@ -1551,6 +1807,7 @@ impl Editor {
                 }
             }
         }
+        let original_range = self.viewer.range;
         let before = self.session.project;
         let modal_waiting = self.modal.waiting;
         let changed = matches!(
@@ -1595,6 +1852,60 @@ impl Editor {
                 self.dispatch(message)
             }
         };
+        // CC-147. A stale grant cannot cross a project or selection change.
+        if !self.perf.open {
+            self.scene.settings = false;
+        }
+        if !self.scene.settings {
+            // CC-157. Drop untested credentials and their associated model
+            // options together, including on a tab change after discovery.
+            use secrecy::ExposeSecret;
+            if !self.scene.key.expose_secret().is_empty() {
+                self.scene.key = Default::default();
+                self.scene.models = None;
+            }
+        }
+        let editing_scene = self.scene.studio && !self.perf.open;
+        if before != self.session.project
+            || original_range != self.viewer.range
+            || !(editing_scene || self.scene.settings)
+        {
+            if self.scene.owner.is_some() {
+                let _ = self.dispatch(Message::Scene(SceneAction::Stop));
+            }
+            self.scene.share_range = false;
+            self.scene.share_source = false;
+            // Keep the session switch independent of one-use context grants.
+        }
+        if std::mem::take(&mut self.scene_reload) {
+            let scene = &mut self.scene;
+            if scene.candidate.is_some() && self.session.animation.is_some() {
+                scene.history.push((scene.file.clone(), scene.editor.text()));
+            }
+            if !scene.render_after_save {
+                scene.chat_source = None;
+            }
+            scene.candidate = None;
+            scene.prior_inspection = None;
+            scene.share_source = false;
+            scene.diagnostic = None;
+            scene.classes.clear();
+            scene.files.clear();
+            scene.entry = None;
+            scene.file = "scene.py".into();
+            scene.editor = Default::default();
+            if let Some(tree) = &self.session.animation {
+                scene.files.clone_from(&tree.files);
+                scene.file.clone_from(&tree.active);
+                scene.entry.clone_from(&tree.scene);
+                scene.classes.extend(tree.scene.iter().cloned());
+                scene.editor = iced::widget::text_editor::Content::with_text(&tree.files[&tree.active]);
+            }
+        }
+        if !self.busy && std::mem::take(&mut self.scene.render_after_save)
+            && self.scene.studio && !self.perf.open {
+            task=Task::batch([task,self.dispatch(Message::Scene(SceneAction::Start(SceneJob::Render)))]);
+        }
         if changed && self.help_draft.is_some() {
             self.save_draft();
         }
@@ -1669,9 +1980,10 @@ impl Editor {
             }
         }
         if !self.busy && !self.closing && self.confirm.is_none()
-            && let Some(path) = self.pending_media.pop_front()
+            && self.drop_deadline.is_none() && !self.pending_media.is_empty()
         {
-            task = Task::batch([task, self.begin(Job::Import(Some(path), self.session.clone()))]);
+            let files = std::mem::take(&mut self.pending_media);
+            task = Task::batch([task, self.begin(Job::Import(Some(files), self.session.clone()))]);
         }
         // CC-81. A background Save may already own the writer on release.
         // Only replay the same occurrence against an unchanged timeline.
@@ -1828,7 +2140,7 @@ impl Editor {
             a.monitor.context.cancelled.store(true,std::sync::atomic::Ordering::Release);
         }
         if !self.perf.open { self.recorder.mic_test = None; }
-        let open = self.recorder.challenge.is_some() || self.report_open || self.confirm.is_some() || self.relink.is_some()
+        let open = self.scene.studio && !self.perf.open || self.recorder.challenge.is_some() || self.report_open || self.confirm.is_some() || self.relink.is_some()
             || self.portable || self.portable_review.is_some() || self.dependency_issues.is_some()
             || self.menu == Some("Shortcuts");
         Task::batch([task, self.modal.sync(open)])
@@ -1845,12 +2157,21 @@ impl Editor {
         }
         use Message::*;
         use std::sync::atomic::Ordering;
+        if self.scene.studio && !self.perf.open && self.confirm.is_none()
+            && matches!(message, Back | Cancel | KeyPressed(keyboard::Key::Named(keyboard::key::Named::Escape),_)) {
+            return self.dispatch(Scene(SceneAction::CloseStudio));
+        }
         if self.spotlight.as_ref().is_some_and(|spot|
             spot.frame.as_ref().map_or(spot.start, |frame| frame.shown).elapsed() >= ui::GUIDE_TIME)
             || matches!(message, Performance(performance::Msg::Open) | Back | MenuDismiss
                 | Window(_, window::Event::Resized(_) | window::Event::Unfocused)
                 | MenuCommand(_) | Show(_) | KeyPressed(..) | HideGuide) {
             self.spotlight = None;
+        }
+        if matches!(message, Guide | Appearance(accessibility::Action::Tab(_))
+            | Record(recording::Action::Devices | recording::Action::Security)
+            | Diagnostics(diagnostics::Action::Open)) {
+            self.scene.settings=false;
         }
         if !self.perf.open || matches!(message, Appearance(accessibility::Action::Tab(_))
             | Record(recording::Action::Devices | recording::Action::Security)) {
@@ -1860,6 +2181,11 @@ impl Editor {
             | Back | Cancel | Show(_) | Performance(performance::Msg::Open)) {
             self.divider_drag = None;
             self.tracker_drag = None;
+        }
+        if matches!(message, Intent(crate::Intent::Quit) | TitlebarQuit | Window(_, window::Event::CloseRequested))
+            && self.scene.usage.saving && self.recorder.commands.is_none() {
+            self.scene.usage.quit_after_save = true;
+            return Task::none();
         }
         // CC-55.02. A held Space produces exactly one transport command.
         if matches!(message, SpaceReleased | Window(_, window::Event::Unfocused)) {
@@ -1885,6 +2211,1539 @@ impl Editor {
             self.rename_layer = None;
         }
         match message {
+            // CC-147 / CC-157 / CC-158. One cancellable request per editor.
+            Scene(action) => {
+                use SceneAction as A;
+                use SceneJob as J;
+                use creator_animation_api::cc_147::open_animation_authoring;
+                use creator_broker::cc_157::{self, Request};
+                use creator_contracts::{
+                    Failure, TaskContext,
+                    domain::{ConnectionProfile, Rate, Selection, TimeSpan, Timestamp, ToolScope},
+                };
+                use secrecy::ExposeSecret;
+                use std::{num::NonZeroU32, sync::Arc};
+                let state = &mut self.scene;
+                if state.deploy.is_some() && matches!(action,A::Transform(..)) {
+                    return Task::none();
+                }
+                if let A::Target(target)=&action && state.owner.is_some() && state.movie.is_none() {
+                    state.target=*target;
+                    return Task::none();
+                }
+                if !matches!(action,A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
+                    && (matches!(self.file_operation,Some("scene-revision"|"scene-clip")) || state.owner.is_some()) {
+                    return Task::none();
+                }
+                let mut live_position=None;
+                if (matches!(action,A::Stop) || matches!(&action,A::Done(id,_) if
+                    state.owner.as_ref().and_then(|(ctx,_)|ctx.job)==Some(*id)))
+                    && let Some((index,asset))=state.live.take() && let Some(parked)=state.parked.take() {
+                    if let Some(progress)=&state.progress && let Ok(p)=progress.lock()
+                        && p.segments.get(index).and_then(|s|s.media.as_ref()).is_some_and(|m|m.path==asset.path) {
+                        let before=p.segments.iter().take(index).map(|s|s.frames).sum::<u64>();
+                        live_position=Some((before*48000/u64::from(p.live_size.2.max(1))) as i64+self.viewer.position);
+                    }
+                    if let Some(owner)=self.viewer.owner.take() {owner.cancelled.store(true,Ordering::Release);}
+                    self.viewer=*parked;
+                }
+                // CC-147 / CC-52. Release the transient graphics source before
+                // returning the transport to the editor or changing destinations.
+                if matches!(action, A::CloseStudio | A::Target(_))
+                    && let Some(parked) = state.parked.take() {
+                    if let Some(active) = self.viewer.owner.take() {
+                        active.cancelled.store(true, Ordering::Release);
+                    }
+                    self.viewer = *parked;
+                }
+                // CC-147.04: retain a verified preview for a retry of the same
+                // source only. Retire its transport before another script can
+                // borrow the viewer, including an in-flight seek or overlay.
+                let clear_preview = |state: &mut SceneEditor, viewer: &mut Viewer| {
+                    state.placement_failed=false;
+                    state.edited_script=true;
+                    if state.movie.take().is_none() {return;}
+                    if let Some(parked)=state.parked.take() {
+                        if let Some(owner)=viewer.owner.take() {
+                            owner.cancelled.store(true,Ordering::Release);
+                        }
+                        *viewer=*parked;
+                    } else if state.studio && state.target.is_some() && viewer.sequence {
+                        if let Some(owner)=viewer.owner.take() {
+                            owner.cancelled.store(true,Ordering::Release);
+                        }
+                        viewer.playing=false;
+                        viewer.scrub=None;
+                        viewer.resume_after_scrub=false;
+                    }
+                };
+                match action {
+                    A::LibraryTitle(title) => state.script_title=title.chars().take(100).collect(),
+                    A::UseCase(text) => state.use_case=text.chars().take(500).collect(),
+                    A::LibraryDone(id,result) => {
+                        if state.library_job!=Some(id) {return Task::none();}
+                        state.library_job=None;
+                        match result {
+                            Err(reason)=>state.library_status=reason,
+                            Ok((items,opened))=>{
+                                state.library=items;
+                                state.library_status=if state.library_status=="Saving…" {
+                                    "Saved in Script library".into()
+                                }else{String::new()};
+                                if let Some((title,desc,opened_source))=opened {
+                                    state.script_title=title;
+                                    state.use_case=desc;
+                                    let Some((source,community))=opened_source else {return Task::none()};
+                                    clear_preview(state,&mut self.viewer);
+                                    let current=state.editor.text();
+                                    if !current.is_empty() && current!=source {
+                                        state.history.push((state.file.clone(),current));
+                                    }
+                                    state.editor=iced::widget::text_editor::Content::with_text(&source);
+                                    state.community=community;
+                                    state.shelf=false;
+                                    state.manual=true;
+                                    state.expanded=true;
+                                    state.share_range=false;
+                                    state.entry=None;
+                                    state.classes.clear();
+                                    state.diagnostic=None;
+                                    state.chat_source=None;
+                                    state.share_source=false;
+                                    state.note="Script opened locally. Render preview when ready.".into();
+                                    return iced::widget::scrollable::snap_to(
+                                        iced::widget::scrollable::Id::new("animation-authoring"),
+                                        iced::widget::scrollable::RelativeOffset::START,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    A::Shelf | A::LibrarySave(_) | A::LibraryOpen(_) => {
+                        if state.library_job.is_some() || (state.candidate.is_some() && !matches!(action,A::Shelf)) {return Task::none();}
+                        if matches!(action,A::Shelf) {
+                            state.shelf=!state.shelf;
+                            if !state.shelf {return Task::none();}
+                        }
+                        let open=if let A::LibraryOpen(id)=action {Some(id)}else{None};
+                        let save=if let A::LibrarySave(auto)=action {
+                            let text=state.editor.text();
+                            if text.trim().is_empty() || text.len()>8*1024*1024 || text.contains('\0') {
+                                state.library_status="Choose a nonempty script up to 8 MiB.".into();
+                                return Task::none();
+                            }
+                            let mut title=state.script_title.trim().to_owned();
+                            if auto || title.is_empty() {
+                                title=text.lines().find_map(|l|l.trim().strip_prefix("class ")?.split(['(',':']).next())
+                                    .unwrap_or("Untitled animation").chars().take(100).collect();
+                            }
+                            if auto {state.script_title=title.clone();state.use_case.clear();}
+                            Some((text,title,state.use_case.trim().to_owned(),state.community,auto))
+                        }else{None};
+                        let stamp=Instant::now();
+                        state.library_job=Some(stamp);
+                        state.library_status=if save.is_some() {"Saving…"}else{"Loading…"}.into();
+                        let request=Task::perform(async move {
+                            tokio::task::spawn_blocking(move || {
+                                use rusqlite::{Connection,OpenFlags,params};
+                                use sha2::{Sha256,Digest};
+                                let path=creator_resources::Settings::path()?.with_file_name("animation-library-v1.sqlite3");
+                                let error=|_:rusqlite::Error|"Cannot access My scripts. Check local storage and permissions.".to_string();
+                                std::fs::create_dir_all(path.parent().unwrap()).map_err(|_|"Cannot create the script library.")?;
+                                let db=Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_WRITE |
+                                    OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NOFOLLOW).map_err(error)?;
+                                db.execute_batch("PRAGMA trusted_schema=OFF;
+                                    CREATE TABLE IF NOT EXISTS scripts(id INTEGER PRIMARY KEY, digest BLOB UNIQUE NOT NULL,
+                                    title TEXT NOT NULL, description TEXT NOT NULL, source TEXT NOT NULL, community INTEGER NOT NULL,
+                                    updated INTEGER NOT NULL);").map_err(error)?;
+                                let mut existing=None;
+                                if let Some((text,title,desc,community,auto))=save {
+                                    let digest=Sha256::digest(text.as_bytes());
+                                    db.execute("INSERT INTO scripts(digest,title,description,source,community,updated)
+                                        VALUES(?1,?2,?3,?4,?5,unixepoch()) ON CONFLICT(digest) DO UPDATE SET
+                                        title=excluded.title,description=excluded.description,community=excluded.community,
+                                        updated=excluded.updated WHERE ?6=0",
+                                        params![&digest[..],title,desc,text,community,auto]).map_err(error)?;
+                                    if auto {
+                                        existing=Some(db.query_row("SELECT substr(title,1,100),substr(description,1,500) FROM scripts WHERE digest=?",
+                                            [&digest[..]],|r|Ok((r.get(0)?,r.get(1)?,None))).map_err(error)?);
+                                    }
+                                }
+                                let opened=if let Some(id)=open {
+                                    Some(db.query_row("SELECT substr(title,1,100),substr(description,1,500),source,community FROM scripts
+                                        WHERE id=? AND length(CAST(source AS BLOB))<=8388608",[id],
+                                        |r|Ok((r.get(0)?,r.get(1)?,Some((r.get(2)?,r.get(3)?))))).map_err(error)?)
+                                }else{existing};
+                                let mut stmt=db.prepare("SELECT id,substr(title,1,100),substr(description,1,500) FROM scripts
+                                    ORDER BY updated DESC,id DESC LIMIT 1024").map_err(error)?;
+                                let items=stmt.query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(error)?
+                                    .collect::<Result<Vec<_>,_>>().map_err(error)?;
+                                Ok((items,opened))
+                            }).await.unwrap_or_else(|_|Err("Script library worker stopped.".into()))
+                        },move|result|Scene(A::LibraryDone(stamp,result)));
+                        return if matches!(action,A::Shelf) {
+                            Task::batch([request,iced::widget::scrollable::snap_to(
+                                iced::widget::scrollable::Id::new("animation-authoring"),
+                                iced::widget::scrollable::RelativeOffset::START,
+                            )])
+                        } else {request};
+                    }
+                    A::RenderPulse => {
+                        // CC-147. Borrow the existing decoder only for a contiguous
+                        // verified draft prefix. No partial clip has placement authority.
+                        if state.studio && state.movie.is_none() && state.deploy.is_none()
+                            && state.operation==Some(J::Render) && state.target.is_none()
+                            && !self.viewer.playing && self.viewer.owner.is_none()
+                            && let Some(progress)=&state.progress
+                        {
+                            let next=state.live.as_ref().map_or(0,|(i,_)|i+1);
+                            let ready=progress.try_lock().ok().and_then(|p|{
+                                let slot=p.segments.get(next)?;
+                                Some((slot.media.clone()?,slot.frames,p.live_size))
+                            });
+                            if let Some((media,count,(width,height,fps)))=ready && fps>0 {
+                                let previous=std::mem::take(&mut self.viewer);
+                                self.viewer.range=previous.range;
+                                self.viewer.range_track=previous.range_track;
+                                self.viewer.piece=previous.piece;
+                                self.viewer.generation=previous.generation;
+                                if state.parked.is_none() {state.parked=Some(Box::new(previous));}
+                                let duration=(count*48000).div_ceil(u64::from(fps));
+                                self.viewer.duration=Some(duration as i64);
+                                state.live=Some((next,session::Asset{
+                                    path:media.path,display_name:None,format:"MOV".into(),
+                                    duration_ms:duration.div_ceil(48),width,height,streams:Vec::new(),
+                                    inspected:true,identity:Some((media.sha256,media.bytes)),
+                                    source_id:Some(media.sha256),sampled_sha256:None,unavailable:None,
+                                }));
+                                return self.dispatch(PlayPause);
+                            }
+                        }
+                        if let Some(progress)=&state.progress && let Ok(p)=progress.try_lock()
+                        {
+                            let quarter=if !p.segments.is_empty() {
+                                p.segments.iter().filter(|s|s.media.is_some()).count() as u64
+                            } else if p.phase=="Rendering frames" && p.expected>0 {
+                                (4*p.frames/p.expected).min(3)
+                            } else {0};
+                            if state.phase!=p.phase || quarter>state.logged_quarter {
+                                state.phase=p.phase;
+                                state.logged_quarter=quarter;
+                                let elapsed=state.started.map_or(0,|t|t.elapsed().as_secs());
+                                diagnostic!(self.diagnostics,6,1,"Animation Studio","Editor::dispatch","SCENE_PHASE",
+                                    state.owner.as_ref().and_then(|(c,_)|c.job).unwrap_or(0) as i64,
+                                    format!("{} · {} frames reported · {elapsed} s elapsed · {} · {} workers · {} of {} parts ready · {} reused",p.phase,p.frames,p.renderer,p.workers,p.segments.iter().filter(|s|s.media.is_some()).count(),p.segments.len(),p.reused));
+                            }
+                        }
+                    }
+                    A::OpenStudio => {
+                        if self.modal.open || self.perf.open || self.closing || self.recorder.commands.is_some() || self.splash.is_some() {return Task::none();}
+                        state.studio=true;
+                        state.expanded=state.manual;
+                        state.anchor=if self.viewer.sequence {self.viewer.position.max(0)} else {self.sequence_cursor.max(0)};
+                        let target=state.target;
+                        let pause=if self.viewer.playing {self.dispatch(PlayPause)} else {Task::none()};
+                        return Task::batch([pause,self.dispatch(Scene(A::Target(target)))]);
+                    }
+                    A::UseAnimation if !state.expanded => {
+                        let text=state.candidate.clone().unwrap_or_else(||state.editor.text());
+                        if !text.trim().is_empty() {
+                            state.chat_source=Some((state.file.clone(),text));
+                            state.note="Describe how you want to change the current animation.".into();
+                        }
+                    }
+                    A::UseAnimation => (),
+                    A::NewAnimation => {
+                        // Keep the working tree intact. Allocate a separate logical
+                        // name without sharing or overwriting any open scene.
+                        if state.candidate.is_some() {
+                            state.note="Save or discard the pending draft in Advanced first.".into();
+                            return Task::none();
+                        }
+                        let Some(name)=(1..=1024).map(|n|format!("animation_{n}.py")).find(|name|
+                            !name.eq_ignore_ascii_case(&state.file)
+                            && !state.files.keys().any(|file|name.eq_ignore_ascii_case(file))) else {
+                            state.note="This project has reached its animation file limit.".into();
+                            return Task::none();
+                        };
+                        state.files.insert(state.file.clone(),state.editor.text());
+                        state.file=name;
+                        state.editor=Default::default();
+                        state.script_title.clear();
+                        state.use_case.clear();
+                        state.library_status.clear();
+                        state.community=false;
+                        state.entry=None;
+                        state.classes.clear();
+                        state.chat_source=None;
+                        state.diagnostic=None;
+                        state.share_range=false;
+                        state.share_source=false;
+                        state.conversation.clear();
+                        state.clip=None;
+                        state.position=[0,0];
+                        state.scale=None;
+                        clear_preview(state,&mut self.viewer);
+                        state.note.clear();
+                        if state.target.is_some() && self.viewer.playing {
+                            return self.dispatch(PlayPause);
+                        }
+                    }
+                    A::CloseStudio => {
+                        state.shelf=false;
+                        state.studio=false;
+                        if state.target.is_some() && self.viewer.sequence {
+                            self.viewer.scrub=None;
+                            self.viewer.resume_after_scrub=false;
+                            let anchor=state.anchor;
+                            return self.dispatch(Scrub(anchor));
+                        }
+                    }
+                    A::Transform(pos,scale) => {
+                        state.position=pos.map(|v|v.clamp(-100,100));
+                        state.scale=Some(scale.clamp(10,200));
+                    }
+                    A::Target(target) => {
+                        state.placement_failed=false;
+                        let previous=state.target;
+                        state.target=target;
+                        self.viewer.resume_after_scrub=false;
+                        self.viewer.scrub=None;
+                        let anchor=state.anchor;
+                        if state.movie.is_some() {
+                            if let Some(track)=target {
+                                if !self.viewer.sequence {let _=self.dispatch(Sequence);}
+                                let Some(movie)=&self.scene.movie else{return Task::none()};
+                                let at=movie.range.map_or(anchor,|r|r.0);
+                                let b=&movie.binding;
+                                let end=at.saturating_add((b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64);
+                                if !self.session.splices.iter().flat_map(|p|p.iter()).any(|p|
+                                    p.lanes&1!=0 && p.track.unwrap_or_default()==track && p.start<end && p.start+p.len>at) {
+                                    self.scene.note="No video here on this layer. Choose another layer or move the playhead.".into();
+                                    self.viewer.picture=None;
+                                    return if self.viewer.playing {self.dispatch(PlayPause)}else{Task::none()};
+                                }
+                                self.viewer.position=at;
+                                self.viewer.picture=None;
+                                self.viewer.playing=false;
+                                return self.dispatch(PlayPause);
+                            }
+                            // Borrow the same transport, seek coalescer and decoder
+                            // even with an empty timeline. Retain the project range.
+                            let b = &state.movie.as_ref().unwrap().binding;
+                            let duration = (b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64;
+                            let mut parked = std::mem::take(&mut self.viewer);
+                            if let Some(active) = parked.owner.take() {
+                                active.cancelled.store(true, Ordering::Release);
+                            }
+                            parked.playing = false;
+                            parked.status = None;
+                            self.viewer.duration = Some(duration);
+                            self.viewer.position=state.resume_live.take().filter(|&at|at<duration).unwrap_or(0);
+                            self.viewer.range = parked.range;
+                            self.viewer.range_track = parked.range_track;
+                            self.viewer.piece = parked.piece;
+                            self.viewer.generation = parked.generation;
+                            state.parked = Some(Box::new(parked));
+                            return self.dispatch(PlayPause);
+                        }
+                        if previous.is_some() && self.viewer.sequence {return self.dispatch(Scrub(anchor));}
+                    }
+                    A::Fit(value) => state.fit=Some(value),
+                    A::Conform(on) => {
+                        state.conform=if on {self.export.configuration().ok().and_then(|(p,_)|p.video).map(|v|v.fps)} else {None};
+                    }
+                    A::Clip(id) => {
+                        if let Some((_,x,y,scale,target))=self.session.scene_placements.get(&id) {
+                            state.clip=Some(id);
+                            state.position=[*x,*y];
+                            state.scale=Some(*scale);
+                            let target=*target;
+                            return self.dispatch(Scene(A::Target(target)));
+                        }
+                    }
+                    A::Position(axis,value) => {
+                        if let Some(v)=state.position.get_mut(axis) {*v=value.clamp(-100,100);}
+                    }
+                    A::ApplyPosition => {
+                        if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some() {return Task::none();}
+                        let mut session=self.session.clone();
+                        let Some(id)=state.clip else {return Task::none()};
+                        let Some((_,x,y,scale,target))=Arc::make_mut(&mut session.scene_placements).get_mut(&id) else {return Task::none()};
+                        let Some(cuts)=session.splices.as_deref().cloned() else {return Task::none()};
+                        if !cuts.iter().any(|p|p.id==id && p.lanes==4) {return Task::none();}
+                        *x=state.position[0];
+                        *y=state.position[1];
+                        *scale=state.scale.unwrap_or(100);
+                        *target=state.target;
+                        return self.begin(Job::Splices(session,cuts,None,Vec::new()));
+                    }
+                    A::ReopenSource => {
+                        if state.candidate.is_some() || self.session.animation.as_ref().is_none_or(|tree|
+                            state.file!=tree.active || state.files!=tree.files || state.entry!=tree.scene ||
+                            state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n')) {
+                            state.note="Save or review the current scene first.".into();
+                            return Task::none();
+                        }
+                        let Some((key,..))=state.clip.and_then(|id|self.session.scene_placements.get(&id)) else {return Task::none()};
+                        let Some(binding)=self.session.scene_media.get(key) else{return Task::none()};
+                        let tree=&binding.sources;
+                        clear_preview(state,&mut self.viewer);
+                        state.files.clone_from(&tree.files);
+                        state.chat_source=None;
+                        state.file.clone_from(&tree.active);
+                        state.editor=iced::widget::text_editor::Content::with_text(&tree.files[&tree.active]);
+                        state.entry.clone_from(&tree.scene);
+                        state.classes=tree.scene.iter().cloned().collect();
+                        state.diagnostic=None;
+                        state.share_source=false;
+                        state.expanded=true;
+                        state.note="Source reopened. Save revisions before rendering.".into();
+                    }
+                    A::Place(_) | A::ReplaceClip => {
+                        let overlay=matches!(action,A::Place(true));
+                        let replace=if matches!(action,A::ReplaceClip) {
+                            let Some(id)=state.clip.filter(|id|self.session.scene_placements.contains_key(id)) else {return Task::none()};
+                            Some(id)
+                        } else {None};
+                        let Some(movie) = state.movie.clone() else {return Task::none()};
+                        // Any rejected placement leaves its reason alongside the last good preview.
+                        state.placement_failed=true;
+                        if self.busy || self.closing || self.recorder.commands.is_some() || self.export.busy {
+                            state.note="Finish the current project operation first.".into();
+                            return Task::none();
+                        }
+                        let tree=&movie.binding.sources;
+                        let b=&movie.binding;
+                        if self.export.configuration().ok().and_then(|(p,_)|p.video).is_none_or(|v|
+                            movie.draft_for.as_ref().map_or_else(||
+                                v.width!=b.width || v.height!=b.height || v.fps.numerator.get()!=b.fps || v.fps.denominator.get()!=b.fps_denominator,
+                                |(w,h,fps)| v.width!=*w || v.height!=*h || v.fps!=*fps))
+                            || (b.fps_denominator!=1 && state.conform.is_none())
+                            || (self.viewer.range.is_some() && b.timing!=state.fit.unwrap_or("Authored duration")) {
+                            state.note="Output or timing changed. Preview the current settings first.".into();
+                            return Task::none();
+                        }
+                        if self.session.project!=Some((movie.project,movie.binding.source_revision))
+                            || state.community!=movie.community || state.candidate.is_some() || state.entry!=tree.scene || state.file!=tree.active
+                            || state.files!=tree.files || state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n') {
+                            state.note="The scene or project changed. Save and preview again.".into();
+                            return Task::none();
+                        }
+                        let at=if let Some(span)=movie.range {
+                            if self.viewer.range!=Some(span) {
+                                state.note="Range changed. Preview the new range first.".into();
+                                return Task::none();
+                            }
+                            span.0
+                        } else {state.anchor};
+                        if overlay && let Some(track)=state.target {
+                            let end=at.saturating_add((b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64);
+                            if !self.session.splices.iter().flat_map(|p|p.iter()).any(|p|
+                                p.lanes&1!=0 && p.track.unwrap_or_default()==track && p.start<end && p.start+p.len>at) {
+                                state.note="Choose a layer with video at the animation time.".into();
+                                return Task::none();
+                            }
+                        }
+                        // CC-156. Pause the shared transport, retaining its cursor and
+                        // verified picture for Stop or a failed final render.
+                        self.viewer.resume_after_scrub=false;
+                        let pause=if self.viewer.playing {self.dispatch(PlayPause)} else {Task::none()};
+                        let intent=replace.is_none().then_some(overlay);
+                        if movie.draft_for.is_some() {
+                            return Task::batch([pause,self.dispatch(Scene(A::Final(intent)))]);
+                        }
+                        let state=&mut self.scene;
+                        state.placement_failed=false;
+                        state.deploy=Some(intent);
+                        state.note="Saving the verified animation to this project…".into();
+                        let now=Instant::now();
+                        state.started=Some(now);
+                        let progress=Arc::new(std::sync::Mutex::new(creator_contracts::domain::SceneProgress {
+                            segments:Vec::new(),workers:0,reused:0,renderer:"",live_size:(0,0,0),
+                            phase:"Saving animation media",frames:b.frames,expected:b.frames,
+                            started:now,line:None,copied:None,
+                        }));
+                        state.progress=Some(progress.clone());
+                        let transform=(state.position,state.scale.unwrap_or(100),state.target);
+                        let place=self.begin(Job::SceneClip(self.session.clone(),movie,overlay,at,replace,transform,progress));
+                        return Task::batch([pause,place]);
+                    }
+                    A::OpenSettings => {
+                        if self.viewer.playing {let _=self.dispatch(PlayPause);}
+                        let open = self.dispatch(Performance(performance::Msg::Open));
+                        let select = self.dispatch(Scene(A::Settings));
+                        return Task::batch([open, select]);
+                    }
+                    A::LoadedModel(value, budget, rate) => {
+                        if !state.usage.edited {
+                            state.usage.budget = budget;
+                            state.usage.blended_rate = rate;
+                        }
+                        if !value.is_empty() {
+                            state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
+                            if state.model.is_empty() { state.model = value; }
+                        }
+                    }
+                    A::Settings => {
+                        if !self.perf.open || self.recorder.commands.is_some() {
+                            return Task::none();
+                        }
+                        self.recorder.mic_test = None;
+                        self.recorder.devices = false;
+                        self.recorder.security = false;
+                        self.appearance.editing = false;
+                        self.guide = false;
+                        state.settings = true;
+                        state.connection_error = false;
+                        state.note.clear();
+                        return iced::widget::scrollable::snap_to(
+                            iced::widget::scrollable::Id::new("settings-content"),
+                            iced::widget::scrollable::RelativeOffset::START,
+                        );
+                    }
+                    A::Cloud(on) => {
+                        state.cloud = on;
+                        state.models = None;
+                        state.connection_error = false;
+                        state.verified_model = None;
+                        state.share_range = false;
+                        state.share_source = false;
+                        state.key = Default::default();
+                        state.note.clear();
+                    }
+                    A::SessionBudget(value) | A::BlendedRate(value)
+                        if value.len() > 14 || value.matches('.').count() > 1
+                            || !value.bytes().all(|b| b.is_ascii_digit() || b == b'.') => {}
+                    A::SessionBudget(_) | A::BlendedRate(_) | A::EstimateSaved(_) => {
+                        // CC-157. One background writer and one coalesced pending snapshot.
+                        // A local estimate can be saved without a key, model or network.
+                        let u = &mut state.usage;
+                        match action {
+                            A::EstimateSaved(ok) => {
+                                u.saving = false;
+                                u.save_failed = !ok;
+                                if !u.pending {
+                                    if std::mem::take(&mut u.quit_after_save) {
+                                        return self.update(Intent(crate::Intent::Quit));
+                                    }
+                                    return Task::none();
+                                }
+                            }
+                            A::SessionBudget(value) => u.budget = value,
+                            A::BlendedRate(value) => u.blended_rate = value,
+                            _ => unreachable!(),
+                        }
+                        u.edited = true;
+                        if u.saving {
+                            u.pending = true;
+                            return Task::none();
+                        }
+                        u.pending = false;
+                        u.saving = true;
+                        let amounts = [u.budget.clone(), u.blended_rate.clone()];
+                        return Task::perform(async move {
+                            tokio::task::spawn_blocking(move || -> Option<()> {
+                                use rusqlite::{Connection, OpenFlags};
+                                let path = creator_resources::Settings::path().ok()?.with_file_name(cc_157::PROFILE_DB);
+                                std::fs::create_dir_all(path.parent()?).ok()?;
+                                let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE
+                                    | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NOFOLLOW).ok()?;
+                                db.execute_batch(cc_157::PROFILE_SCHEMA).ok()?;
+                                db.execute("INSERT INTO ai_estimates_v1(provider,budget,blended_rate)
+                                    VALUES('OpenAI',?1,?2) ON CONFLICT(provider) DO UPDATE SET
+                                    budget=excluded.budget, blended_rate=excluded.blended_rate", amounts).ok()?;
+                                Some(())
+                            }).await.ok().flatten().is_some()
+                        }, |ok| Scene(A::EstimateSaved(ok)));
+                    }
+                    A::Model(value) => {
+                        state.connection_error = false;
+                        state.model = value;
+                        state.note.clear();
+                    }
+                    A::Key(value) => {
+                        state.key = value;
+                        state.models = None;
+                        state.verified_model = None;
+                        state.connection_error = false;
+                        state.note.clear();
+                    }
+                    A::ShareSource(value) => {
+                        state.share_source = value;
+                        state.expanded |= value;
+                    }
+                    A::ShareRange(value) => state.share_range = value,
+                    A::Community(community) => {
+                        if state.community!=community {clear_preview(state,&mut self.viewer);}
+                        state.community = community;
+                        state.note.clear();
+                    }
+                    A::Manual(manual) => {
+                        if state.shelf && state.library_job.is_some() {return Task::none();}
+                        if std::mem::take(&mut state.shelf) && manual==state.manual {
+                            return iced::widget::scrollable::snap_to(
+                                iced::widget::scrollable::Id::new("animation-authoring"),
+                                iced::widget::scrollable::RelativeOffset::START,
+                            );
+                        }
+                        if manual != state.manual {
+                            state.manual = manual;
+                            state.expanded = manual;
+                            state.share_source = false;
+                            state.share_range = false;
+                            state.chat_source = None;
+                            state.note.clear();
+                            return iced::widget::scrollable::snap_to(
+                                iced::widget::scrollable::Id::new("animation-authoring"),
+                                iced::widget::scrollable::RelativeOffset::START,
+                            );
+                        }
+                    }
+                    A::Expand => {
+                        state.expanded = !state.expanded;
+                        state.share_source = false;
+                        state.share_range = false;
+                        if !state.expanded && state.candidate.is_some() {
+                            state.chat_source=None;
+                        }
+                    }
+                    A::Prompt(action) => state.prompt.perform(action),
+                    A::Edit(action) => {
+                        if state.candidate.is_some() && action.is_edit() {
+                            state.note = "Use or discard the suggestion before editing the working copy.".into();
+                            return Task::none();
+                        }
+                        if action.is_edit() {
+                            state.chat_source=None;
+                            state.classes.clear();
+                            state.entry = None;
+                            state.diagnostic = None;
+                            state.note.clear();
+                            state.share_source = false;
+                        }
+                        use iced::widget::text_editor::{Action,Edit};
+                        let pasted=matches!(&action,Action::Edit(Edit::Paste(_)));
+                        let changed = action.is_edit();
+                        state.editor.perform(action);
+                        if changed {
+                            clear_preview(state,&mut self.viewer);
+                            state.library_status.clear();
+                            // Reflect the explicit engine import on paste. The
+                            // visible picker remains authoritative for rendering.
+                            if let Some(engine) = state.editor.lines().take(128).find_map(|line| {
+                                let mut words = line.split_whitespace();
+                                if !matches!(words.next(),Some("import" | "from")) {return None;}
+                                match words.next()?.split('.').next()? {
+                                    "manim" => Some(true),
+                                    "manimlib" => Some(false),
+                                    _ => None,
+                                }
+                            }) { state.community=engine; }
+                            if pasted {return self.dispatch(Scene(A::LibrarySave(true)));}
+                        }
+                    }
+                    A::Stop => {
+                        if let Some((ctx, handle)) = state.owner.take() {
+                            ctx.cancelled.store(true, Ordering::Release);
+                            handle.abort();
+                            diagnostic!(self.diagnostics,6,1,"Animation Studio","Editor::dispatch","SCENE_STOPPED",ctx.job.unwrap_or_default() as i64,
+                                "Cancelled the active animation job and retired its response before publication.");
+                            state.preview_after_inspect=false;
+                            state.operation=None;
+                            state.deploy=None;
+                            state.progress=None;
+                            state.note = "Stopped. Your working copy is unchanged.".into();
+                        }
+                    }
+                    A::SelectClass(name) => {
+                        if state.classes.contains(&name) {
+                            if state.entry.as_ref()!=Some(&name) {clear_preview(state,&mut self.viewer);}
+                            state.entry = Some(name);
+                        }
+                    }
+                    A::Repair => {
+                        if let Some(issue) = &state.diagnostic {
+                            let mut text = state.prompt.text();
+                            let instruction = format!("Repair this ManimGL scene issue while preserving the supplied content. {issue}");
+                            if !text.contains(&instruction) {
+                                text.push_str(&instruction);
+                            }
+                            state.prompt = iced::widget::text_editor::Content::with_text(&text);
+                            state.share_source = false;
+                            state.expanded = true;
+                            state.note = "Review Describe and select the code to share before sending.".into();
+                        }
+                    }
+                    A::SavePreview | A::SaveRevision | A::Accept => {
+                        let preview=matches!(action,A::SavePreview);
+                        if preview && state.candidate.is_none()
+                            && state.entry.is_none() && state.classes.is_empty() && state.diagnostic.is_none() {
+                            state.preview_after_inspect = true;
+                            return self.dispatch(Scene(A::Start(J::Inspect)));
+                        }
+                        if preview && (state.entry.is_none() || state.diagnostic.is_some()) {
+                            state.note=state.diagnostic.clone().unwrap_or_else(||"Check syntax and choose a scene before previewing.".into());
+                            return Task::none();
+                        }
+                        if self.busy || self.closing || self.recorder.commands.is_some() || self.export.busy {
+                            state.note = "Wait for the current project operation to finish.".into();
+                            return Task::none();
+                        }
+                        if !preview && matches!(action, A::Accept) != state.candidate.is_some() {
+                            state.note = "Review the proposed code first.".into();
+                            return Task::none();
+                        }
+                        let mut files = state.files.clone();
+                        files.insert(state.file.clone(), state.candidate.clone().unwrap_or_else(|| state.editor.text()));
+                        let tree = creator_contracts::domain::SceneSources {
+                            files, active: state.file.clone(), scene: state.entry.clone(),
+                        };
+                        if state.movie.as_ref().is_some_and(|m|m.binding.sources!=tree) {
+                            clear_preview(state,&mut self.viewer);
+                        }
+                        if state.candidate.is_some() {state.community=false;}
+                        if self.session.animation.as_deref() == Some(&tree) {
+                            if preview {
+                                state.candidate = None;
+                                state.prior_inspection = None;
+                                return self.dispatch(Scene(A::Start(J::Render)));
+                            }
+                            state.note = "This revision is already saved.".into();
+                            return Task::none();
+                        }
+                        state.render_after_save=preview;
+                        state.note = "Saving scene revision…".into();
+                        return self.begin(Job::SceneRevision(self.session.clone(), Arc::new(tree)));
+                    }
+                    A::Discard => {
+                        state.chat_source=None;
+                        if let Some((classes, entry, issue)) = state.prior_inspection.take() {
+                            state.classes = classes;
+                            state.entry = entry;
+                            state.diagnostic = issue;
+                        }
+                        state.share_source = false;
+                        state.share_range = false;
+                        state.candidate = None;
+                        state.note.clear();
+                    }
+                    A::Template | A::Blank | A::Restore | A::Switch(_) => {
+                        if state.candidate.is_some() {
+                            state.note =
+                                "Use or discard the proposed code before changing scenes.".into();
+                            return Task::none();
+                        }
+                        let current = state.editor.text();
+                        let replace = matches!(action, A::Blank | A::Template);
+                        let (name, code) = match action {
+                            A::Restore => match state.history.pop() {
+                                Some(v) => v,
+                                None => return Task::none(),
+                            },
+                            A::Switch(name) => {
+                                if name == state.file {
+                                    return Task::none();
+                                }
+                                let Some(code) = state.files.get(&name) else {
+                                    return Task::none();
+                                };
+                                (name, code.clone())
+                            }
+                            A::Blank => (
+                                state.file.clone(),
+                                "from manimlib import *\n\nclass Main(Scene):\n    def construct(self):\n        pass\n".into(),
+                            ),
+                            _ => (
+                                state.file.clone(),
+                                String::from(
+                                    "from manimlib import *\n\nclass Title(Scene):\n    def construct(self):\n        title = Text(\"Hello\")\n        self.play(Write(title))\n        self.wait(1)\n",
+                                ),
+                            ),
+                        };
+                        clear_preview(state,&mut self.viewer);
+                        state.script_title.clear();
+                        state.use_case.clear();
+                        state.library_status.clear();
+                        if replace && current != code {
+                            state.history.push((state.file.clone(), current.clone()));
+                        }
+                        state.files.insert(state.file.clone(), current);
+                        state.classes.clear();
+                        state.entry = None;
+                        state.diagnostic = None;
+                        state.chat_source=None;
+                        state.file = name;
+                        state.editor = iced::widget::text_editor::Content::with_text(&code);
+                        state.expanded = true;
+                        state.share_source = false;
+                        return self.dispatch(Scene(A::Start(J::Inspect)));
+                    }
+                    A::Done(id, result) => {
+                        if state.owner.as_ref().and_then(|(ctx, _)| ctx.job) != Some(id) {
+                            return Task::none();
+                        }
+                        state.owner = None;
+                        let deploy = state.deploy.take();
+                        state.placement_failed=deploy.is_some();
+                        let progress=state.progress.take();
+                        let result=result.map_err(|reason|{
+                            if let Some(p)=progress.as_ref().and_then(|p|p.lock().ok()) {
+                                let line=p.line.map(|n|format!(" · line {n}")).unwrap_or_default();
+                                let elapsed=state.started.map_or(0,|t|t.elapsed().as_secs());
+                                format!("{}{} · {elapsed} s · {reason}",p.phase,line)
+                            }else{reason}
+                        });
+                        let operation=state.operation.take().unwrap_or(J::Inspect);
+                        let auto_preview = std::mem::take(&mut state.preview_after_inspect);
+                        let failed=result.is_err() || matches!(&result,Ok(SceneResult::Inspected(_,Some(_))));
+                        if failed {self.diagnostics.last_failure=Some(id as i64);}
+                        // Write errors are fixed local categories, never raw provider bodies.
+                        let outcome = match &result {
+                            Ok(SceneResult::Inspected(_,Some(issue))) => issue.as_str(),
+                            Err(reason) if matches!(operation,J::Write|J::Render|J::Inspect) => reason.as_str(),
+                            Err(_) => "Failed. The timeline is unchanged.",
+                            Ok(_) => "Worker result accepted.",
+                        };
+                        diagnostic!(self.diagnostics,6,if failed{3}else{1},"Animation Studio","Editor::dispatch",
+                            if failed{"SCENE_FAILED"}else{"SCENE_FINISHED"},id as i64,
+                            format!("{operation:?} · {outcome}"));
+                        state.connection_error = result.is_err() && state.settings;
+                        match result {
+                            Err(reason) => {
+                                if reason == cc_157::MISSING_KEY {
+                                    state.saved_account=None;
+                                    state.verified_model=None;
+                                }
+                                if operation==J::Render && !state.manual {state.diagnostic=Some(reason.clone());}
+                                state.note = reason;
+                            }
+                            Ok(SceneResult::Movie(movie)) => {
+                                if self.session.project==Some((movie.project,movie.binding.source_revision)) {
+                                    let b=&movie.binding;
+                                    state.note=format!("Verified · {} frames · {} native fps · {:.3} fps delivered · {:.2} s",b.frames,b.native_fps,b.fps as f64/b.fps_denominator as f64,b.frames as f64*b.fps_denominator as f64/b.fps as f64);
+                                    if let Some(iced::widget::image::Handle::Rgba{width,height,..})=movie.preview.first(){
+                                        diagnostic!(self.diagnostics,0,1,if movie.community {"Manim Community"} else {"ManimGL"},"Editor::dispatch","SCENE_PREVIEW_READY",id as i64,
+                                            format!("Verified {} output frames. Cached {} samples at {width}×{height} with stride {} using the Performance memory allowance. Local scene rendering used isolated {} on {} {}.",b.frames,movie.preview.len(),movie.step,if movie.community {"Cairo"}else{progress.as_ref().and_then(|p|p.lock().ok().map(|p|p.renderer)).unwrap_or("OpenGL")},std::env::consts::OS,std::env::consts::ARCH));
+                                    }
+                                    if state.manual {
+                                        state.note = "Preview ready. Choose a destination, then drag or resize the animation.".into();
+                                    } else if !state.expanded {
+                                        state.note="Preview ready. Describe a change or add it to the timeline.".into();
+                                    }
+                                    state.diagnostic=None;
+                                    state.edited_script=false;
+                                    state.community=movie.community;
+                                    state.movie=Some(movie);
+                                    if let Some(intent)=deploy {
+                                        let action=intent.map(A::Place).unwrap_or(A::ReplaceClip);
+                                        let started=state.started;
+                                        let task=self.dispatch(Scene(action));
+                                        if self.file_operation==Some("scene-clip") {
+                                            self.scene.started=started;
+                                        }
+                                        return task;
+                                    }
+                                    let target=state.target;
+                                    state.resume_live=live_position;
+                                    return self.dispatch(Scene(A::Target(target)));
+                                } else {
+                                    state.note="Project changed. Render the current revision again.".into();
+                                }
+                            }
+                            Ok(SceneResult::Models(models, note)) => {
+                                state.models = (!models.is_empty()).then(|| iced::widget::combo_box::State::new(models));
+                                state.note = note;
+                            }
+                            Ok(SceneResult::Cues(cues)) => {
+                                let mut prompt = state.prompt.text();
+                                prompt.push_str(&cues);
+                                state.prompt =
+                                    iced::widget::text_editor::Content::with_text(&prompt);
+                                state.note =
+                                    "Review or edit the words in Describe before sending.".into();
+                            }
+                            Ok(SceneResult::Note(note)) => state.note = note,
+                            Ok(SceneResult::Inspected(classes, issue)) => {
+                                state.note = issue.clone().unwrap_or_else(|| "Syntax checked locally. No Python executed.".into());
+                                if !state.entry.as_ref().is_some_and(|e| classes.contains(e)) {
+                                    state.entry = (classes.len() == 1).then(|| classes[0].clone());
+                                }
+                                state.classes = classes;
+                                state.diagnostic = issue;
+                                if auto_preview && state.diagnostic.is_none() {
+                                    if state.entry.is_some() {
+                                        return self.dispatch(Scene(A::SavePreview));
+                                    }
+                                    state.note = "Choose a scene, then select Render preview.".into();
+                                }
+                            }
+                            Ok(SceneResult::Connected(note)) => {
+                                state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
+                                state.verified_model = Some(state.model.trim().to_owned());
+                                state.note = note;
+                            }
+                            Ok(SceneResult::Draft(code, note, classes, issue, tokens)) => {
+                                if state.conversation.len()>=8 {state.conversation.remove(0);}
+                                state.conversation.push((state.prompt.text(),note.clone()));
+                                state.prompt=Default::default();
+                                state.usage.drafts += 1;
+                                if let Some(n) = tokens {
+                                    state.usage.tokens = state.usage.tokens.saturating_add(n);
+                                } else {
+                                    state.usage.missing += 1;
+                                }
+                                if state.expanded {
+                                    state.chat_source=None;
+                                }
+                                if state.candidate.is_none() {
+                                    state.prior_inspection = Some((
+                                        std::mem::take(&mut state.classes),
+                                        state.entry.take(),
+                                        state.diagnostic.take(),
+                                    ));
+                                }
+                                // The simplified chat action explicitly requests a local preview.
+                                // Manual proposals remain staged for review in Advanced.
+                                if !state.expanded {
+                                    state.chat_source=Some((state.file.clone(),code.clone()));
+                                }
+                                state.candidate = Some(code);
+                                state.entry = (classes.len() == 1).then(|| classes[0].clone())
+                                    .or_else(||state.prior_inspection.as_ref()?.1.clone().filter(|name|classes.contains(name)));
+                                state.classes = classes;
+                                state.note = format!("{note} {}", issue.as_deref().unwrap_or("Static inspection only. Review the proposed code."));
+                                state.diagnostic = issue;
+                                if !state.expanded {
+                                    if state.diagnostic.is_none() && state.entry.is_some() {
+                                        return self.dispatch(Scene(A::SavePreview));
+                                    }
+                                    state.note="The draft needs a correction. Ask for one complete animation or open Advanced.".into();
+                                }
+                            }
+                            Ok(SceneResult::Files(files)) => {
+                                let empty = state.files.is_empty() && state.editor.text().trim().is_empty();
+                                let mut names = state.files.keys().map(|n| n.to_lowercase()).collect::<std::collections::BTreeSet<_>>();
+                                let mut bytes = state.files.iter().filter(|(name, _)| **name != state.file)
+                                    .map(|(_, text)| text.len()).sum::<usize>();
+                                if !empty {
+                                    names.insert(state.file.to_lowercase());
+                                    bytes += state.editor.text().len();
+                                }
+                                for (name, text) in &files {
+                                    if !names.insert(name.to_lowercase()) {
+                                        state.note = format!("{name} is already open. Rename the imported copy first.");
+                                        return Task::none();
+                                    }
+                                    bytes += text.len();
+                                }
+                                if names.len() > 1024 || bytes > 8 * 1024 * 1024 {
+                                    state.note = "Choose a smaller source tree (up to 1,024 Python files and 8 MiB).".into();
+                                    return Task::none();
+                                }
+                                if let Some((name, code)) = files.first() {
+                                    clear_preview(state,&mut self.viewer);
+                                    state.script_title.clear();
+                                    state.use_case.clear();
+                                    state.library_status.clear();
+                                    if !empty {
+                                        state.files.insert(state.file.clone(), state.editor.text());
+                                    }
+                                    state.chat_source=None;
+                                    state.file.clone_from(name);
+                                    state.editor = iced::widget::text_editor::Content::with_text(code);
+                                    state.files.extend(files);
+                                    state.classes.clear();
+                                    state.entry = None;
+                                    state.diagnostic = None;
+                                    state.expanded = true;
+                                    state.share_source = false;
+                                    return self.dispatch(Scene(A::Start(J::Inspect)));
+                                }
+                                state.note = "This folder has no Python source files.".into();
+                            }
+                        }
+                    }
+                    A::Start(_) | A::Final(_) => {
+                        let (job,deploy)=match action {
+                            A::Final(intent)=>(J::Render,Some(intent)),
+                            A::Start(job)=>(job,None),
+                            _=>unreachable!(),
+                        };
+                        if state.manual && matches!(job, J::Write | J::Cues) {
+                            return Task::none();
+                        }
+                        if !state.studio
+                            && !(matches!(job, J::Test | J::Discover) && state.settings)
+                        {
+                            return Task::none();
+                        }
+                        if matches!(job, J::Test | J::Discover | J::Write) && !state.cloud {
+                            return Task::none();
+                        }
+                        if matches!(job, J::Folder | J::Import | J::Inspect) && state.candidate.is_some() {
+                            state.note = "Review the proposed code first.".into();
+                            return Task::none();
+                        }
+                        if job == J::Write && state.model.trim().is_empty() {
+                            state.note="Choose a model and verify your key in AI settings first.".into();
+                            return Task::none();
+                        }
+                        let follow_up = job == J::Write && !state.expanded && state.chat_source.as_ref().is_some_and(|(file,code)| {
+                            file == &state.file && match &state.candidate {
+                                Some(proposal) => proposal == code,
+                                None => state.editor.text().trim_end_matches('\n') == code.trim_end_matches('\n'),
+                            }
+                        });
+                        if job == J::Write && !state.expanded && !follow_up
+                            && (state.candidate.is_some() || !state.editor.text().trim().is_empty()) {
+                            state.note="Choose the current animation or start a new one first.".into();
+                            return Task::none();
+                        }
+                        if job == J::Write
+                            && (!state.key.expose_secret().is_empty()
+                                || state.candidate.is_some() && !follow_up && (!state.share_source || !state.expanded))
+                        {
+                            state.note =
+                                "Test a new key first. For revisions, explicitly include the proposed code.".into();
+                            return Task::none();
+                        }
+                        let range = self.viewer.range;
+                        let words = self.session.transcript.clone();
+                        let sequence = self.session.splices.clone();
+                        let track = self.viewer.range_track;
+                        let fit=if range.is_some(){state.fit.unwrap_or("Authored duration")}else{"Authored duration"};
+                        let conform=state.conform;
+                        let saved=self.session.animation.clone();
+                        let community = state.community;
+                        let resources=self.perf.config.as_ref().map(|c|c.settings);
+                        let segment_cache=state.segment_cache.clone();
+                        let interactive_load=self.recorder.commands.is_some() || self.export.busy;
+                        if job==J::Render && (state.candidate.is_some() || state.entry.is_none()
+                            || saved.as_ref().is_none_or(|tree|state.file!=tree.active || state.entry!=tree.scene || state.files!=tree.files ||
+                                state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n'))) {
+                            state.note="Check syntax, choose a scene and save the revision before previewing.".into();
+                            return Task::none();
+                        }
+                        let target = if job==J::Render {
+                            self.export.configuration().ok().and_then(|(p,_)|p.video)
+                        } else if job == J::Write && state.expanded && state.share_range {
+                            let Some(video) = self
+                                .export
+                                .configuration()
+                                .ok()
+                                .and_then(|(p, _)| p.video)
+                                .filter(|_| range.is_some() && self.session.project.is_some())
+                            else {
+                                state.note =
+                                    "Select a range and check the video output settings.".into();
+                                return Task::none();
+                            };
+                            Some(video)
+                        } else {
+                            None
+                        };
+                        let mut bytes = [0u8; 16];
+                        if getrandom::fill(&mut bytes).is_err() {
+                            state.note = "Cannot start an animation request.".into();
+                            return Task::none();
+                        }
+                        let seed = u128::from_le_bytes(bytes);
+                        let ctx = Arc::new(TaskContext {
+                            project: self.session.project.map(|p| p.0),
+                            revision: self.session.project.map(|p| p.1),
+                            job: Some(seed),
+                            ..Default::default()
+                        });
+                        let owner = Arc::clone(&ctx);
+                        let code = match job {
+                            J::Inspect | J::Export => Some(state.editor.text()),
+                            J::Write if follow_up || state.share_source && state.expanded =>
+                                Some(state.candidate.clone().unwrap_or_else(|| state.editor.text())),
+                            _ => None,
+                        };
+                        let prompt = if job == J::Write {
+                            let mut prompt = state.prompt.text();
+                            if follow_up && !prompt.trim().is_empty() && let Some(issue)=&state.diagnostic {
+                                prompt.push_str("\nRepair this local animation error as well: ");
+                                prompt.push_str(issue);
+                            }
+                            if !prompt.trim().is_empty() && code.is_some() && let Some(name) = &state.entry {
+                                prompt.push_str("\nSelected scene class in the included file: ");
+                                prompt.push_str(name);
+                            }
+                            prompt
+                        } else {
+                            String::new()
+                        };
+                        let model = state.model.trim().to_owned();
+                        state.connection_error = false;
+                        if job == J::Test { state.verified_model = None; }
+                        let tested_model = (job == J::Test).then(|| model.clone());
+                        let account = state.saved_account.unwrap_or(cc_157::OPENAI_ACCOUNT);
+                        let key = if job == J::Discover && !state.key.expose_secret().is_empty() {
+                            Some(state.key.clone())
+                        } else {
+                            (job == J::Test && !state.key.expose_secret().is_empty())
+                                .then(|| std::mem::take(&mut state.key))
+                        };
+                        state.share_source = false;
+                        state.share_range = false;
+                        state.note = match job {
+                            J::Render if community => "Rendering with Manim Community · Cairo…",
+                            J::Render => "Rendering with ManimGL…",
+                            J::Write => "Creating your animation…",
+                            J::Test => "Testing connection…",
+                            J::Discover => "Fetching available models…",
+                            J::Inspect => "Checking syntax…",
+                            J::Folder => "Choose a Python source folder…",
+                            J::Import => "Choose Python files…",
+                            J::Export => "Choose a new file…",
+                            J::Cues => "Collecting selected words…",
+                        }
+                        .into();
+                        let progress=Arc::new(std::sync::Mutex::new(creator_contracts::domain::SceneProgress{
+                            segments:Vec::new(),workers:0,reused:0,renderer:"",live_size:(0,0,0),
+                            phase:"Verifying the local runtime",copied:None,frames:0,expected:0,started:Instant::now(),line:None,
+                        }));
+                        if job==J::Render {
+                            state.phase="";
+                            state.logged_quarter=0;
+                            state.started=Some(Instant::now());
+                            state.progress=Some(progress.clone());
+                            state.deploy=deploy;
+                            state.placement_failed=false;
+                            state.note=if deploy.is_some() {"Rendering at project quality before placement."}else{"Preparing a local draft."}.into();
+                        }
+                        let task = Task::perform(
+                            async move {
+                                let fail = |error: Failure| match error {
+                                    Failure::Unavailable(v)
+                                    | Failure::Invalid(v)
+                                    | Failure::Cancelled(v) => v.to_owned(),
+                                    _ => "Animation request failed.".to_owned(),
+                                };
+                                let cancelled = "Cancelled. Your working copy is unchanged.";
+                                if job == J::Render {
+                                    return tokio::task::spawn_blocking(move || -> Result<SceneResult,String> {
+                                        use creator_contracts::domain::*;
+                                        use sha2::{Digest as _,Sha256};
+                                        use std::io::Read;
+                                        let tree=saved.ok_or("Save a scene first.")?;
+                                        let (pack, engine, version) = if community {
+                                            ("manim-0.22.1", SceneEngine::ManimCommunity, "0.22.1")
+                                        } else {
+                                            ("manimgl-1.7.2", SceneEngine::ManimGl, "1.7.2")
+                                        };
+                                        if let Some(text)=tree.files.get(&tree.active) {
+                                            for line in text.lines() {
+                                                let mut words=line.split_whitespace();
+                                                if !matches!(words.next(),Some("from" | "import")) {continue;}
+                                                match words.next().and_then(|word|word.split('.').next()) {
+                                                    Some("manim") if !community => return Err("This script uses Manim Community. Choose Manual → Manim Community and render again.".into()),
+                                                    Some("manimlib") if community => return Err("This script uses ManimGL. Choose ManimGL and render again.".into()),
+                                                    _=>(),
+                                                }
+                                            }
+                                        }
+                                        let project=owner.project.ok_or("Save a project first.")?;
+                                        let revision=owner.revision.ok_or("Save a project first.")?;
+                                        let mut video=target.ok_or("Choose a video export profile before rendering.")?;
+                                        video.codec="qtrle".into();
+                                        video.alpha_mode="straight".into();
+                                        let conform=conform==Some(video.fps);
+                                        let settings=resources.ok_or("Waiting for Performance settings. Try again.")?;
+                                        let budget=creator_resources::Hardware::detect().budget(&settings);
+                                        // CC-155/156. A draft receipt is never eligible for placement.
+                                        // Keep the selected output profile for stale checks and render it on deployment.
+                                        let draft_for=if deploy.is_none() && video.fps.denominator.get()==1 && video.width.min(video.height)>=16 {
+                                            let original=(video.width,video.height,video.fps);
+                                            let limit=if budget.threads<4 || budget.memory_bytes < (2<<30) {480} else {768};
+                                            let extent=video.width.max(video.height);
+                                            if extent>limit {
+                                                let scale=|n:u32| ((n*limit+extent)/(2*extent)).max(1)*2;
+                                                video.width=scale(video.width);
+                                                video.height=scale(video.height);
+                                            }
+                                            video.fps.numerator=video.fps.numerator.min(NonZeroU32::new(15).unwrap());
+                                            (original!=(video.width,video.height,video.fps)).then_some(original)
+                                        }else{None};
+                                        let fps=video.fps.numerator.get();
+                                        let fps_denominator=video.fps.denominator.get();
+                                        let native_fps=(fps as f64/fps_denominator as f64).round() as u32;
+                                        let length=match fit {
+                                            "Retime to range"=>LengthPolicy::Retime,
+                                            "Trim end to range"=>LengthPolicy::TrimEnd,
+                                            "Hold last frame"=>LengthPolicy::HoldLastFrame,
+                                            _=>LengthPolicy::RequireExact,
+                                        };
+                                        let range=range.filter(|_|!matches!(length,LengthPolicy::RequireExact));
+                                        let ram=budget.memory_bytes.saturating_sub(budget.cache_bytes).min(6<<30);
+                                        if ram<512<<20 || budget.threads==0 {return Err("Insufficient render resources. Check Performance settings.".into());}
+                                        let frames=if let Some((a,b,_))=range {
+                                            let frames=(i128::from(b-a)*i128::from(fps))/(48000*i128::from(fps_denominator));
+                                            if frames<1 || frames>i128::from((ram/64).min(16<<20)/64) {
+                                                return Err("Choose a range of at least one frame within the verification memory budget.".into());
+                                            }
+                                            frames as u64
+                                        }else{0};
+                                        let gpu_allowed=!community && settings.mode!=creator_resources::Mode::Cpu;
+                                        let policy=IsolationPolicy {
+                                            cache:segment_cache,cache_bytes:budget.cache_bytes.min(512<<20),
+                                            segment:None,device:None,abort_group:Default::default(),
+                                            progress,
+                                            inputs:tree.files.keys().cloned().map(SceneFileId).collect(),
+                                            budget:ResourceBudget{
+                                                threads:if interactive_load {(budget.threads/2).max(1)}else{budget.threads},
+                                                ram_bytes:ram,gpu_bytes:if gpu_allowed {ram/2}else{0},scratch_bytes:ram/2,
+                                            },
+                                            deadline:std::time::Duration::from_secs(if deploy.is_some() {1800} else {300}),
+                                        };
+                                        if !cfg!(target_os="linux") {return Err("ISOLATION_UNAVAILABLE · A qualified native rendering helper is required.".into());}
+                                        // CC-152. Resolve from the running application, never from the
+                                        // current project, PATH or a model-supplied executable name.
+                                        let exe=std::env::current_exe().map_err(|_|"Cannot locate the application.")?;
+                                        let packs=exe.with_file_name("runtimes");
+                                        let development=exe.with_file_name(".cargo-lock").is_file()
+                                            && exe.with_file_name("runtime-manifest.json").symlink_metadata()
+                                                .is_err_and(|e| e.kind()==std::io::ErrorKind::NotFound);
+                                        let native=packs.join(format!("{}-{}",std::env::consts::OS,std::env::consts::ARCH));
+                                        let runtime=match packs.symlink_metadata() {
+                                            Ok(meta) if meta.is_dir() && native.symlink_metadata().is_ok_and(|m|m.is_dir()) =>
+                                                native.join(pack),
+                                            Err(err) if development && err.kind()==std::io::ErrorKind::NotFound =>
+                                                creator_resources::Settings::path()?.with_file_name(pack),
+                                            _=>return Err("This app has no usable runtime pack for the current OS and processor.".into()),
+                                        };
+                                        let pin_name=format!("{pack}.sha256");
+                                        let pin_path=if development {runtime.with_file_name(pin_name)}
+                                            else { creator_probe::tool(&pin_name)? };
+                                        if !pin_path.symlink_metadata().is_ok_and(|m|m.is_file() && m.len()<=128)
+                                            || !runtime.symlink_metadata().is_ok_and(|m|m.is_dir())
+                                            || !runtime.join("SHA256SUMS").symlink_metadata().is_ok_and(|m|m.is_file() && m.len()<=32<<20) {
+                                            return Err(format!("The local {pack} runtime or its verification files are missing or invalid."));
+                                        }
+                                        let pin=std::fs::read_to_string(pin_path).map_err(|_|"The approved scene runtime pin is missing.")?;
+                                        let manifest=std::fs::read(runtime.join("SHA256SUMS")).map_err(|_|"Cannot read the scene runtime manifest.")?;
+                                        let digest=Sha256::digest(manifest);
+                                        if format!("{digest:x}")!=pin.trim(){return Err("Scene runtime verification failed.".into());}
+                                        let request=SceneRequest {
+                                            source:AnimationRevision{project_id:project.to_string(),revision:Revision(revision)},
+                                            pin:RuntimePin{pin_id:pack.into(),engine,version:version.into(),digest:digest.into()},
+                                            scene_id:tree.scene.clone().ok_or("Choose a scene.")?,
+                                            quality:if draft_for.is_some(){SceneQuality::Draft}else{SceneQuality::Final},target:video,frames,
+                                            timing:TimingPolicy{allow_frame_resampling_preserving_duration:conform,length},
+                                            budget_profile_id:"performance".into(),
+                                        };
+                                        let mut private=tempfile::Builder::new();
+                                        private.prefix("nexyra-render-");
+                                        #[cfg(unix)]
+                                        {
+                                            use std::os::unix::fs::PermissionsExt;
+                                            private.permissions(std::fs::Permissions::from_mode(0o700));
+                                        }
+                                        let staging=private.tempdir().map_err(|_|"Cannot reserve a private render folder.")?;
+                                        let raw=creator_animation_api::cc_152::render_pinned_manimgl(&owner,&request,&policy,&tree,&runtime,staging.path()).map_err(fail)?;
+                                        let (verified,count,step,width,height)=creator_animation_api::cc_155::verify_scene_output(&owner,&request,&raw,&policy,staging.path()).map_err(fail)?;
+                                        let _=std::fs::remove_file(&raw.media.path);
+                                        let mut preview=Vec::new();
+                                        let mut pixels=std::fs::File::open(staging.path().join("preview.rgba")).map_err(|_|"Cannot open animation preview.")?;
+                                        let frame_bytes=width as usize*height as usize*4;
+                                        preview.reserve(count.div_ceil(step) as usize);
+                                        for _ in 0..count.div_ceil(step) {
+                                            if owner.cancelled.load(Ordering::Acquire) {return Err(cancelled.into());}
+                                            let mut frame=vec![0u8;frame_bytes];
+                                            pixels.read_exact(&mut frame).map_err(|_|"Cannot read animation preview.")?;
+                                            preview.push(iced::widget::image::Handle::from_rgba(width,height,frame));
+                                        }
+                                        drop(pixels);
+                                        let _=std::fs::remove_file(staging.path().join("preview.rgba"));
+                                        let binding=SceneBinding{sources:(*tree).clone(),runtime_digest:request.pin.digest,
+                                            source_digest:verified.expected_source_digest,output_digest:verified.output_digest,
+                                            output_id:verified.output_id,verification_id:verified.verification_id,frames:count,fps,fps_denominator,native_fps,timing:fit.to_owned(),
+                                            width:request.target.width,height:request.target.height,source_revision:revision};
+                                        let path=staging.path().join("scene.mov");
+                                        let size=path.metadata().map_err(|_|"Verified animation unavailable.")?.len();
+                                        let asset=session::Asset {
+                                            path, display_name:None, format:"MOV".into(),
+                                            duration_ms:(count*1000*u64::from(fps_denominator)).div_ceil(u64::from(fps)),
+                                            width:binding.width, height:binding.height, streams:Vec::new(),
+                                            inspected:true, identity:Some((binding.output_digest,size)),
+                                            source_id:Some(binding.output_digest), sampled_sha256:None, unavailable:None,
+                                        };
+                                        Ok(SceneResult::Movie(Arc::new(SceneMovie{asset,draft_for,community,staging,project,binding,preview,step,range})))
+                                    }).await.map_err(|_|"Scene render interrupted.")?;
+                                }
+                                if job == J::Cues {
+                                    // CC-157. Include only fully contained words from the highlighted
+                                    // audio row. Insert them into the visible prompt for review first.
+                                    return tokio::task::spawn_blocking(move||{
+                                    use std::fmt::Write;
+                                    let (a,b,mask)=range.ok_or("Highlight a section with timed words.")?;
+                                    let mut cues=Vec::new();
+                                    for clip in sequence.iter().flat_map(|v|v.iter()).filter(|p|
+                                        p.lanes & 2 != 0 && p.start<b && p.start+p.len>a
+                                        && (mask==7 || (mask&2!=0 && p.track.unwrap_or_default()==track))) {
+                                        let span=clip.source_len.unwrap_or(clip.len);
+                                        if span<=0 {continue;}
+                                        let map=|t:i64|clip.start+(i128::from(t-clip.offset)*i128::from(clip.len)/i128::from(span)) as i64;
+                                        for (id,word,lo,hi) in words.iter() {
+                                            if owner.cancelled.load(Ordering::Acquire){return Err(cancelled.into());}
+                                            if *id!=clip.source || *lo<clip.offset || *hi>clip.offset+span {continue;}
+                                            let (from,to)=(map(*lo),map(*hi));
+                                            if from>=a && to<=b && from<to {
+                                                cues.push((from-a,to-a,word));
+                                            }
+                                        }
+                                    }
+                                    if cues.is_empty(){return Err("No complete words in this audio range.".into());}
+                                    cues.sort_unstable_by_key(|v|v.0);
+                                    let mut text=String::from("Selected words in seconds from the start of the range\n");
+                                    for (start,end,word) in cues {
+                                        let _=writeln!(text,"{:.3}–{:.3} {}",start as f64/48000.,end as f64/48000.,word);
+                                    }
+                                    Ok(SceneResult::Cues(text))
+                                }).await.map_err(|_|"Transcript inspection interrupted.")?;
+                                }
+                                if matches!(job, J::Folder | J::Import) {
+                                    let picker = rfd::AsyncFileDialog::new();
+                                    let (root, mut paths) = if job == J::Folder {
+                                        let folder = picker.pick_folder().await.ok_or(cancelled)?.path().to_owned();
+                                        (Some(folder.clone()), vec![folder])
+                                    } else {
+                                        let files = picker.add_filter("Python source", &["py"]).pick_files()
+                                            .await.ok_or(cancelled)?;
+                                        (None, files.into_iter().map(|f| f.path().to_owned()).collect())
+                                    };
+                                    return tokio::task::spawn_blocking(move || {
+                                        use std::io::Read;
+                                        let mut entries = std::collections::BTreeMap::new();
+                                        let mut remaining = 8 * 1024 * 1024u64;
+                                        let mut visited = paths.len();
+                                        while let Some(path) = paths.pop() {
+                                            if owner.cancelled.load(Ordering::Acquire) {
+                                                return Err(cancelled.into());
+                                            }
+                                            let meta = path.symlink_metadata().map_err(|_| "Cannot inspect source.")?;
+                                            if meta.is_symlink() {
+                                                return Err("Import a source tree without symbolic links.".into());
+                                            }
+                                            #[cfg(windows)]
+                                            {
+                                                use std::os::windows::fs::MetadataExt;
+                                                if meta.file_attributes() & 0x400 != 0 {
+                                                    return Err("Import a source tree without reparse points.".into());
+                                                }
+                                            }
+                                            if root.is_some() && meta.is_dir() {
+                                                for child in path.read_dir().map_err(|_| "Cannot read source folder.")? {
+                                                    if owner.cancelled.load(Ordering::Acquire) { return Err(cancelled.into()); }
+                                                    visited += 1;
+                                                    if visited > 16384 { return Err("Choose a smaller source folder.".into()); }
+                                                    let child = child.map_err(|_| "Cannot read source folder.")?;
+                                                    if !child.file_name().to_string_lossy().starts_with('.') {
+                                                        paths.push(child.path());
+                                                    }
+                                                }
+                                                continue;
+                                            }
+                                            if root.is_some() && path.extension().is_none_or(|e| e != "py") {
+                                                continue;
+                                            }
+                                            if !meta.is_file() || entries.len() >= 1024 || meta.len() > remaining {
+                                                return Err("Choose up to 1,024 regular Python files totaling at most 8 MiB.".into());
+                                            }
+                                            let relative = if let Some(root) = &root {
+                                                path.strip_prefix(root).map_err(|_| "Invalid source folder.")?
+                                            } else {
+                                                std::path::Path::new(path.file_name().ok_or("Invalid file name.")?)
+                                            };
+                                            let name = relative.iter().map(|part| part.to_str().ok_or("Invalid file name."))
+                                                .collect::<Result<Vec<_>, _>>()?.join("/");
+                                            if !name.ends_with(".py") || name.contains('\\') || name.chars().any(char::is_control) {
+                                                return Err("Choose portable Python file names.".into());
+                                            }
+                                            let mut text = String::new();
+                                            std::fs::File::open(path)
+                                                .map_err(|_| "Could not open source.")?
+                                                .take(remaining + 1)
+                                                .read_to_string(&mut text)
+                                                .map_err(|_| "Source must be UTF-8.")?;
+                                            remaining = remaining
+                                                .checked_sub(text.len() as u64)
+                                                .ok_or("Import smaller source files.")?;
+                                            if text.contains('\0')
+                                                || entries.insert(name, text).is_some()
+                                            {
+                                                return Err(
+                                                    "Invalid source or duplicate name.".into()
+                                                );
+                                            }
+                                        }
+                                        Ok(SceneResult::Files(entries.into_iter().collect()))
+                                    })
+                                    .await
+                                    .map_err(|_| "Source import interrupted.")?;
+                                }
+                                if job == J::Export {
+                                    let path = rfd::AsyncFileDialog::new()
+                                        .set_file_name("scene.py")
+                                        .add_filter("Python source", &["py"])
+                                        .save_file()
+                                        .await
+                                        .ok_or(cancelled)?;
+                                    return tokio::task::spawn_blocking(move || {
+                                        use std::io::Write;
+                                        if owner.cancelled.load(Ordering::Acquire) {
+                                            return Err(cancelled.into());
+                                        }
+                                        let path = path.path();
+                                        if path.extension().and_then(|s| s.to_str()) != Some("py") {
+                                            return Err("Choose a .py filename.".into());
+                                        }
+                                        let mut output = tempfile::NamedTempFile::new_in(
+                                            path.parent().ok_or("Choose a folder.")?,
+                                        )
+                                        .map_err(|_| "Cannot create file.")?;
+                                        output
+                                            .write_all(code.ok_or("Missing source.")?.as_bytes())
+                                            .map_err(|_| "Cannot write source.")?;
+                                        output
+                                            .persist_noclobber(path)
+                                            .map_err(|_| "Choose a new writable file name.")?;
+                                        Ok(SceneResult::Note("Saved a Python source copy.".into()))
+                                    })
+                                    .await
+                                    .map_err(|_| "Source export interrupted.")?;
+                                }
+                                let inspect = |text: String| {
+                                    let owner = Arc::clone(&owner);
+                                    tokio::task::spawn_blocking(move || {
+                                        open_animation_authoring(&owner, Selection::Clips(vec![]), None, None, Some(&text))
+                                            .map(|draft| (text, draft.classes, draft.diagnostic))
+                                            .map_err(fail)
+                                    })
+                                };
+                                if job == J::Inspect {
+                                    let (_, classes, diagnostic) = inspect(code.unwrap_or_default()).await
+                                        .map_err(|_| "Inspection interrupted.")??;
+                                    return Ok(SceneResult::Inspected(classes, diagnostic));
+                                }
+                                let context = Arc::clone(&owner);
+                                let approval = tokio::task::spawn_blocking(move || {
+                                    let rate = Rate {
+                                        numerator: NonZeroU32::new(48000).unwrap(),
+                                        denominator: NonZeroU32::MIN,
+                                    };
+                                    let selection = if let Some((a, b, _)) = range {
+                                        Selection::Range(TimeSpan {
+                                            start: Timestamp { ticks: a, rate },
+                                            end_exclusive: Timestamp { ticks: b, rate },
+                                        })
+                                    } else {
+                                        Selection::Clips(Vec::new())
+                                    };
+                                    let draft = open_animation_authoring(
+                                        &context,
+                                        selection,
+                                        None,
+                                        Some(&prompt),
+                                        None,
+                                    )?;
+                                    let scope = ToolScope {
+                                        grant_id: seed.to_string(),
+                                        files: Vec::new(),
+                                        allowed_tools: if target.is_some() {
+                                            vec!["manim_read_selection".into()]
+                                        } else {
+                                            Vec::new()
+                                        },
+                                        expiry: std::time::SystemTime::now()
+                                            + Duration::from_secs(250),
+                                    };
+                                    let profile = ConnectionProfile {
+                                        provider: "OpenAI".into(),
+                                        endpoint: cc_157::OPENAI_URL.into(),
+                                        model,
+                                        credential_ref: Some(account.into()),
+                                    };
+                                    cc_157::authorize_provider_context(
+                                        &context,
+                                        &profile,
+                                        scope,
+                                        &draft,
+                                        if job == J::Discover {
+                                            Request::Discover(key)
+                                        } else if job == J::Test {
+                                            Request::Test(key)
+                                        } else {
+                                            Request::Generate { target, code }
+                                        },
+                                    )
+                                })
+                                .await
+                                .map_err(|_| "Connection interrupted.")?
+                                .map_err(fail)?;
+                                let result = creator_broker::cc_158::request_openai_scene_turn(
+                                    &owner, approval,
+                                )
+                                .await
+                                .map_err(fail)?;
+                                if job == J::Discover {
+                                    return Ok(SceneResult::Models(
+                                        result.available_models,
+                                        result.message,
+                                    ));
+                                }
+                                if let Some(id) = tested_model {
+                                    // CC-157. Never pass the secret into SQLite. The broker has
+                                    // verified this model and stored any replacement in the OS vault.
+                                    let written = tokio::task::spawn_blocking(move || -> Option<()> {
+                                        use rusqlite::{Connection, OpenFlags};
+                                        let path = creator_resources::Settings::path().ok()?.with_file_name(cc_157::PROFILE_DB);
+                                        std::fs::create_dir_all(path.parent()?).ok()?;
+                                        let db=Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE
+                                            | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NOFOLLOW).ok()?;
+                                        db.execute_batch(cc_157::PROFILE_SCHEMA).ok()?;
+                                        if owner.cancelled.load(Ordering::Acquire) {return None;}
+                                        db.execute("INSERT INTO ai_profiles_v1(provider,credential_ref,model)
+                                            VALUES('OpenAI',?1,?2) ON CONFLICT(provider) DO UPDATE SET
+                                            credential_ref=excluded.credential_ref, model=excluded.model",
+                                            [account,id.as_str()]).ok()?;
+                                        Some(())
+                                    }).await.ok().flatten().is_some();
+                                    return Ok(SceneResult::Connected(if written {result.message} else {
+                                        format!("{} Could not save the local connection profile.",result.message)
+                                    }));
+                                }
+                                let (source, classes, diagnostic) = inspect(result.message).await
+                                    .map_err(|_| "Inspection interrupted.")??;
+                                let usage = result.usage_tokens.map_or_else(
+                                    || "Usage unknown".into(),
+                                    |n| format!("{n} tokens"),
+                                );
+                                let tools = if result.requested.is_empty() {
+                                    ""
+                                } else {
+                                    " · Range read"
+                                };
+                                Ok(SceneResult::Draft(
+                                    source,
+                                    format!("Stream complete · {usage}{tools}."),
+                                    classes, diagnostic, result.usage_tokens,
+                                ))
+                            },
+                            move |result| Scene(A::Done(seed, result)),
+                        );
+                        let (task, handle) = task.abortable();
+                        diagnostic!(self.diagnostics,6,1,"Animation Studio","Editor::dispatch","SCENE_STARTED",seed as i64,
+                            format!("Starting {job:?} on the animation worker. Attached context requires explicit permission. Results must match this job before publication."));
+                        state.operation=Some(job);
+                        state.owner = Some((ctx, handle));
+                        return task;
+                    }
+                }
+            }
             // CC-51.01. Navigate without replacing the project, cancelling a
             // file job, or sending Escape to a live recording.
             EditorHome => {
@@ -2028,6 +3887,8 @@ impl Editor {
             // CC-55.01–04. Resolve before modal and performance guards so
             // Escape and Quit retain their original guarded dispatch paths.
             KeyPressed(..) if self.rename_layer.is_some() => (),
+            KeyPressed(ref key,_) if (self.scene.studio || self.scene.settings)
+                && !matches!(key.as_ref(),keyboard::Key::Named(keyboard::key::Named::Escape|keyboard::key::Named::Tab)) => (),
             KeyPressed(keyboard::Key::Named(keyboard::key::Named::Tab), mods)
                 if !self.file && !self.modal.waiting && (mods.is_empty() || mods == keyboard::Modifiers::SHIFT) => {
                 return if mods.shift() { iced::widget::focus_previous() } else { iced::widget::focus_next() };
@@ -2201,7 +4062,12 @@ impl Editor {
             }
             AutoSaveFinished(..) | AutoSaveDue(_) => unreachable!(),
             DocumentationOpened(result) => {
-                if let Err(reason) = result { self.info = reason; }
+                if let Err(reason) = result {
+                    if self.scene.settings {
+                        self.scene.connection_error = true;
+                        self.scene.note = "Open platform.openai.com/usage in your browser.".into();
+                    } else { self.info = reason; }
+                }
             }
             ReportOpen(logs)
                 if self.splash.is_none()
@@ -2645,7 +4511,7 @@ impl Editor {
                     };
                     if let Some((pts, picture)) = image
                         && pts <= pos
-                        && (v.reviewing || (pts >= v.start && (v.end == 0 || pts < v.end)))
+                        && (v.reviewing || self.scene.studio && self.scene.target.is_some() || (pts >= v.start && (v.end == 0 || pts < v.end)))
                     {
                         v.picture = Some(picture);
                         v.picture_tick = pts;
@@ -2662,7 +4528,7 @@ impl Editor {
                     return Task::none();
                 }
                 if let Some((success, duration)) = done {
-                    if let Some(total) = duration.filter(|_| !v.sequence) {
+                    if let Some(total) = duration.filter(|_| !v.sequence && self.scene.parked.is_none()) {
                         v.duration = Some(total);
                         v.position = v.position.min(total);
                         v.end = v.end.min(total);
@@ -2802,15 +4668,28 @@ impl Editor {
             Window(_, window::Event::FileDropped(path)) => {
                 let project = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext|
                     ["ccpro", "ccp", "ccplist", "ccpbundle"].iter().any(|kind| ext.eq_ignore_ascii_case(kind)));
-                if !project && self.busy && self.file_operation == Some("media-import") {
-                    if self.pending_media.len() < 256 {
-                        self.pending_media.push_back(path);
-                    } else {
-                        self.info = "Import queue full. Drop remaining files after this batch.".into();
-                    }
+                if project { return self.update(DocumentOpen(path)); }
+                if self.closing || self.confirm.is_some() || self.recorder.challenge.is_some()
+                    || (self.busy && self.file_operation != Some("media-import"))
+                {
+                    self.info = "Finish the current operation before dropping media.".into();
                     return Task::none();
                 }
-                return self.update(if project { DocumentOpen(path) } else { Import(Some(path)) });
+                // CC-84.05. Iced emits one event per path. Coalesce a burst
+                // into one picker transaction, with only one timer in flight.
+                self.pending_media.push(path);
+                let deadline = Instant::now() + Duration::from_millis(65);
+                if self.drop_deadline.replace(deadline).is_none() {
+                    return Task::perform(async move { tokio::time::sleep_until(deadline.into()).await }, move |_| DropReady(deadline));
+                }
+            }
+            DropReady(expired) => {
+                if let Some(deadline) = self.drop_deadline {
+                    if deadline > expired && deadline > Instant::now() {
+                        return Task::perform(async move { tokio::time::sleep_until(deadline.into()).await }, move |_| DropReady(deadline));
+                    }
+                    self.drop_deadline = None;
+                }
             }
             Window(_, window::Event::Unfocused) if self.rename_layer.is_some() => {
                 return self.dispatch(EndRename(true));
@@ -2877,7 +4756,7 @@ impl Editor {
                         if self.panel != Panel::Chooser { target = "actions"; bottom = true; }
                     }
                     "position" => { target = "actions"; bottom = true; }
-                    "range-tool" | "move-tool" | "snap" | "link" => bottom = true,
+                    "animation" | "range-tool" | "move-tool" | "snap" | "link" => bottom = true,
                     "duplicate" | "join" | "before" | "after" => { target = "actions"; bottom = true; }
                     "split" | "copy" | "paste" | "delete" => bottom = true,
                     "rename" | "nudge" | "select" => bottom = true,
@@ -3014,7 +4893,7 @@ impl Editor {
                 return self.update(Intent(crate::Intent::Quit));
             }
             _ if self.perf.open && !matches!(&message,
-                File | Menu(_) | MenuHover(_) | MenuCommand(_) | AutoSaveToggle | Documentation | ShortcutLoaded(_) | ShortcutSaved(_)
+                File | Menu(_) | MenuHover(_) | MenuCommand(_) | AutoSaveToggle | Documentation | OpenAiUsage | OpenAiBilling | ShortcutLoaded(_) | ShortcutSaved(_)
                 | LibraryReady(..) | LibraryRefresh(false)
             ) => (),
             Intent(crate::Intent::Quit) if self.splash.is_some() => return iced::exit(),
@@ -3360,11 +5239,15 @@ impl Editor {
                 }, |(enabled, result)| AutoSaveStored(enabled, result));
             }
             AutoSaveToggle => (),
-            Documentation => {
+            Documentation | OpenAiUsage | OpenAiBilling => {
                 // CC-51 / CC-55. A native app opens documentation in the
                 // default browser, separate from its workspace. No URL is
                 // fabricated before the documentation site is configured.
-                let Some(url) = option_env!("NEXYRA_DOCS_URL")
+                let Some(url) = (if matches!(message, OpenAiUsage) {
+                    Some("https://platform.openai.com/usage")
+                } else if matches!(message, OpenAiBilling) {
+                    Some("https://platform.openai.com/settings/organization/billing/overview")
+                } else { option_env!("NEXYRA_DOCS_URL") })
                     .filter(|url| url.starts_with("https://") && url.len() <= 2048
                         && !url.chars().any(char::is_whitespace))
                 else {
@@ -3398,7 +5281,7 @@ impl Editor {
                     self.info = "Project changed or busy. Select the media again.".into();
                 }
             }
-            Import(path) => return self.begin(Job::Import(path, self.session.clone())),
+            Import(path) => return self.begin(Job::Import(path.map(|file| vec![file]), self.session.clone())),
             Locate => {
                 if self.session.project.is_none() {
                     self.info = "Save a .ccp project before relinking originals.".into();
@@ -3624,12 +5507,42 @@ impl Editor {
                     self.confirm = Some(crate::Intent::DeleteLayer(*id, name.clone()));
                 }
             }
+            ClipPan(value) => self.viewer.level_mix.pan = value,
+            ClipMute => self.viewer.level_mix.muted ^= true,
+            ClipSolo => self.viewer.level_mix.solo ^= true,
+            ClipTiming(index, value) => {
+                if index < 3 && self.viewer.level.is_some() {
+                    self.viewer.level_fields[index] = value;
+                    self.viewer.fades_changed |= index != 0;
+                }
+            }
             ClipLevel(id, level) => {
+                if self.viewer.level.map(|v|v.0) != Some(id) {
+                    let clip = self.session.splices.iter().flat_map(|s| s.iter()).find(|p| p.id == id);
+                    let mix = clip.and_then(|p| p.mix).unwrap_or_default();
+                    self.viewer.level_revision = self.media_revision;
+                    self.viewer.level_mix = mix;
+                    self.viewer.fades_changed = false;
+                    let mut fields = [clip.map_or(0, |p|p.start), 0, 0];
+                    if let (Some(f), Some(p)) = (mix.envelope,clip) {
+                        // Show only the portion intersecting this cut. Editing a
+                        // handle reanchors both ramps to the visible occurrence.
+                        let span = p.source_len.unwrap_or(p.len);
+                        let mapped = |ticks:i64| {
+                            let local = (f.offset - p.offset) as f64 + ticks as f64 * f.span as f64 / f.duration as f64;
+                            (local * p.len as f64 / span as f64).round().clamp(0., p.len as f64) as i64
+                        };
+                        if f.fade_in > 0 { fields[1] = mapped(f.fade_in); }
+                        if f.fade_out > 0 { fields[2] = p.len - mapped(f.duration - f.fade_out); }
+                    }
+                    self.viewer.level_fields = fields.map(|v|v.to_string());
+                }
                 self.viewer.level = Some((id, level));
                 self.viewer.piece = Some(id);
                 self.viewer.range = None;
             }
-            DismissLevel => self.viewer.level = None,
+            DismissLevel | Back | Cancel if self.viewer.level.is_some() => self.viewer.level = None,
+            DismissLevel => (),
             SelectTool(select) => {
                 self.select_range = select;
                 self.piece_press = None;
@@ -3781,7 +5694,7 @@ impl Editor {
                         paired_audio: None,
                         lanes,
                         track: None,
-                        gain: None,
+                        gain: None, mix: None,
                     })
                 });
                 let current = if v.sequence {
@@ -3828,6 +5741,38 @@ impl Editor {
                 let track = if v.range.is_some() {
                     v.range_track
                 } else { picked.and_then(|p| p.track).unwrap_or_default() };
+                // CC-119.02–05. Resolve numeric placement through the drag
+                // transaction. No changes to the clip or its partner on error.
+                let mut edited_audio = None;
+                let message = if matches!(message, ApplyLevel) {
+                    let (Some((id, gain)), Some(mut clip)) = (v.level, picked.copied()) else {
+                        return Task::none();
+                    };
+                    if v.level_revision != self.media_revision || clip.id != id {
+                        self.info = "Timeline changed. Reopen the clip controls.".into();
+                        self.viewer.level = None;
+                        return Task::none();
+                    }
+                    let [Ok(start), Ok(fade_in), Ok(fade_out)] =
+                        v.level_fields.each_ref().map(|s| s.trim().parse::<i64>()) else {
+                        self.info = "Enter whole sample counts for position and fades.".into();
+                        return Task::none();
+                    };
+                    if start < 0 || start > i64::MAX / 4 - clip.len {
+                        self.info = "Enter a sample position within the timeline clock.".into();
+                        return Task::none();
+                    }
+                    let row = clip.track.unwrap_or_default();
+                    let fades = v.fades_changed.then_some([fade_in, fade_out]);
+                    if let Err(error) = creator_media::cc_041::place_waveform_clip(
+                        &mut clip, row, gain, Some((v.level_mix, fades)),
+                    ) {
+                        self.info = error.into();
+                        return Task::none();
+                    }
+                    edited_audio = Some(clip);
+                    if start == clip.start { ApplyLevel } else { MovePiece(id, start, self.media_revision, None) }
+                } else { message };
                 let result = match message {
                     Precision(mut op, pointer) => {
                         use creator_contracts::domain::TrimKind;
@@ -4266,7 +6211,7 @@ impl Editor {
                                     1 if p.track.unwrap_or_default() == 0 => p.lanes &= !1,
                                     row if row == 2 + u64::from(p.track.unwrap_or_default()) => {
                                         if row == 2 { p.lanes &= !2; } else { p.lanes = 0; }
-                                        p.gain = None;
+                                        p.gain = None; p.mix = None;
                                     }
                                     _ => (),
                                 }
@@ -4291,24 +6236,9 @@ impl Editor {
                         return self.begin(Job::Splices(session, current.to_vec(), None, Vec::new()));
                     }
                     ApplyLevel if v.sequence || self.session.splices.is_none() => {
-                        let Some((id, level)) = v.level else {
-                            return Task::none();
-                        };
-                        let mut list = current.to_vec();
-                        let Some(clip) = list.iter_mut().find(|p| p.id == id) else {
-                            return Task::none();
-                        };
-                        if let Err(e) = creator_media::cc_041::place_waveform_clip(
-                            clip,
-                            clip.track.unwrap_or_default(),
-                            level,
-                        ) {
-                            self.info = e.into();
-                            return Task::none();
-                        }
-                        self.viewer.level = None;
-                        at = self.viewer.position;
-                        list
+                        let Some(clip) = edited_audio else { return Task::none(); };
+                        at = v.position;
+                        current.iter().map(|p| if p.id == clip.id {clip} else {*p}).collect()
                     }
                     CopyRange => {
                         let Some((from, to, mask)) = range else {
@@ -4355,7 +6285,7 @@ impl Editor {
                             for clip in incoming.iter_mut().filter(|p| p.lanes == 2) {
                                 let level = clip.gain.unwrap_or(100);
                                 if let Err(e) =
-                                    creator_media::cc_041::place_waveform_clip(clip, self.audio_target, level)
+                                    creator_media::cc_041::place_waveform_clip(clip, self.audio_target, level, None)
                                 {
                                     self.info = e.into();
                                     return Task::none();
@@ -4411,7 +6341,7 @@ impl Editor {
                             || self.export.busy || self.recorder.commands.is_some() {
                             return Task::none();
                         }
-                        let Some(mut piece) = picked.copied() else { return Task::none(); };
+                        let Some(mut piece) = edited_audio.or_else(|| picked.copied()) else { return Task::none(); };
                         let linked = piece.paired_audio.or_else(|| current.iter()
                             .find(|p| p.paired_audio == Some(id)).map(|p| p.id));
                         let partner = current.iter().find(|p| Some(p.id) == linked).copied();
@@ -4434,11 +6364,12 @@ impl Editor {
                                         id: next, lanes: 3 ^ lane,
                                         paired_audio: (lane == 2 && piece.start == start).then_some(piece.id),
                                         gain: if lane == 1 { piece.gain } else { None },
+                                        mix: if lane == 1 { piece.mix } else { None },
                                         ..piece
                                     });
                                     piece.paired_audio = (lane == 1 && piece.start == start).then_some(next);
                                     piece.lanes = lane;
-                                    if lane == 1 { piece.gain = None; }
+                                    if lane == 1 { piece.gain = None; piece.mix = None; }
                                 }
                                 piece.track = (dest > 2).then(|| (dest - 2) as u32);
                             } else if piece.start == start {
@@ -4515,6 +6446,7 @@ impl Editor {
                     }
                     _ => return Task::none(),
                 };
+                if edited_audio.is_some() { self.viewer.level = None; }
                 if result == current { return Task::none(); }
                 self.sequence_cursor = if preserve_cursor { old_cursor } else { at };
                 let pending = drag.then(|| std::sync::Arc::new(result.clone()));
@@ -4691,7 +6623,7 @@ impl Editor {
                             return self.dispatch(PickPiece(id, at, None, false));
                         }
                         if asset.inspected && asset.unavailable.is_none() {
-                            return self.begin(Job::Import(Some(asset.path.clone()), self.session.clone()));
+                            return self.begin(Job::Import(Some(vec![asset.path.clone()]), self.session.clone()));
                         }
                         self.info = "Locate this original before adding it to the timeline.".into();
                         return Task::none();
@@ -5444,7 +7376,13 @@ impl Editor {
                 use creator_ui::cc_052::{Preview, apply_viewer_navigation as navigate};
                 // A different (possibly offline) media card must not own
                 // the transition's transport or block the visible cut.
-                let asset = if let ReviewTransition(t,_) = message {
+                let standalone = self.scene.movie.as_ref().filter(|_| self.scene.studio
+                    && self.scene.parked.is_some() && self.scene.target.is_none());
+                let live=self.scene.live.as_ref().filter(|_|self.scene.studio && self.scene.parked.is_some());
+                let asset = if let Some((_,part))=live {Some(part)}
+                else if let Some(movie) = standalone {
+                    Some(&movie.asset)
+                } else if let ReviewTransition(t,_) = message {
                     self.session.splices.iter().flat_map(|s| s.iter()).find(|p|p.id==t.left)
                         .and_then(|p|self.session.items.iter().find(|a|
                             a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source)))
@@ -5504,6 +7442,15 @@ impl Editor {
                 };
                 let mut lo = v.start;
                 let mut hi = if v.end == 0 { total } else { v.end };
+                // CC-156. Borrow the regular viewer for the chosen video row.
+                // Keep its in/out points and the original placement anchor intact.
+                let studio_track=self.scene.target.filter(|_|self.scene.studio && v.sequence && self.scene.movie.is_some());
+                if studio_track.is_some() && let Some(movie)=&self.scene.movie {
+                    let b=&movie.binding;
+                    lo=movie.range.map_or(self.scene.anchor,|r|r.0);
+                    hi=total.min(lo.saturating_add((b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64));
+                    if hi<=lo {return Task::none();}
+                }
                 let narration_origin = if let NarrationPlayback(origin) = message {
                     let Some(start) = self.recorder.narration_at.filter(|&at| at >= 0 && at < total) else {
                         return Task::none();
@@ -5562,6 +7509,7 @@ impl Editor {
                     }
                     Pointer(_) => return Task::none(),
                     Zoom(n) => Act::Zoom(n),
+                    PlayPause if self.scene.deploy.is_some() && !v.playing => return Task::none(),
                     PlayPause if v.playing => Act::Playback(Cmd::Pause),
                     PlayPause | ReviewTransition(..) | NarrationPlayback(_) => {
                         // At the exclusive edge replay starts at In. Mark a
@@ -5641,7 +7589,7 @@ impl Editor {
                     v.range_fields[..2].fill(None);
                     v.range = (!matches!(message, ClearRange) && lo < hi).then_some((lo,hi,7));
                 }
-                if review.is_none() {
+                if review.is_none() && studio_track.is_none() {
                     v.start = lo;
                     v.end = if hi == total { 0 } else { hi };
                 }
@@ -5665,7 +7613,9 @@ impl Editor {
                     v.picture = None;
                 }
                 let Some((sha256, bytes)) = asset.identity.filter(|id| {
-                    self.session.project.is_none()
+                    // CC-155 verified this exact private staging file. It is
+                    // never added to the project's source grants by preview.
+                    standalone.is_some() || live.is_some() || self.session.project.is_none()
                         || self.session.approved.get(&asset.path) == Some(id)
                 }) else {
                     v.status = Some("Missing source · Import to reconnect");
@@ -5700,11 +7650,15 @@ impl Editor {
                 v.scrub = scrub.then_some(target);
                 v.status = Some(if scrub { "Scrubbing…" } else { "Buffering…" });
                 let play = v.playing;
-                let composite = review.is_some() || v.sequence && (play || self.session.transitions.iter()
+                let composite = review.is_some() || v.sequence && (play || studio_track.is_none() && (self.session.transitions.iter()
                     .any(|t|!t.bypass && t.start<=target && target<t.end) || self.session.splices.iter().flat_map(|s| s.iter())
-                    .any(|p| p.lanes == 4 && target >= p.start && target < p.start + p.len));
+                    .any(|p| p.lanes == 4 && target >= p.start && target < p.start + p.len)));
                 let timeline = composite.then(|| {
                     let mut preview=self.session.clone();
+                    if let Some(row)=studio_track && let Some(cuts)=&mut preview.splices {
+                        std::sync::Arc::make_mut(cuts).retain(|p|p.lanes&1!=0 && p.track.unwrap_or_default()==row);
+                        preview.transitions.clear();
+                    }
                     if let Some(t)=review {
                         preview.transitions.retain(|old|old.end<=t.start||old.start>=t.end);
                         if !t.bypass {preview.transitions.push(t);}
@@ -5726,7 +7680,8 @@ impl Editor {
                         .splices
                         .iter()
                         .flat_map(|s| s.iter())
-                        .filter(|p| p.lanes & 1 != 0 && target >= p.start && target < p.start + p.len)
+                        .filter(|p| p.lanes & 1 != 0 && target >= p.start && target < p.start + p.len
+                            && studio_track.is_none_or(|row|p.track.unwrap_or_default()==row))
                         .max_by_key(|p| p.track.unwrap_or_default());
                     let Some(piece) = piece else {
                         // A 1x1 scaled raster can paint outside the damaged viewer
@@ -5812,7 +7767,7 @@ impl Editor {
                     .is_some_and(|s| self.session.trade_show.get(&asset.source_id.unwrap_or(sha256)) == Some(&s.index));
                 let grant = v.grant.clone();
                 let gate = self.preview_gate.clone();
-                let workspace = self.session.workspace.clone();
+                let workspace = (self.session.workspace.clone(), standalone.cloned());
                 let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
                 // CC-40.04 / CC-52.05. Only one generation can open a
                 // decoder. Rapid scrub commands retire while waiting for
@@ -6000,6 +7955,9 @@ impl Editor {
             || self.acoustic.as_ref().is_some_and(|a|a.zoom!=a.zoom_target)
             || self.tracker_opened.is_some() || self.spotlight.is_some() || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_goal != self.track_scroll {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
+        }
+        if self.scene.progress.is_some() {
+            streams.push(iced::time::every(Duration::from_millis(250)).map(|_|Message::Scene(SceneAction::RenderPulse)));
         }
         if self.modal.animating() {
             streams.push(iced::time::every(Duration::from_millis(16)).map(Message::ModalTick));
@@ -6221,23 +8179,48 @@ fn github_report_record_result(path: &std::path::Path, event_id: i64, outcome: &
     Ok(())
 }
 
-// No shell is launched. Credentials and report text are sent to curl over a
-// private stdin pipe, never as argv where other processes could inspect them.
-// Quote the curl config fields, preventing untrusted report content from
-// injecting additional curl options, headers or URLs.
-fn github_curl_config_quote(value: &str) -> String {
-    let mut result = String::with_capacity(value.len());
-    for c in value.chars() {
-        match c {
-            '\\' => result.push_str("\\\\"),
-            '"' => result.push_str("\\\""),
-            '\n' => result.push_str("\\n"),
-            '\r' => result.push_str("\\r"),
-            '\t' => result.push_str("\\t"),
-            other => result.push(other),
-        }
+// CC-11.05. The existing report workers use the app's HTTPS runtime.
+// Keep credentials in headers, bound the response while reading it and
+// never retry a POST whose outcome is uncertain.
+fn github_http_request(url: &str, token: &str, payload: Option<&serde_json::Value>)
+    -> Result<(String, String), GithubCreateError>
+{
+    use std::io::Read;
+    use std::time::Duration;
+    use GithubCreateError::{Rejected, Unknown};
+    if !url.starts_with("https://api.github.com/repos/") {
+        return Err(Rejected("Invalid GitHub endpoint.".into()));
     }
-    result
+    let client = reqwest::blocking::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(if payload.is_some() { 25 } else { 20 }))
+        .connect_timeout(Duration::from_secs(10))
+        .user_agent("Nexyra-Content-Creator-Pro")
+        .build().map_err(|_| Rejected("Could not start the HTTPS client.".into()))?;
+    let (request, limit) = match payload {
+        Some(body) => (client.post(url).json(body), 1_048_576),
+        None if url.contains("/labels?") => (client.get(url), 262_144),
+        None => (client.get(url), 8 * 1024 * 1024),
+    };
+    let request = request.bearer_auth(token)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .build().map_err(|_| Rejected("Invalid GitHub request.".into()))?;
+    let interrupted = || Unknown(if payload.is_some() {
+        "GitHub request interrupted. Submission status unknown.".into()
+    } else {
+        "Could not reach GitHub. Check the network connection.".into()
+    });
+    let response = client.execute(request).map_err(|_| interrupted())?;
+    let status = response.status().as_u16().to_string();
+    let mut bytes = Vec::new();
+    response.take(limit + 1).read_to_end(&mut bytes).map_err(|_| interrupted())?;
+    if bytes.len() as u64 > limit {
+        return Err(Unknown("GitHub response unexpectedly large.".into()));
+    }
+    Ok((String::from_utf8(bytes).map_err(|_| Unknown("GitHub response was not UTF-8.".into()))?, status))
 }
 
 // The issue number is extracted only from GitHub's canonical issue URL,
@@ -6318,45 +8301,9 @@ fn github_parse_labels(reply: &str) -> Result<Vec<GithubLabel>, String> {
 }
 
 fn github_http_get(url: &str, token: &str) -> Result<(String, String), String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let config = format!(
-        "header = \"Accept: application/vnd.github+json\"\n\
-         header = \"X-GitHub-Api-Version: 2022-11-28\"\n\
-         header = \"User-Agent: Nexyra-Content-Creator-Pro\"\n\
-         header = \"{}\"\n",
-        github_curl_config_quote(&format!("Authorization: Bearer {token}")),
-    );
-    // A page of issue bodies is larger than a page of repository labels.
-    let limit = if url.contains("/labels?") {
-        262_144
-    } else {
-        8 * 1024 * 1024
-    };
-    let mut process = Command::new("curl")
-        .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "20",
-               "--max-filesize", &limit.to_string(),
-               "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
-               "--write-out", "\n%{http_code}", "--", url])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "Cannot find curl for the GitHub request.".to_owned())?;
-    if let Some(mut input) = process.stdin.take() {
-        input.write_all(config.as_bytes())
-            .map_err(|_| "Cannot configure the GitHub request.".to_owned())?;
-    }
-    let response = process.wait_with_output()
-        .map_err(|_| "GitHub request did not complete.".to_owned())?;
-    if response.status.code() == Some(63) || response.stdout.len() > limit {
-        return Err("GitHub returned more data than the lookup can display.".into());
-    }
-    if !response.status.success() {
-        return Err("Could not reach GitHub. Check the network connection.".into());
-    }
-    let output = String::from_utf8(response.stdout)
-        .map_err(|_| "GitHub response is not UTF-8.".to_owned())?;
-    let (reply, status) = output.rsplit_once('\n')
-        .ok_or_else(|| "GitHub label response did not include an HTTP status.".to_owned())?;
-    Ok((reply.to_owned(), status.trim().to_owned()))
+    github_http_request(url, token, None).map_err(|err| match err {
+        GithubCreateError::Rejected(message) | GithubCreateError::Unknown(message) => message,
+    })
 }
 
 // CC-55. Credentials stay outside the binary, diagnostics, and draft store.
@@ -6429,59 +8376,10 @@ fn github_load_labels_task(generation: u64, repo: String) -> Task<Message> {
     )
 }
 
-// Curl is spawned without a shell. The token and user text are piped through
-// private stdin (never exposed on the process argument list or written to
-// temporary files). Escape curl configuration values to prevent injection.
 fn github_http_post(url: &str, payload: &serde_json::Value, token: &str)
     -> Result<(String, String), GithubCreateError>
 {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let body = payload.to_string();
-    let config = format!(
-        "request = \"POST\"\nheader = \"Accept: application/vnd.github+json\"\n\
-         header = \"X-GitHub-Api-Version: 2022-11-28\"\n\
-         header = \"Content-Type: application/json\"\n\
-         header = \"User-Agent: Nexyra-Content-Creator-Pro\"\n\
-         header = \"{}\"\n\
-         data-binary = \"{}\"\n",
-        github_curl_config_quote(&format!("Authorization: Bearer {token}")),
-        github_curl_config_quote(&body),
-    );
-    let mut process = Command::new("curl")
-        .args(["--disable", "--silent", "--show-error", "--config", "-", "--max-time", "25",
-               "--connect-timeout", "10", "--proto", "=https", "--max-redirs", "0",
-               "--max-filesize", "1048576", "--write-out", "\n%{http_code}", "--", url])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-        .spawn().map_err(|_| GithubCreateError::Rejected(
-            "Cannot find curl. Install curl and make it available on PATH.".into()))?;
-    if let Some(mut input) = process.stdin.take() {
-        input.write_all(config.as_bytes())
-            .map_err(|_| GithubCreateError::Unknown(
-                "Failed to send the report to the HTTPS transport. Submission status unknown.".into()))?;
-    }
-    let response = process.wait_with_output()
-        .map_err(|_| GithubCreateError::Unknown(
-            "HTTPS transport did not finish. Submission status unknown.".into()))?;
-    // A successful response can echo the entire UTF-8 report, JSON
-    // escaping and metadata. The draft character limit is not a byte limit.
-    if response.stdout.len() > 1_048_576 {
-        return Err(GithubCreateError::Unknown(
-            "GitHub response unexpectedly large. Submission status unknown.".into()));
-    }
-    let output = String::from_utf8(response.stdout)
-        .map_err(|_| GithubCreateError::Unknown(
-            "GitHub response was not UTF-8. Submission status unknown.".into()))?;
-    let (body, status) = output.rsplit_once('\n')
-        .ok_or_else(|| GithubCreateError::Unknown(
-            "HTTPS transport returned no HTTP status. Submission status unknown.".into()))?;
-    // Even if a response arrives, a transport failure could mean an issue was
-    // created. Never release its quota reservation based on a failed transport.
-    if !response.status.success() {
-        return Err(GithubCreateError::Unknown(format!(
-            "HTTPS request failed (HTTP {}). Submission status unknown.", status.trim())));
-    }
-    Ok((body.to_owned(), status.trim().to_owned()))
+    github_http_request(url, token, Some(payload))
 }
 
 fn github_issue_payload(issue_title: &str, description: &str, labels: &[String])
@@ -6883,6 +8781,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     std::sync::LazyLock::force(&ui::REPORT_THANK_YOU);
                 }).await;
             }, |()| ()).discard();
+            let ai_model = Task::perform(async {
+                tokio::task::spawn_blocking(|| -> Option<(String,String,String)> {
+                    use creator_broker::cc_157::{OPENAI_ACCOUNT, PROFILE_DB, PROFILE_SCHEMA};
+                    use rusqlite::{Connection, OpenFlags, OptionalExtension};
+                    use std::io::Read;
+                    // This task restores only the local link. Opening a project must
+                    // never unlock the vault, enable cloud access or make a request.
+                    let path = creator_resources::Settings::path().ok()?.with_file_name(PROFILE_DB);
+                    let legacy=path.with_file_name("animation-model-v1");
+                    if !path.exists() && !legacy.exists() {return None;}
+                    let valid=|id:&str| !id.is_empty() && id.len()<=256 && !id.starts_with("sk-")
+                        && !matches!(id,"."|"..") && id.bytes().all(|c|c.is_ascii_alphanumeric() || b"-_.:".contains(&c));
+                    let db=Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE
+                        | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NOFOLLOW).ok()?;
+                    db.execute_batch(PROFILE_SCHEMA).ok()?;
+                    let (budget, rate) = db.query_row("SELECT budget,blended_rate FROM ai_estimates_v1
+                        WHERE provider='OpenAI' AND length(budget)<=14 AND length(blended_rate)<=14", [],
+                        |row| Ok((row.get::<_,String>(0)?, row.get::<_,String>(1)?)))
+                        .optional().ok()?.unwrap_or_default();
+                    let amount = |s: String| if s.len()<=14 && s.matches('.').count()<=1
+                        && s.bytes().all(|b|b.is_ascii_digit() || b==b'.') {s} else {String::new()};
+                    let model = (|| -> Option<String> {
+                        if let Some(id)=db.query_row("SELECT model FROM ai_profiles_v1 WHERE provider='OpenAI'
+                            AND credential_ref=?1 AND length(model) BETWEEN 1 AND 256",
+                            [OPENAI_ACCOUNT], |row|row.get::<_,String>(0)).optional().ok()? {
+                            return valid(&id).then_some(id);
+                        }
+                        // Only a successful connection test wrote the old model file.
+                        if !legacy.symlink_metadata().ok()?.is_file() {return None;}
+                        let mut id=String::new();
+                        std::fs::File::open(legacy).ok()?.take(257).read_to_string(&mut id).ok()?;
+                        if !valid(&id) {return None;}
+                        db.execute("INSERT OR IGNORE INTO ai_profiles_v1(provider,credential_ref,model)
+                            VALUES('OpenAI',?1,?2)",[OPENAI_ACCOUNT,id.as_str()]).ok()?;
+                        Some(id)
+                    })().unwrap_or_default();
+                    Some((model,amount(budget),amount(rate)))
+                }).await.ok().flatten().unwrap_or_default()
+            }, |(id,budget,rate)| Message::Scene(SceneAction::LoadedModel(id,budget,rate)));
             let shortcuts = Task::perform(async {
                 tokio::task::spawn_blocking(|| -> Result<std::collections::BTreeMap<String, String>, String> {
                     let path = creator_resources::Settings::path()?.with_file_name("shortcuts.json");
@@ -6934,7 +8871,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }).await.map_err(|_| "Auto Save preference loading failed.".to_owned())?
             }, Message::AutoSaveLoaded);
             let devices=e.record_action(recording::Action::Load);
-            (e, Task::batch([Task::stream(replies),load, recent, accessibility::State::load(), shortcuts, autosave, artwork, devices]))
+            (e, Task::batch([Task::stream(replies),load, recent, accessibility::State::load(), shortcuts, ai_model, autosave, artwork, devices]))
         });
     let _ = shutdown.send(diagnostics::Command::Stop);
     if let Some(worker) = store {

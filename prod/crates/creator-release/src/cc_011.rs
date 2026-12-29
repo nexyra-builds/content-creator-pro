@@ -97,46 +97,30 @@ pub fn stage_offline_payload(
         "ffprobe",
     ];
     let suffix = std::env::consts::EXE_SUFFIX;
-    // Use the native build host's SHA-256 tool. No staged program is a hashing tool.
+    // CC-11.03. Hash in process, including on a host without a shell or
+    // platform-specific digest utility. Re-read the actual staged bytes.
+    use sha2::{Digest as _, Sha256};
     let digest = |path: &Path| -> Result<Digest, Failure> {
-        let mut command = if cfg!(windows) {
-            let system = std::env::var_os("SystemRoot")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .ok_or(unavailable())?;
-            let mut cmd = Command::new(system.join("System32/certutil.exe"));
-            cmd.env_clear().env("SystemRoot", system);
-            cmd.arg("-hashfile").arg(path).arg("SHA256");
-            cmd
-        } else {
-            let mut cmd = if cfg!(target_os = "macos") {
-                let mut cmd = Command::new("/usr/bin/shasum");
-                cmd.args(["-a", "256"]);
-                cmd
-            } else {
-                Command::new("/usr/bin/sha256sum")
-            };
-            cmd.env_clear()
-                .stdin(fs::File::open(path).map_err(|_| unavailable())?);
-            cmd
-        };
-        let result = command.output().map_err(|_| unavailable())?;
-        if !result.status.success() {
-            return Err(unavailable());
+        let mut file = fs::File::open(path).map_err(|_| unavailable())?;
+        let mut hash = Sha256::new();
+        let mut block = [0; 64 * 1024];
+        loop {
+            check_cancel()?;
+            let n = file.read(&mut block).map_err(|_| unavailable())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&block[..n]);
         }
-        let text = String::from_utf8_lossy(&result.stdout);
-        let hex = text
-            .lines()
-            .filter_map(|line| line.split_ascii_whitespace().next())
-            .find(|word| word.len() == 64 && word.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or(unavailable())?;
-        let mut hash = [0; 32];
-        for (index, byte) in hash.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
-                .map_err(|_| unavailable())?;
-        }
-        Ok(hash)
+        Ok(hash.finalize().into())
     };
+    let triple = match target {
+        Platform::LinuxX64 => "x86_64-unknown-linux-gnu",
+        Platform::WindowsX64 => "x86_64-pc-windows-msvc",
+        Platform::MacArm64 => "aarch64-apple-darwin",
+        Platform::MacX64 => "x86_64-apple-darwin",
+    };
+    let family = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
 
     // Each attempt owns a fresh tree. Never empty a caller's directory.
     let stamp = SystemTime::now()
@@ -170,7 +154,14 @@ pub fn stage_offline_payload(
         } else {
             root.clone()
         };
-        let mut staged = Vec::with_capacity(files.len());
+        let mut staged = Vec::with_capacity(files.len() + 1);
+        let mut inventory = std::collections::BTreeMap::new();
+        let pack_id = "manimgl-1.7.2";
+        let helpers = if mac {
+            root.join("Contents/Helpers")
+        } else {
+            root.clone()
+        };
         let mut binaries = Vec::new();
         let mut included = BTreeSet::new();
 
@@ -187,17 +178,62 @@ pub fn stage_offline_payload(
                 return Err(invalid());
             }
             let name = src.file_name().and_then(|s| s.to_str()).ok_or(invalid())?;
+            // The outer runtime directory takes precedence over nested lib,
+            // fonts and plugins. A pack may never satisfy a core dependency.
+            let pack_path = src
+                .ancestors()
+                .skip(1)
+                .filter(|d| d.ends_with("runtimes"))
+                .last()
+                .map(|folder| src.strip_prefix(folder).map_err(|_| invalid()))
+                .transpose()?;
+            if let Some(relative) = pack_path {
+                let native = relative.strip_prefix(&family).map_err(|_| invalid())?;
+                let pack = native
+                    .iter()
+                    .next()
+                    .and_then(|n| n.to_str())
+                    .ok_or(invalid())?;
+                let engine = pack.strip_suffix(".sha256").unwrap_or(pack);
+                if engine != pack_id
+                    || pack.ends_with(".sha256") != (native.iter().count() == 1)
+                    || native
+                        .iter()
+                        .any(|n| n.to_str().is_none_or(|s| s.contains([':', '\\'])))
+                {
+                    return Err(invalid());
+                }
+            }
             let lower = name.to_ascii_lowercase();
             let stem = name.strip_suffix(suffix);
-            let executable = stem.is_some_and(|s| names.contains(&s) || s == "creator-mlx");
+            // pip carries inert Windows launcher templates even in Unix
+            // wheels. Keep them as non-executable catalog data only.
+            let template = pack_path.is_some()
+                && src
+                    .parent()
+                    .is_some_and(|dir| dir.ends_with("pip/_vendor/distlib"))
+                && matches!(
+                    name,
+                    "t32.exe" | "t64.exe" | "t64-arm.exe" | "w32.exe" | "w64.exe" | "w64-arm.exe"
+                );
+            let executable = if pack_path.is_some() {
+                if windows {
+                    !template && lower.ends_with(".exe")
+                } else {
+                    matches!(name, "python3.13" | "python3" | "python")
+                }
+            } else {
+                stem.is_some_and(|s| names.contains(&s) || s == "creator-mlx")
+            };
             let so = lower.ends_with(".so") || lower.contains(".so.");
-            let dll = lower.ends_with(".dll");
+            let dll = lower.ends_with(".dll") || lower.ends_with(".pyd");
             let dylib = lower.ends_with(".dylib") || lower.ends_with(".bundle");
             let library = so || dll || dylib;
-            if (so && (mac || windows))
+            if (so && (windows || (mac && pack_path.is_none())))
+                || (pack_path.is_none() && lower.starts_with("libpython"))
                 || (dll && !windows)
                 || (dylib && !mac)
-                || (!executable && lower.ends_with(".exe"))
+                || (!template && !executable && lower.ends_with(".exe"))
                 || ((stem == Some("creator-mlx") || lower.starts_with("libmlx"))
                     && !matches!(target, Platform::MacArm64))
                 || [
@@ -205,7 +241,6 @@ pub fn stage_offline_payload(
                     "libnvidia-",
                     "nvcuda.dll",
                     "libnvcuvid",
-                    "libpython",
                     "libwebkit",
                     "webview2",
                     "msedgewebview2",
@@ -228,6 +263,7 @@ pub fn stage_offline_payload(
                                 | "locales"
                                 | "licenses"
                                 | "notices"
+                                | "cuda"
                                 | "lib"
                                 | "Frameworks"
                         )
@@ -246,7 +282,9 @@ pub fn stage_offline_payload(
             }) {
                 return Err(invalid());
             }
-            let path = if executable {
+            let path = if let Some(relative) = pack_path {
+                helpers.join("runtimes").join(relative)
+            } else if executable {
                 bin.join(name)
             } else if library && mac {
                 if relative.starts_with("Frameworks") || relative.starts_with("plugins") {
@@ -254,7 +292,7 @@ pub fn stage_offline_payload(
                 } else {
                     root.join("Contents/Frameworks").join(name)
                 }
-            } else if dll && !relative.starts_with("plugins") {
+            } else if dll && !relative.starts_with("plugins") && !relative.starts_with("cuda") {
                 bin.join(name)
             } else {
                 resources.join(relative)
@@ -303,7 +341,24 @@ pub fn stage_offline_payload(
             if bytes != entry.bytes || digest(&path)? != entry.sha256 {
                 return Err(invalid());
             }
-            if bytes > 0 {
+            let key = path
+                .strip_prefix(&bin)
+                .or_else(|_| path.strip_prefix(&helpers))
+                .or_else(|_| path.strip_prefix(&resources))
+                .or_else(|_| path.strip_prefix(&root))
+                .map_err(|_| invalid())?
+                .to_str()
+                .ok_or(invalid())?
+                .replace('\\', "/");
+            let hex = entry
+                .sha256
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>();
+            if inventory.insert(key, (bytes, hex)).is_some() {
+                return Err(invalid());
+            }
+            if bytes > 0 && pack_path.is_none() {
                 included.insert(name);
             }
             if executable || library {
@@ -379,10 +434,64 @@ pub fn stage_offline_payload(
             return Err(invalid());
         }
 
+        if root.join("cuda").exists() {
+            let matching = [12, 13].into_iter().any(|v| {
+                let pair = if windows {
+                    [format!("cublas64_{v}.dll"), format!("cublasLt64_{v}.dll")]
+                } else {
+                    [format!("libcublas.so.{v}"), format!("libcublasLt.so.{v}")]
+                };
+                pair.iter()
+                    .all(|n| inventory.contains_key(&format!("cuda/{n}")))
+            });
+            if !matching || inventory.keys().filter(|p| p.starts_with("cuda/")).count() != 2 {
+                return Err(invalid());
+            }
+        }
+        {
+            let prefix = format!("runtimes/{family}/{pack_id}");
+            let folder = helpers.join(&prefix);
+            let pin = format!("{prefix}.sha256");
+            let sums = format!("{prefix}/SHA256SUMS");
+            let interpreter = if windows {
+                "python.exe"
+            } else {
+                "bin/python3.13"
+            };
+            if !inventory.contains_key(&format!("{prefix}/{interpreter}"))
+                || inventory.get(&pin).is_none_or(|v| v.0 > 128)
+                || inventory.get(&sums).is_none_or(|v| v.0 > 32 << 20)
+                || fs::read_to_string(helpers.join(&pin))
+                    .map_err(|_| invalid())?
+                    .trim()
+                    != inventory[&sums].1
+            {
+                return Err(invalid());
+            }
+            let contents = fs::read_to_string(folder.join("SHA256SUMS")).map_err(|_| invalid())?;
+            let mut seen = BTreeSet::new();
+            for line in contents.lines() {
+                check_cancel()?;
+                let (sha, file) = line.split_once("  ").ok_or(invalid())?;
+                if file == "SHA256SUMS"
+                    || !seen.insert(file)
+                    || inventory
+                        .get(&format!("{prefix}/{file}"))
+                        .is_none_or(|v| v.1 != sha)
+                {
+                    return Err(invalid());
+                }
+            }
+            let base = format!("{prefix}/");
+            if seen.len() + 1 != inventory.keys().filter(|k| k.starts_with(&base)).count() {
+                return Err(invalid());
+            }
+        }
         // CC-11.04–06. Inspect only after the entire input set has matched the
         // manifest. Never invoke a worker or search the user's PATH for codecs.
         for path in &binaries {
             check_cancel()?;
+            let in_pack = path.starts_with(helpers.join("runtimes"));
             let mut inspect = match target {
                 Platform::LinuxX64 => {
                     // Do not hand a non-system interpreter to ldd. A fully
@@ -428,6 +537,17 @@ pub fn stage_offline_payload(
                     cmd.env_clear()
                         .env("LC_ALL", "C")
                         .env("PATH", "/usr/bin:/bin");
+                    if in_pack {
+                        let pack = path
+                            .ancestors()
+                            .find(|dir| dir.parent().is_some_and(|d| d.ends_with(&family)))
+                            .ok_or(invalid())?;
+                        cmd.env(
+                            "LD_LIBRARY_PATH",
+                            std::env::join_paths([pack.join("lib"), root.join("lib")])
+                                .map_err(|_| invalid())?,
+                        );
+                    }
                     cmd
                 }
                 Platform::WindowsX64 => {
@@ -477,7 +597,8 @@ pub fn stage_offline_payload(
                         }
                         let lib = lib.canonicalize().map_err(|_| invalid())?;
                         if !lib.starts_with(&root)
-                            && (included.contains(name)
+                            && (name.starts_with("libpython")
+                                || included.contains(name)
                                 || [
                                     "libavcodec",
                                     "libavformat",
@@ -517,7 +638,17 @@ pub fn stage_offline_payload(
                         let name = line.to_ascii_lowercase();
                         if !name.starts_with("api-ms-")
                             && !name.starts_with("ext-ms-")
+                            && !(in_pack
+                                && (path.parent().ok_or(invalid())?.join(line).is_file()
+                                    || path
+                                        .ancestors()
+                                        .find(|dir| {
+                                            dir.parent().is_some_and(|d| d.ends_with(&family))
+                                        })
+                                        .is_some_and(|dir| dir.join(line).is_file())))
                             && !bin.join(line).is_file()
+                            && !(path.starts_with(root.join("cuda"))
+                                && root.join("cuda").join(line).is_file())
                             && !system.join(line).is_file()
                         {
                             return Err(invalid());
@@ -555,9 +686,19 @@ pub fn stage_offline_payload(
                     }
                 };
                 let dep = dependency.to_ascii_lowercase();
-                if ["webkit", "webview2", "python"]
-                    .iter()
-                    .any(|s| dep.contains(s))
+                if path.starts_with(root.join("cuda"))
+                    && matches!(
+                        dep.as_str(),
+                        "libcublaslt.so.12"
+                            | "libcublaslt.so.13"
+                            | "cublaslt64_12.dll"
+                            | "cublaslt64_13.dll"
+                    )
+                {
+                    continue;
+                }
+                if (!in_pack && dep.contains("python"))
+                    || ["webkit", "webview2"].iter().any(|s| dep.contains(s))
                     || ([
                         "libmlx",
                         "libcuda",
@@ -578,6 +719,25 @@ pub fn stage_offline_payload(
             }
         }
         check_cancel()?;
+        // Share the installed resolver's schema with the native CI stager.
+        let records: Vec<_> = inventory.into_iter().map(|(path,(size,sha256))|
+            serde_json::json!({"path":path,"size":size,"sha256":sha256})).collect();
+        let document = serde_json::json!({"schema":1,"target":triple,
+            "source_sha":build.commit,"toolchain":build.toolchain,
+            "version":build.version,"files":records});
+        let path = resources.join("runtime-manifest.json");
+        let mut manifest = fs::File::create_new(&path).map_err(|_| unavailable())?;
+        serde_json::to_writer(&mut manifest, &document).map_err(|_| unavailable())?;
+        let bytes = manifest.metadata().map_err(|_| unavailable())?.len();
+        if bytes > 32 << 20 {
+            return Err(invalid());
+        }
+        drop(manifest);
+        staged.push(FileRecord {
+            sha256: digest(&path)?,
+            path,
+            bytes,
+        });
         Ok(Payload {
             root: root.clone(),
             files: staged,

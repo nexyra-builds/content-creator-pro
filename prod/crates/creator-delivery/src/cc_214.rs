@@ -420,12 +420,7 @@ pub fn audio_encoder(codec:&str)->Result<&'static str,String> {
 }
 /// CC-214 / CC-216. Resolve the exact local media executable; never search PATH.
 pub fn tool(name:&str)->Result<std::path::PathBuf,String> {
-    let sibling=std::env::current_exe().map_err(|_|"Cannot locate the media tool directory.")?.with_file_name(format!("{name}{}",std::env::consts::EXE_SUFFIX));
-    #[cfg(target_os="linux")]
-    let sibling=if sibling.exists(){sibling}else{std::path::PathBuf::from(format!("/usr/bin/{name}"))};
-    let metadata=sibling.symlink_metadata().map_err(|_|format!("Install a compatible {name} executable beside this app."))?;
-    if !metadata.is_file(){return Err(format!("The {name} executable must be a regular local file."));}
-    Ok(sibling)
+    creator_probe::tool(name)
 }
 /// CC-214 / CC-216 / CC-221. Bounded diagnostics with cancellation while a child runs.
 pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,timeout:Duration, frames:Option<&(dyn Fn(u64) + Sync)>)->Result<Vec<u8>,String> {
@@ -879,8 +874,7 @@ pub fn encode_accelerated_mp4(
         // neither file paths nor audio. Keep the original seekable grant
         // single-owner (try_clone shares its cursor).
         if scale == Scale::Mlx {
-            let exe = std::env::current_exe().map_err(|_| "Missing app location.")?;
-            let worker = exe.with_file_name("creator-mlx");
+            let worker = creator_probe::tool("creator-mlx")?;
             if sample {
                 if !worker.symlink_metadata().is_ok_and(|m| m.is_file()) {
                     return Err("Optional MLX worker unavailable.".into());
@@ -1171,58 +1165,28 @@ pub fn encode_accelerated_mp4(
         progress(0, frames, Duration::ZERO, "Checking encoders");
         let measure = |index: usize, &(codec, label, ref backend, scale): &(&str, &'static str, Backend, Scale)| -> Option<Capability> {
             let sample = staging.with_file_name(format!("probe-{index}.{}", profile.container));
-            let Ok(ns) = run(codec, label, scale, &sample, true) else {
-                let _ = std::fs::remove_file(&sample);
-                return None;
-            };
-            let mut verify = Command::new(&probe);
-            verify
-                .args([
-                    "-v",
-                    "error",
-                    "-threads",
-                    "1",
-                    "-protocol_whitelist",
-                    "fd",
-                    "-count_frames",
-                    "-show_entries",
-                    "stream=codec_name,width,height,nb_read_frames",
-                    "-of",
-                    "json",
-                    "-i",
-                    "fd:",
-                ])
-                .stdin(Stdio::from(
-                    File::open(&sample).ok()?,
-                ));
-            let result = capture(ctx, verify, 16384, Duration::from_secs(12), None);
+            let platform = if cfg!(windows) { Platform::WindowsX64 }
+                else if cfg!(all(target_os="macos",target_arch="aarch64")) { Platform::MacArm64 }
+                else if cfg!(target_os="macos") { Platform::MacX64 }
+                else { Platform::LinuxX64 };
+            let result = creator_compute::cc_132::probe_stage_profile(
+                ctx, platform, Stage::Encode, backend.clone(), video, label, sample_frames,
+                &budget, || {
+                    let ns = run(codec, label, scale, &sample, true)?;
+                    let mut verify = Command::new(&probe);
+                    verify.args([
+                        "-v", "error", "-threads", "1", "-protocol_whitelist", "fd",
+                        "-select_streams", "v:0", "-count_frames", "-show_entries",
+                        "stream=codec_name,width,height,pix_fmt,color_space,avg_frame_rate,sample_aspect_ratio,nb_read_frames",
+                        "-of", "json", "-i", "fd:",
+                    ]).stdin(Stdio::from(File::open(&sample).map_err(|_| "Cannot read encoder sample.")?));
+                    let bytes = capture(ctx, verify, 16384, Duration::from_secs(12), None)?;
+                    let data: serde_json::Value = serde_json::from_slice(&bytes)
+                        .map_err(|_| "Invalid encoder sample metadata.")?;
+                    Ok((ns, data["streams"][0].clone()))
+                });
             let _ = std::fs::remove_file(sample);
-            let Some(info) = result
-                .ok()
-                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            else {
-                return None;
-            };
-            let stream = &info["streams"][0];
-            if stream["codec_name"] != video.codec
-                || stream["width"] != video.width
-                || stream["height"] != video.height
-                || stream["nb_read_frames"]
-                    .as_str()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    != Some(sample_frames)
-            {
-                return None;
-            }
-            Some(Capability {
-                median_ns: Some(ns),
-                headroom_ok: true,
-                adapter: label.to_string(),
-                stage: Stage::Encode,
-                backend: backend.clone(),
-                profile: video.clone(),
-                status: ProbeStatus::Measured,
-            })
+            result.ok().filter(|p| matches!(p.status, ProbeStatus::Measured))
         };
         let devices = || {
             let mut verified = Vec::new();
@@ -1243,28 +1207,25 @@ pub fn encode_accelerated_mp4(
         let (mut probes, measured_cpu) = if independent.is_some() {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
             match pool {
-                Ok(pool) => pool.install(|| rayon::join(devices, baseline)),
-                Err(_) => (devices(), baseline()),
+                Ok(pool) => {
+                    let (cpu, devices) = pool.install(|| rayon::join(baseline, devices));
+                    (devices, cpu)
+                }
+                Err(_) => {
+                    let cpu = baseline();
+                    (devices(), cpu)
+                }
             }
         } else {
-            let verified = devices();
-            let cost = if mode == Mode::Auto && !verified.is_empty() { baseline() } else { None };
-            (verified, cost)
+            // CPU starts first when a shared file cursor prevents overlap.
+            // Never label a listed but unexercised codec as measured.
+            let cpu = baseline();
+            (devices(), cpu)
         };
         check()?;
         let preferred = probes.first().map(|p| p.backend.clone());
         if let Some(probe) = measured_cpu {
             probes.push(probe);
-        } else if mode != Mode::Auto && available.contains(software) {
-            probes.push(Capability {
-                median_ns: None,
-                headroom_ok: true,
-                adapter: cpu_label.to_string(),
-                stage: Stage::Encode,
-                backend: Backend::Cpu,
-                profile: video.clone(),
-                status: ProbeStatus::Measured,
-            });
         }
         let preference = match (mode, preferred) {
             (Mode::Accelerated, Some(device)) => {

@@ -69,7 +69,7 @@ struct Contract {
     output: jsonschema::Validator,
     definition: Value,
 }
-const IMPLEMENTED: [&str; 10] = [
+const IMPLEMENTED: [&str; 11] = [
     "manim_get_runtime",
     "manim_search_reference",
     "manim_read_selection",
@@ -78,6 +78,7 @@ const IMPLEMENTED: [&str; 10] = [
     "manim_create_project",
     "manim_apply_files",
     "manim_list_scenes",
+    "manim_validate_scene",
     "manim_propose_dependencies",
     "manim_restore_revision",
 ];
@@ -252,6 +253,13 @@ pub fn authorize_animation_call(
             }
             "manim_read_files" => crate::cc_166::manim_read_files(ctx, host, args, None)?,
             "manim_list_scenes" => crate::cc_169::manim_list_scenes(ctx, host, args)?,
+            "manim_validate_scene" => {
+                let tx = Transaction::new_unchecked(host.registry, TransactionBehavior::Immediate)
+                    .map_err(|_| STORAGE)?;
+                let data = crate::cc_171::manim_validate_scene(ctx, host, args, &tx, call)?;
+                write = Some(tx);
+                data
+            }
             "manim_propose_dependencies" => {
                 let tx = Transaction::new_unchecked(host.registry, TransactionBehavior::Immediate)
                     .map_err(|_| STORAGE)?;

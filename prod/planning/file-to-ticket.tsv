@@ -6,29 +6,29 @@ LICENSE	CC-10	Project license
 README-FULLSCREEN-TITLEBAR.md	CC-02	Shared project material for requirements review
 README.md	CC-02, CC-08	Workspace setup and first run
 TASK_COMPLETION_LIST.md	CC-02, CC-279	Progress, outstanding work and evidence by ticket
-apps/creator-desktop/Cargo.toml	CC-08, CC-30, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-51, CC-52, CC-55, CC-58, CC-84, CC-118, CC-131, CC-133, CC-142, CC-182	Cargo package or workspace manifest
+apps/creator-desktop/Cargo.toml	CC-08, CC-11, CC-30, CC-32, CC-33, CC-40, CC-45, CC-47, CC-48, CC-50, CC-51, CC-52, CC-55, CC-58, CC-84, CC-118, CC-131, CC-133, CC-142, CC-182	Cargo package or workspace manifest
 apps/creator-desktop/src/accessibility.rs	CC-49, CC-56	Shared Rust implementation
 apps/creator-desktop/src/acoustic_detection.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/acoustic_mask.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/acoustic_monitor.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/diagnostics.rs	CC-54, CC-55	Shared Rust implementation
 apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust implementation
-apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-89, CC-118, CC-119, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
+apps/creator-desktop/src/export.rs	CC-26, CC-30, CC-32, CC-39, CC-40, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-89, CC-118, CC-119, CC-156, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
 apps/creator-desktop/src/icons.rs	CC-48, CC-51, CC-55, CC-89	Shared Rust implementation
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
-apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-89, CC-118, CC-182	Native executable entry point
+apps/creator-desktop/src/main.rs	CC-04, CC-08, CC-11, CC-32, CC-33, CC-34, CC-35, CC-36, CC-40, CC-43, CC-45, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-59, CC-63, CC-64, CC-81, CC-82, CC-84, CC-87, CC-89, CC-118, CC-119, CC-147, CC-152, CC-155, CC-156, CC-157, CC-158, CC-182	Native executable entry point
 apps/creator-desktop/src/modal.rs	CC-45, CC-54, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/performance.rs	CC-04, CC-119, CC-131, CC-132, CC-133, CC-134, CC-135, CC-135-sub-1, CC-142, CC-34, CC-36, CC-43, CC-44, CC-45, CC-50, CC-51, CC-52, CC-54, CC-61, CC-84	Snapshot::read() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes; State::configure() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58	Shared Rust implementation
 apps/creator-desktop/src/recording.rs	CC-51, CC-63, CC-64, CC-193	Shared Rust implementation
-apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-119, CC-214	Shared Rust implementation
+apps/creator-desktop/src/session.rs	CC-08, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-50, CC-51, CC-52, CC-54, CC-78, CC-81, CC-82, CC-84, CC-85, CC-89, CC-119, CC-147, CC-156, CC-158, CC-214	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
-apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-83, CC-84, CC-87, CC-118, CC-119, CC-142	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-08, CC-32, CC-33, CC-35, CC-36, CC-40, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-63, CC-78, CC-81, CC-83, CC-84, CC-87, CC-118, CC-119, CC-142, CC-147, CC-156	Shared Rust implementation
 apps/creator-desktop/src/ui/acoustic.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
 apps/creator-desktop/src/ui/modal_card.rs	CC-32, CC-50, CC-54, CC-55, CC-56, CC-58, CC-59	Shared Rust implementation
 apps/creator-desktop/src/ui/performance_page.rs	CC-133, CC-135-sub-1, CC-140-sub-1, CC-45, CC-48, CC-49, CC-58	performance_page() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
-apps/creator-desktop/src/ui/settings.rs	CC-49, CC-55, CC-56, CC-193	Shared Rust implementation
+apps/creator-desktop/src/ui/settings.rs	CC-49, CC-55, CC-56, CC-157, CC-193	Shared Rust implementation
 apps/creator-desktop/src/versions.rs	CC-32, CC-36, CC-50, CC-51, CC-55	Shared Rust implementation
 assets/brand/cc-pro-v7.png	CC-08, CC-11, CC-48	Revision 7 application icon
 assets/brand/cc-pro-v7.svg	CC-08, CC-11, CC-48	Revision 7 application icon
@@ -43,6 +43,7 @@ assets/brand/concept-04/publisher-04-preview.svg	CC-08, CC-48, CC-50, CC-58	Conc
 assets/brand/concept-04/type/FONT_NOTICES.txt	CC-10, CC-48	Brand typeface or license notice
 assets/brand/concept-04/type/MONTSERRAT_LICENSE.txt	CC-10, CC-48	Brand typeface or license notice
 assets/brand/concept-04/type/OFL.txt	CC-10, CC-48	Brand typeface or license notice
+assets/brand/openai-blossom-white.svg	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
 assets/brand/report-thank-you.png	CC-08, CC-48, CC-50, CC-58	Concept 04 artwork and identity guidance
 assets/iconography/arrowhead-wipe.svg	CC-02	Shared project material for requirements review
 assets/iconography/checker-board.svg	CC-02	Shared project material for requirements review
@@ -78,9 +79,9 @@ assets/iconography/wipe.svg	CC-02	Shared project material for requirements revie
 crates/creator-accelerate/Cargo.toml	CC-132, CC-133, CC-135, CC-142, CC-143, CC-144	Cargo package or workspace manifest
 crates/creator-accelerate/src/cuda.rs	CC-132, CC-135, CC-139, CC-142	Shared Rust implementation
 crates/creator-accelerate/src/lib.rs	CC-132, CC-133, CC-135, CC-139, CC-142, CC-142-sub-1, CC-143, CC-144	Engine::mean_abs_diff() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker; Engine::open() · Additive scope: Add AMD HIP and rocBLAS parity for the existing scene-scoring worker
-crates/creator-accelerate/src/linux.rs	CC-132, CC-135	Shared Rust implementation
+crates/creator-accelerate/src/linux.rs	CC-11, CC-132, CC-135	Shared Rust implementation
 crates/creator-accelerate/src/mlx.rs	CC-135, CC-143, CC-144, CC-214-sub-1	Shared Rust implementation
-crates/creator-accelerate/src/windows.rs	CC-132, CC-135	Shared Rust implementation
+crates/creator-accelerate/src/windows.rs	CC-11, CC-132, CC-135	Shared Rust implementation
 crates/creator-animation/Cargo.toml	CC-146, CC-147, CC-148, CC-149, CC-150, CC-151, CC-152, CC-153, CC-155, CC-156	Cargo package or workspace manifest
 crates/creator-animation/src/cc_146.rs	CC-146	archive_animation_revision() · Persist versioned animation source and complete replay metadata
 crates/creator-animation/src/cc_147.rs	CC-147	open_animation_authoring() · Build animation authoring in the existing Graphics panel
@@ -143,6 +144,7 @@ crates/creator-broker/src/cc_178.rs	CC-178	manim_insert_timeline() · manim_inse
 crates/creator-broker/src/cc_179.rs	CC-179	manim_update_timeline() · manim_update_timeline — Update an existing animation clip
 crates/creator-broker/src/cc_180.rs	CC-180	manim_restore_revision() · manim_restore_revision — Restore project source as a new revision
 crates/creator-broker/src/lib.rs	CC-154, CC-157, CC-158, CC-159, CC-160, CC-161, CC-162, CC-163, CC-164, CC-165, CC-166, CC-167, CC-168, CC-169, CC-170, CC-171, CC-172, CC-173, CC-174, CC-175, CC-176, CC-177, CC-178, CC-179, CC-180	Crate API and public module declarations
+crates/creator-broker/src/manimgl_system_prompt.md	CC-02	Shared project material for requirements review
 crates/creator-capture/Cargo.toml	CC-63, CC-64, CC-65, CC-66, CC-67, CC-68, CC-69, CC-70, CC-71, CC-72, CC-73, CC-74, CC-75, CC-76, CC-77, CC-78, CC-79	Cargo package or workspace manifest
 crates/creator-capture/src/cc_063.rs	CC-63	transition_recorder() · Create the native recorder state machine
 crates/creator-capture/src/cc_064.rs	CC-64	preflight_capture() · Preflight the selected sources and recording destination
@@ -180,7 +182,7 @@ crates/creator-compute/src/cc_144.rs	CC-144	score_mlx_shot_changes() · Compute 
 crates/creator-compute/src/cc_145.rs	CC-145, CC-145-sub-1	transcribe_mlx_speech() · Additive scope: Qualify independent Apple speech routes from M1 through current Apple silicon; transcribe_mlx_speech() · Offer offline MLX Whisper using verified local models
 crates/creator-compute/src/lib.rs	CC-131, CC-132, CC-133, CC-134, CC-135, CC-136, CC-137, CC-138, CC-139, CC-140, CC-141, CC-142, CC-143, CC-144, CC-145	Crate API and public module declarations
 crates/creator-contracts/Cargo.toml	CC-04, CC-30, CC-185	Cargo package or workspace manifest
-crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-118, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-219, CC-221, CC-279	Shared Rust implementation
+crates/creator-contracts/src/domain.rs	CC-01, CC-02, CC-04, CC-05, CC-06, CC-09, CC-10, CC-11, CC-13, CC-16, CC-26, CC-27, CC-28, CC-29, CC-30, CC-32, CC-33, CC-34, CC-35, CC-36, CC-38, CC-39, CC-40, CC-41, CC-43, CC-44, CC-45, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-57, CC-58, CC-59, CC-63, CC-64, CC-65, CC-66, CC-74, CC-75, CC-76, CC-78, CC-81, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-94, CC-95, CC-100, CC-101, CC-102, CC-106, CC-107, CC-108, CC-109, CC-111, CC-112, CC-113, CC-115, CC-118, CC-119, CC-124, CC-125, CC-131, CC-132, CC-133, CC-134, CC-142, CC-146, CC-147, CC-148, CC-149, CC-152, CC-154, CC-155, CC-157, CC-158, CC-163, CC-166, CC-167, CC-168, CC-169, CC-171, CC-172, CC-175, CC-176, CC-177, CC-178, CC-182, CC-183, CC-185, CC-189, CC-201, CC-202, CC-204, CC-208, CC-213, CC-214, CC-219, CC-221, CC-279	Shared Rust implementation
 crates/creator-contracts/src/lib.rs	CC-02, CC-04, CC-29, CC-54	Crate API and public module declarations
 crates/creator-core/Cargo.toml	CC-26, CC-27, CC-28, CC-29, CC-30, CC-33	Cargo package or workspace manifest
 crates/creator-core/src/cc_026.rs	CC-26	rescale_media_ticks() · Represent source, sequence and sample clocks exactly
@@ -247,8 +249,8 @@ crates/creator-platform/src/cc_007.rs	CC-07	isolate_delivery_layers() · Keep pu
 crates/creator-platform/src/cc_008.rs	CC-08	launch_native_session() · Create native desktop and worker entry points
 crates/creator-platform/src/lib.rs	CC-04, CC-06, CC-07, CC-08	Crate API and public module declarations
 crates/creator-probe/Cargo.toml	CC-04, CC-08, CC-84	Cargo package or workspace manifest
-crates/creator-probe/src/lib.rs	CC-04, CC-08, CC-84, CC-214	Crate API and public module declarations
-crates/creator-probe/src/local.rs	CC-04, CC-08, CC-84, CC-197	Shared Rust implementation
+crates/creator-probe/src/lib.rs	CC-04, CC-08, CC-84	Crate API and public module declarations
+crates/creator-probe/src/local.rs	CC-04, CC-08, CC-11, CC-84, CC-152, CC-197	Shared Rust implementation
 crates/creator-quality/Cargo.toml	CC-01, CC-02, CC-03, CC-05, CC-25, CC-46, CC-60, CC-80, CC-181, CC-192, CC-209, CC-210, CC-212, CC-215, CC-219, CC-222, CC-223, CC-225, CC-228, CC-229, CC-230, CC-231, CC-232, CC-233, CC-235, CC-236, CC-237, CC-238, CC-239, CC-240, CC-241, CC-242, CC-243, CC-244, CC-245, CC-246, CC-247, CC-248, CC-249, CC-250, CC-251, CC-252, CC-253, CC-254, CC-255, CC-256, CC-257, CC-258, CC-259, CC-260, CC-261, CC-262, CC-263, CC-264, CC-265, CC-266, CC-267, CC-268, CC-269, CC-270, CC-271, CC-272, CC-273, CC-274, CC-275, CC-276, CC-277, CC-278, CC-279	Cargo package or workspace manifest
 crates/creator-quality/src/cc_001.rs	CC-01	review_baseline_snapshot() · Freeze and reproduce the 0.1.0 development baseline
 crates/creator-quality/src/cc_002.rs	CC-02	reconcile_requirement_owners() · Bind release decisions to the requirements register
@@ -458,11 +460,16 @@ docs/ARCHITECTURE.md	CC-04, CC-08, CC-38	Architecture and integration boundaries
 docs/BUILD_RECORD.md	CC-01, CC-08, CC-09, CC-13	Observed development builds and limitations
 docs/CCPRO_PROJECTS.md	CC-02	Shared project material for requirements review
 docs/EXPORT_IMPLEMENTATION.md	CC-02	Shared project material for requirements review
+docs/IMPLEMENTATION_2026-12-29.md	CC-02	Shared project material for requirements review
 docs/INSTALLER_CI.md	CC-02	Shared project material for requirements review
+docs/MANIM_AUTHORING_2026-12-29.md	CC-02	Shared project material for requirements review
 docs/MENUS_AND_MODALS.md	CC-02	Shared project material for requirements review
 docs/PERFORMANCE.md	CC-04, CC-44, CC-45, CC-54, CC-61, CC-119, CC-131–CC-135	Resource policy and streaming integration
+docs/PORTABLE_RUNTIME_DELIVERY_2026-12-29.md	CC-02	Shared project material for requirements review
 docs/PROJECT_VERSIONING_MEDIA_EXPORT.md	CC-02	Shared project material for requirements review
 docs/PROJECT_VERSION_HISTORY.md	CC-02	Shared project material for requirements review
+docs/RUNTIME_PORTABILITY_2026-12-29.md	CC-02	Shared project material for requirements review
+docs/SHORTCUTS_AND_RUNTIME_AUDIT_2026-12-29.md	CC-02	Shared project material for requirements review
 docs/STARTUP_STATUS.md	CC-08, CC-48, CC-49, CC-50, CC-58, CC-61	Startup requirements and observed behavior
 docs/UI_LATENCY.md	CC-02	Shared project material for requirements review
 docs/UNIVERSAL_MEDIA_IMPORT.md	CC-02	Shared project material for requirements review
@@ -1280,7 +1287,7 @@ workers/creator-animation/src/main.rs	CC-08, CC-146	Native executable entry poin
 workers/creator-capture/Cargo.toml	CC-08, CC-63	Cargo package or workspace manifest
 workers/creator-capture/OPENCV-NOTICES.txt	CC-02	Shared project material for requirements review
 workers/creator-capture/src/main.rs	CC-63	Native executable entry point
-workers/creator-capture/src/sources.rs	CC-63, CC-64, CC-67, CC-69, CC-72	Shared Rust implementation
+workers/creator-capture/src/sources.rs	CC-12, CC-63, CC-64, CC-67, CC-69, CC-72	Shared Rust implementation
 workers/creator-capture/src/take.rs	CC-63, CC-64, CC-75, CC-119	Shared Rust implementation
 workers/creator-mlx/Cargo.toml	CC-08, CC-143, CC-214-sub-1	Cargo package or workspace manifest
 workers/creator-mlx/src/main.rs	CC-08, CC-143	Native executable entry point

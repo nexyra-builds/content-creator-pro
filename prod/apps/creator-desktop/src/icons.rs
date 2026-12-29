@@ -41,6 +41,13 @@ pub static TRANSITIONS: std::sync::LazyLock<Vec<(TransitionStyle,&'static str,sv
 });
 /// CC-51. 24-unit stroke paths paired with text or tooltips by the caller.
 pub fn glyph(id: &str) -> svg::Svg<'static> {
+    if id=="Animation studio" {
+        static ICON:std::sync::LazyLock<svg::Handle>=std::sync::LazyLock::new(||svg::Handle::from_memory(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="5">
+            <defs><linearGradient id="o" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#075bff"/><stop offset="1" stop-color="#22f5ed"/></linearGradient></defs>
+            <path d="M12 3a9 9 0 1 0 9 9" stroke="url(#o)"/><path d="M12 3a9 9 0 0 1 9 9" stroke="#91613e"/></svg>"##.as_slice()));
+        return iced::widget::svg(ICON.clone());
+    }
     if id=="Transitions" {
         static ICON:std::sync::LazyLock<svg::Handle>=std::sync::LazyLock::new(||svg::Handle::from_memory(
             br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="15.55" cy="8.45" r="7.7" fill="#ffa3ca"/><circle cx="8.45" cy="15.55" r="7.7" fill="#087bff"/><path d="M8 16L17 7M11 7H17V13" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>"##.as_slice()));

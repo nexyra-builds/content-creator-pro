@@ -10,7 +10,9 @@ pub fn enumerate(_ffmpeg: &Path, flags: &str) -> Result<Sources> {
     if flags.is_empty() {
         return Ok(list);
     }
-    #[cfg(not(target_os = "linux"))]
+    // CC-12. Jammy uses CPAL's default ALSA output. Keep the same device
+    // identities as the playback host, independent of portal capture.
+    #[cfg(not(all(target_os = "linux", feature = "pipewire-output")))]
     {
         use cpal::traits::{DeviceTrait, HostTrait};
         if let Ok(outputs) = cpal::default_host().output_devices() {
@@ -158,6 +160,7 @@ pub fn enumerate(_ffmpeg: &Path, flags: &str) -> Result<Sources> {
                         .as_str()
                 });
                 let label = route.map_or_else(|| name.to_owned(), |r| format!("{r} · {name}"));
+                #[cfg(feature = "pipewire-output")]
                 if p["media.class"] == "Audio/Sink" {
                     // CPAL also enumerates running application streams. Only
                     // address actual playback sinks in the device chooser.

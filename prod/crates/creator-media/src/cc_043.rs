@@ -101,7 +101,6 @@ pub fn build_indexed_proxy(
 ) -> Result<ProxyIndex, Failure> {
     use sha2::{Digest as _, Sha256};
     use std::{
-        env,
         fs::{self, File},
         io::{BufRead, BufReader, Read, Seek, Write},
         process::{Command, Stdio},
@@ -182,18 +181,7 @@ pub fn build_indexed_proxy(
     // CC-04.06 / CC-43.02. Children receive a seekable, inherited file
     // descriptor only. MOV references cannot open paths or network streams.
     let command = |tool: &str, mut file: &File| -> Result<Command, Failure> {
-        let exe = env::current_exe()
-            .map_err(|_| UNAVAILABLE)?
-            .with_file_name(format!("{tool}{}", env::consts::EXE_SUFFIX));
-        #[cfg(target_os = "linux")]
-        let exe = if !exe.exists() {
-            Path::new("/usr/bin").join(tool)
-        } else {
-            exe
-        };
-        if !exe.is_file() || exe.is_symlink() {
-            return Err(UNAVAILABLE);
-        }
+        let exe = creator_probe::tool(tool).map_err(|_| UNAVAILABLE)?;
         file.rewind().map_err(|_| UNAVAILABLE)?;
         let mut cmd = Command::new(exe);
         #[cfg(windows)]

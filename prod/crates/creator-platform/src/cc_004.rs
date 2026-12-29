@@ -68,13 +68,8 @@ pub fn supervise_worker(
     }
     // CC-04.06. The diagnostic accepts no media grant, project path or user
     // arguments. Resolve only an installed sibling, never a helper on PATH.
-    let path = env::current_exe()
-        .map_err(|_| Failure::Unavailable("CC-04"))?
-        .with_file_name(format!(
-            "{}{}",
-            service.binary_name(),
-            env::consts::EXE_SUFFIX
-        ));
+    let path = creator_probe::tool(service.binary_name())
+        .map_err(|_| Failure::Unavailable("CC-04"))?;
     let mut previous = None;
     loop {
         remaining()?;

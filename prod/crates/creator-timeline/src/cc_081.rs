@@ -45,6 +45,7 @@ pub fn resolve_selection_drag(pieces: &[Splice], from: i64, to: i64, lanes: u8, 
                 source_len: (span != end - start).then_some(span),
                 len: end - start,
                 lanes: p.lanes & lanes,
+                mix: if lanes & 2 != 0 { p.mix } else { None },
                 gain: if lanes & 2 != 0 { p.gain } else { None },
                 ..*p
             });

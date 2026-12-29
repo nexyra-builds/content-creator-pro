@@ -1,4 +1,4 @@
-//! CC-132 / CC-135. Restrict loading to administrator-owned Linux installations.
+//! CC-132 / CC-135. Use verified app libraries or administrator-owned Linux installations.
 use libloading::Library;
 use std::{os::unix::fs::MetadataExt, path::Path};
 
@@ -32,6 +32,23 @@ pub(super) fn driver() -> Option<Library> {
         .find_map(|dir| trusted(&Path::new(dir).join("libcuda.so.1")))
 }
 pub(super) fn blas() -> Option<Library> {
+    // CC-11. The driver stays on the host. An explicitly staged CUDA
+    // runtime must verify as a pair and cannot silently mix toolkit versions.
+    let app = std::env::current_exe().ok()?.with_file_name("cuda");
+    if app.try_exists().ok()? {
+        for v in [13, 12] {
+            let name = format!("libcublas.so.{v}");
+            if app.join(&name).try_exists().ok()? {
+                let lt = creator_probe::tool(&format!("libcublasLt.so.{v}")).ok()?;
+                let blas = creator_probe::tool(&name).ok()?;
+                // SAFETY: Both absolute paths were verified against the
+                // application inventory. Bind the dependency before its user.
+                let _lt = unsafe { Library::new(lt).ok()? };
+                return unsafe { Library::new(blas).ok() };
+            }
+        }
+        return None;
+    }
     let mut dirs = SYSTEM
         .iter()
         .map(std::path::PathBuf::from)
