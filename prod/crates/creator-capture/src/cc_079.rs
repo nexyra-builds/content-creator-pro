@@ -22,12 +22,40 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
 pub fn prepare_private_presenter_notes(
     ctx: &TaskContext,
-    request: &CaptureConfig,
+    controller_may_be_captured: bool,
     notes: &str,
     display: Rect,
 ) -> Result<ViewState, Failure> {
-    ctx.pending("CC-79")
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-79"));
+    }
+    if ![
+        display.origin.x,
+        display.origin.y,
+        display.width,
+        display.height,
+    ]
+    .into_iter()
+    .all(f32::is_finite)
+        || display.width <= 0.
+        || display.height <= 0.
+    {
+        return Err(Failure::Invalid("CC-79"));
+    }
+    // A window selection alone cannot prove the controller is excluded.
+    // None prevents even a placeholder from being drawn during preview.
+    let viewport = Rect {
+        width: display.width.min(480.),
+        height: (display.height * 0.24).clamp(72., 160.).min(display.height),
+        ..display
+    };
+    Ok(ViewState {
+        viewport,
+        pan: Point { x: 0., y: 0. },
+        zoom: 1.,
+        transport: None,
+        presenter_notes: (!controller_may_be_captured).then(|| notes.to_owned()),
+    })
 }

@@ -66,9 +66,18 @@ pub struct State {
     pub enabled: [bool; 3],
     pub corner: Corner,
     pub fps60: bool,
+    pub pointer_metadata: bool,
     pub countdown: Option<u32>,
     pub folder: Option<PathBuf>,
     pub note: String,
+    pub planned_time:String,
+    pub minutes:String,
+    pub scheduled:Option<std::time::SystemTime>,
+    pub schedule_note:String,
+    pub blocked_start: Option<&'static str>,
+    pub notes: iced::widget::text_editor::Content,
+    pub prepared:[bool;3],
+    controller_xid:Option<u32>,
     pub scanning: bool,
     polling_audio: bool,
     pub commands: Option<mpsc::Sender<Control>>,
@@ -113,7 +122,15 @@ pub enum Action {
     Select(usize, usize),
     Enable(usize, bool),
     Position(Corner),
+    PlannedTime(String),
+    Minutes(String),
+    Schedule,
+    #[cfg(target_os="linux")]
+    Controller(Option<u32>),
+    Notes(iced::widget::text_editor::Action),
+    Prepared(usize,bool),
     Fps(bool),
+    PointerMetadata(bool),
     Delay(u32),
     Folder,
     Destination(Option<PathBuf>),
@@ -168,6 +185,18 @@ impl Editor {
                 } else {
                     s.mic_silent_since = None;
                 }
+                if let Some(start)=s.scheduled && matches!(update,Update::Preview{..})
+                    && std::time::SystemTime::now()>=start {
+                    s.scheduled=None;
+                    s.status=Some(update);
+                    if self.panel!=Panel::Record || self.perf.open || self.closing || !s.allowed[3]
+                        || s.project!=self.session.project || s.pending_take.is_some()
+                        || s.recording_inputs.iter().zip(s.allowed).any(|(used,ok)|*used && !ok) {
+                        s.blocked_start=Some("Scheduled start blocked. Check the project and recording permissions.");
+                        return self.record_action(Action::Command(Control::Cancel));
+                    }
+                    return self.record_action(Action::Command(Control::Start));
+                }
                 if s.start_when_ready && matches!(update, Update::Preview { .. }) {
                     s.start_when_ready = false;
                     s.image = picture;
@@ -184,14 +213,29 @@ impl Editor {
                     }
                     _ => None,
                 };
+                // CC-79. Signal a new warning even when the title bar is
+                // minimized. Do not request focus or flash on every frame.
+                let warnings=|status:Option<&Update>| match status {
+                    Some(Update::Live {free_mb, camera_gap, missed_frames, overloaded,..}) =>
+                        u8::from(*free_mb<1024) | (u8::from(*camera_gap)<<1)
+                        | (u8::from(*missed_frames>0)<<2) | (u8::from(*overloaded)<<3),
+                    _=>0,
+                };
+                let alert=s.check.is_none() && warnings(Some(&update)) & !warnings(s.status.as_ref()) != 0;
                 s.status = Some(update);
                 s.image = picture;
                 s.peaks = peaks;
                 if let Some(origin) = origin {
                     return self.dispatch(Message::NarrationPlayback(origin));
                 }
+                if alert && let Some(id)=self.appearance.primary {
+                    return iced::window::request_user_attention(id,Some(iced::window::UserAttention::Informational));
+                }
             }
             Action::Finished(id, result) if id == s.generation && active => {
+                s.scheduled=None;
+                s.schedule_note.clear();
+                let outcome=s.blocked_start.take();
                 s.commands = None;
                 s.preview_tuning = None;
                 s.image = None;
@@ -218,7 +262,9 @@ impl Editor {
                         }
                     }
                     Ok(None) => {
-                        s.note = if matches!(check, Some(Check::Mic | Check::Replay))
+                        s.note = if let Some(reason) = outcome {
+                            reason
+                        } else if matches!(check, Some(Check::Mic | Check::Replay))
                             && s.mic_test.as_ref().is_some_and(|v| v.get().is_some())
                         {
                             "Mic test ready. Replay it with your current settings."
@@ -242,6 +288,40 @@ impl Editor {
                 };
                 return self.record_action(Action::Command(control));
             }
+            Action::PlannedTime(value) if value.len()<=32 => s.planned_time=value,
+            Action::Minutes(value) if value.len()<=20 && value.bytes().all(|ch|ch.is_ascii_digit()) => s.minutes=value,
+            Action::Schedule if active && s.scheduled.is_none() && s.pending.is_none()
+                && matches!(s.status,Some(Update::Preview{..})) && self.panel==Panel::Record => {
+                use chrono::{Datelike,Local,LocalResult,NaiveDateTime,TimeZone};
+                let Ok(local)=NaiveDateTime::parse_from_str(s.planned_time.trim(),"%Y-%m-%d %H:%M") else{
+                    s.schedule_note="Enter a local date and time as YYYY-MM-DD HH:MM.".into();return Task::none()
+                };
+                if !(1970..=9999).contains(&local.year()) {
+                    s.schedule_note="Choose a future start time.".into();return Task::none()
+                }
+                let at=match Local.from_local_datetime(&local){
+                    LocalResult::Single(at)=>at,
+                    LocalResult::Ambiguous(..)=>{s.schedule_note="This time occurs twice. Choose an unambiguous time.".into();return Task::none()},
+                    LocalResult::None=>{s.schedule_note="This local time does not exist. Choose another time.".into();return Task::none()}
+                };
+                let start:std::time::SystemTime=at.into();
+                let Some(minutes)=s.minutes.parse::<u64>().ok().filter(|m|*m>0) else{
+                    s.schedule_note="Enter a duration in whole minutes.".into();return Task::none()
+                };
+                if start<=std::time::SystemTime::now() {
+                    s.schedule_note="Choose a future start time.".into();return Task::none()
+                }
+                let Some(stop)=minutes.checked_mul(60).and_then(|seconds|start.checked_add(Duration::from_secs(seconds))) else{
+                    s.schedule_note="This duration exceeds the clock range.".into();
+                    return Task::none()
+                };
+                let schedule=Control::Schedule{start,stop,offset:at.offset().local_minus_utc()};
+                if s.commands.as_ref().is_some_and(|tx|tx.try_send(schedule).is_ok()){
+                    s.scheduled=Some(start);
+                    s.schedule_note=format!("Scheduled for {} · {minutes} min. Keep preview open and this window focused.",at.format("%Y-%m-%d %H:%M %:z"));
+                }else{s.schedule_note="Recorder busy. Schedule again.".into()}
+            }
+            Action::Command(Control::Start) if s.scheduled.is_some()=>(),
             Action::Command(control) if active && s.pending.is_none() => {
                 if matches!(control, Control::Start) && s.pending_take.is_some() {
                     s.note = "The previous take is still being added to the project.".into();
@@ -518,7 +598,7 @@ impl Editor {
             }
             Action::Brand if self.perf.open && s.devices && !s.saving && !s.loading_backgrounds && !active => {
                 s.saving = true;
-                return iced::window::get_latest()
+                return iced::window::get_oldest()
                     .and_then(|id| {
                         iced::window::run_with_handles(id, |h| {
                             rfd::AsyncFileDialog::new().set_parent(&h)
@@ -698,6 +778,7 @@ impl Editor {
                 }
                 s.polling_audio = false;
                 s.allowed = target;
+                if !target[3] { s.pointer_metadata = false; }
                 s.access_configured = true;
                 s.proposed = target;
                 for (enabled, allowed) in s.enabled.iter_mut().zip(target) {
@@ -943,6 +1024,7 @@ impl Editor {
                 );
             }
             Action::Select(index, value) if index < 5 => {
+                if index==0 && s.selected[0]!=value { s.pointer_metadata=false; }
                 s.selected[index] = value;
                 s.note.clear();
                 if index > 0 {
@@ -964,10 +1046,15 @@ impl Editor {
                 s.enabled[index] = value
             }
             Action::Position(pos) => s.corner = pos,
+            Action::PointerMetadata(on) => s.pointer_metadata=on,
+            #[cfg(target_os="linux")]
+            Action::Controller(id) => s.controller_xid=id,
+            Action::Notes(action) if !active => s.notes.perform(action),
+            Action::Prepared(i,on) if i<s.prepared.len() => s.prepared[i]=on,
             Action::Fps(fast) => s.fps60 = fast,
             Action::Delay(delay) => s.countdown = Some(delay),
             Action::Folder => {
-                return iced::window::get_latest()
+                return iced::window::get_oldest()
                     .and_then(|id| {
                         iced::window::run_with_handles(id, |h| {
                             rfd::AsyncFileDialog::new().set_parent(&h)
@@ -1070,6 +1157,7 @@ impl Editor {
                 let mut request = Request {
                     generation: id,
                     screen,
+                    pointer_metadata: check.is_none() && s.pointer_metadata,
                     check,
                     tuning: s.defaults.tuning,
                     background: None,
@@ -1088,6 +1176,7 @@ impl Editor {
                     countdown: s.countdown.unwrap_or(3),
                     folder: root,
                     editor_pid: std::process::id(),
+                    controller_xid:s.controller_xid,
                     cpu_percent: settings.cpu_percent,
                     ram_percent: settings.ram_percent,
                 };
@@ -1109,6 +1198,7 @@ impl Editor {
                     self.viewer.playing = false;
                     self.viewer.status = None;
                 }
+                if check.is_none() { s.pointer_metadata=false; }
                 s.commands = Some(tx);
                 s.project = self.session.project;
                 s.note.clear();

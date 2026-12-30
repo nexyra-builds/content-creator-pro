@@ -458,6 +458,7 @@ pub fn group_alternate_takes(
             media: vec![],
             removed: vec![],
             upsert: vec![],
+            maps: vec![],
             links: vec![],
             overlays: vec![],
             audio: vec![],

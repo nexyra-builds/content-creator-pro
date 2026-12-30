@@ -584,6 +584,8 @@ pub struct EditPlan {
     pub media: Vec<MediaSource>,
     pub removed: Vec<ClipId>,
     pub upsert: Vec<Occurrence>,
+    /// CC-88. Complete replacement maps, in the proposed occurrence's output clock.
+    pub maps: Vec<TimeMap>,
     pub links: Vec<Attachment>,
     pub overlays: Vec<Overlay>,
     /// CC-33. Nonempty proposals supply the ordered mix, including unchanged lanes.
@@ -1026,11 +1028,13 @@ pub enum DeviceChoice {
     Camera(String),
 }
 /// CC-64 · Explicit capture choices including optional camera.
+#[derive(Clone)]
 pub struct CaptureConfig {
     pub target: DeviceChoice,
     pub extra_devices: Vec<DeviceChoice>,
     pub profile: VideoProfile,
     pub pointer: bool,
+    pub pointer_metadata: bool,
     pub destination: PathBuf,
 }
 /// CC-64 · Host-issued consent per device.

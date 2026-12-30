@@ -59,7 +59,7 @@ pub fn frames() -> Result<(), Box<dyn std::error::Error>> {
         );
         let viewport = Viewport::with_physical_size(Size::new(w, h), editor.ui_scale());
         let size = viewport.logical_size();
-        let mut view = UserInterface::build(editor.view(), size, cache, &mut renderer);
+        let mut view = UserInterface::build(editor.view(window::Id::unique()), size, cache, &mut renderer);
         let _ = view.draw(
             &mut renderer,
             &editor.theme(),

@@ -2814,6 +2814,7 @@ pub async fn handle(
                         media: vec![source(imported.as_ref().ok_or("No media selected.")?)?],
                         removed: Vec::new(),
                         upsert: Vec::new(),
+                        maps: Vec::new(),
                         links: Vec::new(),
                         overlays: Vec::new(),
                         audio: Vec::new(),

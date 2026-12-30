@@ -7,8 +7,6 @@ pub mod cc_154;
 pub mod cc_157;
 /// CC-158 · Connect the OpenAI API to the local animation broker
 pub mod cc_158;
-/// CC-159 · Connect Ollama and an installed Qwen model
-pub mod cc_159;
 /// CC-160 · Connect a self-hosted vLLM endpoint
 pub mod cc_160;
 /// CC-161 · Define the optional local MCP adapter boundary

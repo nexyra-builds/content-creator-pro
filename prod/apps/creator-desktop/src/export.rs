@@ -237,7 +237,7 @@ impl Editor {
                         .is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
                 let recent=self.export.recent.clone();
                 let mut request=Some((session,profile,options,owner,budget,filename,recent,pending));
-                return iced::window::get_latest().then(|id|match id{
+                return iced::window::get_oldest().then(|id|match id{
                     Some(id)=>iced::window::run_with_handles(id,|handles|rfd::AsyncFileDialog::new().set_parent(&handles)).map(Ok),
                     None=>Task::done(Err("The application window is unavailable. Retry export.".to_owned())),
                 }).then(move|dialog|{

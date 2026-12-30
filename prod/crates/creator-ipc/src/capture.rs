@@ -197,6 +197,9 @@ pub struct Request {
     pub volume: u8,
     pub generation: u64,
     pub screen: String,
+    /// CC-74. Separate opt-in per session, never implied by screen access.
+    #[serde(default)]
+    pub pointer_metadata: bool,
     pub microphone: Option<String>,
     pub output: Option<String>,
     pub camera: Option<String>,
@@ -205,6 +208,9 @@ pub struct Request {
     pub countdown: u32,
     pub folder: std::path::PathBuf,
     pub editor_pid: u32,
+    /// CC-79. X11 window identity for this session only.
+    #[serde(default)]
+    pub controller_xid: Option<u32>,
     pub cpu_percent: u8,
     pub ram_percent: u8,
 }
@@ -220,6 +226,7 @@ pub enum Corner {
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    Schedule { start: std::time::SystemTime, stop: std::time::SystemTime, offset: i32 },
     Tune(Tuning),
     Start,
     Pause,
@@ -242,6 +249,8 @@ pub enum Update {
     },
     Waiting(String),
     Preview {
+        #[serde(default)]
+        controller_excluded: bool,
         width: u32,
         height: u32,
         free_mb: u64,
@@ -251,6 +260,14 @@ pub enum Update {
         millis: u64,
         paused: bool,
         camera_gap: bool,
+        #[serde(default)]
+        controller_excluded: bool,
+        #[serde(default)]
+        overloaded: bool,
+        #[serde(default)]
+        missed_frames: u64,
+        #[serde(default)]
+        free_mb: u64,
     },
     Finalizing,
     Saved,

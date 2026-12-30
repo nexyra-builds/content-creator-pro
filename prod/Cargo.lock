@@ -1155,6 +1155,7 @@ dependencies = [
  "creator-analysis",
  "creator-animation-api",
  "creator-broker",
+ "creator-capture-api",
  "creator-contracts",
  "creator-core",
  "creator-delivery",
@@ -1202,6 +1203,7 @@ name = "creator-graphics"
 version = "0.3.0"
 dependencies = [
  "creator-contracts",
+ "creator-core",
 ]
 
 [[package]]
@@ -1285,6 +1287,7 @@ name = "creator-quality"
 version = "0.3.0"
 dependencies = [
  "creator-contracts",
+ "image",
  "serde_json",
  "sha2",
 ]
@@ -1373,6 +1376,7 @@ name = "creator-timeline"
 version = "0.3.0"
 dependencies = [
  "creator-contracts",
+ "creator-core",
  "creator-probe",
  "rayon",
  "sha2",

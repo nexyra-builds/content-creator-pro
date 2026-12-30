@@ -51,7 +51,7 @@ impl State {
             let generation = self.generation;
             self.capturing = Some(Instant::now());
             self.in_flight = true;
-            let capture = window::get_latest().then(move |id| match id {
+            let capture = window::get_oldest().then(move |id| match id {
                 Some(id) => window::screenshot(id)
                     .map(move |shot| Message::ModalCaptured(generation, Some(shot))),
                 None => Task::done(Message::ModalCaptured(generation, None)),

@@ -1480,7 +1480,62 @@ fn run_action<P, C>(
                     if let (Ok(handle), Ok(display)) =
                         (window.raw.window_handle(), window.raw.display_handle())
                     {
-                        f(window::WindowHandles { window: handle, display });
+                        // CC-62. Keep native monitor handles on the event thread.
+                        // Only opaque layout keys reach the preferences file.
+                        use std::hash::{Hash, Hasher};
+                        use std::sync::atomic::{AtomicU64, Ordering};
+                        let raw = &window.raw;
+                        let current = raw.current_monitor();
+                        let mut outputs = raw.available_monitors().map(|screen| {
+                            let mut key = std::hash::DefaultHasher::new();
+                            screen.name().hash(&mut key);
+                            screen.position().hash(&mut key);
+                            screen.size().hash(&mut key);
+                            screen.scale_factor().to_bits().hash(&mut key);
+                            (key.finish().max(1), screen)
+                        }).collect::<Vec<_>>();
+                        outputs.sort_by_key(|(key, _)| *key);
+                        let active = outputs.iter().find(|(_, screen)| Some(screen) == current.as_ref())
+                            .or_else(|| outputs.first()).map(|(key,_)| *key);
+                        let secondary = outputs.iter().find(|(key,_)| Some(*key) != active).map(|(key,_)| *key);
+                        let mut hash = std::hash::DefaultHasher::new();
+                        active.hash(&mut hash);
+                        for (key,_) in &outputs { key.hash(&mut hash); }
+                        let present_on = AtomicU64::new(0);
+                        f(window::WindowHandles {
+                            window: handle, display,
+                            profile: if outputs.is_empty() { 0 } else { hash.finish().max(1) },
+                            secondary, present_on: &present_on,
+                        });
+                        if let Some((_, target)) = outputs.iter().find(|(key,_)| *key == present_on.load(Ordering::Relaxed)) {
+                            // Wayland delegates ordinary window positioning to the
+                            // compositor. Request the actual output in fullscreen.
+                            if matches!(display.as_raw(), window::raw_window_handle::RawDisplayHandle::Wayland(_)) {
+                                raw.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(target.clone()))));
+                            } else {
+                                let origin = target.position();
+                                let size = target.size();
+                                raw.set_outer_position(winit::dpi::PhysicalPosition::new(
+                                    origin.x + (size.width / 10) as i32, origin.y + (size.height / 10) as i32));
+                                let _ = raw.request_inner_size(winit::dpi::PhysicalSize::new(
+                                    size.width * 4 / 5, size.height * 4 / 5));
+                            }
+                        } else if let (Ok(origin), Some((_, target))) = (raw.outer_position(), outputs.first()) {
+                            // A disconnected monitor can leave a completely
+                            // offscreen window, even if current_monitor falls back.
+                            let size = raw.outer_size();
+                            let intersects = outputs.iter().any(|(_, screen)| {
+                                let p = screen.position();
+                                let s = screen.size();
+                                origin.x < p.x.saturating_add_unsigned(s.width)
+                                    && origin.y < p.y.saturating_add_unsigned(s.height)
+                                    && p.x < origin.x.saturating_add_unsigned(size.width)
+                                    && p.y < origin.y.saturating_add_unsigned(size.height)
+                            });
+                            if !intersects && !raw.is_minimized().unwrap_or(false) {
+                                raw.set_outer_position(target.position());
+                            }
+                        }
                     }
                 }
             }

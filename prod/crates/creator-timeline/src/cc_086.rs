@@ -23,12 +23,133 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn group_connected_clips(
     ctx: &TaskContext,
     snapshot: &ProjectSnapshot,
     clips: &[ClipId],
     links: &[Attachment],
 ) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-86")
+    use std::collections::BTreeSet;
+    let bad = Failure::Invalid("CC-86");
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-86"));
+    }
+    let selected: BTreeSet<_> = clips.iter().map(|id| id.0).collect();
+    let intent = &snapshot.settings.intent;
+    // In an ordered group the first selected occurrence is the local
+    // clock. Explicit links also support pinning and reassigning a child.
+    let mut group = Vec::new();
+    if links.is_empty() && clips.len() > 1 {
+        let starts: std::collections::BTreeMap<_, _> = snapshot
+            .clips
+            .iter()
+            .map(|c| (c.id.0, c.sequence.start))
+            .chain(
+                snapshot
+                    .graphics
+                    .iter()
+                    .map(|g| (g.id.0, g.placement.range.start)),
+            )
+            .collect();
+        let existing: std::collections::BTreeMap<_, _> = snapshot
+            .attachments
+            .iter()
+            .map(|a| (a.child.0, a))
+            .collect();
+        let parent = clips[0];
+        let base = *starts.get(&parent.0).ok_or(bad.clone())?;
+        for &child in &clips[1..] {
+            if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(Failure::Cancelled("CC-86"));
+            }
+            if let Some(edge) = existing.get(&child.0)
+                && (edge.parent.is_none() || edge.parent.is_some_and(|id| selected.contains(&id.0)))
+            {
+                // Preserve fixed pins and the interior of nested groups.
+                continue;
+            }
+            let at = *starts.get(&child.0).ok_or(bad.clone())?;
+            let from =
+                creator_core::cc_026::rescale_media_ticks(ctx, base, at.rate, Rounding::ExactOnly)?;
+            let offset = Timestamp {
+                ticks: at.ticks.checked_sub(from.ticks).ok_or(bad.clone())?,
+                rate: at.rate,
+            };
+            let policy = existing.get(&child.0).map_or(
+                AttachmentPolicy {
+                    role: AttachmentRole::Scene,
+                    ..Default::default()
+                },
+                |e| e.policy,
+            );
+            group.push(Attachment {
+                policy,
+                child,
+                parent: Some(parent),
+                offset,
+            });
+        }
+    }
+    let links = if links.is_empty() {
+        group.as_slice()
+    } else {
+        links
+    };
+    if selected.is_empty()
+        || selected.len() != clips.len()
+        || links.is_empty()
+        || ctx
+            .project
+            .is_some_and(|id| id.to_string() != snapshot.project_id)
+        || links.iter().any(|a| {
+            !selected.contains(&a.child.0)
+                || intent.locked.contains(&a.child)
+                || (a.policy.mix_lane.is_some() && intent.audio_locked)
+        })
+    {
+        return Err(bad);
+    }
+    // A parentless link is an explicit fixed-time pin, including on
+    // ungroup. Leaving out a child preserves its existing relationship.
+    let live: BTreeSet<_> = snapshot
+        .clips
+        .iter()
+        .map(|c| c.id.0)
+        .chain(snapshot.graphics.iter().map(|g| g.id.0))
+        .chain(
+            snapshot
+                .attachments
+                .iter()
+                .chain(links)
+                .filter(|l| l.policy.mix_lane.is_some())
+                .map(|l| l.child.0),
+        )
+        .collect();
+    if !selected.is_subset(&live) {
+        return Err(bad);
+    }
+    let orphaned = links
+        .iter()
+        .filter(|a| a.parent.is_some_and(|p| !live.contains(&p.0)))
+        .map(|a| a.child.0)
+        .collect::<Vec<_>>();
+    if !orphaned.is_empty() {
+        return Err(Failure::Reassign(orphaned));
+    }
+    let ordered = creator_core::cc_029::resolve_attachment_graph(ctx, snapshot, &links)?;
+    let changed: BTreeSet<_> = links.iter().map(|a| a.child.0).collect();
+    Ok(EditPlan {
+        expected: snapshot.revision,
+        media: vec![],
+        removed: vec![],
+        upsert: vec![],
+        maps: vec![],
+        links: ordered
+            .into_iter()
+            .filter(|a| changed.contains(&a.child.0))
+            .collect(),
+        overlays: vec![],
+        audio: vec![],
+        warnings: vec![],
+    })
 }

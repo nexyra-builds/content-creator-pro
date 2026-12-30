@@ -45,6 +45,7 @@ creator-ui = {path = "../../crates/creator-ui"}
 # CC-08. Use the native session's supervised diagnostics for --self-check.
 creator-platform = {path = "../../crates/creator-platform"}
 # CC-32 / CC-33 / CC-50. Use the workspace transaction owner and source identity.
+creator-capture-api = {path = "../../crates/creator-capture"}
 creator-contracts = {path = "../../crates/creator-contracts"}
 creator-broker = {path = "../../crates/creator-broker"}
 # CC-11.05. Use the same embedded HTTPS stack as the broker on every OS.

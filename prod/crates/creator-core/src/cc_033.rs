@@ -593,6 +593,27 @@ pub fn commit_reversible_edit(
                     }
                 }
             }
+            // CC-88. Apply only after CC-29 has moved the old map. A proposed
+            // map is already in final sequence time. Require an explicit upsert
+            // so scope, locks and revision checks also cover timing-only edits.
+            if !edit.maps.is_empty() {
+                let mut replacements = BTreeMap::new();
+                for map in &edit.maps {
+                    check()?;
+                    if !proposed.contains(&map.clip.0)
+                        || replacements.insert(map.clip.0, &map.segments).is_some()
+                    {
+                        return Err(INVALID);
+                    }
+                }
+                draft.maps.retain(|m| !replacements.contains_key(&m.clip.0));
+                for clip in &draft.clips {
+                    if let Some(curve) = replacements.remove(&clip.id.0) {
+                        draft.maps.push(crate::cc_028::compile_time_map(ctx, clip, curve)?);
+                    }
+                }
+                if !replacements.is_empty() { return Err(INVALID); }
+            }
             // CC-30 / CC-185.05. CC-29 may also remove generated children.
             // Retire their records with the occurrence in this same inverse.
             // A locked target is never implicitly unlocked.

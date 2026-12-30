@@ -23,7 +23,7 @@ tree-sitter-python = "=0.25.0"
 keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "json"] }
 secrecy = "=0.10.3"
-tokio = { version = "1", features = ["time", "macros", "rt", "process", "sync", "io-util"] }
+tokio = { version = "1", features = ["time", "macros", "rt"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { version = "0.9", features = ["vendored"] }

@@ -120,6 +120,7 @@ enum Message {
     ReportAutoClose(u64),
     // CC-55.03–04. Rebindings are validated and atomically written away
     // from the window event loop. Invalid edits leave the active set intact.
+    CommandQuery(String),
     ShortcutOpen,
     Guide,
     HideGuide,
@@ -461,20 +462,6 @@ struct AcousticPanel {
     done:bool,
     error:Option<String>,
 }
-// CC-159. A job owns its own disposable display buffer. The editor only
-// accepts source from a completed, inspected turn with a matching job ID.
-struct LiveDraft {
-    phase: &'static str,
-    started: Instant,
-    first: Option<Instant>,
-    ttft: Option<Duration>,
-    tokens: f64,
-    estimated: bool,
-    limit: u64,
-    code: String,
-    line: usize,
-}
-
 // CC-147 / CC-157 / CC-158. Chat previews save an inspected revision.
 // Only a matching generation from this chat is eligible for a follow-up.
 #[derive(Default)]
@@ -516,12 +503,6 @@ struct SceneEditor {
     cloud: bool,
     manim_prompt: Option<Vec<iced::widget::markdown::Item>>,
     prompt_copied: bool,
-    writing: Option<std::sync::Arc<std::sync::Mutex<LiveDraft>>>,
-    pull_progress: Option<std::sync::Arc<std::sync::Mutex<String>>>,
-    ollama: bool,
-    alternate_model: String,
-    local_endpoint: String,
-    local_options: creator_broker::cc_159::LocalOptions,
     model: String,
     models: Option<iced::widget::combo_box::State<String>>,
     // CC-157. UI-only session counters. Never store credentials, usage or
@@ -569,7 +550,6 @@ struct AiUsage {
 enum SceneJob {
     Render,
     Discover,
-    Pull(&'static str),
     Test,
     Write,
     Folder,
@@ -612,10 +592,6 @@ enum SceneAction {
     Cloud(bool),
     ToggleManimPrompt,
     CopyManimPrompt,
-    Ollama(bool),
-    LocalEndpoint(String),
-    Thinking(Option<bool>),
-    Accuracy(usize),
     Model(String),
     SessionBudget(String),
     BlendedRate(String),
@@ -749,6 +725,8 @@ struct Editor {
     // CC-51 / CC-55. Transient desktop menu state is never project data.
     menu: Option<&'static str>,
     shortcuts: std::sync::Arc<std::collections::BTreeMap<String, String>>,
+    command_query: String,
+    tools_query: String,
     shortcut_draft: std::collections::BTreeMap<String, String>,
     // CC-55. Help reporting is independent of project/session state.
     // Explicit human-UAT launch option; never saved in user preferences.
@@ -864,6 +842,8 @@ impl Default for Editor {
             closing: false,
             menu: None,
             shortcuts: std::sync::Arc::new(shortcuts.clone()),
+            command_query: String::new(),
+            tools_query: String::new(),
             shortcut_draft: shortcuts,
             diagnostics: Default::default(),
             report_unlimited: false,
@@ -1018,10 +998,6 @@ impl Editor {
         self.scene = SceneEditor {
             file: "scene.py".into(),
             model: std::mem::take(&mut self.scene.model),
-            alternate_model: std::mem::take(&mut self.scene.alternate_model),
-            ollama: self.scene.ollama,
-            local_endpoint: std::mem::take(&mut self.scene.local_endpoint),
-            local_options: std::mem::take(&mut self.scene.local_options),
             saved_account: self.scene.saved_account,
             usage: std::mem::take(&mut self.scene.usage),
             expanded: false,
@@ -1185,7 +1161,7 @@ impl Editor {
             );
         }
         let mut pending = Some((job, context, self.import_progress.clone()));
-        window::get_latest()
+        window::get_oldest()
             .then(|id| match id {
                 Some(id) => window::run_with_handles(id, |handles| {
                     rfd::AsyncFileDialog::new().set_parent(&handles)
@@ -1884,6 +1860,19 @@ impl Editor {
     /// CC-54 / CC-58. Reconcile the shared modal after every action, including
     /// early-returning asynchronous routes. Decoration never delays the action.
     fn update(&mut self, message: Message) -> Task<Message> {
+        // CC-62. Never route the mirror's geometry, focus or close through
+        // the main editor. Late events from retired windows are harmless.
+        if let Message::Window(id,event)=&message && self.appearance.primary.is_some_and(|main|main!=*id) {
+            if self.appearance.viewer.is_some_and(|(viewer,_)|viewer==*id)
+                && matches!(event, window::Event::CloseRequested | window::Event::Closed) {
+                return self.appearance_action(accessibility::Action::CloseViewer);
+            }
+            return Task::none();
+        }
+        if let Message::Appearance(action @ (accessibility::Action::ProbeDisplays
+            | accessibility::Action::Displays(..)))=message {
+            return self.appearance_action(action);
+        }
         if (self.recorder.commands.is_some() || self.export.busy)
             && let Some((_, proxy)) = self.perf.proxy.take()
         {
@@ -1925,6 +1914,8 @@ impl Editor {
                 self.auto_save_result = Some((generation, reply));
                 Task::none()
             }
+            #[cfg(target_os="linux")]
+            Message::Record(action @ recording::Action::Controller(_)) => self.record_action(action),
             Message::Diagnostics(action) => self.diagnostics_action(action),
             Message::TitlebarClock(clock) => {
                 self.fullscreen_titlebar.clock = clock;
@@ -2503,13 +2494,6 @@ impl Editor {
                         } else {request};
                     }
                     A::RenderPulse => {
-                        if state.writing.is_some() { return Task::none(); }
-                        if let Some(progress) = &state.pull_progress {
-                            if let Ok(note) = progress.try_lock() && !note.is_empty() {
-                                state.note.clone_from(&note);
-                            }
-                            return Task::none();
-                        }
                         // CC-147. Borrow the existing decoder only for a contiguous
                         // verified draft prefix. No partial clip has placement authority.
                         if state.studio && state.movie.is_none() && state.deploy.is_none()
@@ -2803,8 +2787,7 @@ impl Editor {
                         }
                         if !value.is_empty() {
                             state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
-                            let model=if state.ollama {&mut state.alternate_model}else{&mut state.model};
-                            if model.is_empty() { *model = value; }
+                            if state.model.is_empty() { state.model = value; }
                         }
                     }
                     A::Settings => {
@@ -2845,54 +2828,6 @@ impl Editor {
                             return iced::clipboard::write(creator_broker::cc_158::MANIM_SYSTEM_PROMPT.to_owned());
                         }
                     }
-                    A::Ollama(local) => {
-                        if state.owner.is_some() || (state.shelf && state.library_job.is_some()) {return Task::none();}
-                        let studio=state.studio && !state.settings;
-                        if studio {
-                            state.shelf=false;
-                            state.manual=false;
-                            state.expanded=false;
-                            state.share_range=false;
-                            state.share_source=false;
-                        }
-                        let changed=state.ollama!=local;
-                        if changed {
-                            std::mem::swap(&mut state.model,&mut state.alternate_model);
-                            state.ollama=local;
-                            state.manim_prompt=None;
-                            state.conversation.clear();
-                            state.chat_source=None;
-                            if local && state.local_endpoint.is_empty(){state.local_endpoint=creator_broker::cc_159::DEFAULT_ENDPOINT.into();}
-                        }
-                        // Provider changes never opt the user into sending data to OpenAI.
-                        let enable=changed || (local && !state.cloud);
-                        let select=if enable {self.dispatch(Scene(A::Cloud(local)))} else {Task::none()};
-                        if studio {
-                            return Task::batch([select, iced::widget::scrollable::snap_to(
-                                iced::widget::scrollable::Id::new("animation-authoring"),
-                                iced::widget::scrollable::RelativeOffset::START,
-                            )]);
-                        }
-                        return select;
-                    }
-                    A::Thinking(_) | A::Accuracy(_) => {
-                        if !state.ollama || !state.cloud || state.owner.is_some() {return Task::none();}
-                        match action {
-                            A::Thinking(mode) => state.local_options.thinking=mode,
-                            A::Accuracy(index) => state.local_options.accuracy=index,
-                            _ => unreachable!(),
-                        }
-                        state.note.clear();
-                    }
-                    A::LocalEndpoint(endpoint) => {
-                        if !state.ollama||state.owner.is_some(){return Task::none();}
-                        state.local_endpoint=endpoint;
-                        state.conversation.clear();
-                        state.chat_source=None;
-                        state.verified_model=None;
-                        state.models=None;
-                        state.note.clear();
-                    }
                     A::Cloud(on) => {
                         state.cloud = on;
                         state.models = None;
@@ -2902,9 +2837,6 @@ impl Editor {
                         state.share_source = false;
                         state.key = Default::default();
                         state.note.clear();
-                        if on && state.ollama {
-                            return self.dispatch(Scene(A::Start(J::Discover)));
-                        }
                     }
                     A::SessionBudget(value) | A::BlendedRate(value)
                         if value.len() > 14 || value.matches('.').count() > 1
@@ -2952,19 +2884,9 @@ impl Editor {
                         }, |ok| Scene(A::EstimateSaved(ok)));
                     }
                     A::Model(value) => {
-                        if state.ollama && state.owner.is_some() {return Task::none();}
-                        if state.ollama && state.model != value {
-                            state.verified_model=None;
-                            state.share_range=false;
-                            state.conversation.clear();
-                            state.chat_source=None;
-                        }
-                        let changed_backend=state.ollama && state.cloud &&
-                            state.model.starts_with("mlx-community/")!=value.starts_with("mlx-community/");
                         state.connection_error = false;
                         state.model = value;
                         state.note.clear();
-                        if changed_backend {return self.dispatch(Scene(A::Start(J::Discover)));}
                     }
                     A::Key(value) => {
                         state.key = value;
@@ -3038,8 +2960,6 @@ impl Editor {
                         }
                     }
                     A::Stop => {
-                        state.writing = None;
-                        state.pull_progress = None;
                         if let Some((ctx, handle)) = state.owner.take() {
                             ctx.cancelled.store(true, Ordering::Release);
                             handle.abort();
@@ -3180,8 +3100,6 @@ impl Editor {
                             return Task::none();
                         }
                         state.owner = None;
-                        state.writing = None;
-                        state.pull_progress = None;
                         let deploy = state.deploy.take();
                         state.placement_failed=deploy.is_some();
                         let progress=state.progress.take();
@@ -3249,16 +3167,7 @@ impl Editor {
                                     state.note="Project changed. Render the current revision again.".into();
                                 }
                             }
-                            Ok(SceneResult::Models(mut models, note)) => {
-                                if state.ollama && let Some(previous) = &state.models {
-                                    let mlx = state.model.starts_with("mlx-community/");
-                                    models.extend(previous.options().iter()
-                                        .filter(|tag| tag.starts_with("mlx-community/") != mlx).cloned());
-                                }
-                                if let J::Pull(tag) = operation {
-                                    state.model = tag.to_owned();
-                                    state.verified_model = None;
-                                }
+                            Ok(SceneResult::Models(models, note)) => {
                                 state.models = (!models.is_empty()).then(|| iced::widget::combo_box::State::new(models));
                                 state.note = note;
                             }
@@ -3286,7 +3195,7 @@ impl Editor {
                                 }
                             }
                             Ok(SceneResult::Connected(note)) => {
-                                if !state.ollama {state.saved_account=Some(cc_157::OPENAI_ACCOUNT);}
+                                state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
                                 state.verified_model = Some(state.model.trim().to_owned());
                                 state.note = note;
                             }
@@ -3294,13 +3203,11 @@ impl Editor {
                                 if state.conversation.len()>=8 {state.conversation.remove(0);}
                                 state.conversation.push((state.prompt.text(),note.clone()));
                                 state.prompt=Default::default();
-                                if !state.ollama {
-                                    state.usage.drafts += 1;
-                                    if let Some(n) = tokens {
-                                        state.usage.tokens = state.usage.tokens.saturating_add(n);
-                                    } else {
-                                        state.usage.missing += 1;
-                                    }
+                                state.usage.drafts += 1;
+                                if let Some(n) = tokens {
+                                    state.usage.tokens = state.usage.tokens.saturating_add(n);
+                                } else {
+                                    state.usage.missing += 1;
                                 }
                                 if state.expanded {
                                     state.chat_source=None;
@@ -3383,18 +3290,19 @@ impl Editor {
                             return Task::none();
                         }
                         if !state.studio
-                            && !(matches!(job, J::Test | J::Discover | J::Pull(_)) && state.settings)
+                            && !(matches!(job, J::Test | J::Discover) && state.settings)
                         {
                             return Task::none();
                         }
-                        if matches!(job, J::Pull(_)) && !state.ollama {
-                            return Task::none();
-                        }
-                        if matches!(job, J::Test | J::Discover | J::Pull(_) | J::Write) && !state.cloud {
+                        if matches!(job, J::Test | J::Discover | J::Write) && !state.cloud {
                             return Task::none();
                         }
                         if matches!(job, J::Folder | J::Import | J::Inspect) && state.candidate.is_some() {
                             state.note = "Review the proposed code first.".into();
+                            return Task::none();
+                        }
+                        if job == J::Write && state.prompt.text().trim().is_empty() {
+                            state.note="Describe the animation or the change you want first.".into();
                             return Task::none();
                         }
                         if job == J::Write && state.model.trim().is_empty() {
@@ -3476,10 +3384,6 @@ impl Editor {
                         };
                         let prompt = if job == J::Write {
                             let mut prompt = state.prompt.text();
-                            if state.ollama && follow_up && !state.conversation.is_empty() && !prompt.trim().is_empty() {
-                                let earlier=state.conversation.iter().map(|(text,_)|text.as_str()).collect::<Vec<_>>().join("\n");
-                                prompt=format!("Previous requests in this local conversation\n{earlier}\nCurrent revision request\n{prompt}");
-                            }
                             if follow_up && !prompt.trim().is_empty() && let Some(issue)=&state.diagnostic {
                                 prompt.push_str("\nRepair this local animation error as well: ");
                                 prompt.push_str(issue);
@@ -3492,57 +3396,7 @@ impl Editor {
                         } else {
                             String::new()
                         };
-                        let model = match job {
-                            J::Pull(tag) => tag.to_owned(),
-                            _ => state.model.trim().to_owned(),
-                        };
-                        let pull = matches!(job, J::Pull(_)).then(|| Arc::new(std::sync::Mutex::new(String::new())));
-                        state.pull_progress = pull.clone();
-                        let local=state.ollama;
-                        state.writing=(local && job==J::Write).then(|| Arc::new(std::sync::Mutex::new(LiveDraft {
-                            phase:"Preparing local model", started:Instant::now(), first:None, ttft:None,
-                            tokens:0., estimated:false, limit:0, code:String::new(), line:1,
-                        })));
-                        let mut local_options=state.local_options.clone();
-                        if let Some(live)=state.writing.clone() {
-                            local_options.feed=Some(Arc::new(move |event| {
-                                use creator_broker::cc_159::Generation;
-                                let Ok(mut draft)=live.lock() else {return;};
-                                let delta=match event {
-                                    Generation::Phase(phase)=>{ draft.phase=phase; return; }
-                                    Generation::Segment{phase,prefix,limit}=>{
-                                        draft.phase=phase;
-                                        draft.limit=limit;
-                                        draft.first=None;
-                                        draft.tokens=0.;
-                                        draft.estimated=false;
-                                        draft.code.clear();
-                                        draft.line=1;
-                                        prefix
-                                    }
-                                    Generation::Tokens{thinking,code,count}=>{
-                                        draft.phase=if thinking {"Thinking"} else {"Writing Python"};
-                                        let elapsed=draft.started.elapsed();
-                                        draft.ttft.get_or_insert(elapsed);
-                                        draft.first.get_or_insert_with(Instant::now);
-                                        draft.estimated |= count.is_none();
-                                        draft.tokens+=count.map_or_else(|| (code.len() as f64/3.5).max(1.), |n|n as f64);
-                                        code
-                                    }
-                                };
-                                // Bound UI memory independently of script length.
-                                draft.code.push_str(delta);
-                                if draft.code.len()>12288 {
-                                    let mut cut=draft.code.ceil_char_boundary(draft.code.len()-8192);
-                                    if let Some(end)=draft.code[cut..].find('\n') {cut+=end+1;}
-                                    draft.line+=draft.code[..cut].matches('\n').count();
-                                    draft.code.drain(..cut);
-                                }
-                            }));
-                        }
-                        let endpoint=if local && model.starts_with("mlx-community/") {
-                            creator_broker::cc_159::DEFAULT_ENDPOINT.to_owned()
-                        } else if local { state.local_endpoint.trim().trim_end_matches('/').to_owned() } else {cc_157::OPENAI_URL.to_owned()};
+                        let model = state.model.trim().to_owned();
                         state.connection_error = false;
                         if job == J::Test { state.verified_model = None; }
                         let tested_model = (job == J::Test).then(|| model.clone());
@@ -3561,7 +3415,6 @@ impl Editor {
                             J::Write => "Creating your animation…",
                             J::Test => "Testing connection…",
                             J::Discover => "Fetching available models…",
-                            J::Pull(_) => "Preparing the Hugging Face download…",
                             J::Inspect => "Checking syntax…",
                             J::Folder => "Choose a Python source folder…",
                             J::Import => "Choose Python files…",
@@ -3925,21 +3778,20 @@ impl Editor {
                                             Vec::new()
                                         },
                                         expiry: std::time::SystemTime::now()
-                                            + Duration::from_secs(if pull.is_some() { 7200 } else if local && job==J::Write { 3600 } else { 250 }),
+                                            + Duration::from_secs(250),
                                     };
                                     let profile = ConnectionProfile {
-                                        provider: if local {"Ollama"}else{"OpenAI"}.into(),
-                                        endpoint, model,
-                                        credential_ref: (!local).then(||account.into()),
+                                        provider: "OpenAI".into(),
+                                        endpoint: cc_157::OPENAI_URL.into(),
+                                        model,
+                                        credential_ref: Some(account.into()),
                                     };
                                     cc_157::authorize_provider_context(
                                         &context,
                                         &profile,
                                         scope,
                                         &draft,
-                                        if let Some(progress) = pull {
-                                            Request::Pull(progress)
-                                        } else if job == J::Discover {
+                                        if job == J::Discover {
                                             Request::Discover(key)
                                         } else if job == J::Test {
                                             Request::Test(key)
@@ -3951,26 +3803,18 @@ impl Editor {
                                 .await
                                 .map_err(|_| "Connection interrupted.")?
                                 .map_err(fail)?;
-                                let result = if local {
-                                    let settings = resources.unwrap_or_default();
-                                    local_options.cpu_only = settings.mode == creator_resources::Mode::Cpu;
-                                    let budget = tokio::task::spawn_blocking(move ||
-                                        creator_resources::Hardware::detect().budget(&settings)
-                                    ).await.map_err(|_| "Could not read the CPU budget.")?;
-                                    local_options.memory = budget.memory_bytes;
-                                    local_options.threads = if interactive_load { (budget.threads / 2).max(1) } else { budget.threads };
-                                    creator_broker::cc_159::request_ollama_scene_turn(&owner,approval,local_options).await
-                                }else{
-                                    creator_broker::cc_158::request_openai_scene_turn(&owner,approval).await
-                                }.map_err(fail)?;
-                                if matches!(job, J::Discover | J::Pull(_)) {
+                                let result = creator_broker::cc_158::request_openai_scene_turn(
+                                    &owner, approval,
+                                )
+                                .await
+                                .map_err(fail)?;
+                                if job == J::Discover {
                                     return Ok(SceneResult::Models(
                                         result.available_models,
                                         result.message,
                                     ));
                                 }
                                 if let Some(id) = tested_model {
-                                    if local {return Ok(SceneResult::Connected(result.message));}
                                     // CC-157. Never pass the secret into SQLite. The broker has
                                     // verified this model and stored any replacement in the OS vault.
                                     let written = tokio::task::spawn_blocking(move || -> Option<()> {
@@ -4870,7 +4714,18 @@ impl Editor {
                 // during native creation, before this first visible frame.
                 // Opened only records final dimensions; it must not grow a
                 // visible normal window into fullscreen.
-                return window::get_scale_factor(id).map(Density);
+                let density=window::get_scale_factor(id).map(Density);
+                #[cfg(target_os="linux")]
+                let density=Task::batch([density,window::run_with_handle(id,|handle| {
+                    use iced_runtime::window::raw_window_handle::RawWindowHandle;
+                    let xid=match handle.as_raw() {
+                        RawWindowHandle::Xcb(w)=>Some(w.window.get()),
+                        RawWindowHandle::Xlib(w)=>u32::try_from(w.window).ok(),
+                        _=>None,
+                    };
+                    Message::Record(recording::Action::Controller(xid))
+                })]);
+                return density;
             }
             Window(id, window::Event::Resized(_)) => {
                 // CC-47 / CC-58. OS-level fullscreen changes resize the client
@@ -4934,7 +4789,16 @@ impl Editor {
                 };
             }
             WindowSize(size) if size.width > 0. && size.height > 0. => {
+                // CC-62. Keep an open nested inspector reachable when moving
+                // from a docked desktop to a narrow or high-DPI display.
+                let docked = |editor:&Editor| {
+                    let zoom=editor.ui_scale() as f32;
+                    ui::layout(editor,Size::new(editor.window_size.width/zoom,
+                        (editor.window_size.height/zoom-32.).max(1.))).can_dock_tools
+                };
+                let was_docked = matches!(self.panel,Panel::Action(..) | Panel::More) && docked(self);
                 self.window_size = size;
+                if was_docked && !docked(self) && !self.media_drawer {self.tools_drawer=true;}
                 if self.media_drawer && ui::media_docked(self) {
                     self.media_drawer = false;
                 }
@@ -4969,6 +4833,11 @@ impl Editor {
                     }
                     self.drop_deadline = None;
                 }
+            }
+            Window(_, window::Event::Unfocused) if self.recorder.scheduled.is_some() => {
+                self.recorder.scheduled=None;
+                self.recorder.blocked_start=Some("Scheduled start blocked. The editor lost focus before recording.");
+                return self.record_action(recording::Action::Command(creator_ipc::capture::Control::Cancel));
             }
             Window(_, window::Event::Unfocused) if self.rename_layer.is_some() => {
                 return self.dispatch(EndRename(true));
@@ -5173,6 +5042,15 @@ impl Editor {
             Intent(crate::Intent::Quit) if self.perf.open => {
                 self.perf.open = false;
                 return self.update(Intent(crate::Intent::Quit));
+            }
+            CommandQuery(query) => {
+                if query.len() <= 512 {
+                    if self.perf.open && self.guide {
+                        self.command_query = query;
+                    } else if !self.perf.open && self.panel == Panel::Tools {
+                        self.tools_query = query;
+                    }
+                }
             }
             _ if self.perf.open && !matches!(&message,
                 File | Menu(_) | MenuHover(_) | MenuCommand(_) | AutoSaveToggle | Documentation | OpenAiUsage | OpenAiBilling | ShortcutLoaded(_) | ShortcutSaved(_)
@@ -7044,7 +6922,8 @@ impl Editor {
             DividerEnd => {
                 if let Some(y) = self.divider_drag.take().filter(|y| *y > 0) {
                     let mut prefs = self.appearance.active;
-                    prefs.divider = Some(y);
+                    let profile = [1024., 1600.].partition_point(|w| *w <= self.window_size.width);
+                    prefs.dividers[profile] = Some(y);
                     self.appearance.saving = true;
                     return Task::perform(async move {
                         tokio::task::spawn_blocking(move || prefs.save().map(|_| prefs)).await
@@ -7624,7 +7503,7 @@ impl Editor {
                     spot.capturing = true;
                     let size = spot.window.get();
                     let owner = spot.start;
-                    return window::get_latest().then(move |id| {
+                    return window::get_oldest().then(move |id| {
                         let Some(id) = id else { return Task::done(GuideReady(owner, None)); };
                         window::screenshot(id).then(move |shot| Task::stream(iced::stream::channel(2, move |mut tx| async move {
                             use iced::futures::SinkExt;
@@ -8317,6 +8196,11 @@ impl Editor {
     /// CC-55. Native Command on Mac, Control elsewhere.
     fn subscription(&self) -> Subscription<Message> {
         let mut streams = vec![window::events().map(|(id, e)| Message::Window(id, e))];
+        // CC-62. Monitor removal need not resize or focus the main window.
+        if self.appearance.ready && !self.closing {
+            streams.push(iced::time::every(Duration::from_secs(2))
+                .map(|_|Message::Appearance(accessibility::Action::ProbeDisplays)));
+        }
         if self.tracker_drag.is_some() {
             streams.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) =>
@@ -8362,9 +8246,7 @@ impl Editor {
             || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_motion.is_some() {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
         }
-        if self.scene.writing.is_some() {
-            streams.push(iced::time::every(Duration::from_millis(100)).map(|_|Message::Scene(SceneAction::RenderPulse)));
-        } else if self.scene.progress.is_some() || self.scene.pull_progress.is_some() {
+        if self.scene.progress.is_some() {
             streams.push(iced::time::every(Duration::from_millis(250)).map(|_|Message::Scene(SceneAction::RenderPulse)));
         }
         if self.modal.animating() {
@@ -8446,7 +8328,26 @@ impl Editor {
     }
     /// CC-08 / CC-58. Direct cut after preparation and the minimum splash time.
     /// Only one screen owns each frame; startup never scales or fades the window.
-    fn view(&self) -> Element<'_, Message> {
+    fn view(&self, id: window::Id) -> Element<'_, Message> {
+        if self.appearance.primary.is_some_and(|main|main!=id) {
+            // CC-62. Passive output shares the decoded handle. No additional
+            // transport, audio output, project actions or private UI overlays.
+            let picture = self.appearance.viewer.filter(|(viewer,_)|*viewer==id)
+                .filter(|_| self.recorder.commands.is_none() && !self.viewer.closed)
+                .and_then(|_|self.viewer.picture.clone().or_else(|| {
+                    if !self.viewer.sequence && self.viewer.generation==0 && self.viewer.status.is_none()
+                        && !self.viewer.playing && self.session.selected.is_some() {
+                        self.perf.result.as_ref()?.cover.clone()
+                    } else {None}
+                }));
+            let content:Element<'_,Message> = match picture {
+                Some(handle)=>iced::widget::image(handle).width(iced::Fill).height(iced::Fill)
+                    .content_fit(iced::ContentFit::Contain).into(),
+                None=>iced::widget::text("Viewer").into(),
+            };
+            return iced::widget::container(content).center_x(iced::Fill).center_y(iced::Fill)
+                .style(|_|iced::widget::container::Style::default().background(iced::Color::BLACK)).into();
+        }
         // CC-47 / CC-51 / CC-58. The permanent bar also surrounds launch;
         // there is no frame in which fullscreen hides File and Help.
         responsive(move |size| ui::workspace(self, size)).into()
@@ -9127,7 +9028,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shutdown=sender.clone();
     // CC-56.03. Expose discrete status changes in the native window name.
     // Omit project paths, free-form errors, playback time and sample counters.
-    let app=iced::application(|editor: &Editor| {
+    let app=iced::daemon(|editor: &Editor, id:window::Id| {
+        if editor.appearance.primary.is_some_and(|main|main!=id) {return format!("{PRODUCT} · Viewer");}
         use creator_ipc::capture::Update;
         let state = if editor.recorder.challenge.is_some() { "Recording permission" }
             else if editor.report_open { "Report an issue" }
@@ -9136,7 +9038,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             else if editor.auto_save_failed { "Save needs attention" }
             else if editor.recorder.commands.is_some() {
                 match editor.recorder.status.as_ref() {
-                    Some(Update::Live { camera_gap: true, .. }) => "Recording · Camera interrupted",
+                    Some(Update::Live { free_mb, paused, camera_gap, missed_frames, overloaded, .. })
+                        if editor.recorder.check.is_none() => {
+                        let state=if *paused {"Paused"} else {"Recording"};
+                        let disk=if *free_mb<1024 {"Low disk · "} else {""};
+                        let load=if *overloaded {"Overload · "} else {""};
+                        let camera=if *camera_gap {"Camera interrupted · "} else {""};
+                        return format!("{state} · {disk}{load}{camera}{missed_frames} skipped · {free_mb} MB free · {PRODUCT}");
+                    }
                     Some(Update::Live { paused: true, .. }) => "Recording paused",
                     Some(Update::Live { .. }) => "Recording",
                     Some(Update::Finalizing) => "Finalizing recording",
@@ -9159,10 +9068,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         format!("{PRODUCT} · {state}")
     }, Editor::update, Editor::view)
         .subscription(Editor::subscription)
-        .theme(Editor::theme)
-        .scale_factor(Editor::ui_scale)
+        .theme(|e,_|e.theme())
+        .scale_factor(|e,id| if e.appearance.primary==Some(id) {e.ui_scale()} else {1.})
         .default_font(UI_FONT)
-        .window(settings)
         .antialiasing(true)
         .run_with(move || {
             let mut e = Editor::default();
@@ -9285,7 +9193,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }).await.map_err(|_| "Auto Save preference loading failed.".to_owned())?
             }, Message::AutoSaveLoaded);
             let devices=e.record_action(recording::Action::Load);
-            (e, Task::batch([Task::stream(replies),load, recent, accessibility::State::load(), shortcuts, ai_model, autosave, artwork, devices]))
+            let (primary,open)=window::open(settings);
+            e.appearance.primary=Some(primary);
+            let mut startup=Some(Task::batch([Task::stream(replies),load, recent, accessibility::State::load(), shortcuts, ai_model, autosave, artwork, devices]));
+            (e,open.then(move |_|startup.take().unwrap_or_else(Task::none)))
         });
     let _ = shutdown.send(diagnostics::Command::Stop);
     if let Some(worker) = store {

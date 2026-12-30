@@ -415,7 +415,7 @@ fn style(t: &Theme, state: u8, s: button::Status) -> button::Style {
         ..Default::default()
     }
 }
-fn pill<'a>(label: &'static str, msg: M, state: u8) -> w::Button<'a, M> {
+fn pill<'a>(label: &'a str, msg: M, state: u8) -> w::Button<'a, M> {
     button(
         container(text(label).size(13))
             .center_x(Fill)
@@ -1852,6 +1852,33 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
     }
     match if studio {P::Action("Create animation","CC-147")}else{e.panel} {
         P::Tools => {
+            let profile = [1024., 1600.].partition_point(|w| *w <= e.window_size.width);
+            if e.appearance.active.detailed[profile] {
+                let tr=|label:&'static str|e.appearance.catalog.as_ref()
+                    .and_then(|c|c.entries.iter().find(|(k,_)|k==label)).map_or(label,|v|v.1.as_str());
+                list=list.push(text_input(tr("Search commands"),&e.tools_query).padding(7).on_input(M::CommandQuery));
+                let query=e.tools_query.trim().to_lowercase();
+                let mut found=false;
+                for (name,action) in [
+                    ("Precision edits",open("Precision edits","CC-83")),
+                    ("Transitions",open("Transitions","CC-89")),
+                    ("Transcript",open("Transcript","CC-81")),
+                    ("Record narration",open("Record narration","CC-119")),
+                    ("Create animation",M::Scene(crate::SceneAction::OpenStudio)),
+                    ("Insert clip",M::Upload("video")),
+                    ("Add graphic",M::Upload("image")),
+                    ("Add music",M::Upload("audio")),
+                    ("More",M::Show(P::More)),
+                ] {
+                    if name=="Create animation" && query.is_empty(){continue}
+                    let label=name.to_lowercase();
+                    if query.split_whitespace().all(|word|label.contains(word)){
+                        list=list.push(pill(name,action,1).width(Fill));
+                        found=true;
+                    }
+                }
+                if !found {list=list.push(hint(tr("No matches")));}
+            }
             let d = ((width - 42.) / 5.).min(39.);
             let mut elements = w::Row::new().spacing(0);
             for (name, id) in [
@@ -2007,9 +2034,18 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     Update::Waiting(note) => {
                         list = list.push(hint(note)).push(end("Cancel", C::Cancel));
                     }
-                    Update::Preview {width, height, free_mb} => {
-                        list = list.push(pill("Start recording", command(C::Start), 2)
-                            .width(Fill).on_press_maybe((!pending).then_some(command(C::Start))))
+                    Update::Preview {width, height, free_mb,..} => {
+                        if r.scheduled.is_none() {
+                            list = list.push(pill("Start recording", command(C::Start), 2)
+                                .width(Fill).on_press_maybe((!pending).then_some(command(C::Start))))
+                                .push(title("Schedule a recording"))
+                                .push(hint("Local time · 24-hour clock. Keep this window focused until recording starts."))
+                                .push(text_input("YYYY-MM-DD HH:MM",&r.planned_time).on_input(|v|M::Record(A::PlannedTime(v))).padding(7))
+                                .push(text_input("Duration in minutes",&r.minutes).on_input(|v|M::Record(A::Minutes(v))).padding(7))
+                                .push(pill("Schedule this preview",M::Record(A::Schedule),1).width(Fill));
+                        }
+                        if !r.schedule_note.is_empty(){list=list.push(hint(&r.schedule_note));}
+                        list = list
                             .push(end("Cancel preview", C::Cancel))
                             .push(hint(format!("{width} × {height}   ·   {} fps", if r.fps60 {60} else {30})))
                             .push(hint(format!("{:.1} GB free", *free_mb as f64 / 1024.)))
@@ -2022,7 +2058,11 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         list = list.push(title("Get ready")).push(text(n.to_string()).size(34))
                             .push(end("Cancel", C::Cancel));
                     }
-                    Update::Live { millis, paused, camera_gap } => {
+                    Update::Live { millis, paused, camera_gap, missed_frames, free_mb, overloaded,.. } => {
+                        if *overloaded {list=list.push(hint("Capture overload. Close other demanding apps."));}
+                        if *free_mb<1024 {list=list.push(hint("Low disk space. Stop and save soon."));}
+                        list=list.push(hint(format!("{:.1} GB free",*free_mb as f64/1024.)));
+                        if *missed_frames>0 {list=list.push(hint(format!("Capture fell behind · {missed_frames} frame intervals skipped.")));}
                         let (label, c) = if *paused { ("Resume", C::Resume) } else { ("Pause", C::Pause) };
                         list = list.push(title(if *paused {"Paused"} else {"Recording"}))
                             .push(text(format!("{:02}:{:02}:{:02}", millis/3600000, millis/60000%60, millis/1000%60)).size(24))
@@ -2033,6 +2073,20 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     }
                     Update::Finalizing => list = list.push(hint("Finishing video and checking audio…")),
                     _ => {}
+                }
+                if r.check.is_none() && matches!(status,Update::Preview{..}|Update::Live{..})
+                    && r.notes.lines().any(|line| !line.trim().is_empty()) {
+                    use creator_contracts::domain::{Point,Rect};
+                    let excluded=matches!(status,Update::Preview{controller_excluded:true,..}
+                        |Update::Live{controller_excluded:true,..});
+                    if !excluded {
+                        list=list.push(hint("Notes hidden because the editor may be captured."));
+                    } else if let Ok(view)=creator_capture_api::cc_079::prepare_private_presenter_notes(
+                        &Default::default(),false,&r.notes.text(),Rect{origin:Point{x:0.,y:0.},width,height})
+                        && let Some(notes)=view.presenter_notes {
+                        list=list.push(title("Private notes"))
+                            .push(scroll_area(text(notes).size(14)).height(view.viewport.height));
+                    }
                 }
                 if r.enabled[0] && r.mic_silent_since.is_some_and(|at| at.elapsed().as_secs() >= 2) {
                     list = list.push(text("No microphone signal. Check the system mute, headset switch and selected input.")
@@ -2092,6 +2146,13 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         pill("30 fps",M::Record(A::Fps(false)),if r.fps60{1}else{2}).width(Fill),
                         pill("60 fps",M::Record(A::Fps(true)),if r.fps60{2}else{1}).width(Fill)
                     ].spacing(4)).push(hint("Countdown"));
+                    if cfg!(target_os="linux"){
+                        list=list.push(w::checkbox("Save pointer positions",r.pointer_metadata)
+                            .on_toggle(|on|M::Record(A::PointerMetadata(on))))
+                            .push(hint("Separate cursor data may leave the video without a visible arrow. Embedded pointers stay in the video. Clicks are not recorded."));
+                    } else {
+                        list=list.push(hint("The pointer is embedded. Click data is unavailable."));
+                    }
                     let mut delay=w::Row::new().spacing(4);
                     for (label,secs) in [("Off",0),("3 s",3),("5 s",5)]{
                         delay=delay.push(pill(label,M::Record(A::Delay(secs)),if r.countdown.unwrap_or(3)==secs{2}else{1}).width(Fill));
@@ -2101,6 +2162,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         .push(pill("Change working folder",M::Record(A::Folder),1).width(Fill));
                 }
                 if !r.scanning{list=list.push(pill("Refresh devices",M::Record(A::Refresh),1).width(Fill));}
+                use creator_contracts::domain::{Rect,Point};
+                let area=Rect{origin:Point{x:0.,y:0.},width,height};
+                if let Ok(view)=creator_capture_api::cc_079::prepare_private_presenter_notes(
+                    &Default::default(),r.commands.is_some() || r.status.is_some(),&r.notes.text(),area)
+                    && view.presenter_notes.is_some() {
+                list=list.push(title("Private preparation"))
+                    .push(hint("Notes stay in this session. During capture they appear only when the editor is excluded."))
+                    .push(w::text_editor(&r.notes).placeholder("Presenter notes…").height(view.viewport.height)
+                        .on_action(|a|M::Record(A::Notes(a))));
+                for (i,item) in ["Close private windows","Check microphone and camera","Review the sharing area"].into_iter().enumerate(){
+                    list=list.push(w::checkbox(item,r.prepared[i]).on_toggle(move |on|M::Record(A::Prepared(i,on))));
+                }
+                }
                 list = list.push(hint("Manage recording access in Settings → Security."));
                 if !r.sources.screens.is_empty() && !r.scanning{
                     return container(column![
@@ -2758,51 +2832,6 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if !s.library_status.is_empty() && (s.manual || s.expanded || s.shelf) {
                 list=list.push(hint(s.library_status.clone()));
             }
-            // CC-147/159. Show the catalog in Studio even on a fresh machine
-            // with no models installed. Only an explicit click can start a pull.
-            let mut local_ready=false;
-            if s.ollama && s.cloud && !s.manual && !s.shelf {
-                use creator_broker::cc_159::DOWNLOADS;
-                let installed=|tag:&str| s.models.as_ref().is_some_and(|models|
-                    models.options().iter().any(|name|name.eq_ignore_ascii_case(tag)));
-                let selected=DOWNLOADS.iter().find(|item|item.tag.eq_ignore_ascii_case(&s.model));
-                local_ready=installed(&s.model) || s.verified_model.as_deref()==Some(s.model.as_str());
-                let mut choices=DOWNLOADS.iter().map(|item| {
-                    let status=if installed(item.tag) {"  ✓"}else{""};
-                    (format!("{}{status}",item.label),item.tag.to_owned())
-                }).collect::<Vec<_>>();
-                if let Some(models)=&s.models {
-                    for tag in models.options() {
-                        if !DOWNLOADS.iter().any(|item|item.tag.eq_ignore_ascii_case(tag)) {
-                            choices.push((format!("{tag}  ✓"),tag.clone()));
-                        }
-                    }
-                }
-                let current=choices.iter().find(|(_,tag)|tag.eq_ignore_ascii_case(&s.model))
-                    .map(|(label,_)|label.clone());
-                let labels=choices.iter().map(|(label,_)|label.clone()).collect::<Vec<_>>();
-                let picker:El=if busy {
-                    hint(current.unwrap_or_else(||"Checking installed models…".into())).into()
-                } else {
-                    w::pick_list(labels,current,move|name:String|{
-                        let tag=choices.iter().find(|(label,_)|*label==name).map(|(_,tag)|tag.clone()).unwrap_or_default();
-                        M::Scene(A::Model(tag))
-                    }).placeholder("Choose a model").text_size(13).padding(10).width(Fill).into()
-                };
-                let mut models=column![
-                    row![title(if cfg!(target_os="macos") {"Local model"}else{"Ollama model"}).width(Fill),
-                        control("Refresh",A::Start(J::Discover),1).width(85)].align_y(Center),
-                    picker
-                ].spacing(8);
-                if local_ready {
-                    models=models.push(hint("Installed  ·  Ready for ManimGL"));
-                } else if let Some(item)=selected {
-                    models=models.push(control("Download from Hugging Face",A::Start(J::Pull(item.tag)),2));
-                } else if !busy {
-                    models=models.push(hint("Select a model to download it. A check mark means it’s installed."));
-                }
-                list=list.push(container(models).width(Fill).padding(12).style(quiet));
-            }
             if !s.shelf && !s.expanded {
                 list=list.push(title(if updating {"What would you like to change?"}else{"What would you like to show?"}));
             }
@@ -2815,7 +2844,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if s.shelf {
                 let ready=!busy && s.library_job.is_none() && s.candidate.is_none();
                 if s.candidate.is_some() {
-                    list=list.push(hint("Accept or discard the pending AI draft before opening a script."));
+                    list=list.push(hint("Accept or discard the pending ChatGPT draft before opening a script."));
                 } else if s.editor.lines().any(|line|!line.trim().is_empty()) {
                     list=list.push(title("Save current script"))
                         .push(hint("Title"))
@@ -2843,15 +2872,15 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if existing {
                     list=list.push(control("Use current animation",A::UseAnimation,1));
                 } else if s.cloud {
-                    list=list.push(control(if updating {"Update & preview"}else if s.ollama {"Generate ManimGL & preview"}else{"Create & preview"}, A::Start(J::Write),2)
-                        .on_press_maybe((!busy && (!s.ollama || local_ready)).then_some(M::Scene(A::Start(J::Write)))))
-                        .push(hint(if s.ollama && s.model.starts_with("mlx-community/") {"Your description and approved source stay on this Mac with MLX."}else if s.ollama {"Your description and any approved scene context go to local Ollama."}else if updating {
+                    list=list.push(control(if updating {"Update & preview"}else{"Create & preview"}, A::Start(J::Write),2)
+                        .on_press_maybe((!busy && s.prompt.lines().any(|line|!line.trim().is_empty())).then_some(M::Scene(A::Start(J::Write)))))
+                        .push(hint(if updating {
                             "Sends your changes and this animation’s source to OpenAI, including any error details. API charges apply."
                         } else {
                             "Only your description goes to OpenAI. API charges apply separately from ChatGPT."
                         }));
                 } else {
-                    list=list.push(w::checkbox(if s.ollama {"Use local AI"}else{"Use OpenAI for this session"},false).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    list=list.push(w::checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
                 }
                 if (existing || updating) && s.candidate.is_none() {
                     list=list.push(control("New animation",A::NewAnimation,1));
@@ -2875,13 +2904,16 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .align_y(Center).spacing(8))
                     .push(hint("Paste Python only. Preview locally, then deploy at project quality."));
                 if s.candidate.is_some() {
-                    list=list.push(hint("Review or discard the pending suggestion in chat → Advanced first."));
+                    list=list.push(hint("Review or discard the pending suggestion in ChatGPT → Advanced first."));
                 } else {
                     list=list.push(w::text_editor(&s.editor)
                         .placeholder("Paste a scene here…")
                         .height((height*0.48).clamp(190.,760.))
                         .font(iced::Font::MONOSPACE).size(13)
                         .on_action(|a| M::Scene(A::Edit(a))));
+                    if !s.history.is_empty() {
+                        list=list.push(control("Restore previous draft", A::Restore, 1));
+                    }
                     if s.classes.len()>1 {
                         list=list.push(w::pick_list(s.classes.clone(),s.entry.clone(),|name|M::Scene(A::SelectClass(name)))
                             .placeholder("Choose a scene").width(Fill));
@@ -2896,16 +2928,13 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             } else {
                 list=list.push(control("Back to chat",A::Expand,1))
                     .push(control("AI settings", A::OpenSettings, 1))
-                    .push(w::checkbox(if s.ollama {"Use local AI"}else{"Use OpenAI in the cloud"},s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    .push(w::checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
                 if s.cloud {
                     list = list
-                        .push(hint(if s.ollama {"Local model"}else{"OpenAI API billing is separate from ChatGPT."}))
-                        .push(hint(if s.ollama && s.model.starts_with("mlx-community/") {"Apple MLX · On this Mac"}else if s.ollama {s.local_endpoint.as_str()}else{creator_broker::cc_157::OPENAI_URL}))
-                        ;
-                    if !s.ollama {
-                        list=list.push(text_input("Model ID", &s.model).on_input(|v| M::Scene(A::Model(v))));
-                    }
-                    list=list.push(hint(
+                        .push(hint("OpenAI API billing is separate from ChatGPT."))
+                        .push(hint(creator_broker::cc_157::OPENAI_URL))
+                        .push(text_input("Model ID", &s.model).on_input(|v| M::Scene(A::Model(v))))
+                        .push(hint(
                             "Send the prompt and checked items only. Images and recordings stay local.",
                         ));
                     if s.parked.as_deref().unwrap_or(v).sequence && v.range.is_some() && !e.session.transcript.is_empty() {
@@ -2922,9 +2951,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     if s.share_source && let Some(name) = &s.entry {
                         list = list.push(hint(format!("Include selected scene class · {name}")));
                     }
-                    if s.ollama && s.model.starts_with("mlx-community/") {
-                        list = list.push(hint("MLX handles text and approved code. Timeline tools require a compatible chat model."));
-                    } else if let Some((a, b, _)) = v.range
+                    if let Some((a, b, _)) = v.range
                         && let Some(video) = e.export.configuration().ok().and_then(|(p, _)| p.video)
                         && let Some((_, rev)) = e.session.project
                     {
@@ -2948,12 +2975,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     if let Some(issue) = &s.diagnostic {
                         list = list.push(hint(issue.clone())).push(control("Add diagnostic to Describe", A::Repair, 1));
                     }
-                    if s.ollama && !local_ready {
-                        list=list.push(hint("Select an installed model above to generate Python."));
-                    } else if s.candidate.is_none() {
-                        list = list.push(control(if s.ollama && s.model.starts_with("mlx-community/"){"Send to MLX"}else if s.ollama{"Send to Ollama"}else{"Send to OpenAI"}, A::Start(J::Write), 2));
+                    if s.candidate.is_none() {
+                        list = list.push(control("Send to OpenAI", A::Start(J::Write), 2));
                     } else if s.share_source {
-                        list = list.push(control(if s.ollama && s.model.starts_with("mlx-community/"){"Ask MLX to revise"}else if s.ollama{"Ask Ollama to revise"}else{"Ask OpenAI to revise"}, A::Start(J::Write), 2));
+                        list = list.push(control("Ask OpenAI to revise", A::Start(J::Write), 2));
                     }
                 }
                 if let Some(candidate) = &s.candidate {
@@ -3082,7 +3107,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 horizontal_space(),hint(format!("Timeline   {}",time(anchor))),
                 tool("Close",M::Scene(A::CloseStudio),false,32.)].align_y(Center).spacing(12);
             let mut stage=column![].spacing(12);
-            if preview.is_some() && s.writing.is_none() {
+            if preview.is_some() {
                 stage=stage.push(row![title("Preview"),horizontal_space(),container(target).width((width*0.30).min(350.))]
                     .spacing(12).align_y(Center));
             }
@@ -3172,66 +3197,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let time=format!("{} elapsed",clock(elapsed));
                 pane.push(hint([detail,eta,time].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("  ·  ")).align_x(Center))
             };
-            if let Some(live)=&s.writing {
-                let draft=live.lock().unwrap_or_else(|e|e.into_inner());
-                let phase=draft.phase;
-                let elapsed=draft.started.elapsed();
-                let seconds=draft.first.map_or(0.,|t|t.elapsed().as_secs_f64());
-                let rate=(draft.tokens-1.).max(0.)/seconds.max(0.001);
-                let measured=seconds>=1. && rate>0. && draft.limit>0;
-                let fraction=(draft.tokens/draft.limit.max(1) as f64).min(1.) as f32;
-                let clock=|secs:u64|format!("{}:{:02}",secs/60,secs%60);
-                let stats=if measured {
-                    let left=((draft.limit as f64-draft.tokens).max(0.)/rate).ceil() as u64;
-                    format!("{}{} tokens  ·  {rate:.1} tokens/s  ·  ~{} to segment limit",
-                        if draft.estimated {"≈"}else{""}, draft.tokens.round() as u64, clock(left))
-                } else if draft.first.is_some() {"Measuring token speed…".into()}
-                  else {"Waiting for the first token…".into()};
-                let stats=if let Some(ttft)=draft.ttft {
-                    format!("{stats}  ·  First token in {:.1}s",ttft.as_secs_f64())
-                }else{stats};
-                let line=draft.line;
-                let source=draft.code.clone();
-                drop(draft);
-                let mut heading=row![title(phase),horizontal_space(),hint(format!("{} elapsed",clock(elapsed.as_secs())))]
-                    .align_y(Center).spacing(10);
-                if let Some(image)=preview {
-                    heading=heading.push(hint("Previous preview")).push(w::image(image).width(75).height(42));
-                }
-                stage=stage.push(heading);
-                if measured {
-                    stage=stage.push(w::progress_bar(0.0..=1.,fraction).height(7));
-                } else {
-                    use iced::Length::FillPortion;
-                    let x=((elapsed.as_millis()/100%32) as u16).abs_diff(16);
-                    stage=stage.push(stack![w::progress_bar(0.0..=1.,0.).height(7),
-                        row![horizontal_space().width(FillPortion(x+1)),
-                            w::progress_bar(0.0..=1.,1.).height(7).width(FillPortion(3)),
-                            horizontal_space().width(FillPortion(17-x))].width(Fill)].height(7));
-                }
-                stage=stage.push(hint(stats));
-                static PYTHON:std::sync::LazyLock<regex::Regex>=std::sync::LazyLock::new(||regex::Regex::new(
-                    r##"(?x)(\#.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b(?:def|class|import|from|as|if|else|elif|for|in|while|return|with|pass|try|except|raise|and|or|not|is|lambda|None|True|False|break|continue)\b)|(\bself\b)|(\b\d+(?:\.\d+)?)|(\b[A-Za-z_]\w*\()"##
-                ).unwrap());
-                let mut spans=Vec::new();
-                for (index,body) in source.split('\n').enumerate() {
-                    spans.push(w::span(format!("{:>4}   ",line+index)).color(iced::color!(0x808792)));
-                    let mut last=0;
-                    for hit in PYTHON.captures_iter(body) {
-                        let token=hit.get(0).unwrap();
-                        if last<token.start(){spans.push(w::span(body[last..token.start()].to_owned()));}
-                        let color=if hit.get(1).is_some(){0x8c959f}else if hit.get(2).is_some(){0x98c379}
-                            else if hit.get(3).is_some(){0xff995f}else if hit.get(4).is_some(){0xc792ea}
-                            else if hit.get(5).is_some(){0x68b7df}else{0xffd580};
-                        spans.push(w::span(token.as_str().to_owned()).color(Color::from_rgb8((color>>16) as u8,(color>>8) as u8,color as u8)));
-                        last=token.end();
-                    }
-                    spans.push(w::span(format!("{}\n",&body[last..])));
-                }
-                let code=w::rich_text::<M,Theme,Renderer>(spans).size(14).font(iced::Font::MONOSPACE).width(Fill);
-                stage=stage.push(container(scroll_area(code).anchor_bottom().height(Fill)).padding(12)
-                    .height(Fill).width(Fill).style(quiet));
-            } else if let Some(intent)=s.deploy {
+            if let Some(intent)=s.deploy {
                 let destination=match intent {
                     None=>"Replace selected clip".to_owned(),
                     Some(false)=>"New Video layer".to_owned(),
@@ -3322,16 +3288,12 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     title(heading),hint(detail).align_x(Center),meter()]
                     .spacing(12).align_x(Center)).max_width(390)).center_x(Fill).center_y(Fill).style(quiet));
             }
-            let can_switch=!busy && (!s.shelf || s.library_job.is_none());
-            let ai_tab=!s.shelf && !s.manual;
             let modes = row![
-                pill("ChatGPT",M::Scene(A::Ollama(false)),if ai_tab && !s.ollama {2}else{1}).width(Fill)
-                    .on_press_maybe(can_switch.then_some(M::Scene(A::Ollama(false)))),
-                pill("Ollama",M::Scene(A::Ollama(true)),if ai_tab && s.ollama {2}else{1}).width(Fill)
-                    .on_press_maybe(can_switch.then_some(M::Scene(A::Ollama(true)))),
+                pill("ChatGPT", M::Scene(A::Manual(false)), if !s.shelf && !s.manual {2} else {1}).width(Fill)
+                    .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(false)))),
                 pill("Manual", M::Scene(A::Manual(true)), if !s.shelf && s.manual {2} else {1}).width(Fill)
                     .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(true)))),
-                pill(if width<1360. {"Library"}else{"Script library"}, M::Scene(A::Shelf), if s.shelf {2} else {1}).width(Fill)
+                pill("Script library", M::Scene(A::Shelf), if s.shelf {2} else {1}).width(Fill)
                     .on_press_maybe(s.library_job.is_none().then_some(M::Scene(A::Shelf)))
             ].spacing(8);
             let chat=column![modes,scroll_area(list.padding(iced::Padding::new(0.).right(10)))
@@ -6090,7 +6052,7 @@ pub(super) struct Layout {
     t: f32,
     h: f32,
     side: f32,
-    can_dock_tools: bool,
+    pub(super) can_dock_tools: bool,
     tools: bool,
     can_dock_media: bool,
 }
@@ -6098,10 +6060,11 @@ pub(super) fn layout(e: &Editor, size: Size) -> Layout {
     // CC-49. The 32px desktop menu already occupies the top part of
     // the shell rim. Iced has already converted the monitor scale.
     use creator_contracts::domain::{Rect, Point};
+    let profile = [1024., 1600.].partition_point(|w| *w <= e.window_size.width);
     let grid = creator_ui::cc_049::arrange_workspace(
         &Default::default(), Rect { origin: Point { x: 0., y: 0. },
             width: size.width.max(280.), height: (size.height + 32.).max(160.) },
-        1., e.divider_drag.filter(|v| *v > 0).or(e.appearance.active.divider).map(f32::from),
+        1., e.divider_drag.filter(|v| *v > 0).or(e.appearance.active.dividers[profile]).or(e.appearance.active.divider).map(f32::from),
     ).expect("finite logical editor bounds");
     let outside = (grid.header.origin.x - 23.).max(0.);
     let inset = grid.header.origin.x - outside;

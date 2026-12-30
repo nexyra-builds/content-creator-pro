@@ -371,7 +371,7 @@ impl DeliveryReuse {
 ///             original.attachments.push(Attachment{policy:Default::default(),child:ClipId(id),parent:Some(clip.id),offset});
 ///         }
 ///         std::mem::swap(&mut before.sequence,&mut after.sequence);
-///         let edit=EditPlan{expected:Revision(3),media:vec![],removed:vec![],
+///         let edit=EditPlan{expected:Revision(3),maps:vec![],media:vec![],removed:vec![],
 ///             upsert:vec![before.clone(),right.clone(),after.clone(),left.clone()],
 ///             links:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
 ///         let mut req=EditRequest{expected:Revision(3),scope:&Selection::WholeVideo,
@@ -395,7 +395,7 @@ impl DeliveryReuse {
 ///         assert!(applied.project.attachments==split.attachments && applied.project.clips==split.clips);
 ///         let mut alternative=EditPlan{upsert:edit.upsert.clone(),links:vec![
 ///             Attachment{policy:Default::default(),child:ClipId(7),parent:None,offset:ts(180000,48000)}],
-///             expected:Revision(3),media:vec![],removed:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
+///             expected:Revision(3),maps:vec![],media:vec![],removed:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
 ///         let manual=commit(&ctx,&original,&EditRequest{action:EditAction::Apply(&alternative),
 ///             ..req},None).unwrap();
 ///         assert!(manual.project.attachments[0].parent.is_none());

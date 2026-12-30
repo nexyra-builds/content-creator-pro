@@ -22,7 +22,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
-        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Choose Ollama to select or download a local model, describe your animation, then choose Generate ManimGL & preview. Use AI settings for thinking and accuracy. ChatGPT, Manual and Script library are available separately. Deploy to a new Video layer for transitions, or select an existing video to position and resize a transparent Graphics overlay."),
+        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use ChatGPT, Manual or Script library. Deploy to a new Video layer for transitions, or select an existing video to position and resize a transparent Graphics overlay."),
         ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
         ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
         ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
@@ -164,6 +164,8 @@ static SCENE_TILES: std::sync::LazyLock<[(Scene, &str, w::image::Handle); 10]> =
 
 pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     let display = &e.appearance;
+    let tr = |key: &'static str| display.catalog.as_ref()
+        .and_then(|c|c.entries.iter().find(|(k,_)| k==key)).map_or(key,|(_,v)|v.as_str());
     let first = e.perf.config.as_ref().is_some_and(|c| c.setup_pending);
     use crate::recording::Action as Record;
     let security = e.recorder.security;
@@ -201,7 +203,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         header = header.push(glyph("Settings")).push(hint(if first {
             "First setup"
         } else {
-            "Settings"
+            tr("Settings")
         }));
     }
     header = header.push(tool(
@@ -231,33 +233,33 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             .as_ref()
             .is_some_and(|c| c.settings != e.perf.draft)
     {
-        "Performance"
+        tr("Performance")
     } else {
         "Performance •"
     };
     let accessibility_label = if !reading && display.active != display.draft {
         "Accessibility •"
     } else {
-        "Accessibility"
+        tr("Accessibility")
     };
     let security_tab = pill(
-        "Security",
+        tr("Security"),
         M::Record(Record::Security),
         if security { 2 } else { 0 },
     )
     .width(Fill)
     .height(34);
     let devices_tab = pill(
-        "Devices",
+        tr("Devices"),
         M::Record(Record::Devices),
         if devices { 2 } else { 0 },
     )
     .width(Fill)
     .height(34);
-    let guide = pill("How-to Guide", M::Guide, if e.guide { 2 } else { 0 })
+    let guide = pill(tr("How-to Guide"), M::Guide, if e.guide { 2 } else { 0 })
         .on_press_maybe((!capturing && !e.perf.saving && !display.saving).then_some(M::Guide))
         .width(Fill).height(34);
-    let logs = pill("Logs", M::Diagnostics(crate::diagnostics::Action::Open), 0)
+    let logs = pill(tr("Logs"), M::Diagnostics(crate::diagnostics::Action::Open), 0)
         .width(Fill).height(34);
     let models = pill("AI", M::Scene(crate::SceneAction::Settings), if e.scene.settings { 2 } else { 0 })
         .on_press_maybe((!capturing && !e.perf.saving && !display.saving && e.scene.owner.is_none())
@@ -293,16 +295,12 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         let busy = state.owner.is_some();
         let enabled = state.cloud && !busy;
         let fresh = !state.key.expose_secret().is_empty();
-        let apple = cfg!(all(target_os="macos",target_arch="aarch64"));
-        let mlx = state.ollama && apple && state.model.starts_with("mlx-community/");
-        let saved = !state.ollama && state.saved_account.is_some();
+        let saved = state.saved_account.is_some();
         let checked = state.verified_model.as_deref() == Some(state.model.trim()) && !fresh;
         let green = iced::color!(0x60e4ba);
         let amber = iced::color!(0xffc67a);
         let (status, accent) = if !state.cloud {
             (if saved {"Off · Key saved"} else {"Off"}, SUB)
-        } else if state.pull_progress.is_some() {
-            ("Downloading", CYAN)
         } else if busy {
             ("Checking", CYAN)
         } else if state.connection_error {
@@ -332,14 +330,10 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         static BLOSSOM: std::sync::LazyLock<svg::Handle> = std::sync::LazyLock::new(||
             svg::Handle::from_memory(include_bytes!("../../../../assets/brand/openai-blossom-white.svg").as_slice()));
         let mark = svg(BLOSSOM.clone()).width(56).height(56);
-        let identity: El = if state.ollama {
-            column![text(if mlx {"Apple MLX"} else {"Ollama"}).size(25),hint(if apple {
-                "MLX for Apple Silicon · GGUF for Ollama"
-            } else {"GGUF · NVIDIA when available, CPU fallback"})].spacing(2).width(Fill).into()
-        } else {row![
+        let identity = row![
             container(mark).style(|_|face(Color::BLACK, EDGE, 15., 1.)),
             column![text("OpenAI").size(25), hint("Animation assistant").size(14)].spacing(2).width(Fill)
-        ].spacing(15).align_y(Center).into()};
+        ].spacing(15).align_y(Center);
         let mut switch = w::toggler(state.cloud).size(24).style(move |t,s| {
             let mut style = w::toggler::default(t,s);
             style.background = if state.cloud { tone(t,green) } else { iced::color!(0x405971) };
@@ -363,40 +357,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             .secure(true).size(14).padding(12).style(field)
             .on_input_maybe(enabled.then_some(|v:String|M::Scene(A::Key(v.into()))));
         let from_model = |v| M::Scene(A::Model(v));
-        use creator_broker::cc_159::{ACCURACY, DOWNLOADS, THINKING};
-        let installed = |tag: &str| state.models.as_ref().is_some_and(|models|
-            models.options().iter().any(|name| name.eq_ignore_ascii_case(tag)));
-        let selected = DOWNLOADS.iter().find(|entry| entry.tag.eq_ignore_ascii_case(&state.model));
-        let model: El = if state.ollama && enabled {
-            let mut choices = DOWNLOADS.iter().map(|entry| {
-                let prefix = if entry.tag.starts_with("mlx-community/") {""} else if apple {"GGUF · "} else {"NVIDIA / CPU · "};
-                let status = if installed(entry.tag) {" · Installed"} else {""};
-                let label = format!("{prefix}{}{status}", entry.label);
-                (label,entry.tag.to_owned())
-            }).collect::<Vec<_>>();
-            if let Some(models) = &state.models {
-                for tag in models.options() {
-                    if !DOWNLOADS.iter().any(|entry| entry.tag.eq_ignore_ascii_case(tag)) {
-                        choices.push((format!("{tag}  ·  Installed"),tag.clone()));
-                    }
-                }
-            }
-            if apple {
-                // Keep matching MLX and GGUF choices beside one another.
-                choices.sort_by_cached_key(|(label,_)| label.trim_start_matches("GGUF · ")
-                    .split(" · ").next().unwrap_or_default().to_owned());
-            }
-            let current = choices.iter().find(|(_,tag)| tag.eq_ignore_ascii_case(&state.model))
-                .map(|(label,_)|label.clone()).or_else(|| (!state.model.is_empty()).then(||state.model.clone()));
-            let labels = choices.iter().map(|(label,_)|label.clone()).collect::<Vec<_>>();
-            w::pick_list(labels, current, move |label: String| {
-                let tag = choices.iter().find(|(name,_)| *name==label).map(|(_,tag)|tag.clone()).unwrap_or_default();
-                M::Scene(A::Model(tag))
-            }).placeholder("Choose a Hugging Face or installed model").width(Fill).text_size(14).padding(12).into()
-        } else if state.ollama {
-            container(text(selected.map_or(state.model.as_str(),|entry|entry.label)).size(14))
-                .padding(12).width(Fill).into()
-        } else if enabled && let Some(models) = &state.models {
+        let model: El = if enabled && let Some(models) = &state.models {
             w::combo_box(models, "Search available models", (!state.model.is_empty()).then_some(&state.model), from_model)
                 .on_input(from_model)
                 .input_style(field)
@@ -422,13 +383,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             pill(if fresh {"Test and save key"} else {"Test connection"},test.clone(),2)
                 .on_press_maybe((enabled && !state.model.trim().is_empty()).then_some(test))
         };
-        let feedback = if state.ollama && (!state.cloud || state.note.is_empty()) {
-            if !state.cloud {"Turn on the local assistant to select a model."}
-            else if checked {"Local chat verified."}
-            else if selected.is_some() && !installed(&state.model) {"Download from Hugging Face or load installed models. Sizes include companion files."}
-            else if mlx {"Test the model on this Mac with the app’s MLX runtime."}
-            else {"Load models to start local Ollama and list installed models."}
-        }else if !state.cloud {
+        let feedback = if !state.cloud {
             if saved {"Your saved key stays on this device. Turn on OpenAI to use it."}
             else {"Turn on OpenAI to add a key."}
         } else if !state.note.is_empty() {
@@ -441,14 +396,8 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             if saved {"Your saved key will be used automatically. Test connection to verify access."}
             else {"Load models to search, or enter a model ID. Testing sends no scene data."}
         };
-        let connection: El = if mlx {
-            hint("MLX uses this Mac’s GPU. Download once, then generate locally.").into()
-        } else if state.ollama {
-            column![title("Local Ollama server"),text_input("http://127.0.0.1:11434",&state.local_endpoint)
-                .on_input_maybe(enabled.then_some(|v|M::Scene(A::LocalEndpoint(v)))).size(14).padding(12).style(field)].spacing(11).into()
-        }else{column![title("OpenAI API key"),key].spacing(11).into()};
-        let mut credentials = column![
-            connection,
+        let credentials = column![
+            title("OpenAI API key"),key,
             row![title("Model").width(Fill),
                 pill(if state.models.is_some() {"Refresh models"} else {"Load models"},fetch.clone(),1)
                     .on_press_maybe(enabled.then_some(fetch)).width(128).height(30)
@@ -459,33 +408,6 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                 .width(Fill).padding([4,0]),
             action.width(Fill).height(42),
         ].spacing(11).width(Fill);
-        if state.ollama {
-            if let Some(entry) = selected.filter(|entry| !installed(entry.tag) && !checked)
-                && !busy {
-                let download = M::Scene(A::Start(J::Pull(entry.tag)));
-                credentials = credentials.push(pill("Download from Hugging Face",download.clone(),1)
-                    .on_press_maybe(enabled.then_some(download)).width(Fill));
-            }
-            let thinking = match state.local_options.thinking {
-                None => THINKING[0], Some(true) => THINKING[1], Some(false) => THINKING[2],
-            };
-            let accuracy = ACCURACY[state.local_options.accuracy];
-            let controls: El = if enabled {
-                row![
-                    column![title("Thinking mode"), w::pick_list(THINKING, Some(thinking), |label|
-                        M::Scene(A::Thinking(match label {"On"=>Some(true),"Off"=>Some(false),_=>None})))
-                        .width(Fill).text_size(14).padding(10)].spacing(6).width(Fill),
-                    column![title("Accuracy"), w::pick_list(ACCURACY, Some(accuracy), |label|
-                        M::Scene(A::Accuracy(ACCURACY.iter().position(|value| *value==label).unwrap_or_default())))
-                        .width(Fill).text_size(14).padding(10)].spacing(6).width(Fill)
-                ].spacing(14).into()
-            } else {
-                row![text(format!("Thinking · {thinking}")).size(14).width(Fill),
-                     text(format!("Accuracy · {accuracy}")).size(14).width(Fill)].into()
-            };
-            credentials = credentials.push(w::horizontal_rule(1)).push(controls)
-                .push(hint("Thinking depends on the model. Precise reduces randomness for more consistent code. It cannot guarantee correctness."));
-        }
         // Only total tokens are available to this view. Never treat them
         // as all input or all output, or invent an account spending limit.
         let positive = |v:&str| v.parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.);
@@ -543,17 +465,14 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                 pill("API billing ↗", M::OpenAiBilling,1).width(Fill).height(34)].spacing(8)
         ].spacing(12);
         let metrics = container(meter_body).style(quiet).padding(if compact{14}else{18});
-        let body: El = if state.ollama {credentials.into()}else if stacked_card {
+        let body: El = if stacked_card {
             column![credentials,metrics.width(Fill)].spacing(18).into()
         } else {
             row![credentials,metrics.width(316)].spacing(25).into()
         };
         let card = container(column![
-            row![pill("OpenAI", M::Scene(A::Ollama(false)),if state.ollama{1}else{2}).width(Fill),
-                pill(if apple {"Local · MLX / Ollama"}else{"Ollama · Local"},M::Scene(A::Ollama(true)),if state.ollama{2}else{1}).width(Fill)].spacing(8),
             header,w::horizontal_rule(1),body,w::horizontal_rule(1),
-            hint(if mlx {"Testing sends a short message to the local MLX worker. Scene data stays on this Mac."}else if state.ollama {"Use a trusted local server with cloud disabled. Testing sends a short chat message without scene data."}
-                else {"Model verification checks access only. OpenAI bills API usage separately from ChatGPT."})
+            hint("Model verification checks access only. OpenAI bills API usage separately from ChatGPT.")
         ].spacing(18)).width(Fill).max_width(850).padding(pad).style(panel);
         let mut section = column![card].width(Fill).max_width(850).spacing(8);
         {
@@ -590,7 +509,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                 ).style(quiet));
                 section = section.push(container(column![
                     heading,
-                    hint("Every model receives these instructions with your animation request. They guide the design, timing and chapter structure."),
+                    hint("OpenAI receives these instructions with your animation request. They guide the design, timing and chapter structure."),
                     w::horizontal_rule(1),
                     scroll_area(container(markdown).width(Fill).padding(iced::Padding::new(0.).right(15)))
                         .width(Fill).height((content_height * 0.48).clamp(145., 400.))
@@ -625,7 +544,22 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             iced::keyboard::Key::Character("s".into()),
             iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
         ), Some(M::SaveAs));
+        list=list.push(text_input(tr("Search commands"),&e.command_query).padding(10).on_input(M::CommandQuery));
+        let mut hits=std::collections::HashSet::new();
+        if !e.command_query.trim().is_empty(){
+            use creator_contracts::domain::{Shortcut,Rect,Point};
+            let bindings=SHORTCUTS.iter().flat_map(|(group,rows)| rows.iter().map(move |&(id,key,_,label,_)|
+                Shortcut{command:label.into(),scope:group.to_string(),keys:vec![if id=="save-as" && !save_as {String::new()} else {e.shortcuts.get(id).map_or(key,String::as_str).into()}]})).collect::<Vec<_>>();
+            if let Ok(layout)=creator_ui::cc_049::arrange_workspace(&Default::default(),
+                Rect{origin:Point{x:0.,y:0.},width:size.width.max(280.),height:size.height.max(160.)},1.,display.active.divider.map(f32::from))
+                && let Ok(matches)=creator_ui::cc_062::search_workspace_commands(&Default::default(),&layout,&e.command_query,&bindings){
+                hits.extend(matches.into_iter().map(|m|m.command));
+            }
+            if hits.is_empty(){list=list.push(hint(tr("No matches")));}
+        }
+        let show=|label:&str|e.command_query.trim().is_empty() || hits.contains(label);
         for &(group, commands) in SHORTCUTS {
+            if !commands.iter().any(|c|show(c.3)){continue;}
             let mut heading = row![
                 text("Control").size(13).width(82).align_x(Center)
                     .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
@@ -637,6 +571,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             list = list.push(container(heading)
                 .padding(iced::Padding::from([9, 16]).top(18)).width(Fill));
             for (row_index, &(id, default, icon, label, description)) in commands.iter().enumerate() {
+                if !show(label){continue;}
                 let mut compact_keys = column![].spacing(5);
                 let binding = if id == "save-as" && !save_as { "" }
                     else { e.shortcuts.get(id).map_or(default, String::as_str) };
@@ -1190,7 +1125,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                 )
                 .width(170)
             } else {
-                pill("Back to editor", M::Performance(Perf::Close), 2).width(150)
+                pill(tr("Back to editor"), M::Performance(Perf::Close), 2).width(150)
             }
         ]
         .align_y(Center);
@@ -1202,7 +1137,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         } else {
             row![horizontal_space(),
                 pill("Edit shortcuts", M::MenuCommand(Box::new(M::ShortcutOpen)), 1).width(140).height(39),
-                pill("Back to editor", M::Performance(Perf::Close), 2).width(145).height(39)]
+                pill(tr("Back to editor"), M::Performance(Perf::Close), 2).width(145).height(39)]
                 .spacing(10).align_y(Center)
         };
     } else if devices {
@@ -1497,6 +1432,22 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
     let mut page = column![
         text("Accessibility").size((width * 0.028).clamp(24., 32.)),
         hint("Adjust the reading size and contrast on this device. Your videos stay unchanged."),
+        text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Interface language")).map_or("Interface language".to_owned(),|v|v.1.clone())),
+        w::pick_list(creator_ui::cc_057::LANGUAGES,
+            creator_ui::cc_057::LANGUAGES.get(e.appearance.draft.language as usize).copied(),
+            |code| M::Appearance(Action::Language(creator_ui::cc_057::LANGUAGES.iter().position(|v|*v==code).unwrap_or(0) as u8))).width(180),
+        hint("Settings navigation only. Other labels use English. Caption and speech languages are unchanged."),
+        text("Workspace layout"),
+        w::pick_list(["Simple", "Detailed"],
+            Some(if e.appearance.draft.detailed[[1024.,1600.].partition_point(|w|*w<=e.window_size.width)] {"Detailed"} else {"Simple"}),
+            |mode|M::Appearance(Action::Detailed(mode=="Detailed"))).width(180),
+        hint("Detailed adds command search in Tools. Each display setup remembers your layout and divider positions for compact, standard and wide windows."),
+        w::checkbox("Show viewer on a second display",e.appearance.draft.secondary)
+            .on_toggle_maybe(e.appearance.output.map(|_| |on|M::Appearance(Action::SecondViewer(on)))),
+        hint(if e.appearance.output.is_some() {"The second viewer shares playback and closes during recording."}
+            else {"Connect another display to use the second viewer."}),
+        button(text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Reset workspace")).map_or("Reset workspace".to_owned(),|v|v.1.clone())))
+            .on_press(M::Appearance(Action::ResetWorkspace)),
         Space::with_height(3.)
     ]
     .spacing(10)

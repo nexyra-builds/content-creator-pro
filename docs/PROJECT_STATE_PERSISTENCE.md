@@ -761,7 +761,7 @@ and derivative handling have separate tickets. Grants, current selection,
 MCP sessions and connection handles are transient and require fresh host
 authorization on every call.
 
-### CC-159, CC-170–175 and CC-177–179 · Broker jobs and timeline media
+### CC-170–175 and CC-177–179 · Broker jobs and timeline media
 
 The broker adds the following SQLite tables on demand. Existing archives
 need no rewrite. An absent table means no entries of that kind. Copy the
@@ -787,7 +787,7 @@ archive consistently with its committed WAL data.
 - The machine registry holds syntax receipts in `scene_syntax_v1` and
   grant-scoped PNG data and digests in `scene_preview_v1`. Exclude these
   caches from portable archives. Job handles, unplaced output, runtime
-  profiles, review permissions, Ollama endpoint, model and conversation are
+  profiles and review permissions are
   session data. A saved generated script follows the ordinary source path.
 
 The broker commits directly to its archive. Desktop Save, Save As, Auto Save,
@@ -1028,21 +1028,13 @@ on another device requires a separate local connection there. Losing the
 database loses the local settings. It does not revoke the API key.
 
 
-### CC-157–159 · Local animation models
+### CC-157–159 · Animation provider removal
 
-The model selection, local server address, Thinking mode, Accuracy preset and
-prompt disclosure are session settings. The shared Manim instructions ship
-with the application. Live code, token counts, timing and partial continuation
-buffers belong to the active job. They are excluded from Save, Auto-save,
-snapshots and restore. Only accepted source enters the existing scene revision
-workflow. Ollama manages GGUF files in its own
-store. Apple Silicon MLX snapshots live under
-`~/Library/Application Support/Nexyra/MLX/<revision>/`. Each directory contains
-the pinned Hugging Face model, tokenizer and configuration files. The ASCII
-`verified` marker records the SHA-256 of the downloaded safetensors file.
-A changed revision uses a separate directory. Downloading a model requires
-an explicit choice on each device. Project Save, Auto-save, snapshots and
-restore exclude these caches and settings. No project migration is needed.
+The editor no longer uses the local language model provider. The former
+endpoint, model selection, inference options and streamed text were session
+data. Saved scripts remain ordinary Python source. Existing model caches on
+the device are left untouched and excluded from Save, Auto-save, snapshots
+and restore. No project schema change or migration is required.
 
 ### CC-147, CC-152, CC-153, CC-155 and CC-156 · Local scripts and preview
 
@@ -1065,3 +1057,55 @@ movies, progress counters or timing estimates. Confirm the engine when
 reopening a project. Installed engine packs remain device prerequisites.
 Preview receipts cannot authorize timeline insertion. The desktop renders
 and verifies the requested project profile before placing a draft.
+
+## Workspace, recording and timeline changes (CC-57, CC-62, CC-74, CC-76, CC-79, CC-86, CC-88, CC-90)
+
+- Device preferences in `accessibility.json` version 1 now include a language
+  index into the append-only CC-57 language list, three Detailed flags and
+  three optional divider heights in logical units. Compact, standard and
+  wide windows use widths below 1024, below 1600 and 1600 or above. Missing
+  fields select English, Simple and the legacy divider. Save preferences
+  with Apply changes. The optional display key identifies the arrangement,
+  scale and editor display using a local hash. Zero assigns a legacy layout
+  to the first detected arrangement. The secondary flag enables a passive
+  viewer on another available output. The layouts array retains up to 12
+  earlier arrangements with their flags and divider overrides. Reset workspace
+  clears the current layout choices, secondary flag and divider overrides.
+  Window coordinates and searches are transient. Save, Auto-save, historical
+  snapshots and restore exclude all these per-device preferences. Older
+  readers that reject unknown preference fields require a settings reset.
+- A scheduled preview writes `schedule-v1.json` once in the local take
+  directory. Schema 1 records start and optional stop as SystemTime values
+  (seconds and nanoseconds since Unix epoch), UTC offset at the start,
+  duration in seconds, source kind and identifier, optional input IDs,
+  frame rate, pointer request and the live-preview permission requirement.
+  This is intent only. The file cannot renew a grant, start another take
+  after restart or prove that the recording succeeded. It can remain
+  after cancellation. Presenter text and preparation checks stay in the
+  desktop session and never enter the worker request. CC-79 sends only a
+  transient X11 controller ID when available. Controller exclusion, skipped
+  intervals, overload and disk warnings are live worker reports. No new
+  project fields are required. Save, Auto-save, snapshots and project
+  restore omit all presenter text, preparation checks and warnings.
+- The local take's `timing.jsonl` start event identifies scheduled starts,
+  actual start time, requested and available pointer metadata and the
+  absence of click events. Optional pointer records hold an output frame
+  index at the take frame rate, original picture PTS, picture size, tip,
+  shape or hidden state, hotspot and scale. The frame index excludes
+  pauses. Older journals without these fields have unknown capabilities.
+  Importing a finished video does not attach this journal to the project.
+  Reconstructed pointer geometry, styles and idle fade are transient.
+- CC-86 and CC-88 use existing v2 `attachments` and `maps` in CC-32.
+  An attachment stores child ID, optional parent ID, offset and optional
+  role, generated flag, timing and audio lane policy. Each map stores the
+  clip ID, sequence intervals, source endpoints and knot timestamp pairs.
+  The temporary edit plan carries replacements into CC-33. The serializer
+  needs no migration. Save, Auto-save, historical snapshots and restore
+  use the existing fields for committed snapshot data. The desktop splice
+  editor does not yet author these graph or curve plans. Reopening a
+  project after these operations has not been verified.
+
+Save, Auto-save, historical snapshots and restore exclude device preferences,
+local take journals, scheduling intent, private preparation, uncommitted
+plans and qualification reports. Copying the project alone cannot restore
+these items. No project version change is required.

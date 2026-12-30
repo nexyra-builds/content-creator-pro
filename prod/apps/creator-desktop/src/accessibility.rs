@@ -50,10 +50,36 @@ impl Ink {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Layout {
+    display: u64,
+    detailed: [bool; 3],
+    dividers: [Option<u16>; 3],
+    divider: Option<u16>,
+    secondary: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Preferences {
+    // CC-62. Keep the working profile together with the 12 most recent
+    // arrangements. A zero key is a legacy, unassigned workspace.
+    #[serde(default)]
+    pub display: u64,
+    #[serde(default)]
+    pub secondary: bool,
+    #[serde(default)]
+    layouts: [Option<Layout>; 12],
     // CC-49. A logical Y position, independent of document and monitor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub divider: Option<u16>,
+    #[serde(default)]
+    pub language: u8,
+    // CC-62. Compact, standard and wide windows each retain a tools
+    // layout. The old divider remains the fallback for older profiles.
+    #[serde(default)]
+    pub detailed: [bool; 3],
+    #[serde(default)]
+    pub dividers: [Option<u16>; 3],
     pub font_percent: u16,
     pub ultra_dark: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -68,7 +94,13 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             // CC-49 / CC-56.04. Only new profiles and explicit resets use this scale.
+            display: 0,
+            secondary: false,
+            layouts: [None; 12],
             divider: None,
+            language: 0,
+            detailed: [false; 3],
+            dividers: [None; 3],
             font_percent: 80,
             ultra_dark: false,
             red_light: false,
@@ -139,6 +171,9 @@ fn open(path: &Path) -> std::io::Result<fs::File> {
 
 impl Preferences {
     fn validate(self) -> Result<Self, String> {
+        if self.language as usize >= creator_ui::cc_057::LANGUAGES.len() {
+            return Err("Choose a supported interface language.".into());
+        }
         if self.red_light && self.ultra_dark {
             return Err("Choose one appearance at a time.".into());
         }
@@ -207,6 +242,13 @@ use iced::{Task, widget::scrollable};
 pub enum Action {
     Loaded(Result<Preferences, String>),
     Tab(bool),
+    Language(u8),
+    Detailed(bool),
+    ProbeDisplays,
+    Displays(u64, Option<u64>),
+    SecondViewer(bool),
+    CloseViewer,
+    ResetWorkspace,
     Size(u16),
     Theme { ultra_dark: bool, red_light: bool },
     Text(Ink),
@@ -222,6 +264,10 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct State {
+    pub primary: Option<iced::window::Id>,
+    pub viewer: Option<(iced::window::Id, u64)>,
+    pub output: Option<u64>,
+    pub catalog: Option<creator_contracts::domain::LocaleCatalog>,
     pub active: Preferences,
     pub force_reduced: bool,
     pub host_reduced: bool,
@@ -270,8 +316,81 @@ impl Editor {
     pub fn appearance_action(&mut self, action: Action) -> Task<Message> {
         let state = &mut self.appearance;
         match action {
-            // CC-58.06. No polling, child processes, or host preferences
-            // in the project. A missing portal retains the last known state.
+            // CC-62. Resolve native output changes separately from project state.
+            Action::ProbeDisplays => {
+                if let Some(id)=state.primary && state.ready && !state.saving {
+                    return iced::window::run_with_handles(id, |handles|
+                        Message::Appearance(Action::Displays(handles.profile, handles.secondary)));
+                }
+            }
+            Action::Displays(profile, output) if state.ready && !state.saving => {
+                use iced::window;
+                state.output=output;
+                if profile != 0 && profile != state.active.display {
+                    let old = state.active;
+                    let mut layouts = old.layouts;
+                    let restored = layouts.iter_mut().find_map(|slot| {
+                        if slot.is_some_and(|layout|layout.display==profile) { slot.take() } else { None }
+                    });
+                    if old.display != 0 {
+                        let index = layouts.iter().position(Option::is_none).unwrap_or(layouts.len()-1);
+                        layouts[..=index].rotate_right(1);
+                        layouts[0]=Some(Layout {
+                            display:old.display, detailed:old.detailed, dividers:old.dividers,
+                            divider:old.divider, secondary:old.secondary,
+                        });
+                    }
+                    for prefs in [&mut state.active,&mut state.draft] {
+                        if old.display != 0 {
+                            prefs.detailed=restored.map_or([false;3],|p|p.detailed);
+                            prefs.dividers=restored.map_or([None;3],|p|p.dividers);
+                            prefs.divider=restored.and_then(|p|p.divider);
+                            prefs.secondary=restored.is_some_and(|p|p.secondary);
+                        }
+                        prefs.display=profile;
+                        prefs.layouts=layouts;
+                    }
+                    self.divider_drag=None;
+                }
+                // The editor always owns playback. A disconnected output retires
+                // only its mirror, never the selection, history or inspector.
+                let wanted=output.filter(|_|state.active.secondary && self.splash.is_none()
+                    && self.recorder.commands.is_none() && !self.closing);
+                if wanted != state.viewer.map(|(_,target)|target) {
+                    if let Some((id,_))=state.viewer.take() {
+                        return window::close(id);
+                    }
+                    if let Some(target)=wanted {
+                        let (id, open)=window::open(window::Settings {
+                            size:iced::Size::new(960.,540.),
+                            icon:crate::launch::icon(),
+                            exit_on_close_request:false,
+                            ..Default::default()
+                        });
+                        state.viewer=Some((id,target));
+                        return open.then(move |id| window::run_with_handles(id, move |handles| {
+                            handles.present_on.store(target, std::sync::atomic::Ordering::Relaxed);
+                            Message::Appearance(Action::ProbeDisplays)
+                        }));
+                    }
+                }
+            }
+            Action::Displays(..) => (),
+            Action::CloseViewer => {
+                if let Some((id,_))=state.viewer.take() {
+                    state.draft.secondary=false;
+                    state.active.secondary=false;
+                    let close=iced::window::close(id);
+                    if state.saving {return close;}
+                    state.saving=true;
+                    let settings=state.active;
+                    return Task::batch([close,Task::perform(async move {
+                        tokio::task::spawn_blocking(move ||settings.save().map(|_|settings)).await
+                            .unwrap_or_else(|_|Err("Could not save viewer preference.".into()))
+                    },|r|Message::Appearance(Action::LayoutSaved(r)))]);
+                }
+            }
+            // CC-58.06. A missing portal retains the last known state.
             Action::RefreshMotion if state.motion_pending => (),
             Action::RefreshMotion => {
                 state.motion_pending = true;
@@ -312,8 +431,11 @@ impl Editor {
                 state.ready = true;
                 match result {
                     Ok(settings) => {
+                        let locale=creator_ui::cc_057::LANGUAGES.get(settings.language as usize).copied().unwrap_or("en");
+                        state.catalog=creator_ui::cc_057::resolve_locale_catalog(&Default::default(),locale,"en").ok();
                         state.active = settings;
                         state.draft = settings;
+                        return Task::done(Message::Appearance(Action::ProbeDisplays));
                     }
                     Err(message) => state.note = message,
                 }
@@ -322,6 +444,8 @@ impl Editor {
                 state.saving = false;
                 match result {
                     Ok(settings) => {
+                        state.active.dividers = settings.dividers;
+                        state.draft.dividers = settings.dividers;
                         state.active.divider = settings.divider;
                         state.draft.divider = settings.divider;
                     }
@@ -332,9 +456,12 @@ impl Editor {
                 state.saving = false;
                 match result {
                     Ok(settings) => {
+                        let locale=creator_ui::cc_057::LANGUAGES.get(settings.language as usize).copied().unwrap_or("en");
+                        state.catalog=creator_ui::cc_057::resolve_locale_catalog(&Default::default(),locale,"en").ok();
                         state.active = settings;
                         state.note.clear();
-                        return self.leave_accessibility();
+                        return Task::batch([self.leave_accessibility(),
+                            Task::done(Message::Appearance(Action::ProbeDisplays))]);
                     }
                     Err(message) => state.note = message,
                 }
@@ -353,6 +480,18 @@ impl Editor {
             }
             Action::Cancel => return self.leave_accessibility(),
             _ if !state.editing || !state.ready => (),
+            Action::Language(language) => state.draft.language = language,
+            Action::Detailed(on) => {
+                let profile = [1024., 1600.].partition_point(|w| *w <= self.window_size.width);
+                state.draft.detailed[profile] = on;
+            }
+            Action::SecondViewer(on) => state.draft.secondary=on && state.output.is_some(),
+            Action::ResetWorkspace => {
+                state.draft.secondary = false;
+                state.draft.divider = None;
+                state.draft.dividers = [None; 3];
+                state.draft.detailed = [false; 3];
+            }
             Action::Size(percent) => {
                 state.draft.font_percent = percent.clamp(MIN_FONT_PERCENT, MAX_FONT_PERCENT);
             }
@@ -362,7 +501,9 @@ impl Editor {
             }
             Action::Text(ink) => state.draft.ink = ink,
             Action::ReduceMotion(value) => state.draft.reduce_motion = value,
-            Action::Defaults => state.draft = Preferences::default(),
+            Action::Defaults => state.draft = Preferences {
+                display:state.active.display, layouts:state.active.layouts, ..Preferences::default()
+            },
             Action::Apply if state.draft == state.active && state.note.is_empty() => {
                 return self.leave_accessibility();
             }

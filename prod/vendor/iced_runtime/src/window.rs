@@ -28,6 +28,12 @@ pub struct WindowHandles<'a> {
     pub window: WindowHandle<'a>,
     /// The display connection owning the window.
     pub display: DisplayHandle<'a>,
+    /// CC-62. Display arrangement and the output containing this window.
+    pub profile: u64,
+    /// A different connected display, when available.
+    pub secondary: Option<u64>,
+    /// Set an output key during the callback to place a secondary viewer.
+    pub present_on: &'a std::sync::atomic::AtomicU64,
 }
 
 impl HasWindowHandle for WindowHandles<'_> {

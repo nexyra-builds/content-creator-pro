@@ -236,6 +236,7 @@ pub fn record(
             alpha_mode: "opaque".into(),
         },
         pointer: true,
+        pointer_metadata: req.pointer_metadata,
         destination: req.folder.clone(),
     });
     let (audio_tx, audio) = mpsc::sync_channel(256);
@@ -256,6 +257,8 @@ pub fn record(
     };
     let active = [true, enabled.microphone, enabled.system, enabled.camera];
     let mut pending: [Option<LiveProbe>; 4] = Default::default();
+    let mut pointer = None;
+    let mut separate_pointer = false;
     let mut pictures: [Option<VideoFrame>; 2] = Default::default();
     let mut sizes = [[0; 2]; 2];
     let mut tuning = req.tuning;
@@ -309,6 +312,19 @@ pub fn record(
     let mut finishing = false;
     let mut spare = Vec::new();
     let mut camera_gap = false;
+    let mut scheduled:Option<ScheduledTake>=None;
+    let mut missed_frames=0u64;
+    let mut recent_skips=std::collections::VecDeque::with_capacity(3);
+    // CC-79. Report isolation only after the native source delivered a
+    // picture. CC-72 verifies the owner or excludes the editor process.
+    // CC-68 reads an isolated XComposite pixmap, never a desktop crop.
+    // Opaque pickers and desktop acquisition cannot establish isolation.
+    let controller_excluded=req.check.is_none() && req.editor_pid!=0 && (
+        cfg!(target_os="macos") ||
+        (cfg!(target_os="linux") && kind==Some("window")
+            && req.controller_xid.is_some_and(|editor| editor!=0
+                && id.parse::<u32>().is_ok_and(|window|window!=0 && window!=editor)))
+    );
     let mut previewed = false;
     let mut free = 0;
     let mut next_check = Instant::now();
@@ -401,7 +417,8 @@ pub fn record(
                     report(Update::Live {
                         millis: frames * 1000 / u64::from(rate),
                         paused: false,
-                        camera_gap: false,
+                        camera_gap: false, missed_frames:0,free_mb:0,
+                        controller_excluded:false, overloaded:false,
                     }, peaks, None)?;
                     peaks[0] = 0.;
                     next_report = Instant::now() + Duration::from_millis(60);
@@ -451,7 +468,7 @@ pub fn record(
                 }
                 if check == Check::Camera {
                     if Instant::now() >= next_report
-                        && let Some((_, frame, _)) = {
+                        && let Some((_, frame, _, _)) = {
                             let mut latest = feed.frames[1].lock().unwrap();
                             latest.take()
                         }
@@ -668,6 +685,31 @@ pub fn record(
             rate: rate(1_000_000),
         };
         let mut pausing = false;
+        // A schedule is bound to this live picker grant. The editor must
+        // still request Start from a current preview at the scheduled time.
+        let control=if let Some(Control::Schedule{start,stop,offset})=control{
+            if !previewed || phase!=Phase::Checking || scheduled.is_some() || offset.unsigned_abs()>86400 {
+                return Err("Open a fresh preview to schedule recording.".into())
+            }
+            let zone=format!("UTC{}{:02}:{:02}",if offset<0 {"-"}else{"+"},offset.unsigned_abs()/3600,offset.unsigned_abs()/60%60);
+            scheduled=Some(creator_capture_api::cc_076::schedule_local_capture(ctx,&request,start,Some(stop),&zone)
+                .map_err(|_|"Cannot save this schedule. Open a fresh preview and select a future time.")?);
+            None
+        }else{control};
+        let control=if let Some(plan)=&scheduled {
+            let wall=SystemTime::now();
+            if matches!(phase,Phase::Checking|Phase::Countdown) && wall.duration_since(plan.start).is_ok_and(|late|late>Duration::from_secs(3)){
+                return Err("Scheduled start missed. Reopen preview to check desktop sharing and devices.".into())
+            }
+            if phase==Phase::Checking && matches!(control,Some(Control::Start)) {
+                if wall<plan.start || active.iter().enumerate().any(|(i,on)|*on && last[i].elapsed()>Duration::from_secs(3))
+                    || fs4::available_space(&req.folder).unwrap_or(0)<128<<20 {
+                    return Err("Scheduled start blocked. Check active inputs, permissions and disk space.".into())
+                }
+            }
+            if matches!(phase,Phase::Recording|Phase::Paused) && plan.stop.is_some_and(|end|wall>=end ||
+                elapsed>=end.duration_since(plan.start).unwrap_or_default()) {Some(Control::Stop)}else{control}
+        }else{control};
         if let Some(command) = control {
             let command = match (phase, command) {
                 (Phase::Recording | Phase::Paused, Control::Cancel) => Control::Stop,
@@ -724,6 +766,7 @@ pub fn record(
                 }
                 Control::Pause => {
                     // Drain pending sound through the pause boundary first.
+                    pointer=None;
                     prior = elapsed;
                     pausing = true;
                 }
@@ -760,8 +803,11 @@ pub fn record(
                 break;
             }
             let latest = feed.frames[slot].lock().unwrap().take();
-            if let Some((descriptor, picture, host)) = latest {
+            if let Some((descriptor, picture, host, sample)) = latest {
                 if slot == 0 {
+                    separate_pointer = sample.is_some();
+                    pointer=sample.filter(|_|phase==Phase::Recording && !pausing
+                        && recording_at.is_some_and(|begin|host>=begin));
                     first_screen.get_or_insert(now);
                 }
                 if previewed && sizes[slot] != picture.size {
@@ -872,6 +918,7 @@ pub fn record(
                 target: request.target.clone(),
                 extra_devices: request.extra_devices.clone(),
                 pointer: request.pointer,
+                pointer_metadata: request.pointer_metadata,
                 destination: req.folder.clone(),
                 profile: VideoProfile {
                     width: sizes[0][0],
@@ -942,10 +989,14 @@ pub fn record(
         let screen = pictures[0].as_ref().unwrap();
         // Preflight already has an authorized frame. Damage-driven streams
         // may not send another one until something actually changes.
-        let wait = Duration::from_secs(req.countdown.into());
+        let wait = if scheduled.is_some(){Duration::ZERO}else{Duration::from_secs(req.countdown.into())};
         if let Some(begin) = countdown_at
             && begin.elapsed() >= wait
         {
+            if scheduled.as_ref().is_some_and(|plan|SystemTime::now()<plan.start
+                || plan.stop.is_some_and(|stop|SystemTime::now()>=stop)){
+                return Err("Scheduled interval changed or elapsed. Reopen preview.".into())
+            }
             let slots = if enabled.camera { 3 } else { 1 };
             let threads =
                 ((limits.threads - 2 * usize::from(writers.is_some())) / slots).clamp(1, 8);
@@ -1020,7 +1071,8 @@ pub fn record(
             }
             let mut log = fs::File::create_new(req.folder.join("timing.jsonl"))
                 .map_err(|_| "Cannot write recording timing.")?;
-            writeln!(log,"{}",serde_json::json!({"version":1,"event":"start","fps":req.fps,"tuning":tuning,"camera":req.camera.is_some(),"corner":req.corner,
+            writeln!(log,"{}",serde_json::json!({"version":1,"event":"start","pointer_metadata_requested":req.pointer_metadata,"pointer_metadata":separate_pointer,
+                "click_events":false,"scheduled":scheduled.is_some(),"started_at":SystemTime::now(),"fps":req.fps,"tuning":tuning,"camera":req.camera.is_some(),"corner":req.corner,
                 "microphone":enabled.microphone,"computer":enabled.system,"host_us":started.elapsed().as_micros()})).map_err(|_|"Cannot write recording timing.")?;
             journal = Some(log);
             recording_at = Some(Instant::now());
@@ -1073,6 +1125,12 @@ pub fn record(
             // ticks, so FFmpeg holds the previous picture without queueing
             // redundant full-resolution frames in the capture worker.
             let tick = if frames == 0 { 0 } else { due - 1 };
+            let skipped=tick.saturating_sub(frames);
+            missed_frames=missed_frames.saturating_add(skipped);
+            for _ in 0..skipped.min(3) {
+                if recent_skips.len()==3 {recent_skips.pop_front();}
+                recent_skips.push_back(now);
+            }
             let ms = (tick * 1000 + u64::from(req.fps) / 2) / u64::from(req.fps);
             let send_picture =
                 |out: &mut Option<Process>, src: Option<&VideoFrame>| -> Result<()> {
@@ -1110,6 +1168,13 @@ pub fn record(
                 originals()?;
                 composite()?;
             }
+            // Only published, pause-adjusted recording frames enter the
+            // journal. Never emit samples for preview, pause or Stop.
+            if !finishing && !pausing && let Some(p)=pointer.take() && let Some(log)=journal.as_mut(){
+                writeln!(log,"{}",serde_json::json!({"event":"pointer","frame":tick,"source_pts":p.at,
+                    "tip":p.tip,"shape":p.shape,"hotspot":p.hotspot,"scale":p.scale,"size":screen.size}))
+                    .map_err(|_|"Cannot save pointer timing.")?;
+            }
             frames = tick + 1;
         }
         if finishing {
@@ -1120,6 +1185,7 @@ pub fn record(
                 Update::Countdown(wait.saturating_sub(begin.elapsed()).as_secs_f32().ceil() as u32)
             } else if phase == Phase::Checking {
                 Update::Preview {
+                    controller_excluded,
                     width: screen.size[0],
                     height: screen.size[1],
                     free_mb: free,
@@ -1128,7 +1194,9 @@ pub fn record(
                 Update::Live {
                     millis: elapsed.as_millis() as u64,
                     paused: phase == Phase::Paused,
-                    camera_gap,
+                    camera_gap, missed_frames, free_mb:free, controller_excluded,
+                    overloaded:phase!=Phase::Paused && recent_skips.len()==3
+                        && now.saturating_duration_since(recent_skips[0])<Duration::from_secs(1),
                 }
             };
             report(update, peaks, Some(picture))?;

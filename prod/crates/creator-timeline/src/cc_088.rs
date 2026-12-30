@@ -23,11 +23,67 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn plan_nonlinear_retime(
     ctx: &TaskContext,
+    snapshot: &ProjectSnapshot,
     selection: &Selection,
     curve: &[TimeSegment],
 ) -> Result<EditPlan, Failure> {
-    ctx.pending("CC-88")
+    let invalid = Failure::Invalid("CC-88");
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-88"));
+    }
+    let Selection::Clips(ids) = selection else {
+        return Err(invalid);
+    };
+    let [id] = ids.as_slice() else {
+        return Err(invalid);
+    };
+    if ctx.revision.is_some_and(|v| v != snapshot.revision.0)
+        || ctx
+            .project
+            .is_some_and(|v| v.to_string() != snapshot.project_id)
+        || snapshot.settings.intent.locked.contains(id)
+    {
+        return Err(invalid);
+    }
+    let mut clip = snapshot
+        .clips
+        .iter()
+        .find(|c| c.id == *id)
+        .ok_or(invalid.clone())?
+        .clone();
+    // Each span is half open. Repeated source intervals stay separate in
+    // the map so CC-28 can project clicks anew without firing on holds.
+    let end = curve.last().ok_or(invalid.clone())?.sequence.end_exclusive;
+    if curve[0].sequence.start != clip.sequence.start
+        || curve
+            .windows(2)
+            .any(|pair| pair[0].sequence.end_exclusive != pair[1].sequence.start)
+    {
+        return Err(invalid);
+    }
+    clip.sequence.end_exclusive = end;
+    let map = creator_core::cc_028::compile_time_map(ctx, &clip, &curve)?;
+    let mut warnings = Vec::new();
+    if map.segments.iter().any(|s| s.from == s.to) {
+        warnings.push(
+            "Freeze frames hold the sampled picture with silent audio. Events do not repeat."
+                .into(),
+        );
+    }
+    if map.segments.iter().any(|s| s.from.ticks > s.to.ticks) {
+        warnings.push("Review words and cues in reversed sections before publishing.".into());
+    }
+    Ok(EditPlan {
+        expected: snapshot.revision,
+        media: vec![],
+        removed: vec![],
+        upsert: vec![clip],
+        maps: vec![map],
+        links: vec![],
+        overlays: vec![],
+        audio: vec![],
+        warnings,
+    })
 }

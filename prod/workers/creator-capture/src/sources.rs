@@ -368,13 +368,13 @@ pub struct Feed {
     #[cfg(any(windows, target_os = "macos"))]
     pub inputs: Mutex<Vec<Process>>,
     pub ctx: TaskContext,
-    pub frames: [Mutex<Option<(StreamDescriptor, VideoFrame, Instant)>>; 2],
+    pub frames: [Mutex<Option<(StreamDescriptor, VideoFrame, Instant, Option<PointerSample>)>>; 2],
     pub audio: mpsc::SyncSender<(StreamDescriptor, AudioBuffer, Instant)>,
     pub failures: mpsc::SyncSender<(u32, String)>,
 }
 
 impl Feed {
-    fn picture(&self, mut desc: StreamDescriptor, mut frame: VideoFrame, host: Instant) -> Vec<u8> {
+    fn picture(&self, mut desc: StreamDescriptor, mut frame: VideoFrame, host: Instant, mut pointer: Option<PointerSample>) -> Vec<u8> {
         let index = usize::from(desc.index != 0);
         if frame.format == "rgba8" {
             for px in frame.pixels.chunks_exact_mut(4) {
@@ -412,6 +412,11 @@ impl Feed {
             }
             frame.stride = pitch / 2;
             frame.size = [w / 2, h / 2];
+            if let Some(tip)=pointer.as_mut() {
+                tip.tip.x*=0.5;
+                tip.tip.y*=0.5;
+                tip.scale*=0.5;
+            }
             frame.pixels.truncate(frame.stride * (h as usize / 2));
             if let Some(rect) = &mut desc.geometry {
                 rect.width = (w / 2) as f32;
@@ -421,8 +426,8 @@ impl Feed {
         self.frames[index]
             .lock()
             .unwrap()
-            .replace((desc, frame, host))
-            .map(|(_, frame, _)| frame.pixels)
+            .replace((desc, frame, host, pointer))
+            .map(|(_, frame, _, _)| frame.pixels)
             .unwrap_or_default()
     }
 
@@ -603,7 +608,7 @@ pub fn start(
                             .and_then(|ns| now.checked_sub(Duration::from_nanos(ns)))
                             .filter(|_| frame.frame.pts.ticks > 0)
                             .unwrap_or(frame.host);
-                        Ok(Some(screen.picture(frame.descriptor, frame.frame, host)))
+                        Ok(Some(screen.picture(frame.descriptor, frame.frame, host, None)))
                     },
                 )
             };
@@ -634,6 +639,20 @@ pub fn start(
                 let ctx = &screen.ctx;
                 let selected = grant(config.target.clone());
                 let portal = matches!(&config.target,DeviceChoice::Display(id)|DeviceChoice::Window(id) if id=="portal");
+                // CC-74. Both Linux sources provide picture-local coordinates.
+                // Bind metadata to this exact picture before it enters the
+                // latest-frame slot. A dropped picture drops its position too.
+                let tip = |frame:&VideoFrame, at:Option<[u32;2]>, hotspot:Option<[i32;2]>, shape:String, scale:f32| {
+                    if !config.pointer_metadata {return Ok(None)}
+                    let [x,y]=at.unwrap_or_default();
+                    let [hx,hy]=hotspot.unwrap_or_default();
+                    let area=Rect{origin:Point{x:0.,y:0.},width:frame.size[0] as f32,height:frame.size[1] as f32};
+                    let sample=PointerSample{at:frame.pts, tip:Point{x:x as f32,y:y as f32},
+                        hotspot:Point{x:hx as f32,y:hy as f32},shape:if at.is_some(){shape}else{"hidden".into()},scale,click:None};
+                    let packet=CapturePacket{stream:0,pts:frame.pts,media:PacketData::Pointer(sample)};
+                    creator_capture_api::cc_074::collect_pointer_samples(ctx,&selected,area,&[packet]).map(|mut batch|batch.pop())
+                };
+                let mut last_hotspot=None;
                 let result = if portal {
                     creator_capture_api::cc_067::open_wayland_portal_stream(
                         ctx,
@@ -643,11 +662,11 @@ pub fn start(
                         0,
                         None,
                         |frame| {
-                            Ok(Some(screen.picture(
-                                frame.descriptor,
-                                frame.frame,
-                                frame.host,
-                            )))
+                            if frame.hotspot.is_some() || frame.discontinuity {last_hotspot=frame.hotspot;}
+                            let pointer=if frame.cursor_mode==4 {
+                                tip(&frame.frame,frame.pointer,last_hotspot,"portal".into(),frame.geometry.scale)?
+                            }else{None};
+                            Ok(Some(screen.picture(frame.descriptor,frame.frame,frame.host,pointer)))
                         },
                     )
                     .map(|_| ())
@@ -661,10 +680,12 @@ pub fn start(
                             Duration::from_secs_f64(1. / config.profile.fps.numerator.get() as f64);
                         while !ctx.cancelled.load(Ordering::Acquire) {
                             let next = Instant::now() + interval;
-                            if let Some((desc, _, packet, _)) = read(ctx, &selected, &mut spare)?
+                            if let Some((desc, geometry, packet, mouse)) = read(ctx, &selected, &mut spare)?
                                 && let PacketData::Image(frame) = packet.media
                             {
-                                spare = screen.picture(desc, frame, Instant::now());
+                                let pointer=tip(&frame,mouse.pointer,mouse.sprite.map(|s|s.1),
+                                    mouse.sprite.map_or_else(||"arrow".into(),|s|format!("xfixes-{}",s.0)),geometry.scale)?;
+                                spare = screen.picture(desc, frame, Instant::now(),pointer);
                             }
                             std::thread::sleep(next.saturating_duration_since(Instant::now()));
                         }
@@ -718,7 +739,7 @@ pub fn start(
                                         color_space: frame.color_space.clone(),
                                         pixels: std::mem::take(&mut frame.pixels),
                                     };
-                                    frame.pixels = feed.picture(descriptor.clone(), owned, host);
+                                    frame.pixels = feed.picture(descriptor.clone(), owned, host, None);
                                 }
                                 PacketData::Sound(audio) => {
                                     feed.sound(
@@ -805,7 +826,7 @@ pub fn start(
                                     color_space: "srgb".into(),
                                     pixels: std::mem::take(&mut data),
                                 },
-                                sample.host,
+                                sample.host, None,
                             );
                         }
                         MacMedia::System(audio) => feed.sound(
@@ -988,7 +1009,7 @@ pub fn start(
                                     color_space: "srgb".into(),
                                     pixels: bytes,
                                 },
-                                Instant::now(),
+                                Instant::now(), None,
                             );
                             ticks += 1;
                         }

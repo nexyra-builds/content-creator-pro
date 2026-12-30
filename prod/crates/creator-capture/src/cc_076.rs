@@ -23,7 +23,6 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
 pub fn schedule_local_capture(
     ctx: &TaskContext,
     request: &CaptureConfig,
@@ -31,5 +30,58 @@ pub fn schedule_local_capture(
     stop: Option<SystemTime>,
     zone: &str,
 ) -> Result<ScheduledTake, Failure> {
-    ctx.pending("CC-76")
+    let bad = Failure::Invalid("CC-76");
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-76"));
+    }
+    if zone.trim().is_empty()
+        || zone.len() > 128
+        || zone.chars().any(char::is_control)
+        || start <= SystemTime::now()
+        || stop.is_some_and(|end| end <= start)
+        || !request.destination.is_absolute()
+        || !matches!(&request.target,DeviceChoice::Display(id)|DeviceChoice::Window(id) if !id.trim().is_empty())
+    {
+        return Err(bad);
+    }
+    let mut devices = std::collections::BTreeMap::new();
+    for source in &request.extra_devices {
+        let (kind, id) = match source {
+            DeviceChoice::Microphone(id) => ("microphone", id),
+            DeviceChoice::SystemAudio(id) => ("system", id),
+            DeviceChoice::Camera(id) => ("camera", id),
+            _ => return Err(bad),
+        };
+        if id.trim().is_empty() || devices.insert(kind, id).is_some() {
+            return Err(bad);
+        }
+    }
+    let (kind, id) = match &request.target {
+        DeviceChoice::Window(id) => ("window", id),
+        DeviceChoice::Display(id) => ("display", id),
+        _ => return Err(bad),
+    };
+    // The already-preflighted worker owns a private take directory. The
+    // record describes intent, never a reusable permission or start token.
+    let record = serde_json::json!({"schema":1,"zone":zone,"start":start,"stop":stop,
+        "duration_seconds":stop.and_then(|t|t.duration_since(start).ok()).map(|v|v.as_secs()),
+        "source":kind,"id":id,"devices":devices,"fps":request.profile.fps,
+        "pointer_metadata":request.pointer_metadata,"permission":"live-preview-only"});
+    let mut file = tempfile::NamedTempFile::new_in(&request.destination)
+        .map_err(|_| Failure::Unavailable("CC-76"))?;
+    serde_json::to_writer(&mut file, &record).map_err(|_| Failure::Unavailable("CC-76"))?;
+    file.as_file()
+        .sync_all()
+        .map_err(|_| Failure::Unavailable("CC-76"))?;
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-76"));
+    }
+    file.persist_noclobber(request.destination.join("schedule-v1.json"))
+        .map_err(|_| Failure::Unavailable("CC-76"))?;
+    Ok(ScheduledTake {
+        config: request.clone(),
+        start,
+        stop,
+        zone: zone.into(),
+    })
 }

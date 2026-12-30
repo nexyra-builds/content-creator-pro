@@ -7,7 +7,9 @@ Unicode true
 RequestExecutionLevel user
 ManifestDPIAware true
 CRCCheck force
-SetCompressor /SOLID lzma
+; CC-17. Compress files as they enter the data block. Solid mode buffers
+; the unpacked Python and media runtimes in a signed 32-bit offset.
+SetCompressor lzma
 SetDatablockOptimize on
 !include "MUI2.nsh"
 !include "LogicLib.nsh"

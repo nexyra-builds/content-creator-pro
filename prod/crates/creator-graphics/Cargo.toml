@@ -8,4 +8,5 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+creator-core = { path = "../creator-core" }
 creator-contracts = { path = "../creator-contracts" }

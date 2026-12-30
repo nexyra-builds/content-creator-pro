@@ -219,7 +219,17 @@ try {
     $metadata = Join-Path $stage 'release.json'
     if (Test-Path -LiteralPath $metadata) { throw 'release.json is reserved for candidate metadata.' }
     [IO.File]::WriteAllText($metadata, ($release | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
-    $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force | Sort-Object FullName)
+    # Give NSIS the most compression workspace for the largest native libraries.
+    $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force |
+        Sort-Object -Property @{ Expression = 'Length'; Descending = $true }, FullName)
+    $payloadBytes = ($files | Measure-Object -Property Length -Sum).Sum
+    Write-Host "NSIS per-file LZMA input: $($files.Count) files, $payloadBytes bytes unpacked"
+    foreach ($large in ($files | Select-Object -First 10)) {
+        Write-Host "  $($large.Length) bytes  $([IO.Path]::GetRelativePath($stage, $large.FullName))"
+    }
+    if ($files[0].Length -gt [int]::MaxValue) {
+        throw "Single file exceeds the NSIS file size limit: $($files[0].Name)"
+    }
     $install = [Collections.Generic.List[string]]::new()
     $uninstall = [Collections.Generic.List[string]]::new()
     $lockCheck = [Collections.Generic.List[string]]::new()
@@ -263,7 +273,7 @@ try {
     & $compilerPath @defines (Join-Path $PSScriptRoot 'windows.nsi') 2>&1 |
         Tee-Object -FilePath (Join-Path $outputPath "$artifactName.build.log")
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $compiled -PathType Leaf)) {
-        throw "NSIS failed with exit code $LASTEXITCODE. No installer was published."
+        throw "NSIS failed with exit code $LASTEXITCODE packing $payloadBytes unpacked bytes. No installer was published."
     }
     if ($signingEnabled) {
         & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $signHook -Artifact $compiled -Kind installer

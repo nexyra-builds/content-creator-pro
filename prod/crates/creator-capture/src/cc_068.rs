@@ -8,6 +8,7 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// unrestricted desktop coordinate. CC-74 owns shape and click collection.
 pub struct X11Input {
     pub pointer: Option<[u32; 2]>,
+    pub sprite: Option<(u32, [i32; 2])>,
     pub xfixes: bool,
     pub xinput2: bool,
 }
@@ -165,7 +166,7 @@ pub fn open_x11_drawable(
             return Err(SHM);
         }
 
-        let pointer_enabled = request.pointer;
+        let pointer_enabled = request.pointer && request.pointer_metadata;
         let xfixes = pointer_enabled
             && xfixes::query_version(&connection, 5, 0)
                 .ok()
@@ -726,6 +727,7 @@ pub fn open_x11_drawable(
                     // CC-68.04. Scope a requested tip to the readback, and
                     // suppress positions on unrelated or covering windows.
                     let mut pointer = None;
+                    let mut sprite = None;
                     if let Some(at) = at {
                         let at = at.reply().map_err(|_| LOST)?;
                         let (px, py) = (i32::from(at.root_x) - ox, i32::from(at.root_y) - oy);
@@ -754,6 +756,14 @@ pub fn open_x11_drawable(
                             }
                             if visible {
                                 pointer = Some([px as u32, py as u32]);
+                                // CC-74. Keep only the sprite identity and hotspot at
+                                // the already visible, in-grant tip. Never retain root coordinates.
+                                if xfixes && let Ok(cookie) = xfixes::get_cursor_image(conn)
+                                    && let Ok(cursor) = cookie.reply()
+                                    && (cursor.x,cursor.y)==(at.root_x,at.root_y)
+                                {
+                                    sprite=Some((cursor.cursor_serial, [cursor.xhot.into(),cursor.yhot.into()]));
+                                }
                             }
                         }
                     }
@@ -845,6 +855,7 @@ pub fn open_x11_drawable(
                         },
                         X11Input {
                             pointer,
+                            sprite,
                             xfixes,
                             xinput2,
                         },

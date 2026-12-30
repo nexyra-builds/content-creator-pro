@@ -4,7 +4,7 @@
 
 use creator_contracts::{Failure, TaskContext, domain::*};
 
-/// Shared by OpenAI, Ollama and MLX generation, the Settings preview and clipboard copy.
+/// Shared by OpenAI generation, the Settings preview and clipboard copy.
 pub const MANIM_SYSTEM_PROMPT: &str = concat!(
     include_str!("manimgl_system_prompt.md"),
     r#"

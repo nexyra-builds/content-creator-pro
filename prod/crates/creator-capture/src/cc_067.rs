@@ -185,7 +185,8 @@ pub fn open_wayland_portal_stream(
                     return Err(LOST);
                 }
                 let cursor_mode = match request.pointer {
-                    true if cursors & 4 != 0 => 4u32,
+                    true if request.pointer_metadata && cursors & 4 != 0 => 4u32,
+                    true if cursors & 2 == 0 && cursors & 4 != 0 => 4u32,
                     true if cursors & 2 != 0 => 2,
                     false if cursors & 1 != 0 => 1,
                     _ => return Err(LOST),

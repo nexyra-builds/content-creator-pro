@@ -56,7 +56,7 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// let sha256 = Sha256::digest(&bytes).into();
 /// let source = MediaSource { display_name: None, id:SourceId(sha256), original:FileRecord {
 ///     path:hd, sha256, bytes:bytes.len() as u64 }, streams:vec![], metadata:None, sampled_sha256:None };
-/// let plan = EditPlan {expected:legacy.revision, media:vec![source], removed:vec![],
+/// let plan = EditPlan {expected:legacy.revision, maps:vec![], media:vec![source], removed:vec![],
 ///     upsert:vec![], links:vec![], overlays:vec![], audio:vec![], warnings:vec![]};
 /// for (revision,action,count) in [(0,EditAction::Apply(&plan),1),(1,EditAction::Undo,0),
 ///                                (2,EditAction::Redo,1)] {
