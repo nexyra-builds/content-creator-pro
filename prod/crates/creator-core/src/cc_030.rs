@@ -378,16 +378,22 @@ pub fn snapshot_project_v2(
     }
     for tree in intent.animation.as_deref().into_iter().chain(intent.animation_media.values().map(|b|&b.sources)) {
         use unicode_normalization::UnicodeNormalization;
-        if !tree.files.contains_key(&tree.active) || tree.files.len() > 1024
+        if !tree.files.contains_key(&tree.active) || tree.files.len()+tree.resources.len() > 1024
             || tree.scene.as_ref().is_some_and(|s| s.is_empty() || s.len() > 512
                 || s.chars().any(|c| c.is_control() || c.is_whitespace()))
         { return Err(INVALID); }
         let mut remaining = 8 * 1024 * 1024usize;
         let mut names = BTreeSet::new();
-        for (name, text) in &tree.files {
+        for (name, text) in tree.files.iter().chain(tree.resources.iter()) {
             check()?;
             remaining = remaining.checked_sub(text.len()).ok_or(INVALID)?;
-            if name.len() > 1024 || !name.ends_with(".py") || text.contains('\0')
+            let supported = if tree.resources.contains_key(name) {
+                use base64::Engine;
+                name.rsplit_once('.').is_some_and(|(_,e)|matches!(e.to_ascii_lowercase().as_str(),
+                    "png"|"jpg"|"jpeg"|"webp"|"gif"|"svg"|"bmp"|"tif"|"tiff"))
+                    && base64::engine::general_purpose::STANDARD.decode(text).is_ok()
+            } else { name.ends_with(".py") };
+            if name.len() > 1024 || !supported || text.contains('\0')
                 || !names.insert(name.nfc().collect::<String>().to_lowercase())
                 || name.split('/').any(|part| {
                     let stem = part.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();

@@ -715,14 +715,19 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     let video=profile.video.as_ref().unwrap();
     let mut layout=snapshot.settings.layouts.first().cloned().unwrap_or_else(||LayoutVariant{aspect:Rate{numerator:NonZeroU32::new(video.width).unwrap(),denominator:NonZeroU32::new(video.height).unwrap()},crop:Rect{origin:Point{x:0.,y:0.},width:1.,height:1.},style:FrameStyle{background:Background::Solid([0,0,0,255]),padding:0.,radius:0.,blur:0.,shadow:0.},layers:vec![]});
     layout.aspect=Rate{numerator:NonZeroU32::new(video.width).unwrap(),denominator:NonZeroU32::new(video.height).unwrap()};
-    let compiled = if spliced {
-        // Spliced timelines bypass the regular scene compiler and encoders.
-        // Enforce the same container contract before staging any output.
+    // Verify the selected MOV/WebM combination before any output, including
+    // cached copies and timelines which bypass the regular scene compiler.
+    if spliced || matches!(profile.container.as_str(), "mov"|"webm") {
+        if budget.threads == 0 || budget.ram_bytes < u64::from(video.width)*u64::from(video.height)*32 {
+            return Err("The Performance budget cannot accommodate this output resolution.".into());
+        }
         if let Review::Blocked(reasons) = creator_delivery::cc_216::review_mov_webm_profiles(
-            ctx, std::slice::from_ref(&profile), &[],
+            ctx, std::slice::from_ref(&profile), &options, &[],
         ).map_err(|_| "The timeline profile check was cancelled or invalid.")? {
             return Err(reasons.join(" "));
         }
+    }
+    let compiled = if spliced {
         None
     } else {
         Some(creator_media_scene(ctx, &snapshot, &layout)?)

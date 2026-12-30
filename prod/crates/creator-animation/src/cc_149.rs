@@ -98,6 +98,25 @@ pub(crate) fn confine_linux_scene(
             "--property=RuntimeMaxSec={}s",
             policy.deadline.as_secs().max(1)
         ))
+        // A user manager can accept properties without delegation of the
+        // controller. Read the kernel values from inside the new scope
+        // before executing the sandbox. Arguments never become shell text.
+        .args(["/usr/bin/dash", "-c", r#"
+            IFS= read -r cg < /proc/self/cgroup || exit 125
+            case "$cg" in 0::*/"$1") ;; *) exit 125 ;; esac
+            dir=/sys/fs/cgroup${cg#0::}
+            read -r mem < "$dir/memory.max" &&
+            read -r quota period < "$dir/cpu.max" &&
+            read -r tasks < "$dir/pids.max" &&
+            [ "$mem" -gt 0 ] && [ "$mem" -le "$2" ] &&
+            [ "$quota" -gt 0 ] && [ "$quota" -le "$((period * $3))" ] &&
+            [ "$tasks" -gt 0 ] && [ "$tasks" -le "$4" ] || exit 125
+            shift 4
+            exec "$@"
+        "#, "scene-scope", &unit])
+        .arg(policy.budget.ram_bytes.checked_next_multiple_of(4096).ok_or(unavailable.clone())?.to_string())
+        .arg(limit.to_string())
+        .arg((64 + limit * 8).to_string())
         .args(["/usr/bin/prlimit", "--core=0:0", "--nofile=256:256"])
         .arg(format!("--fsize={0}:{0}", job.max_output.min(policy.budget.scratch_bytes)))
         .arg("--")
@@ -227,7 +246,13 @@ pub(crate) fn confine_linux_scene(
     if let Some(input) = job.input {
         cmd.arg("--ro-bind").arg(input).arg("/src");
     }
-    cmd.args(["--remount-ro", "/", "--"]).args(job.args);
+    cmd.args(["--remount-ro", "/", "--", "/bin/sh", "-c", r#"
+        [ -w /work ] && [ ! -w / ] || exit 125
+        for mount in /runtime /src /app-lib /usr/lib; do
+            if [ -e "$mount" ] && [ -w "$mount" ]; then exit 125; fi
+        done
+        exec "$@"
+    "#, "scene-mounts"]).args(job.args);
     let out = std::fs::File::create_new(job.output)
         .map_err(|_| Failure::Unavailable("Cannot create private scene output."))?;
     cmd.stdout(Stdio::from(out));
@@ -237,7 +262,7 @@ pub(crate) fn confine_linux_scene(
     let render = matches!(job.stage, "render" | "community-render");
     if policy.segment.is_none() && let Ok(mut progress) = policy.progress.lock() {
         progress.phase = match job.stage {
-            "gl-probe" => "Checking GPU rendering",
+            "gl-probe" => "Checking offscreen OpenGL rendering",
             "join" => "Assembling animation segments",
             "probe" | "community-probe" => "Starting the local renderer",
             "render" | "community-render" => "Calculating scene timing",
@@ -245,6 +270,7 @@ pub(crate) fn confine_linux_scene(
             "normalize" => "Encoding the transparent movie",
             "verify" => "Verifying frame rate and duration",
             "preview" => "Preparing playback",
+            "edges" => "Checking transparency over black and white",
             _ => "Checking the animation",
         };
     }
@@ -312,6 +338,8 @@ pub(crate) fn confine_linux_scene(
                             "ValueError" => Some("ValueError · Check scene parameter values."),
                             "SyntaxError" | "IndentationError" => Some("Python syntax error. Check punctuation and indentation."),
                             "ImportError" | "ModuleNotFoundError" => Some("Import failed. Check the Manim edition and available libraries."),
+                            "FileNotFoundError" if text.contains("latex") || text.contains("dvisvgm") =>
+                                Some("Select a managed runtime with latex and dvisvgm or use Text."),
                             "FileNotFoundError" => Some("A required file or tool is missing from the local renderer."),
                             "MemoryError" => Some("Renderer ran out of memory. Reduce complexity or increase the Performance memory budget."),
                             "PermissionError" => Some("The scene requested access outside its permitted files."),
@@ -361,7 +389,7 @@ pub(crate) fn confine_linux_scene(
             let (reason, isolation_failed) = reader.and_then(|h| h.join().ok())
                 .ok_or(unavailable.clone())?;
             if !status.success() {
-                if isolation_failed {
+                if isolation_failed || matches!(status.code(), Some(125..=127)) {
                     return Err(unavailable);
                 }
                 if start.elapsed() + std::time::Duration::from_secs(1) >= policy.deadline {

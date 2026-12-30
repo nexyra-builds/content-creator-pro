@@ -67,6 +67,11 @@ pub fn encode_cpu_mp4(
     {
         return Err("This project uses effects or a background whose delivery renderer is not yet available. No output was replaced.".into());
     }
+    if let Review::Blocked(reasons)=crate::cc_216::review_mov_webm_profiles(ctx,std::slice::from_ref(profile),options,&[])
+        .map_err(|_|"The container capability review was cancelled or invalid.")? {
+        return Err(reasons.join(" "));
+    }
+
     let output = OpenOptions::new().write(true).create_new(true).open(staging)
         .map_err(|_| "Choose an unused staging file on the output volume.")?;
     drop(output);
@@ -79,11 +84,6 @@ pub fn encode_cpu_mp4(
     let picture_path = scratch.path().join(format!("picture.{}", profile.container));
     let sound_path = scratch.path().join("sound.f32le");
     let encoder = options.video_encoder(profile)?;
-    if let Review::Blocked(reasons)=crate::cc_216::review_mov_webm_profiles(ctx,std::slice::from_ref(profile),&[])
-        .map_err(|_|"The container capability review was cancelled or invalid.")? {
-        return Err(reasons.join(" "));
-    }
-
     // CC-26 / CC-214.03. One exact integral clock resolves output frames,
     // authored cuts and project samples. Only final frame count rounds up.
     let mut clock = plan.mix.sample_rate.get();
@@ -1363,6 +1363,8 @@ pub fn encode_accelerated_mp4(
                 if let Some(probe) = measure(i, candidate) {
                     verified.push(probe);
                     if mode != Mode::Auto { break; }
+                } else if candidate.3 == Scale::Mlx && check().is_ok() {
+                    progress(0, frames, Duration::ZERO, "MLX unavailable for this export · checking alternatives");
                 }
             }
             verified

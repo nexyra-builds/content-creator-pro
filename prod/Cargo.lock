@@ -996,6 +996,7 @@ dependencies = [
 name = "creator-animation-api"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "creator-contracts",
  "creator-probe",
  "jsonschema",
@@ -1120,6 +1121,7 @@ dependencies = [
 name = "creator-core"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "creator-contracts",
  "unicode-normalization",
 ]
@@ -1150,6 +1152,7 @@ name = "creator-desktop"
 version = "0.3.0"
 dependencies = [
  "ashpd",
+ "base64 0.22.1",
  "chrono",
  "cpal",
  "creator-analysis",
@@ -1196,6 +1199,7 @@ dependencies = [
  "tiny-skia",
  "tokio",
  "windows-sys 0.61.2",
+ "zbus 5.19.0",
 ]
 
 [[package]]

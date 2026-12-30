@@ -289,6 +289,7 @@ pub(crate) fn manim_render(
     files.insert("_nx_request.py".into(), data.to_string());
     files.insert("_nx_entry.py".into(), crate::cc_170::RESOLVER.to_owned());
     let sources = SceneSources {
+        resources: Default::default(),
         files,
         active: "_nx_entry.py".into(),
         scene: Some("NexyraScene".into()),

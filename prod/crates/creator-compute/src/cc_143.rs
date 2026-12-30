@@ -54,7 +54,7 @@ pub fn activate_mlx_worker(
     if signer.0 != "anchor apple generic"
         || helper.bytes == 0
         || helper.path != contents.join("MacOS/creator-mlx")
-        || ["Frameworks", "Resources"].iter().any(|dir| {
+        || ["MacOS", "Frameworks", "Resources"].iter().any(|dir| {
             !contents
                 .join(dir)
                 .symlink_metadata()
@@ -80,6 +80,13 @@ pub fn activate_mlx_worker(
             return Err(unavailable());
         }
     }
+    let mut header = [0u8; 4];
+    let mut shader =
+        std::fs::File::open(contents.join("Resources/mlx.metallib")).map_err(|_| unavailable())?;
+    std::io::Read::read_exact(&mut shader, &mut header).map_err(|_| unavailable())?;
+    if &header != b"MTLB" {
+        return Err(unavailable());
+    }
     // Authenticate the containing bundle before passing any data to a
     // sibling. The worker rechecks the seal before dynamic loading.
     let mut command = Command::new("/usr/bin/codesign");
@@ -95,16 +102,24 @@ pub fn activate_mlx_worker(
         .arg(app);
     // Check the helper's slice explicitly. Verifying the containing app
     // alone does not rule out a translated executable on Apple silicon.
-    let mut signature = Command::new("/usr/bin/codesign");
-    signature
-        .args([
-            "--verify",
-            "--strict",
-            "--architecture",
-            "arm64",
-            "-R=anchor apple generic",
-        ])
-        .arg(&helper.path);
+    let signatures = [
+        helper.path.clone(),
+        contents.join("Frameworks/libmlxc.dylib"),
+        contents.join("Frameworks/libmlx.dylib"),
+    ]
+    .map(|path| {
+        let mut signature = Command::new("/usr/bin/codesign");
+        signature
+            .args([
+                "--verify",
+                "--strict",
+                "--architecture",
+                "arm64",
+                "-R=anchor apple generic",
+            ])
+            .arg(path);
+        signature
+    });
     let mut hash = Sha256::new();
     let mut file = std::fs::File::open(&helper.path).map_err(|_| unavailable())?;
     let mut bytes = 0u64;
@@ -131,7 +146,7 @@ pub fn activate_mlx_worker(
     let mut probe = Command::new(&helper.path);
     probe.arg("--scale-1080p-2x");
     let started = Instant::now();
-    for mut cmd in [command, signature, probe] {
+    for mut cmd in std::iter::once(command).chain(signatures).chain([probe]) {
         if ctx.cancelled.load(Ordering::Acquire) {
             return Err(Failure::Cancelled("CC-143"));
         }

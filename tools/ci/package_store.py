@@ -116,9 +116,15 @@ else:
                 "com.apple.security.device.audio-input": True, "com.apple.security.device.camera": True,
             }))
             child.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True, "com.apple.security.inherit": True}))
+            # CC-151. The service must start with an independent sandbox.
+            # Only the transport client inherits the editor's sandbox.
+            renderer = work / "renderer.plist"
+            renderer.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True}))
+            host = contents / "Helpers/SceneHost.app"
+            service = host / "Contents/XPCServices/com.nexyra.contentcreatorpro.scene.renderer.xpc"
             sign = ["codesign", "--force", "--sign", signer, "--keychain", keychain]
             for path in sorted(contents.rglob("*"), key=lambda p: -len(p.parts)):
-                if path.is_symlink() or path == contents / "MacOS/creator-desktop":
+                if path.is_symlink() or path == contents / "MacOS/creator-desktop" or path.is_relative_to(host):
                     continue
                 if path.suffix == ".framework" and path.is_dir():
                     command(*sign, str(path))
@@ -126,6 +132,8 @@ else:
                     executable = "EXECUTE" in command("otool", "-hv", str(path))
                     options = ["--entitlements", str(child)] if executable else []
                     command(*sign, *options, str(path))
+            command(*sign, "--entitlements", str(renderer), str(service))
+            command(*sign, "--entitlements", str(child), str(host))
             # Signing changes nested bytes. Seal the final interpreter and worker hashes.
             for engine in ("manimgl-1.7.2", "manim-0.22.1"):
                 pack = resources / "runtimes/macos-aarch64" / engine
@@ -135,7 +143,7 @@ else:
                 (pack.parent / (pack.name + ".sha256")).write_text(digest(listing) + "\n")
             for entry in manifest["files"]:
                 rel = Path(entry["path"])
-                base = contents if rel.parts[0] == "Frameworks" else resources
+                base = contents if rel.parts[0] in ("Frameworks", "Helpers") else resources
                 if not (base / rel).is_file():
                     base = contents / "MacOS"
                 path = base / rel

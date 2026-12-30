@@ -2022,6 +2022,9 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             use creator_ipc::capture::{Control as C, Corner, Update};
             let r = &e.recorder;
             let command = |c| M::Record(A::Command(c));
+            if let Some(note)=&r.previous_schedule {
+                list=list.push(hint(note));
+            }
             if !r.allowed[3] {
                 list = list.push(hint("Screen recording is blocked."))
                     .push(pill("Manage access", M::Show(P::Record), 2).width(Fill));
@@ -3031,6 +3034,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             list=list.push(control("Apply position",A::ApplyPosition,1));
                         }
                     }
+                }
+                if !s.resources.is_empty() {
+                    list=list.push(hint(format!("{} project images · resolve relative to __file__",s.resources.len())));
+                    list=list.push(w::scrollable(w::column(s.resources.keys().map(|path|hint(path.clone()).into()))).height(65));
                 }
                 let mut names = s.files.keys().cloned().collect::<Vec<_>>();
                 if !names.contains(&s.file) {

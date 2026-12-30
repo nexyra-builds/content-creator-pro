@@ -518,6 +518,7 @@ struct SceneEditor {
     prompt: iced::widget::text_editor::Content,
     editor: iced::widget::text_editor::Content,
     expanded: bool,
+    resources: std::collections::BTreeMap<String, String>,
     files: std::collections::BTreeMap<String, String>,
     file: String,
     history: Vec<(String, String)>,
@@ -620,7 +621,7 @@ enum SceneResult {
     Models(Vec<String>, String),
     Cues(String),
     Note(String),
-    Files(Vec<(String, String)>),
+    Files(Vec<(String, String)>, std::collections::BTreeMap<String,String>),
     Inspected(Vec<String>, Option<String>),
     Connected(String),
     Draft(String, String, Vec<String>, Option<String>, Option<u64>),
@@ -1995,11 +1996,13 @@ impl Editor {
             scene.diagnostic = None;
             scene.classes.clear();
             scene.files.clear();
+            scene.resources.clear();
             scene.entry = None;
             scene.file = "scene.py".into();
             scene.editor = Default::default();
             if let Some(tree) = &self.session.animation {
                 scene.files.clone_from(&tree.files);
+                        scene.resources.clone_from(&tree.resources);
                 scene.file.clone_from(&tree.active);
                 scene.entry.clone_from(&tree.scene);
                 scene.classes.extend(tree.scene.iter().cloned());
@@ -2685,7 +2688,7 @@ impl Editor {
                     }
                     A::ReopenSource => {
                         if state.candidate.is_some() || self.session.animation.as_ref().is_none_or(|tree|
-                            state.file!=tree.active || state.files!=tree.files || state.entry!=tree.scene ||
+                            state.file!=tree.active || state.files!=tree.files || state.resources!=tree.resources || state.entry!=tree.scene ||
                             state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n')) {
                             state.note="Save or review the current scene first.".into();
                             return Task::none();
@@ -2695,6 +2698,7 @@ impl Editor {
                         let tree=&binding.sources;
                         clear_preview(state,&mut self.viewer);
                         state.files.clone_from(&tree.files);
+                        state.resources.clone_from(&tree.resources);
                         state.chat_source=None;
                         state.file.clone_from(&tree.active);
                         state.editor=iced::widget::text_editor::Content::with_text(&tree.files[&tree.active]);
@@ -2731,7 +2735,7 @@ impl Editor {
                         }
                         if self.session.project!=Some((movie.project,movie.binding.source_revision))
                             || state.community!=movie.community || state.candidate.is_some() || state.entry!=tree.scene || state.file!=tree.active
-                            || state.files!=tree.files || state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n') {
+                            || state.files!=tree.files || state.resources!=tree.resources || state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n') {
                             state.note="The scene or project changed. Save and preview again.".into();
                             return Task::none();
                         }
@@ -3013,7 +3017,7 @@ impl Editor {
                         let mut files = state.files.clone();
                         files.insert(state.file.clone(), state.candidate.clone().unwrap_or_else(|| state.editor.text()));
                         let tree = creator_contracts::domain::SceneSources {
-                            files, active: state.file.clone(), scene: state.entry.clone(),
+                            files, resources: state.resources.clone(), active: state.file.clone(), scene: state.entry.clone(),
                         };
                         if state.movie.as_ref().is_some_and(|m|m.binding.sources!=tree) {
                             clear_preview(state,&mut self.viewer);
@@ -3237,24 +3241,26 @@ impl Editor {
                                     state.note="The draft needs a correction. Ask for one complete animation or open Advanced.".into();
                                 }
                             }
-                            Ok(SceneResult::Files(files)) => {
+                            Ok(SceneResult::Files(files, resources)) => {
                                 let empty = state.files.is_empty() && state.editor.text().trim().is_empty();
-                                let mut names = state.files.keys().map(|n| n.to_lowercase()).collect::<std::collections::BTreeSet<_>>();
+                                let mut names = state.files.keys().chain(state.resources.keys()).map(|n| n.to_lowercase()).collect::<std::collections::BTreeSet<_>>();
                                 let mut bytes = state.files.iter().filter(|(name, _)| **name != state.file)
                                     .map(|(_, text)| text.len()).sum::<usize>();
                                 if !empty {
                                     names.insert(state.file.to_lowercase());
                                     bytes += state.editor.text().len();
                                 }
-                                for (name, text) in &files {
+                                bytes += state.resources.values().map(String::len).sum::<usize>();
+                                for (name, text) in files.iter().map(|(n,v)|(n,v)).chain(resources.iter()) {
                                     if !names.insert(name.to_lowercase()) {
                                         state.note = format!("{name} is already open. Rename the imported copy first.");
                                         return Task::none();
                                     }
                                     bytes += text.len();
                                 }
-                                if names.len() > 1024 || bytes > 8 * 1024 * 1024 {
-                                    state.note = "Choose a smaller source tree (up to 1,024 Python files and 8 MiB).".into();
+                                if names.len() > 1024 || bytes > 8 * 1024 * 1024
+                                    || names.iter().any(|p|p.match_indices('/').any(|(i,_)|names.contains(&p[..i]))) {
+                                    state.note = "Use distinct paths and up to 1,024 files totaling 8 MiB including encoded images.".into();
                                     return Task::none();
                                 }
                                 if let Some((name, code)) = files.first() {
@@ -3269,6 +3275,7 @@ impl Editor {
                                     state.file.clone_from(name);
                                     state.editor = iced::widget::text_editor::Content::with_text(code);
                                     state.files.extend(files);
+                                    state.resources.extend(resources);
                                     state.classes.clear();
                                     state.entry = None;
                                     state.diagnostic = None;
@@ -3340,7 +3347,7 @@ impl Editor {
                         let segment_cache=state.segment_cache.clone();
                         let interactive_load=self.recorder.commands.is_some() || self.export.busy;
                         if job==J::Render && (state.candidate.is_some() || state.entry.is_none()
-                            || saved.as_ref().is_none_or(|tree|state.file!=tree.active || state.entry!=tree.scene || state.files!=tree.files ||
+                            || saved.as_ref().is_none_or(|tree|state.file!=tree.active || state.entry!=tree.scene || state.files!=tree.files || state.resources!=tree.resources ||
                                 state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n'))) {
                             state.note="Check syntax, choose a scene and save the revision before previewing.".into();
                             return Task::none();
@@ -3501,7 +3508,7 @@ impl Editor {
                                             cache:segment_cache,cache_bytes:budget.cache_bytes.min(512<<20),
                                             segment:None,device:None,abort_group:Default::default(),
                                             progress,
-                                            inputs:tree.files.keys().cloned().map(SceneFileId).collect(),
+                                            inputs:tree.files.keys().chain(tree.resources.keys()).cloned().map(SceneFileId).collect(),
                                             budget:ResourceBudget{
                                                 threads:if interactive_load {(budget.threads/2).max(1)}else{budget.threads},
                                                 ram_bytes:ram,gpu_bytes:if gpu_allowed {ram/2}else{0},scratch_bytes:ram/2,
@@ -3630,6 +3637,7 @@ impl Editor {
                                     return tokio::task::spawn_blocking(move || {
                                         use std::io::Read;
                                         let mut entries = std::collections::BTreeMap::new();
+                                        let mut resources = std::collections::BTreeMap::new();
                                         let mut remaining = 8 * 1024 * 1024u64;
                                         let mut visited = paths.len();
                                         while let Some(path) = paths.pop() {
@@ -3659,11 +3667,13 @@ impl Editor {
                                                 }
                                                 continue;
                                             }
-                                            if root.is_some() && path.extension().is_none_or(|e| e != "py") {
+                                            let image = root.is_some() && path.extension().and_then(|e|e.to_str())
+                                                .is_some_and(|e|matches!(e.to_ascii_lowercase().as_str(),"png"|"jpg"|"jpeg"|"webp"|"gif"|"svg"|"bmp"|"tif"|"tiff"));
+                                            if !image && root.is_some() && path.extension().is_none_or(|e| e != "py") {
                                                 continue;
                                             }
-                                            if !meta.is_file() || entries.len() >= 1024 || meta.len() > remaining {
-                                                return Err("Choose up to 1,024 regular Python files totaling at most 8 MiB.".into());
+                                            if !meta.is_file() || entries.len()+resources.len() >= 1024 || meta.len() > remaining {
+                                                return Err("Choose up to 1,024 Python and image files totaling at most 8 MiB.".into());
                                             }
                                             let relative = if let Some(root) = &root {
                                                 path.strip_prefix(root).map_err(|_| "Invalid source folder.")?
@@ -3672,8 +3682,18 @@ impl Editor {
                                             };
                                             let name = relative.iter().map(|part| part.to_str().ok_or("Invalid file name."))
                                                 .collect::<Result<Vec<_>, _>>()?.join("/");
-                                            if !name.ends_with(".py") || name.contains('\\') || name.chars().any(char::is_control) {
+                                            if (!image && !name.ends_with(".py")) || name.contains('\\') || name.chars().any(char::is_control) {
                                                 return Err("Choose portable Python file names.".into());
+                                            }
+                                            if image {
+                                                use base64::Engine;
+                                                let mut data = Vec::new();
+                                                std::fs::File::open(path).map_err(|_|"Cannot open image.")?
+                                                    .take(remaining+1).read_to_end(&mut data).map_err(|_|"Cannot read image.")?;
+                                                let encoded = base64::engine::general_purpose::STANDARD.encode(data);
+                                                remaining=remaining.checked_sub(encoded.len() as u64).ok_or("Choose a smaller image folder.")?;
+                                                if resources.insert(name,encoded).is_some() {return Err("Duplicate image name.".into());}
+                                                continue;
                                             }
                                             let mut text = String::new();
                                             std::fs::File::open(path)
@@ -3692,7 +3712,7 @@ impl Editor {
                                                 );
                                             }
                                         }
-                                        Ok(SceneResult::Files(entries.into_iter().collect()))
+                                        Ok(SceneResult::Files(entries.into_iter().collect(),resources))
                                     })
                                     .await
                                     .map_err(|_| "Source import interrupted.")?;

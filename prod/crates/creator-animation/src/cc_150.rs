@@ -283,7 +283,10 @@ pub(crate) fn confine_windows_scene(
                     null(),
                     null(),
                     1,
-                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                    EXTENDED_STARTUPINFO_PRESENT
+                        | CREATE_UNICODE_ENVIRONMENT
+                        | CREATE_NO_WINDOW
+                        | CREATE_SUSPENDED,
                     block.as_ptr().cast(),
                     directory.as_ptr(),
                     &si.StartupInfo,
@@ -299,6 +302,51 @@ pub(crate) fn confine_windows_scene(
             }
             let _thread = OwnedHandle::from_raw_handle(info.hThread);
             let _process = OwnedHandle::from_raw_handle(info.hProcess);
+            // Verify the OS actually assigned the requested profile and job
+            // before the primary thread can load user code. Dropping the
+            // kill-on-close job also covers a failed or cancelled preflight.
+            let mut member = 0;
+            let mut token = null_mut();
+            if IsProcessInJob(info.hProcess, handle, &mut member) == 0
+                || member == 0
+                || OpenProcessToken(info.hProcess, TOKEN_QUERY, &mut token) == 0
+            {
+                return Err(denied.clone());
+            }
+            let _token = OwnedHandle::from_raw_handle(token);
+            let mut actual = [0usize; 32];
+            let mut bytes = 0;
+            if GetTokenInformation(
+                token,
+                TokenAppContainerSid,
+                actual.as_mut_ptr().cast(),
+                size_of_val(&actual) as u32,
+                &mut bytes,
+            ) == 0
+                || bytes < size_of::<TOKEN_APPCONTAINER_INFORMATION>() as u32
+            {
+                return Err(denied.clone());
+            }
+            // The token API places the SID in the same aligned allocation.
+            let profile = &*actual.as_ptr().cast::<TOKEN_APPCONTAINER_INFORMATION>();
+            if profile.TokenAppContainer.is_null()
+                || EqualSid(profile.TokenAppContainer, sid) == 0
+                || GetTokenInformation(
+                    token,
+                    TokenCapabilities,
+                    actual.as_mut_ptr().cast(),
+                    size_of_val(&actual) as u32,
+                    &mut bytes,
+                ) == 0
+                || bytes < size_of::<u32>() as u32
+                || *actual.as_ptr().cast::<u32>() != 0
+            {
+                return Err(denied.clone());
+            }
+            tick()?;
+            if ResumeThread(info.hThread) != 1 {
+                return Err(denied.clone());
+            }
             let status = loop {
                 if let Err(e) = tick() {
                     break Err(e);

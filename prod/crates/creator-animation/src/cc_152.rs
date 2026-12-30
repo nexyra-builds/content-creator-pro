@@ -65,6 +65,7 @@ pub(crate) fn run(
         "normalize" => ("ffmpeg", "Encoding the transparent movie"),
         "verify" => ("ffprobe", "Verifying frame rate and duration"),
         "preview" => ("ffmpeg", "Preparing playback"),
+        "edges" => ("ffmpeg", "Checking transparency over black and white"),
         "join" => ("ffmpeg", "Assembling animation segments"),
         _ => return Err(denied),
     };
@@ -208,6 +209,11 @@ pub(crate) fn run(
                     "1",
                     "-pix_fmt",
                     "argb",
+                    "-color_primaries", "bt709",
+                    "-color_trc", "bt709",
+                    "-colorspace", "bt709",
+                    "-movflags",
+                    "+write_colr",
                     "verified.mov",
                 ]
                 .map(String::from),
@@ -263,6 +269,7 @@ pub(crate) fn run(
         ("USERPROFILE", dir),
         ("PATH", text(media.parent().ok_or(denied.clone())?)?),
         ("NX_SCENE_INPUT", input),
+        ("NX_MEDIA_TOOL", text(&media)?),
         ("LANG", "en_US.UTF-8".into()),
         ("OMP_NUM_THREADS", threads.clone()),
         ("OPENBLAS_NUM_THREADS", threads.clone()),
@@ -394,7 +401,10 @@ pub(crate) fn run(
         }
     }
     let mut source = source.take(meta.len());
-    let mut dest = fs::File::create_new(job.output).map_err(io)?;
+    // CC-150/151. A cancellation during the final bounded copy must not
+    // leave a partial output, or replace a previous successful artifact.
+    let mut dest = tempfile::NamedTempFile::new_in(job.output.parent().ok_or(denied.clone())?)
+        .map_err(io)?;
     let mut buffer = vec![0; 262144];
     while source.limit() > 0 {
         check()?;
@@ -404,6 +414,8 @@ pub(crate) fn run(
         }
         dest.write_all(&buffer[..n]).map_err(io)?;
     }
+    check()?;
+    dest.persist_noclobber(job.output).map_err(|_| Failure::Unavailable(job.failure))?;
     Ok(())
 }
 
@@ -462,8 +474,8 @@ pub fn render_pinned_manimgl(
         || ctx.project.is_none_or(|id| id.to_string()!=request.source.project_id)
         || sources.scene.as_ref() != Some(&request.scene_id)
         || !sources.files.contains_key(&sources.active)
-        || policy.inputs.len() != sources.files.len()
-        || !policy.inputs.iter().map(|v| &v.0).eq(sources.files.keys())
+        || policy.inputs.len() != sources.files.len()+sources.resources.len()
+        || !policy.inputs.iter().map(|v| &v.0).eq(sources.files.keys().chain(sources.resources.keys()))
     {
         return Err(bad);
     }
@@ -594,7 +606,20 @@ pub fn render_pinned_manimgl(
     }
     let source_dir = staging.join("source");
     fs::create_dir(&source_dir).map_err(io)?;
+    let mut resources = std::collections::BTreeSet::new();
     if request.broker_pass.is_some() && staging.join("assets").is_dir() {
+        // The broker staged content-addressed bytes. Verify them again at
+        // the renderer boundary before binding them to a receipt.
+        for item in staging.join("assets").read_dir().map_err(io)? {
+            let item = item.map_err(io)?;
+            let name = item.file_name().into_string().map_err(|_|bad.clone())?;
+            if !item.file_type().map_err(io)?.is_file() || name.len()!=64 {
+                return Err(bad);
+            }
+            let path = item.path();
+            verify(&mut block, &(path, name.as_str(), item.metadata().map_err(io)?.len()))?;
+            resources.insert(name);
+        }
         fs::rename(staging.join("assets"),source_dir.join("_nx_assets")).map_err(io)?;
     }
     for (name, text) in &sources.files {
@@ -610,8 +635,26 @@ pub fn render_pinned_manimgl(
         fs::create_dir_all(path.parent().ok_or(bad.clone())?).map_err(io)?;
         fs::write(path, text).map_err(io)?;
     }
+    let mut remaining = 8 * 1024 * 1024usize;
+    for (name, encoded) in &sources.resources {
+        use base64::Engine;
+        if ctx.cancelled.load(Ordering::Acquire) {return Err(Failure::Cancelled("Render stopped."));}
+        if name.contains(['\\',':']) || name.split('/').any(|s|matches!(s,""|"."|"..")||s.ends_with([' ','.']))
+            || !name.rsplit_once('.').is_some_and(|(_,e)|matches!(e.to_ascii_lowercase().as_str(),
+                "png"|"jpg"|"jpeg"|"webp"|"gif"|"svg"|"bmp"|"tif"|"tiff")) {
+            return Err(bad);
+        }
+        remaining=remaining.checked_sub(encoded.len()).ok_or(bad.clone())?;
+        let data=base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_|bad.clone())?;
+        let path=source_dir.join(name);
+        fs::create_dir_all(path.parent().ok_or(bad.clone())?).map_err(io)?;
+        std::io::Write::write_all(&mut fs::File::create_new(path).map_err(io)?,&data).map_err(io)?;
+        resources.insert(format!("{name}:{:x}",Sha256::digest(&data)));
+    }
     let raw = staging.join("untrusted.mov");
+    let renderer;
     if request.broker_pass == Some(BrokerPass::Inspect) {
+        renderer = "inspection".to_owned();
         // CC-170/171. Same authenticated interpreter and OS containment as a render.
         // Only bounded JSON is consumed by the broker, never a movie or Python objects.
         let entry = format!("/src/{}",sources.active);
@@ -650,28 +693,37 @@ pub fn render_pinned_manimgl(
             )?;
             String::new()
         } else {
-            // Qualify WGL/CGL in the same confined process as the CLI check.
-            // A driver name alone cannot demonstrate offscreen framebuffer support.
-            #[cfg(any(windows, target_os = "macos"))]
+            // Exercise the actual private movie writer before importing any scene.
             let probe_args = [
                 python,
                 "-IB",
                 "-c",
-                r#"import moderngl, runpy
-c = moderngl.create_standalone_context(require=330)
-f = c.simple_framebuffer((2, 2), components=4)
-f.use()
-f.clear(1, 0, 0, 1)
-if f.read(components=4) != bytes([255,0,0,255])*4:
-    raise SystemExit(1)
-print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
-f.release()
-c.release()
+                r#"import os, runpy, subprocess, sys
+tool = [os.environ.get("NX_MEDIA_TOOL", "/usr/bin/ffmpeg"), "-nostdin", "-v", "error"]
+for name, alpha in (("FILE", 255), ("ALPHA", 127)):
+    rgba = bytes([255,0,0,alpha, 0,255,0,255])*2
+    path = name + ".mov"
+    encode = subprocess.run(tool + ["-f","rawvideo","-s","2x2","-pix_fmt","rgba","-i","pipe:0",
+        "-threads","1","-c:v","qtrle","-pix_fmt","argb",path], input=rgba)
+    if encode.returncode == 0:
+        decoded = subprocess.run(tool + ["-i",path,"-frames:v","1","-threads","1","-pix_fmt","rgba",
+            "-f","rawvideo","pipe:1"], stdout=subprocess.PIPE)
+        if decoded.returncode == 0 and decoded.stdout == rgba:
+            print("NX_" + name, flush=True)
+if sys.platform != "linux":
+    import moderngl
+    c = moderngl.create_standalone_context(require=330)
+    f = c.simple_framebuffer((2, 2), components=4)
+    f.use()
+    f.clear(1, 0, 0, 0)
+    if f.read(components=4) != bytes([255,0,0,0])*4:
+        raise SystemExit(1)
+    print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
+    f.release()
+    c.release()
 runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
                 "--help",
             ];
-            #[cfg(not(any(windows, target_os = "macos")))]
-            let probe_args = [python, "-IB", "-m", "manimlib", "--help"];
             let probe_job = Invocation {
                 stage: "probe",
                 runtime: Some(runtime),
@@ -701,7 +753,16 @@ runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
             };
             result?;
             let help = fs::read_to_string(probe).map_err(io)?;
+            if !help.lines().any(|line| line == "NX_FILE") {
+                return Err(Failure::Unavailable("The managed movie writer failed its file output check."));
+            }
+            if !help.lines().any(|line| line == "NX_ALPHA") {
+                return Err(Failure::Unavailable("The managed movie writer did not preserve transparency."));
+            }
             if [
+                "--prerun",
+                "--skip_animations",
+                "--start_at_animation_number",
                 "--write_file",
                 "--resolution",
                 "--fps",
@@ -722,7 +783,14 @@ runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
         let _ = help;
         // ManimGL 1.7.2 parses --fps as a string. Normalize the typed integer
         // before Camera reads it. Bind EGL explicitly in a windowless session.
-        let bootstrap = r#"import os, sys, functools, moderngl
+        let bootstrap = r#"import os, sys, pathlib, functools, moderngl
+# Only the authenticated runtime image can supply the TeX tools and font tree.
+tex = pathlib.Path(sys.prefix) / "tex" / "bin"
+suffix = ".exe" if os.name == "nt" else ""
+if all((tex / (name + suffix)).is_file() for name in ("latex", "dvisvgm")):
+    os.environ["TEXMFCNF"] = (tex.parent / "texmf-dist/web2c").as_posix()
+    os.environ["PATH"] = str(tex) + os.pathsep + os.environ["PATH"]
+
 if sys.platform.startswith("linux"):
     moderngl.create_standalone_context = functools.partial(moderngl.create_standalone_context, backend="egl")
 from manimlib.__main__ import main
@@ -1135,45 +1203,45 @@ main()"#;
             {
                 route.device = Some(minor);
                 route.budget.gpu_bytes = policy.budget.gpu_bytes.min(free / 2);
-                let check = staging.join("gl-check");
-                let probe = run(
-                    ctx,
-                    &route,
-                    &Invocation {
-                        stage: "gl-probe",
-                        runtime: Some(runtime),
-                        input: None,
-                        output: &check,
-                        max_output: 1 << 20,
-                        args: &[
-                            python,
-                            "-IB",
-                            "-c",
-                            r#"import moderngl
-c=moderngl.create_standalone_context(backend="egl",require=330)
-f=c.simple_framebuffer((2,2),components=4)
-f.use()
-f.clear(1,0,0,1)
-if f.read(components=4)!=bytes([255,0,0,255])*4 or 'NVIDIA' not in c.info['GL_VENDOR']:
-    raise SystemExit(1)
-print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
-                        ],
-                        failure: "GPU rendering unavailable.",
-                    },
-                );
-                if probe.is_ok()
-                    && let Ok(name) = fs::read_to_string(check)
-                    && name.contains("NVIDIA")
-                {
-                    backend = name;
-                } else {
-                    route.device = None;
-                }
             }
         }
         #[cfg(target_os = "linux")]
-        if route.device.is_none() {
-            route.budget.gpu_bytes = 0;
+        if !community {
+            loop {
+                let gpu = route.device.is_some();
+                if !gpu {
+                    route.budget.gpu_bytes = 0;
+                }
+                let check = staging.join(if gpu { "gl-check" } else { "egl-check" });
+                let result = run(ctx, &route, &Invocation {
+                    stage: "gl-probe",
+                    runtime: Some(runtime),
+                    input: None,
+                    output: &check,
+                    max_output: 1 << 20,
+                    args: &[python, "-IB", "-c", r#"import moderngl
+c=moderngl.create_standalone_context(backend="egl",require=330)
+f=c.simple_framebuffer((2,2),components=4)
+f.use()
+f.clear(1,0,0,0)
+if f.read(components=4)!=bytes([255,0,0,0])*4:
+    raise SystemExit(1)
+print(c.info['GL_VENDOR'],c.info['GL_RENDERER'],c.info['GL_VERSION'])"#],
+                    failure: "Cannot initialize offscreen OpenGL 3.3 with alpha. Check the EGL runtime.",
+                });
+                if gpu && matches!(result, Err(Failure::Unavailable(_))) {
+                    route.device = None;
+                    continue;
+                }
+                result?;
+                let renderer = fs::read_to_string(check).map_err(io)?;
+                if gpu && !renderer.contains("NVIDIA") {
+                    route.device = None;
+                    continue;
+                }
+                backend = renderer.trim().to_owned();
+                break;
+            }
         }
         #[cfg(not(target_os = "linux"))]
         let native_accelerated = route.budget.gpu_bytes > 0
@@ -1248,7 +1316,8 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             } else {
                 available
             };
-            let split = slots > 1 && pieces > 1;
+            // Segment workers have isolated source trees without the asset directory.
+            let split = resources.is_empty() && slots > 1 && pieces > 1;
             if let Ok(mut p) = policy.progress.lock() {
                 p.started = std::time::Instant::now();
                 p.workers = if split { slots } else { 1 };
@@ -1354,7 +1423,10 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     }
                     let key: [u8; 32] = Sha256::digest(
                         serde_json::json!([
-                            "cc-152-segment-v3",
+                            "cc-152-segment-v4",
+                            request.source.revision.0,
+                            request.frames,
+                            request.timing.allow_frame_resampling_preserving_duration,
                             request.pin.pin_id,
                             request.pin.version,
                             request.budget_profile_id,
@@ -1525,6 +1597,7 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             }
             let _ = fs::remove_file(&raw);
         }
+        renderer = backend;
     }
     let mut sha = Sha256::new();
     let mut file = fs::File::open(&raw).map_err(io)?;
@@ -1560,6 +1633,10 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                 request.budget_profile_id,
                 request.source.project_id,
                 request.source.revision.0.to_string(),
+                renderer,
+                resources,
+                request.scene_id,
+                request.broker_pass == Some(BrokerPass::Sequence),
                 source_digest,
                 request.target,
                 request.frames,

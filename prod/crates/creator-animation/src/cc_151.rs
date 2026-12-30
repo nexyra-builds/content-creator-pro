@@ -32,7 +32,7 @@ pub(crate) fn confine_macos_scene(
     exe: &std::path::Path,
     media: &std::path::Path,
     args: &[String],
-    env: &[(&str, String)],
+    _env: &[(&str, String)],
     tick: &mut dyn FnMut() -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     use std::{
@@ -44,10 +44,46 @@ pub(crate) fn confine_macos_scene(
         "ISOLATION_UNAVAILABLE · A signed native scene worker and macOS sandbox are required.",
     );
     let io = |_| denied.clone();
-    let helper = creator_probe::tool("creator-animation").map_err(|_| denied.clone())?;
-    for file in [&helper, exe, media] {
+    // Only a sealed app contains the XPC service. An unbundled worker
+    // cannot safely execute authored Python.
+    let contents = media
+        .parent()
+        .filter(|p| p.ends_with("MacOS"))
+        .and_then(|p| p.parent())
+        .filter(|p| p.ends_with("Contents"))
+        .ok_or(denied.clone())?;
+    let host = contents.join("Helpers/SceneHost.app");
+    let helper = host.join("Contents/MacOS/SceneHost");
+    let service = host.join("Contents/XPCServices/com.nexyra.contentcreatorpro.scene.renderer.xpc");
+    let seal = contents
+        .parent()
+        .filter(|_| matches!(job.stage, "probe" | "community-probe"));
+    let tex = job
+        .runtime
+        .filter(|_| matches!(job.stage, "render" | "community-render"))
+        .map(|runtime| runtime.join("tex/bin"));
+    let latex = tex.as_ref().map(|dir| dir.join("latex"));
+    let svg = tex.as_ref().map(|dir| dir.join("dvisvgm"));
+    for file in seal
+        .into_iter()
+        .chain([host.as_path(), service.as_path(), exe])
+        .chain((media != exe).then_some(media))
+        .chain(latex.as_deref())
+        .chain(svg.as_deref())
+    {
         tick()?;
-        if !Command::new("/usr/bin/codesign")
+        let nested = file == host || file == service || seal == Some(file);
+        if !file
+            .symlink_metadata()
+            .is_ok_and(|m| if nested { m.is_dir() } else { m.is_file() })
+        {
+            return Err(denied);
+        }
+        let mut verify = Command::new("/usr/bin/codesign");
+        if seal == Some(file) {
+            verify.arg("--deep");
+        }
+        let mut verifier = verify
             .env_clear()
             // codesign is an OS utility. lipo would require installing the
             // developer command line tools on the user's Mac.
@@ -62,45 +98,50 @@ pub(crate) fn confine_macos_scene(
                 },
             ])
             .arg(file)
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()
-            .map_err(io)?
-            .success()
-        {
-            return Err(denied);
+            .spawn()
+            .map_err(io)?;
+        loop {
+            if let Err(error) = tick() {
+                let _ = verifier.kill();
+                let _ = verifier.wait();
+                return Err(error);
+            }
+            match verifier.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                _ => {
+                    let _ = verifier.kill();
+                    let _ = verifier.wait();
+                    return Err(denied);
+                }
+            }
         }
     }
-    // Parameter bindings keep filenames out of the sandbox policy language.
-    // The signed helper replaces itself in its own process group. No inherited
-    // user grants, network services, arbitrary executables or editor data.
-    let profile = r#"(version 1)
-(deny default)
-(allow sysctl-read process-fork)
-(allow process-exec (literal (param "PROGRAM")) (literal (param "MEDIA")))
-(allow file-read-metadata)
-(allow file-read* (subpath "/System/Library") (subpath "/usr/lib")
-    (subpath "/Library/Fonts") (subpath "/usr/share") (literal "/dev/urandom")
-    (literal "/dev/random") (literal (param "PROGRAM")) (literal (param "MEDIA"))
-    (subpath (param "FRAMEWORKS")) (subpath (param "RUNTIME")) (subpath (param "INPUT")))
-(allow file-read* file-write* (subpath (param "WORK")) (literal "/dev/null"))
-(allow mach-lookup (global-name "com.apple.FontObjectsServer")
-    (global-name "com.apple.CoreServices.coreservicesd")
-    (global-name "com.apple.system.logger") (global-name "com.apple.MTLCompilerService"))
-(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient")
-    (iokit-user-client-class "AGXSharedUserClient") (iokit-user-client-class "IOSurfaceRootUserClient"))
-"#;
-    let work = root.join("work").canonicalize().map_err(io)?;
-    let input = root.join("input");
-    let folder = media.parent().ok_or(denied.clone())?;
-    let frameworks = if folder.ends_with("MacOS") {
-        folder.parent().ok_or(denied.clone())?
-    } else {
-        folder
-    };
-    let mut cmd = Command::new(helper);
-    cmd.env_clear()
-        .envs(env.iter().map(|(k, v)| (*k, v)))
+    let work = root.join("work");
+    let request = serde_json::json!({
+        "program": exe.strip_prefix(contents).map_err(|_| denied.clone())?
+            .to_str().ok_or(denied.clone())?,
+        "args": args,
+        "input": root.join("input").to_str().ok_or(denied.clone())?,
+        "work": work.to_str().ok_or(denied.clone())?,
+        "movie": match job.stage {
+            "normalize" => "verified.mov",
+            "join" | "render" | "community-render" => "scene.mov",
+            _ => "",
+        },
+        "threads": policy.budget.threads.clamp(1, 256),
+        "memory": policy.budget.ram_bytes.div_ceil(1024),
+        "bytes": job.max_output.min(policy.budget.scratch_bytes),
+        "scratch": policy.budget.scratch_bytes,
+        "blocks": job.max_output.min(policy.budget.scratch_bytes).div_ceil(512),
+        "seconds": policy.deadline.as_secs().max(1),
+    });
+    tick()?;
+    let mut child = Command::new(helper)
+        .env_clear()
         .current_dir(&work)
         .process_group(0)
         .stdin(Stdio::null())
@@ -111,34 +152,7 @@ pub(crate) fn confine_macos_scene(
                 .open(root.join("stderr"))
                 .map_err(io)?,
         )
-        .arg("--confined-scene")
-        .arg((policy.budget.ram_bytes / 1024).to_string())
-        .arg(job.max_output.div_ceil(512).max(2048).to_string())
-        .arg(policy.deadline.as_secs().max(1).to_string());
-    for (name, path) in [
-        ("WORK", work.clone()),
-        (
-            "INPUT",
-            if job.input.is_some() {
-                input
-            } else {
-                work.clone()
-            },
-        ),
-        ("FRAMEWORKS", frameworks.join("Frameworks")),
-        ("PROGRAM", exe.to_owned()),
-        ("MEDIA", media.to_owned()),
-        ("RUNTIME", job.runtime.unwrap_or(&work).to_owned()),
-    ] {
-        let path = path.canonicalize().map_err(io)?;
-        cmd.arg("-D")
-            .arg(format!("{name}={}", path.to_str().ok_or(denied.clone())?));
-    }
-    tick()?;
-    let mut child = cmd
-        .args(["-p", profile])
-        .arg(exe)
-        .args(args)
+        .arg(request.to_string())
         .spawn()
         .map_err(io)?;
     let group = format!("-{}", child.id());

@@ -8,6 +8,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+# CC-147. Portable binary scene resources.
+base64 = "=0.22.1"
 creator-probe = { path = "../creator-probe" }
 creator-contracts = { path = "../creator-contracts" }
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }

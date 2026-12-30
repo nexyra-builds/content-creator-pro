@@ -431,6 +431,10 @@ pub struct TimelineInverse {
 #[derive(Debug, Clone, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneSources {
+    /// Folder-relative media keyed by portable path. Omit empty maps so
+    /// pre-resource source digests and old project revisions remain valid.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub resources: std::collections::BTreeMap<String, String>,
     pub files: std::collections::BTreeMap<String, String>,
     pub active: String,
     pub scene: Option<String>,

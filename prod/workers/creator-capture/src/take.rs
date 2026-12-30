@@ -341,9 +341,9 @@ pub fn record(
     report(
         Update::Waiting(
             if portal {
-                "Choose what to share in the system picker."
+                "Permission required. Choose what to share in the system picker before scheduling."
             } else {
-                "Checking live sources…"
+                "Checking live sources. Complete any system permission prompts before scheduling."
             }
             .into(),
         ),

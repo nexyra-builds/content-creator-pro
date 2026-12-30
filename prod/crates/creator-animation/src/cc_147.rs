@@ -198,7 +198,7 @@ pub fn open_animation_authoring(
                 }
             }
             if classes.is_empty() && diagnostic.is_none() {
-                diagnostic = Some("No top-level Scene subclass found.".into());
+                diagnostic = Some("No top-level Scene subclass found. For a multi-file import, select the Python file that defines the scene.".into());
             }
         }
     }

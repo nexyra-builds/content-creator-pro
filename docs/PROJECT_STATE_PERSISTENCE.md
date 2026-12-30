@@ -909,8 +909,22 @@ static diagnostics, prompts, selected cues, grants and unverified key input stay
 in memory. Projects contain user-authored code, so review imported files
 before sharing. Common credential markers block a revision, but arbitrary
 sensitive text cannot be identified reliably. A .py export contains only
-the open editor text. The desktop authoring tree has no CC-146 runtime pin,
-locks, fonts, non-Python assets, rendered output or timeline occurrence.
+the open editor text.
+
+CC-147 folder import stores PNG, JPEG, GIF, BMP, TIFF, WebP and SVG images
+in the optional `SceneSources.resources` map. Keys are portable paths
+relative to the import root. Values are standard padded Base64 strings.
+The source and encoded images share the file count and size limits above.
+Missing maps load empty and empty maps are omitted, preserving prior source
+hashes. The committed tree and clip binding use the same representation
+for Save, Save As, Auto-save, history, snapshot restore and portable reopen.
+The source digest covers the images. Workers stage them alongside the
+Python tree for paths relative to `__file__`. The script library and .py
+export store script text only. Unsaved imports and other file types are
+outside these snapshots. No live restore was performed.
+
+The desktop authoring tree has no CC-146 runtime pin,
+locks, installed fonts, rendered output or timeline occurrence.
 The separate broker archive described above is unchanged.
 
 An explicitly tested new API key belongs to the OS credential store under
@@ -970,8 +984,9 @@ The ID remains a 64-character hex key. Existing v1 receipts retain their
 original checks over output ID, source and media digests, frame count and
 quality. They do not independently attest the runtime or timing fields.
 Saving or restoring a snapshot never upgrades a receipt. Render again to
-obtain a v2 receipt. The session chapter cache uses new v3 keys incorporating
-the runtime identifier and version, native rate and budget profile.
+obtain a v2 receipt. The session chapter cache uses v4 keys incorporating
+the source revision, runtime identifier and version, native rate and budget profile.
+The output ID also binds the renderer, scene, delivery pass and asset digests.
 
 CC-85, CC-89 and CC-156 use `splices_v1` (lane 1 for standalone Video,
 lane 4 for targeted Graphics), `audio_rows_v1` and `track_types_v1`.
@@ -995,7 +1010,7 @@ Uncommitted transforms, studio chat, temporary preview samples, running jobs, st
 AI preferences and the parked viewer are outside the project.
 The local ManimGL runtime, separate SHA-256 manifest pin, external fonts
 and system libraries are not bundled. A pin alone cannot recreate a missing
-installation. The source tree still excludes imported non-Python resources.
+installation. The scene image resources described above travel with the source.
 Frame-specific bindings and separate authored sound are not implemented.
 
 ### CC-147 and CC-157 · Animation modes and device preferences · 2026-12-29
@@ -1079,6 +1094,8 @@ and verifies the requested project profile before placing a draft.
   (seconds and nanoseconds since Unix epoch), UTC offset at the start,
   duration in seconds, source kind and identifier, optional input IDs,
   frame rate, pointer request and the live-preview permission requirement.
+  The additive preflight and requires_fresh_start fields describe the preview
+  check. Records lacking them retain the same fresh consent requirement.
   This is intent only. The file cannot renew a grant, start another take
   after restart or prove that the recording succeeded. It can remain
   after cancellation. Presenter text and preparation checks stay in the
@@ -1087,6 +1104,15 @@ and verifies the requested project profile before placing a draft.
   intervals, overload and disk warnings are live worker reports. No new
   project fields are required. Save, Auto-save, snapshots and project
   restore omit all presenter text, preparation checks and warnings.
+- CC-76 keeps the latest local schedule beside performance settings in
+  `last-schedule-v1.json`, a JSON pair of SystemTime and outcome
+  (waiting, started, saved, blocked, cancelled or interrupted). A sibling
+  .lock serializes scheduled previews. Startup reads the last outcome
+  without rearming the timer. An abandoned waiting or started record
+  indicates a cancelled, missed or interrupted schedule. Earlier profiles
+  have no last outcome. No schedule grants or device IDs are copied into
+  projects by this record. Save, Auto-save, snapshots and project restore
+  exclude both local schedule files.
 - The local take's `timing.jsonl` start event identifies scheduled starts,
   actual start time, requested and available pointer metadata and the
   absence of click events. Optional pointer records hold an output frame

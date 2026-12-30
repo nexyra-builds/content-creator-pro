@@ -151,7 +151,7 @@ pub fn publish_verified_output(
     // Independently decode the completed file. Container headers alone do
     // not establish frame count, sound decodability or timeline duration.
     let mut probe=Command::new(tool("ffprobe")?);
-    probe.args(["-v","error","-show_entries","stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,color_range,sample_aspect_ratio,avg_frame_rate,sample_rate,channels,time_base,duration:format=duration","-of","json","-protocol_whitelist","fd","-i","fd:"])
+    probe.args(["-v","error","-show_entries","stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,color_range,sample_aspect_ratio,avg_frame_rate,sample_rate,channels,channel_layout,time_base,duration:stream_tags=alpha_mode:format=duration,format_name:format_tags=major_brand","-of","json","-protocol_whitelist","fd","-i","fd:"])
         .stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot inspect the staged output.")?));
     let inspection=capture(ctx,probe,256*1024,Duration::from_secs(3600),None)?;
     let mut json:serde_json::Value=serde_json::from_slice(&inspection).map_err(|_|"The output inspection is unreadable.")?;
@@ -160,6 +160,15 @@ pub fn publish_verified_output(
     let actual=streams.iter().filter(|s|s["codec_type"]=="video").collect::<Vec<_>>();
     if actual.len()!=1{return Err("The output has an unexpected video-stream inventory.".into());}
     let actual=actual[0];
+    // CC-216. Check the muxed result even when a profile passed local preflight.
+    if matches!(expected.container.as_str(),"mov"|"webm") {
+        let format=&json["format"];
+        if !format["format_name"].as_str().is_some_and(|s|s.split(',').any(|c|c==expected.container))
+            || (expected.container=="mov" && format["tags"]["major_brand"].as_str().map(str::trim)!=Some("qt"))
+            || video.alpha_mode!="opaque"
+            || actual["tags"].as_object().is_some_and(|tags|tags.iter().any(|(k,v)|k.eq_ignore_ascii_case("alpha_mode") && v!="0"))
+        {return Err("The output container or alpha mode differs from the selected MOV or WebM profile.".into());}
+    }
     let rate=actual["avg_frame_rate"].as_str().and_then(|s|s.split_once('/')).and_then(|(n,d)|Some((n.parse::<u64>().ok()?,d.parse::<u64>().ok()?))).ok_or("The output frame rate is unreadable.")?;
 
     // The approved Duration is rounded to the nearest nanosecond. Remove
@@ -184,6 +193,9 @@ pub fn publish_verified_output(
     if streams.len()!=1+audio.len(){return Err("The export contains an unexpected subtitle or data stream.".into());}
     if let Some(codec)=&expected.audio_codec {
         if audio.len()!=1||audio[0]["codec_name"]!=*codec||audio[0]["channels"].as_u64()!=Some(u64::from(channels))
+            ||(matches!(expected.container.as_str(),"mov"|"webm")
+                && audio[0]["channel_layout"].as_str().is_some_and(|layout|
+                    !matches!((channels,layout),(1,"mono")|(2,"stereo")|(_,"unknown"))))
             ||audio[0]["sample_rate"].as_str().and_then(|s|s.parse::<u32>().ok())!=expected.audio_rate.map(NonZeroU32::get)
         {return Err("The decoded audio does not match the requested codec, sample rate or channels.".into());}
     } else if !audio.is_empty(){return Err("The output unexpectedly contains audio.".into());}

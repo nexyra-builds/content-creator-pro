@@ -66,7 +66,8 @@ pub fn schedule_local_capture(
     let record = serde_json::json!({"schema":1,"zone":zone,"start":start,"stop":stop,
         "duration_seconds":stop.and_then(|t|t.duration_since(start).ok()).map(|v|v.as_secs()),
         "source":kind,"id":id,"devices":devices,"fps":request.profile.fps,
-        "pointer_metadata":request.pointer_metadata,"permission":"live-preview-only"});
+        "pointer_metadata":request.pointer_metadata,"permission":"live-preview-only",
+        "preflight":"authorized-preview","requires_fresh_start":true});
     let mut file = tempfile::NamedTempFile::new_in(&request.destination)
         .map_err(|_| Failure::Unavailable("CC-76"))?;
     serde_json::to_writer(&mut file, &record).map_err(|_| Failure::Unavailable("CC-76"))?;

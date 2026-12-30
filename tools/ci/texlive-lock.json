@@ -1,0 +1,426 @@
+{
+  "archive": "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/",
+  "notices": "https://www.tug.org/texlive/copying.html",
+  "packages": {
+    "adjustbox": {
+      "sha256": "9342cd338bb67a8a9db68d9fa9f01188b26ad09e449a4728decd6db1280b6b9a",
+      "license": "lppl1.3"
+    },
+    "amsfonts": {
+      "sha256": "667a3407b136fceef6ddd61c3bfcb2ace64bf533eed6e629f2987671d4bd0b3f",
+      "license": "ofl"
+    },
+    "amsmath": {
+      "sha256": "4490251118c28582a308b8c6a188ceaf26306e59038906de4249765eb8934637",
+      "license": "lppl1.3c"
+    },
+    "atbegshi": {
+      "sha256": "1e8c341c4ea677bd4c9a34f880724b080a6c363049a82fbdf75032e5e28e7834",
+      "license": "lppl1.3"
+    },
+    "atveryend": {
+      "sha256": "b20cb09c5b0aa10a77168b819592608fe79fb85a57298cd6ec2a220403316ed2",
+      "license": "lppl1.3c"
+    },
+    "auxhook": {
+      "sha256": "2d76c29d4186b4d70dd1d10fbbe979c1d2ff1b6b2ffbf77df314e050eb071d2d",
+      "license": "lppl1.3"
+    },
+    "babel-english": {
+      "sha256": "97ceedc4d44efc255476dfffbed499e33f80b6c9062feeafaba5273a301de74b",
+      "license": "lppl1.3"
+    },
+    "babel": {
+      "sha256": "5cc3411cf18f2a90402a6ee75ee90984032a593cf4bbd7ad66e38344008e1059",
+      "license": "lppl1.3"
+    },
+    "bigintcalc": {
+      "sha256": "26c0dd92239268dec9df2686aa31a8339eb92c1e7892c33b9bdebd3c589e4f56",
+      "license": "lppl1.3"
+    },
+    "calligra": {
+      "sha256": "22d148a349b08c70b7f04cd8af2ebea2c400495efcaf81288bc0b1ccdfff4d55",
+      "license": "other-free"
+    },
+    "cm-super": {
+      "sha256": "70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4",
+      "license": "gpl"
+    },
+    "cm": {
+      "sha256": "ebedd3dc7ece433d366d848ea8bd9cd2642a0f49c000c46a2ed1dde5b1cebc1c",
+      "license": "knuth"
+    },
+    "collectbox": {
+      "sha256": "04b9e219c28fbb54bc762f7be999ca4356a2faa660ecb8c4ed51d9915d317a10",
+      "license": "lppl1.3"
+    },
+    "currfile": {
+      "sha256": "a88571c81876b6986fa8014f571ab406f271da241e2731e3288a41f27a5bc7d7",
+      "license": "lppl1.3c"
+    },
+    "dehyph": {
+      "sha256": "a727949e6fde73fecdf5c493faf381338850821ed2f6f7085dbd088ac5ef16a5",
+      "license": "lppl1"
+    },
+    "doublestroke": {
+      "sha256": "c8d0c46eaf2a8dd08a71a1b7cc8f61dddfa6172320501b68a139767ab2be6bac",
+      "license": "other-free"
+    },
+    "dvisvgm": {
+      "sha256": "352d67eab2b45d5ebadf0fbe3268d8585b952bba605bc90ca9ff5a2fc0bcad57",
+      "license": "gpl3+"
+    },
+    "dvisvgm.universal-darwin": {
+      "sha256": "8a6084bab871bb7298e92172f173635e1ef07e1c8293190c82929f8ffcd91c15",
+      "license": "gpl3+"
+    },
+    "dvisvgm.windows": {
+      "sha256": "97bfb32df3f8147b277f9c952432bedc2950c1999878fc1881091f0404498cd7",
+      "license": "gpl3+"
+    },
+    "dvisvgm.x86_64-linux": {
+      "sha256": "a6001a810b729934800c42252f56c060a89f9567fc36fe2acb9a558697ee873d",
+      "license": "gpl3+"
+    },
+    "ec": {
+      "sha256": "bb85425c214b1056b5f0b8f3bf1478b81e89bd7d290d61c7c73289b534786897",
+      "license": "other-free"
+    },
+    "epstopdf-pkg": {
+      "sha256": "fa2051ed6bc9a21741c60e24e5e08be352c01291e65f88ec21c4c0c5eddebfe2",
+      "license": "lppl1.3"
+    },
+    "etex": {
+      "sha256": "4644ad41c92209f8b8262dc5929e23867689df77e4dfbac0861ffd38d27df501",
+      "license": "knuth"
+    },
+    "etoolbox": {
+      "sha256": "12977cb9635da42257ad2b984b5bf8b7c2542ab70a6353dbfef47a61dc9ed7af",
+      "license": "lppl1.3c"
+    },
+    "everyhook": {
+      "sha256": "42bc819e84ad9b5c4da40590b69e35526f3b2d6acf080daff57b7f74e996f7d6",
+      "license": "lppl1.3"
+    },
+    "everysel": {
+      "sha256": "35c04613080faab79bf9776d60f0e996ff7de6e70c9ec588d6df8c0013534297",
+      "license": "lppl1.3c"
+    },
+    "filehook": {
+      "sha256": "ac468deed86d323a762622c8bd016191178fbccd4567e02b4af5402f29877adf",
+      "license": "lppl1.3c"
+    },
+    "filemod": {
+      "sha256": "36a8012d9665fbf54277f887a181ea1bb750d1ca72ef6b6f2c7031bcecbe2a69",
+      "license": "lppl1.3"
+    },
+    "firstaid": {
+      "sha256": "a61e9c3344373e6d733821c0f3ae806b59cd1039ec2c32da6f39c7bdba7d1694",
+      "license": "lppl1.3c"
+    },
+    "gettitlestring": {
+      "sha256": "9bb43a21832449501983e595dcf4c46260ebee8e0edb0aa45d94eabbc1889353",
+      "license": "lppl1.3"
+    },
+    "gincltex": {
+      "sha256": "26bcb257f9b3b70857e51cda2aa196ebed5f32d3a8c0d32fc7ad6299cdb814ee",
+      "license": "lppl1.3"
+    },
+    "graphics-cfg": {
+      "sha256": "f49fd69ee7b03442e3ce16837e846d1e108e8a71db098fe8eb707c0e3d8e2c6c",
+      "license": "pd"
+    },
+    "graphics-def": {
+      "sha256": "711fa92c9559c7563fd2e359cb39a988e843d2499953742f95a29439e09e6b87",
+      "license": "lppl1.3c"
+    },
+    "graphics-pln": {
+      "sha256": "8e81f23d92c877142a3be8a330524d97275140e3e30869143d0a1e7b9f6a7600",
+      "license": "lppl"
+    },
+    "graphics": {
+      "sha256": "eddf83f8df4767d3ed81f0e2f4d42792ad889e9864e7d0ebf82827534c8758b5",
+      "license": "lppl1.3c"
+    },
+    "grfext": {
+      "sha256": "50e4e7e82a57bacf8bb9a00c9d90b9c07d9f9e0226cc3926e618d4d2d0ab8b29",
+      "license": "lppl1.3"
+    },
+    "grffile": {
+      "sha256": "9cab648e27493c8938461ea65b4798b5e2f17871348bf8de111d2b184131bbc3",
+      "license": "lppl1.3c"
+    },
+    "hycolor": {
+      "sha256": "33601f667b0eb4ca4fc72248c0e7e7925b8da2e1124f93d89d46a214ef781f03",
+      "license": "lppl1.3"
+    },
+    "hyph-utf8": {
+      "sha256": "01bd01113cc694431f2e8e96793707dc70f6be69533b19134c259a4560f7dbb9",
+      "license": "mit"
+    },
+    "hyphen-base": {
+      "sha256": "c7e55c10abc0d5cf7cb3b25a1eec56b384c92a87d81c1a51d90e6ffb60416305",
+      "license": "See TeX Live distribution"
+    },
+    "hyphen-english": {
+      "sha256": "9942a37211e3913b77ac4c67ee211879a7cb000e1f900d4e09583afdb84865c6",
+      "license": "See TeX Live distribution"
+    },
+    "ifoddpage": {
+      "sha256": "3822f3a099b7b94368415df251bb82562b36873f1cc502a71b10184f700dba27",
+      "license": "lppl1.3"
+    },
+    "iftex": {
+      "sha256": "5fe463c4e4b6d7b270dc8e568195e1c35561a3dea8717e7b33ce30e44651a4c4",
+      "license": "lppl1.3c"
+    },
+    "infwarerr": {
+      "sha256": "ef3f95cf910e30ae6f43b522b609174b030e136673fc967967e149a0491454c6",
+      "license": "lppl1.3"
+    },
+    "intcalc": {
+      "sha256": "a1d643e22686005c22c0376ea606c42d82d94876730ad190435208c257728711",
+      "license": "lppl1.3"
+    },
+    "jknapltx": {
+      "sha256": "31ea5fc9b07272552899b0c753751961bf51327cf2109d1bae2ce53ccc60e638",
+      "license": "gpl"
+    },
+    "knuth-lib": {
+      "sha256": "47f476f35cb04419e7d12667ac6e1a656f5bb2a9496821030490fc132ad85f5b",
+      "license": "knuth"
+    },
+    "kpathsea": {
+      "sha256": "8ab7696e5092699c17b75b030eab42bdf9d778240f1c0a85282b69ddffbe3be5",
+      "license": "lgpl2.1"
+    },
+    "kpathsea.windows": {
+      "sha256": "714d469a7fc514b6cfcc27f5421ba5d7737ae5cf051b39e1e043ed86b7978d98",
+      "license": "lgpl2.1"
+    },
+    "kvdefinekeys": {
+      "sha256": "972730c23108046966606d2a50fc8edbcbffdd4f4c96a0514e6fbca1c4db250b",
+      "license": "lppl1.3c"
+    },
+    "kvoptions": {
+      "sha256": "3aa5fa4cd37cf5318d42833603e4da0b432d5266728cf941d2862e3e720d7d20",
+      "license": "lppl1.3"
+    },
+    "kvsetkeys": {
+      "sha256": "7b80adf4fbf76fe40d5128dd6042c5583492b3425e21cae5d52a71b75f091698",
+      "license": "lppl1.3"
+    },
+    "l3backend": {
+      "sha256": "731a3d7188d7c4646cab7f6a4ff272c93d524082407e3c9625d9d17359ff34e7",
+      "license": "lppl1.3c"
+    },
+    "l3kernel": {
+      "sha256": "34f4cc69ceaf8e745479d8b7cd95b66a3c8b80e93adf84cb15ab2e8860f5329f",
+      "license": "lppl1.3c"
+    },
+    "l3packages": {
+      "sha256": "dbf8a6c910e8886960d735626bfc5249e08bef7eb611733b054184fe8c321091",
+      "license": "lppl1.3c"
+    },
+    "latex-bin": {
+      "sha256": "39ac6502c20bc5c0f4dc288dd1dc2e0561c5460e93d2195b68c71e95f1aac28f",
+      "license": "See TeX Live distribution"
+    },
+    "latex-bin.windows": {
+      "sha256": "3c958b30ac9d463588397f80437514eff503e648ec187195842fd3327b564f2c",
+      "license": "See TeX Live distribution"
+    },
+    "latex-fonts": {
+      "sha256": "c542058e4dc1dfedc36bd65c44b472f69cf1d85bf271090cb10f698e901ebdbf",
+      "license": "lppl"
+    },
+    "latex": {
+      "sha256": "7e380fb7069a703b7fdef0aca7e773bed6c04ff2c68210b78a0b5039373531ab",
+      "license": "lppl1.3c"
+    },
+    "latexconfig": {
+      "sha256": "731e9bbf4829b62b0331de8bec8efd22278e478ec246a5a42125db5196e9bdfc",
+      "license": "See TeX Live distribution"
+    },
+    "letltxmacro": {
+      "sha256": "12c33551aa115c45d489356e53a09ac784397b784ae8a6974fc80c99a061d809",
+      "license": "lppl1.3"
+    },
+    "lm": {
+      "sha256": "62a817564a6f5410ec08f58f86485dc128ad9c10c0cd75bc558667a07e3692fb",
+      "license": "gfl"
+    },
+    "ltxcmds": {
+      "sha256": "fb95713208e7f1f70c46b07f550a03eefbc24a2df070adec16cb063e4df6ce81",
+      "license": "lppl1.3c"
+    },
+    "mathtools": {
+      "sha256": "b5e9452fb20c2ab195d8b5d1b4f0164d6256ad7b8773f7576ec778395501e94a",
+      "license": "lppl1.3c"
+    },
+    "microtype": {
+      "sha256": "57b380b27006b34c5cc8fe20a0ceb0e3da848f397c5607b40f2c270055197ebe",
+      "license": "lppl1.3c"
+    },
+    "newunicodechar": {
+      "sha256": "e819735ecd3bfd6711520e949a21aa59eadcb7709adb34d4dd1ccac1f3f22285",
+      "license": "lppl1.3c"
+    },
+    "pdfescape": {
+      "sha256": "76173786291324fa709a61c3327258637d372668fcecced8e1c1a450b9880452",
+      "license": "lppl1.3"
+    },
+    "pdflscape": {
+      "sha256": "4ba6c6ddef0a106610dc2ab3663e0c8deeb9c8e1410778b996fccb15b71ba096",
+      "license": "lppl1.3c"
+    },
+    "pdftex": {
+      "sha256": "872a1545d5361cc633d20bc6cc3c6eac278404274e9835fef8c6b537770abe44",
+      "license": "gpl"
+    },
+    "pdftex.universal-darwin": {
+      "sha256": "4c9d83bb55d7b33f2b25bcba564109922a7a74759f4cd39013f838680520c1fa",
+      "license": "gpl"
+    },
+    "pdftex.windows": {
+      "sha256": "d1a189925dccc4ac824eb0d48292e7f66d2c3524579696c72e6a8cd0fbad87c2",
+      "license": "gpl"
+    },
+    "pdftex.x86_64-linux": {
+      "sha256": "d261004f76285980727a9d2c02ac399b215c01dcb8b5d0929051815491fe1b13",
+      "license": "gpl"
+    },
+    "pdftexcmds": {
+      "sha256": "84c7112d1c5525a341d743a5d93f34cf2efc76d81dc26bd697166c6fd77c1fc6",
+      "license": "lppl1.3c"
+    },
+    "pgf": {
+      "sha256": "845efd98fcf700c803a2ed68f9c6779080ed4d00a1d74c53877e8480447e7e74",
+      "license": "lppl1.3c gpl2 fdl"
+    },
+    "physics": {
+      "sha256": "f68d3c7af9989d448e87e49525358c7b9ae0c32376e8f3e71be9c73b0bca040f",
+      "license": "lppl"
+    },
+    "plain": {
+      "sha256": "7fb50b0fe6f5fb9e63e5147804fa27853dc1d9f2319921404730447b201cde9f",
+      "license": "knuth"
+    },
+    "preview": {
+      "sha256": "91fad28da99be4fee077ea2779f609b341c0d0e1b4816623ab85e635665e32f9",
+      "license": "gpl3"
+    },
+    "pslatex": {
+      "sha256": "ec842fa032455ab21a57f3469e62adc6ac928ea969e968c1d31d07b0a1ef2c3f",
+      "license": "lppl"
+    },
+    "psnfss": {
+      "sha256": "3ad64e1bc9117d44de82455174d47e2eb9e38e24d795fce0f71d062cf82a350e",
+      "license": "lppl"
+    },
+    "ragged2e": {
+      "sha256": "d19a4dbc657f092eb001c7aacba25682a7d76d4f0e2d773c377be5121fe06afb",
+      "license": "lppl1.3c"
+    },
+    "relsize": {
+      "sha256": "6eac353c10002c0c4e4c55a3e0c015d66f59c895b23c0920c4d2f93a074256ed",
+      "license": "pd"
+    },
+    "rerunfilecheck": {
+      "sha256": "7151cc441ce47e7a3734042e95eedec5cf00052d421dca1c43747e56938c4e42",
+      "license": "lppl1.3c"
+    },
+    "rsfs": {
+      "sha256": "1afec0c5e9711f652675e38b7cd7e88101c44aa0d0ff317ad6ac06f1d2cc7043",
+      "license": "other-free"
+    },
+    "setspace": {
+      "sha256": "53bffec9151d0c223fdfec937f0b03b0432388a1bc4a3a704fa1e60ccd0e3eb3",
+      "license": "lppl1.3"
+    },
+    "standalone": {
+      "sha256": "df939a813579830d64a2b88bbd9f5f4b2b49e915957b93968e1f269a264d9b08",
+      "license": "lppl1.3"
+    },
+    "stringenc": {
+      "sha256": "910f27c18f38db2ba13ed50311e2c4377c16752b918e8cf836f07beda33c7fde",
+      "license": "lppl1.3"
+    },
+    "svn-prov": {
+      "sha256": "ec7a82fb38ff4a3f18f48c07f83271af40eba94ad795bb84f1ceb60025b07807",
+      "license": "lppl"
+    },
+    "symbol": {
+      "sha256": "c6b615bf830b8260a18f26a2aedd406c0e3aa9a24831cc1b2bc73be1774a669b",
+      "license": "gpl"
+    },
+    "tex-ini-files": {
+      "sha256": "0ac5d5dd7435c03db1970fe6dec03d441584386d4f303aaf0ca46a4234fc957a",
+      "license": "pd"
+    },
+    "tipa": {
+      "sha256": "4984a6dac9e38e17efbead7ed3887f8c8b1c1a003907b34c763ded411fa0468e",
+      "license": "lppl"
+    },
+    "tools": {
+      "sha256": "cb3cced7a3ab923bb066ff1e0a14f79e1a02b8b248e4cfb4338079399badded2",
+      "license": "lppl1.3c"
+    },
+    "trimspaces": {
+      "sha256": "7fef322711a6d50b787a3db74f639256a63ccdf67a89aefbfb8c3377ad053d1b",
+      "license": "lppl"
+    },
+    "type1cm": {
+      "sha256": "d5524dc314b611761d634fef5c9daa47c2a27fc26f8bfe5b65c136c59aa54b4b",
+      "license": "lppl"
+    },
+    "ucs": {
+      "sha256": "b22d6a34832738045d08e5994c5fff4b49bcbba88831b1da391b3fa14b9c6d26",
+      "license": "lppl1.3"
+    },
+    "unicode-data": {
+      "sha256": "5d1d3516a96246cfbace7457628e285a24df3b3ad77ea9d619bf8c46451ae6d6",
+      "license": "lppl1.3c other-free"
+    },
+    "uniquecounter": {
+      "sha256": "de36d77fb93b72e908a4898c859268ac3cc35d120dc348e5fa63de4f4cc0b361",
+      "license": "lppl1.3"
+    },
+    "varwidth": {
+      "sha256": "9ecc6fd1e89abeabb45723bb802a94b044194fab29726ef179344f80f1c232ad",
+      "license": "lppl"
+    },
+    "was": {
+      "sha256": "227c57de96cc8ade23e158b475ccfaa534150f9c63f973454bdc5a30e4ccd0f1",
+      "license": "collection"
+    },
+    "wasy": {
+      "sha256": "9fc877454fef9746c8c85e5282caf349d7e67ed44ba2ee18202d76862e054d13",
+      "license": "pd"
+    },
+    "wasysym": {
+      "sha256": "21e49a00af244afcfc03daf242cc33fedfce6ea781b6a86c6615035b88f41885",
+      "license": "lppl1.3c"
+    },
+    "xcolor": {
+      "sha256": "9db9fc23f7f640b8bc7a8844e60fd4c03110dd24c4393a5808c89647e5904a96",
+      "license": "lppl1.3c"
+    },
+    "xkeyval": {
+      "sha256": "eeea07c678646976125856fb2ab3ad3dc7b9d4f62abff764739d5b02725063e8",
+      "license": "lppl1.3"
+    },
+    "xstring": {
+      "sha256": "02f71cefc2bc50481f6aac7ef2faf60eeb6656cc19f9dff000e8f559b5635e85",
+      "license": "lppl1.3c"
+    },
+    "zapfchan": {
+      "sha256": "b1af3ec046fc3bdc9c1f35586a523cfd1393d02fd28e146b3efd2260d3311214",
+      "license": "gpl"
+    },
+    "zapfding": {
+      "sha256": "7c95b0011067228c4395aef990d92e190a66f825f6f3fb5bf09a738893b47ece",
+      "license": "gpl"
+    }
+  }
+}

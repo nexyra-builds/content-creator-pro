@@ -49,7 +49,7 @@ def fetch(url, destination, expected):
             with urllib.request.urlopen(request, timeout=90) as response, temporary.open("wb") as out:
                 shutil.copyfileobj(response, out, 1024 * 1024)
             if digest(temporary) != expected:
-                raise RuntimeError("Media download SHA-256 differs from media-lock.json")
+                raise RuntimeError(f"Download SHA-256 differs from lock for {destination.name}")
             temporary.replace(destination)
             return
         except Exception:
@@ -162,6 +162,9 @@ def stage(args):
                     raise ValueError(f"Unsafe CPython distribution link: {path.relative_to(base)} -> {target_file}")
         packs = work / family
         packs.mkdir()
+    tex_manifest = ROOT / "tools/ci/texlive-lock.json"
+    tex_lock = json.loads(tex_manifest.read_text())
+    shutil.copy2(tex_manifest, notices)
     engines = ("manimgl-1.7.2", "manim-0.22.1")
     for engine in engines:
         community = engine == "manim-0.22.1"
@@ -276,6 +279,10 @@ def stage(args):
         interpreter = "python.exe" if system == "windows" else "bin/python3.13"
         required = ("manim/__init__.py" if community else "manimlib/__init__.py", f"{engine}.dist-info/METADATA",
                     "numpy/__init__.py", "manimpango/__init__.py")
+        has_tex = any(name.startswith("tex/") for name in files)
+        if has_tex and not {"tex/bin/latex" + suffix, "tex/bin/dvisvgm" + suffix,
+                            "tex/texmf-dist/web2c/latex.fmt", "tex/texmf-dist/web2c/texmf.cnf"} <= files.keys():
+            raise ValueError(f"Incomplete TeX distribution in {engine}")
         if interpreter not in files or not all(
                 any(path.endswith("/" + item) for path in files) for item in required):
             raise ValueError(f"Incomplete Python environment for {engine}")
@@ -298,12 +305,113 @@ def stage(args):
             if system != "windows":
                 dest.chmod(0o755 if info.st_mode & 0o111 else 0o644)
             expected[dest] = files.pop(name)
-            if name == interpreter or re.search(r"(?i)\.(?:pyd|dll|dylib|so(?:\.\d+)*)$", name):
+            if name == interpreter or name.startswith("tex/bin/") or re.search(r"(?i)\.(?:pyd|dll|dylib|so(?:\.\d+)*)$", name):
                 if digest(dest) != expected[dest]:
                     raise ValueError(f"Invalid pinned native file: {name}")
                 native.append(dest)
         if files:
             raise ValueError(f"Incomplete runtime pack for {engine}")
+        # Extend only the staged copy of an intact, pre-TeX pack. Preserve
+        # all original digests and never bless modified interpreter files.
+        if not has_tex:
+            # CC-152/153. Install only the TeX Live files used by the built-in
+            # latex -> DVI -> SVG templates. No system TeX, tlmgr or shell escape.
+            tex = destination / "tex"
+            dist = tex / "texmf-dist"
+            tools = tex / "bin"
+            tools.mkdir(parents=True)
+            arch = {"linux": "x86_64-linux", "macos": "universal-darwin", "windows": "windows"}[system]
+            binaries = ({"latex.exe", "pdftex.dll", "kpathsealibw64.dll", "msvcr100.dll", "dvisvgm.exe"}
+                        if system == "windows" else {"pdftex", "dvisvgm"})
+            args.cache.mkdir(parents=True, exist_ok=True)
+            for package, entry in tex_lock["packages"].items():
+                if "." in package and not package.endswith("." + arch):
+                    continue
+                if community and package in {"cm-super", "ec", "tipa", "calligra", "wasy", "wasysym",
+                                              "physics", "rsfs", "doublestroke", "microtype"}:
+                    continue
+                archive = args.cache / (package + ".tar.xz")
+                fetch(tex_lock["archive"] + archive.name, archive, entry["sha256"])
+                with tarfile.open(archive, "r:xz") as source:
+                    for member in source:
+                        if not member.isfile():
+                            continue
+                        path = PurePosixPath(member.name.removeprefix("texmf-dist/"))
+                        if path.is_absolute() or ".." in path.parts or "\\" in member.name or ":" in member.name:
+                            raise ValueError(f"Unsafe TeX path: {member.name}")
+                        executable = path.parent == PurePosixPath("bin", arch) and path.name in binaries
+                        if executable:
+                            dest = tools / ("latex" if path.name == "pdftex" else path.name)
+                        elif path.parts[0] in ("web2c", "tex", "fonts") and not path.as_posix().startswith(
+                                ("fonts/afm/", "fonts/source/", "fonts/opentype/", "fonts/truetype/",
+                                 "tex/context/", "tex/luatex/")):
+                            dest = dist / path
+                        else:
+                            continue
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        with source.extractfile(member) as src, dest.open("xb") as dst:
+                            shutil.copyfileobj(src, dst)
+                        if executable:
+                            if system == "macos":
+                                if "x86_64" in run("/usr/bin/lipo", "-archs", dest).split():
+                                    run("/usr/bin/lipo", dest, "-thin", "arm64", "-output", dest)
+                                signer = os.environ.get("CCPRO_MACOS_SIGN_IDENTITY", "-")
+                                if signer != "-" and not signer.startswith("Developer ID Application:"):
+                                    raise ValueError("Expected a Developer ID Application signing identity")
+                                options = [] if signer == "-" else ["--timestamp", "--options", "runtime"]
+                                run("/usr/bin/codesign", "--force", *options, "--sign", signer, dest)
+                            native.append(dest)
+                            dest.chmod(0o755)
+            maps = dist / "fonts/map/dvips"
+            combined = b"\n".join(p.read_bytes() for p in sorted(maps.rglob("*.map"))
+                                  if not p.name.startswith(("cmtext-bsr-interpolated", "lm-rep-")))
+            # The default pifont package uses Adobe metric names. Use the
+            # shipped URW outlines rather than a system PostScript font.
+            combined = re.sub(rb"(?m)^psyr +Symbol *$", b"psyr StandardSymL <usyr.pfb", combined)
+            combined = re.sub(rb"(?m)^pzdr +ZapfDingbats *$", b"pzdr Dingbats <uzdr.pfb", combined)
+            for name in ("psfonts.map", "pdftex.map"):
+                (maps / name).write_bytes(combined)
+            # The stock pattern list refers to optional languages absent from
+            # this subset. Both built-in templates use English hyphenation.
+            (dist / "tex/generic/config/language.dat").write_text(
+                "english hyphen.tex\n=usenglish\n=USenglish\n=american\nnohyphenation zerohyph.tex\n",
+                encoding="ascii")
+            # SELFAUTODIR follows the executable after installation or relocation.
+            config = dist / "web2c/texmf.cnf"
+            config.write_bytes(b"TEXMFROOT = $SELFAUTODIR\nTEXMF = $TEXMFROOT/texmf-dist\n"
+                               b"TEXMFDBS = $TEXMF\nTEXFORMATS = $TEXMF/web2c\nshell_escape = f\n"
+                               b"MKTEXPK = 0\nMKTEXTFM = 0\nMKTEXFMT = 0\n" + config.read_bytes())
+            with (dist / "ls-R").open("x", encoding="utf-8", newline="\n") as listing:
+                listing.write("% ls-R -- filename database for kpathsea; do not change this line.\n")
+                for directory, dirs, names in os.walk(dist):
+                    dirs.sort()
+                    relative = Path(directory).relative_to(dist).as_posix()
+                    listing.write("\n" + ("." if relative == "." else "./" + relative) + ":\n")
+                    for item in sorted(dirs + names):
+                        listing.write(item + "\n")
+                    if relative == "web2c":
+                        listing.write("latex.fmt\n")
+            with tempfile.TemporaryDirectory(prefix="creator-format-") as tmp:
+                env = {"TEXMFCNF": config.parent.as_posix(), "HOME": tmp, "PATH": str(tools)}
+                if system == "windows":
+                    env.update(SystemRoot=os.environ["SystemRoot"], TEMP=tmp, TMP=tmp, USERPROFILE=tmp)
+                subprocess.run([tools / ("latex" + suffix), "-ini", "-interaction=nonstopmode",
+                                "-halt-on-error", "-no-shell-escape", "-jobname=latex", "-progname=latex",
+                                "-etex", "latex.ini"], cwd=tmp, env=env, stdin=subprocess.DEVNULL,
+                               timeout=90, check=True)
+                shutil.move(Path(tmp) / "latex.fmt", config.parent / "latex.fmt")
+            listing = destination / "SHA256SUMS"
+            if digest(listing) != approved:
+                raise ValueError(f"Runtime catalog changed during staging: {engine}")
+            with listing.open("a", encoding="utf-8", newline="\n") as entries:
+                if not catalog.endswith(b"\n"):
+                    entries.write("\n")
+                for path in sorted(tex.rglob("*")):
+                    if path.is_file():
+                        expected[path] = digest(path)
+                        entries.write(f"{expected[path]}  {path.relative_to(destination).as_posix()}\n")
+            expected[listing] = digest(listing)
+            pin_bytes = (expected[listing] + "\n").encode("ascii")
         (destination.parent / pin.name).write_bytes(pin_bytes)
     shutil.copy2(WORKSPACE / "LICENSE", output / "LICENSE")
     for name in ("OFL.txt", "FONT_NOTICES.txt", "MONTSERRAT_LICENSE.txt"):
@@ -795,12 +903,12 @@ def stage(args):
         if not re.search(r"\s" + re.escape(encoder) + r"\s", encoders):
             raise RuntimeError(f"Media runtime lacks the existing export encoder {encoder}")
     filters = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-filters")
-    required = ("afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
+    required = ("color", "anullsrc", "afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
                 "aresample", "apad", "atrim", "asetpts", "arnndn", "amix", "asplit",
                 "volume", "pan", "atempo", "fps", "colorspace", "scale", "format", "pad",
                 "setpts", "settb", "trim", "tpad", "select", "overlay", "setparams", "showinfo")
     for name in required:
-        if not re.search(r"\s" + re.escape(name) + r"\s", filters):
+        if not re.search(r"(?m)^[ \t]*[A-Z.]{2,4}[ \t]+" + re.escape(name) + r"[ \t]", filters):
             raise RuntimeError(f"Bundled media runtime lacks the required filter {name}")
     media["verified_filters"] = list(required)
     media["verified_encoders"] = list(required_encoders)
@@ -811,7 +919,7 @@ def stage(args):
                       "mpeg4", "theora", "dnxhd", "dvvideo", "ffv1", "huffyuv", "cfhd", "cinepak",
                       "vc1", "wmv1", "wmv2", "wmv3", "msmpeg4", "msvideo1", "flv", "rv40",
                       "h263", "jpeg2000", "v210", "ac3", "eac3", "mp2", "wmav1", "wmav2")),
-        ("demuxers", ("mov", "matroska", "avi", "mpeg", "mpegts", "asf", "wtv", "mxf", "gxf",
+        ("demuxers", ("lavfi", "mov", "matroska", "avi", "mpeg", "mpegts", "asf", "wtv", "mxf", "gxf",
                       "flv", "ogg", "dv", "nut", "rm", "ivf", "yuv4mpegpipe", "m4v", "mpegvideo",
                       "mjpeg", "h264", "hevc", "av1", "dnxhd", "wav", "concat", "f32le", "rawvideo")
                      + captures[system]),
@@ -841,6 +949,10 @@ def stage(args):
                 clean.update(SystemRoot=os.environ["SystemRoot"], TEMP=home, TMP=home, USERPROFILE=home)
             elif system == "linux":
                 clean["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, (destination / "lib", private)))
+            clean["TEXMFCNF"] = (destination / "tex/texmf-dist/web2c").as_posix()
+            for tool in ("latex", "dvisvgm"):
+                subprocess.run([destination / "tex/bin" / (tool + suffix), "--version"],
+                               cwd=home, env=clean, check=True, timeout=30)
             cli = ["manim", "render"] if community else ["manimlib"]
             help_text = subprocess.check_output(
                 [destination / interpreter, "-IB", "-m", *cli, "--help"],
@@ -879,7 +991,7 @@ def stage(args):
             manifest["files"].append({"path": path.relative_to(output).as_posix(), "sha256": actual, "size": path.stat().st_size})
     if expected:
         raise ValueError("A staged runtime file disappeared")
-    (output / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (output / "runtime-manifest.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
     if args.apple_preview:
         # CC-11/143. Keep the existing runtime checks on the flat payload,
         # then bind the executable hashes to their final, signed locations.
@@ -951,15 +1063,43 @@ def stage(args):
                 bundle.run("/usr/bin/codesign", *signing, *extra, binary)
         for framework in sorted(bundle.frameworks.rglob("*.framework"), key=lambda p: -len(p.parts)):
             bundle.run("/usr/bin/codesign", *signing, framework)
+        # CC-151. The host handles only descriptor transfer. The independent
+        # XPC service gets App Sandbox alone, with no editor or network grants.
+        helpers = bundle.contents / "Helpers"
+        scene_host = helpers / "SceneHost.app"
+        scene_id = "com.nexyra.contentcreatorpro.scene"
+        service_id = scene_id + ".renderer"
+        service = scene_host / "Contents/XPCServices" / (service_id + ".xpc")
+        sandbox = output.parent / "renderer.entitlements"
+        sandbox.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True}))
+        for unit, name, identifier in ((service, "Renderer", service_id), (scene_host, "SceneHost", scene_id)):
+            binary = unit / "Contents/MacOS" / name
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            info = dict(CFBundleIdentifier=identifier, CFBundleExecutable=name, CFBundleName=name,
+                        CFBundlePackageType="XPC!" if unit == service else "APPL",
+                        CFBundleVersion="1", LSMinimumSystemVersion="14.0")
+            if unit == service:
+                info["XPCService"] = {"ServiceType": "Application"}
+            else:
+                info["LSBackgroundOnly"] = True
+            (unit / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+            bundle.run("/usr/bin/xcrun", "clang", "-target", "arm64-apple-macos14.0", "-O2",
+                       "-fobjc-arc", "-fblocks", "-framework", "Foundation", "-framework", "Security",
+                       f"-DSCENE_SERVICE={int(unit == service)}",
+                       WORKSPACE / "workers/creator-animation/src/scene_macos.m", "-o", binary)
+            bundle.inspect(binary)
+            extra = ["--entitlements", str(sandbox)] if unit == service else []
+            bundle.run("/usr/bin/codesign", *signing, *extra, unit)
+        bundle.run("/usr/bin/codesign", "--verify", "--deep", "--strict", scene_host)
         manifest["files"] = []
-        for base in (bundle.binaries, bundle.resources, bundle.frameworks):
+        for base in (bundle.binaries, bundle.resources, bundle.frameworks, helpers):
             for path in sorted(base.rglob("*")):
                 if not path.is_file() or path == bundle.binaries / "creator-desktop":
                     continue
-                relative = path.relative_to(bundle.contents if base == bundle.frameworks else base)
+                relative = path.relative_to(bundle.contents if base in (bundle.frameworks, helpers) else base)
                 manifest["files"].append({"path": relative.as_posix(), "sha256": digest(path),
                                           "size": path.stat().st_size})
-        (bundle.resources / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        (bundle.resources / "runtime-manifest.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
         bundle.run("/usr/bin/codesign", *signing, *capture, bundle.app)
         bundle.run("/usr/bin/codesign", "--verify", "--strict", "--deep", bundle.app)
         launcher = preview / "creator-desktop"

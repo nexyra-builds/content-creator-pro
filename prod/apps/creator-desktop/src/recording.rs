@@ -74,6 +74,7 @@ pub struct State {
     pub minutes:String,
     pub scheduled:Option<std::time::SystemTime>,
     pub schedule_note:String,
+    pub previous_schedule:Option<String>,
     pub blocked_start: Option<&'static str>,
     pub notes: iced::widget::text_editor::Content,
     pub prepared:[bool;3],
@@ -99,6 +100,7 @@ pub enum Action {
     Devices,
     Load,
     Loaded(Result<Defaults, String>),
+    PreviousSchedule(Option<String>),
     Save,
     Saved(Result<Defaults, String>),
     Brand,
@@ -318,6 +320,7 @@ impl Editor {
                 let schedule=Control::Schedule{start,stop,offset:at.offset().local_minus_utc()};
                 if s.commands.as_ref().is_some_and(|tx|tx.try_send(schedule).is_ok()){
                     s.scheduled=Some(start);
+                    s.previous_schedule=None;
                     s.schedule_note=format!("Scheduled for {} · {minutes} min. Keep preview open and this window focused.",at.format("%Y-%m-%d %H:%M %:z"));
                 }else{s.schedule_note="Recorder busy. Schedule again.".into()}
             }
@@ -351,8 +354,38 @@ impl Editor {
                     }
                 }
             }
+            Action::PreviousSchedule(note) => s.previous_schedule=note,
             Action::Load => {
-                return Task::perform(
+                // A recovered plan is information only. Never restore a timer
+                // or replay a picker grant from disk.
+                let recovery = Task::perform(async {
+                    tokio::task::spawn_blocking(|| -> Option<String> {
+                        use std::io::Read;
+                        let path=creator_resources::Settings::path().ok()?.with_file_name("last-schedule-v1.json");
+                        if !path.symlink_metadata().ok()?.is_file(){return None;}
+                        let mut bytes=Vec::new();
+                        std::fs::File::open(&path).ok()?.take(4097).read_to_end(&mut bytes).ok()?;
+                        if bytes.len()>4096{return None;}
+                        let (start,state):(std::time::SystemTime,String)=serde_json::from_slice(&bytes).ok()?;
+                        let at=chrono::DateTime::<chrono::Local>::from(start);
+                        let reason=match state.as_str() {
+                            "waiting"|"started" => {
+                                let lock=std::fs::OpenOptions::new().read(true).write(true).open(path.with_extension("lock")).ok()?;
+                                if lock.try_lock().is_err(){return None;}
+                                if state=="started" {"Recording interrupted. Check the local take folder for recoverable media."}
+                                else if start<=std::time::SystemTime::now() {"Missed while the editor was unavailable. Start a new preview."}
+                                else {"Cancelled on restart. Reopen preview to grant access and reschedule."}
+                            }
+                            "saved"=>"Recording saved.",
+                            "cancelled"=>"Cancelled before recording.",
+                            "blocked"=>"Missed or blocked. Check sharing permissions, devices and disk space.",
+                            "interrupted"=>"Recording interrupted. Check the local take folder.",
+                            _=>return None,
+                        };
+                        Some(format!("Last schedule · {} · {reason}",at.format("%Y-%m-%d %H:%M %:z")))
+                    }).await.ok().flatten()
+                },|note|Message::Record(Action::PreviousSchedule(note)));
+                return Task::batch([recovery,Task::perform(
                     async {
                         tokio::task::spawn_blocking(|| -> Result<Defaults, String> {
                             use std::io::Read;
@@ -394,7 +427,7 @@ impl Editor {
                         .map_err(|_| "Recording settings unavailable.")?
                     },
                     |r| Message::Record(Action::Loaded(r)),
-                );
+                )]);
             }
             Action::Loaded(result) => match result {
                 Ok(v) => s.defaults = v,
@@ -1221,6 +1254,20 @@ impl Editor {
                         // Only remove an empty folder on cancellation. A failure
                         // after recording starts must preserve all original media.
                         request.folder=folder.keep();
+                        // Serialize scheduled starts per local profile. Keep
+                        // the lock until the terminal outcome has been replaced.
+                        let mut schedule=None;
+                        let mut live=false;
+                        let mut cancelled=false;
+                        let persist=|path:PathBuf,start:std::time::SystemTime,state:&'static str|async move {
+                            tokio::task::spawn_blocking(move||->std::io::Result<()>{
+                                let mut tmp=tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+                                serde_json::to_writer(&mut tmp,&(start,state))?;
+                                tmp.as_file().sync_all()?;
+                                tmp.persist(path)?;
+                                Ok(())
+                            }).await.is_ok_and(|v|v.is_ok())
+                        };
                         let run=async{
                             let mut child=Command::new(worker()?).arg("--record-v1").env("RTEN_NUM_THREADS","2").kill_on_drop(true)
                                 .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().map_err(|_|"Cannot launch creator-capture.")?;
@@ -1261,12 +1308,78 @@ impl Editor {
                                         result=tokio::time::timeout(timeout,&mut read)=>break result.map_err(|_|"Recording worker timed out.")??,
                                         command=controls.recv()=>{
                                             let cmd=command.ok_or(ended)?;
+                                            if let Control::Schedule{start,..}=cmd {
+                                                let path=creator_resources::Settings::path()?.with_file_name("last-schedule-v1.json");
+                                                let lock_path=path.with_extension("lock");
+                                                let guard=tokio::task::spawn_blocking(move||->Option<std::fs::File>{
+                                                    std::fs::create_dir_all(lock_path.parent()?).ok()?;
+                                                    let lock=std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path).ok()?;
+                                                    lock.try_lock().ok()?;
+                                                    Some(lock)
+                                                }).await.ok().flatten().ok_or("Another schedule is active or the local schedule folder is unavailable.")?;
+                                                if !persist(path.clone(),start,"waiting").await {return Err("Cannot save scheduled recording status.".into());}
+                                                schedule=Some((guard,path,start));
+                                            }
+                                            if schedule.is_some() && matches!(cmd,Control::Start) {
+                                                #[cfg(target_os="linux")]
+                                                let available=tokio::time::timeout(Duration::from_secs(1), async {
+                                                    // CC-76. Query logind on the system bus. Desktop-launched
+                                                    // apps may belong to a user service outside a session scope.
+                                                    let bus=zbus::Connection::system().await.ok()?;
+                                                    let service="org.freedesktop.login1";
+                                                    let manager=zbus::Proxy::new(&bus,service,"/org/freedesktop/login1",
+                                                        "org.freedesktop.login1.Manager").await.ok()?;
+                                                    let path:zbus::zvariant::OwnedObjectPath=match manager.call("GetSessionByPID",&(0u32,)).await {
+                                                        Ok(path)=>path,
+                                                        Err(_)=>match std::env::var("XDG_SESSION_ID") {
+                                                            Ok(id) if !id.is_empty()=>manager.call("GetSession",&(id.as_str(),)).await.ok()?,
+                                                            _=>zbus::zvariant::OwnedObjectPath::try_from("/org/freedesktop/login1/session/auto").ok()?,
+                                                        }
+                                                    };
+                                                    let session=zbus::Proxy::new(&bus,service,path,"org.freedesktop.login1.Session").await.ok()?;
+                                                    let active:bool=session.get_property("Active").await.ok()?;
+                                                    let locked:bool=session.get_property("LockedHint").await.ok()?;
+                                                    Some(active && !locked)
+                                                }).await.ok().flatten();
+                                                #[cfg(target_os="linux")]
+                                                let Some(available)=available else {
+                                                    return Err("Scheduled start blocked. Cannot verify that the desktop session is unlocked. Check system session access.".into());
+                                                };
+                                                #[cfg(windows)]
+                                                let available=tokio::task::spawn_blocking(||{
+                                                    use windows_sys::Win32::System::RemoteDesktop::*;
+                                                    let mut buffer=std::ptr::null_mut();
+                                                    let mut size=0;
+                                                    // SAFETY: WTS owns the structure until WTSFreeMemory.
+                                                    // Check the length and level before reading the union.
+                                                    #[allow(unsafe_code)]
+                                                    unsafe {
+                                                        if WTSQuerySessionInformationW(std::ptr::null_mut(),WTS_CURRENT_SESSION,WTSSessionInfoEx,&mut buffer,&mut size)==0 || buffer.is_null(){return false;}
+                                                        let active=if size as usize>=size_of::<WTSINFOEXW>(){
+                                                            let info=buffer.cast::<WTSINFOEXW>().read_unaligned();
+                                                            info.Level==1 && info.Data.WTSInfoExLevel1.SessionState==WTSActive
+                                                                && info.Data.WTSInfoExLevel1.SessionFlags==WTS_SESSIONSTATE_UNLOCK as i32
+                                                        }else{false};
+                                                        WTSFreeMemory(buffer.cast());
+                                                        active
+                                                    }
+                                                }).await.unwrap_or(false);
+                                                #[cfg(target_os="macos")]
+                                                let available=objc2_app_kit::NSRunningApplication::currentApplication().isActive();
+                                                if !available {return Err("Scheduled start missed. Unlock and focus the desktop, then check sharing permissions.".into());}
+                                            }
+                                            cancelled |= matches!(cmd,Control::Cancel);
                                             let line=serde_json::to_string(&cmd).map_err(|_|ended)?+"\n";
                                             writer.write_all(line.as_bytes()).await.map_err(|_|ended)?;
                                             timeout=Duration::from_secs(15);
                                         }
                                     }
                                 };
+                                if let Some((_,path,start))=&schedule && !live && matches!(report.update,Update::Live{..}) {
+                                    live=true;
+                                    // Never interrupt a live capture over an outcome log failure.
+                                    let _=persist(path.clone(),*start,"started").await;
+                                }
                                 timeout=Duration::from_secs(match report.update{Update::Waiting(_)=>130,Update::Finalizing=>300,_=>15});
                                 match report.update{
                                     Update::Saved|Update::Cancelled=>{
@@ -1287,6 +1400,15 @@ impl Editor {
                                 if discard {let _=std::fs::remove_file(path.join("Narration.flac"));}
                                 std::fs::remove_dir(path)
                             }).await;
+                        }
+                        if let Some((_guard,path,start))=schedule {
+                            let state=match &run {
+                                Ok(Some(_))=>"saved",
+                                _ if live=>"interrupted",
+                                _ if cancelled && start>std::time::SystemTime::now()=>"cancelled",
+                                _=>"blocked",
+                            };
+                            let _=persist(path,start,state).await;
                         }
                         run.map_err(|e| if check.is_some() && check!=Some(Check::Narration) { e } else {format!("{e} Recording folder: {}",request.folder.display())})
                     }.await;

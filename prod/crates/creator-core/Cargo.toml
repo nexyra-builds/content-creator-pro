@@ -8,5 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+# CC-147. Portable binary scene resources.
+base64 = "=0.22.1"
 creator-contracts = { path = "../creator-contracts" }
 unicode-normalization = "0.1"

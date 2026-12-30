@@ -58,6 +58,7 @@ pub fn verify_scene_output(
     }
     if ctx.project.is_none_or(|id| id.to_string()!=request.source.project_id)
         || Some(request.source.revision.0) != ctx.revision
+        || request.target.color_space != "bt709"
         || request.target.alpha_mode != "straight" || request.target.codec != "qtrle"
         || artifact.media.bytes == 0 || artifact.media.bytes > policy.budget.scratch_bytes
         || !artifact.media.path.symlink_metadata().is_ok_and(|m|m.is_file() && m.len()==artifact.media.bytes)
@@ -78,10 +79,11 @@ pub fn verify_scene_output(
     }
     // Decode submitted bytes and re-encode in a clean namespace without Python
     // or access to any sources. Only the canonical movie ever leaves staging.
+    let mut cadence = String::new();
     for (stage, path) in [("inspect", &artifact.media.path), ("verify", &canonical)] {
         if stage == "verify" {
-            let authored = count.checked_mul(n).and_then(|v|v.checked_add(native*d/2))
-                .ok_or(invalid.clone())? / (native * d);
+            let authored = if policy.segment.is_some() { count } else { count.checked_mul(n).and_then(|v|v.checked_add(native*d/2))
+                .ok_or(invalid.clone())? / (native * d) };
             let target = if policy.segment.is_some() || request.frames == 0 {
                 authored
             } else {
@@ -90,9 +92,7 @@ pub fn verify_scene_output(
             if target == 0 || target > (policy.budget.ram_bytes / 64).min(16 << 20) / 64 {
                 return Err(invalid);
             }
-            let mut filter = if request.broker_pass.is_some(){
-                String::from("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
-            }else{String::from("null")};
+            let mut filter = String::from("null");
             if target != authored {
                 match request.timing.length {
                     LengthPolicy::RequireExact => {
@@ -121,6 +121,8 @@ pub fn verify_scene_output(
             if policy.segment.is_none() && (d != 1 || target != authored) {
                 filter.push_str(&format!(",fps={n}/{d}:round=near,tpad=stop_mode=clone:stop={target},trim=end_frame={target}"));
             }
+            filter.push_str(",setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709");
+            cadence.clone_from(&filter);
             count = target;
             run(
                 ctx,
@@ -134,7 +136,7 @@ pub fn verify_scene_output(
                     args: &[
                         "/bin/sh",
                         "-c",
-                        r#"/usr/bin/ffmpeg -v error -nostdin -xerror -threads 1 -f mov -i /src -an -map_metadata -1 -map_chapters -1 -map 0:v:0 -filter_threads 1 -vf "$1" -fps_mode passthrough -c:v qtrle -threads 1 -pix_fmt argb /work/verified.mov && exec /usr/bin/cat /work/verified.mov"#,
+                        r#"/usr/bin/ffmpeg -v error -nostdin -xerror -threads 1 -f mov -i /src -an -map_metadata -1 -map_chapters -1 -map 0:v:0 -filter_threads 1 -vf "$1" -fps_mode passthrough -c:v qtrle -threads 1 -pix_fmt argb -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +write_colr /work/verified.mov && exec /usr/bin/cat /work/verified.mov"#,
                         "normalize",
                         &filter,
                     ],
@@ -163,7 +165,7 @@ pub fn verify_scene_output(
                     "-show_streams",
                     "-show_frames",
                     "-show_entries",
-                    "stream=codec_name,pix_fmt,color_primaries,color_transfer,color_space,width,height,time_base,duration_ts,avg_frame_rate,nb_frames:frame=pts,duration",
+                    "stream=codec_name,pix_fmt,alpha_mode,color_primaries,color_transfer,color_space,width,height,time_base,duration_ts,avg_frame_rate,nb_frames:frame=pts,duration",
                     "-of",
                     "json",
                     "/src",
@@ -204,7 +206,7 @@ pub fn verify_scene_output(
                 return Err(invalid);
             }
         }
-        if request.broker_pass.is_some() {
+        {
             // Reject a tagged source with conflicting intent instead of relabelling
             // it. The pinned RGB adapter defines BT.709 for an untagged source.
             for field in ["color_primaries","color_transfer"] {
@@ -224,6 +226,7 @@ pub fn verify_scene_output(
             || s["nb_frames"] != count.to_string()
             || s["codec_name"] != "qtrle"
             || s["pix_fmt"] != "argb"
+            || !matches!(s["alpha_mode"].as_str(),None|Some("unknown"|"unspecified"|"straight"))
             || s["width"] != request.target.width
             || s["height"] != request.target.height
             || s["duration_ts"].as_u64() != Some(count.checked_mul(step).ok_or(invalid.clone())?)
@@ -262,9 +265,8 @@ pub fn verify_scene_output(
         1
     } else {count.div_ceil(allowance / bytes)};
     let filter_threads = policy.budget.threads.clamp(1, 4).to_string();
-    let filter = format!(
-        r"select=not(mod(n\,{step})),scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0"
-    );
+    let scale = format!("scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0");
+    let filter = format!(r"select=not(mod(n\,{step})),{scale}");
     // Segment playback uses the shared decoder directly. Only the final
     // assembled movie needs a scaled sample bank for overlay composition.
     if policy.segment.is_none() {
@@ -306,6 +308,59 @@ pub fn verify_scene_output(
             failure: "Cannot prepare animation preview.",
         },
     )?;
+        let preview = staging.join("preview.rgba");
+        if fs::metadata(&preview).map_err(io)?.len()!=count.div_ceil(step)*bytes {
+            return Err(invalid);
+        }
+        // Independently decode the authored frames at the same cadence. Compare
+        // the actual viewer samples with straight and associated edge math on
+        // both mattes. Never infer alpha semantics from the RGB range alone.
+        use std::io::{Seek, SeekFrom};
+        let last = (count - 1) / step;
+        let samples = std::collections::BTreeSet::from([0, last / 2, last]);
+        let indices = samples.iter().map(|i|format!(r"eq(n\,{})",i*step))
+            .collect::<Vec<_>>().join("+");
+        let reference_filter = format!("{cadence},select={indices},{scale}");
+        let reference = staging.join("edges.rgba");
+        let length = bytes.checked_mul(samples.len() as u64).ok_or(invalid.clone())?;
+        run(ctx,policy,&Invocation {
+            stage:"edges", runtime:None, input:Some(&artifact.media.path),
+            output:&reference, max_output:length,
+            args:&["/usr/bin/ffmpeg","-v","error","-nostdin","-xerror","-threads","1",
+                "-f","mov","-i","/src","-filter_threads",&filter_threads,"-vf",&reference_filter,
+                "-fps_mode","passthrough","-threads","1","-f","rawvideo","-pix_fmt","rgba","pipe:1"],
+            failure:"Cannot verify the animation transparency against its source.",
+        })?;
+        let mut source = fs::File::open(&reference).map_err(io)?;
+        let mut viewer = fs::File::open(preview).map_err(io)?;
+        let mut input = [0; 32768];
+        let mut output = [0; 32768];
+        for index in samples {
+            viewer.seek(SeekFrom::Start(index*bytes)).map_err(io)?;
+            let mut left = bytes;
+            while left>0 {
+                if ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire) {
+                    return Err(Failure::Cancelled("Verification stopped."));
+                }
+                let len = left.min(input.len() as u64) as usize;
+                source.read_exact(&mut input[..len]).map_err(io)?;
+                viewer.read_exact(&mut output[..len]).map_err(io)?;
+                for (a,b) in input[..len].chunks_exact(4).zip(output[..len].chunks_exact(4)) {
+                    if a[3]!=b[3] {return Err(invalid);}
+                    let alpha = u32::from(a[3]);
+                    for channel in 0..3 {
+                        let associated = (u32::from(b[channel])*alpha+127)/255;
+                        for bg in [0,255] {
+                            let straight = (u32::from(a[channel])*alpha+bg*(255-alpha)+127)/255;
+                            if straight != associated + bg*(255-alpha)/255 {return Err(invalid);}
+                        }
+                    }
+                }
+                left-=len as u64;
+            }
+        }
+        drop(source);
+        fs::remove_file(reference).map_err(io)?;
     }
     let digest = hash(&canonical)?;
     let verification_id = format!(
