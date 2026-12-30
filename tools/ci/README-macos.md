@@ -2,17 +2,15 @@
 
 The merge-to-main installer request supersedes the earlier installer deferral
 for this workflow. `package_macos.py` implements the native app/DMG staging
-portion of CC-19, CC-20 and CC-22, plus conditional CC-24 app/DMG notarization.
+portion of CC-19 and CC-20, plus conditional CC-24 notarization.
 It does not mark their full signing/native qualification checklists complete.
-CC-21/23 managed PKGs and the original four-container/native acceptance scope
-remain outstanding.
+CC-21 adds a direct Apple silicon PKG from the same sealed app. Native acceptance remains outstanding.
 
-The automatic workflow targets **Apple silicon M1 and later, macOS 15 or
-later**. This matches the selected native runner and FFmpeg bottle baseline;
-it does not establish compatibility with macOS 14. The script also recognizes
-native Intel runners and validates their x86_64 graph without MLX, but the
-automatic workflow does not ship an Intel artifact. Intel qualification remains
-outstanding under the original backlog.
+The automatic workflow targets **Apple silicon M1 and later on macOS 14+**.
+CI stages `Content Creator Pro.app` with a macOS 14 deployment target and
+checks its signed contents, runtime manifest and version before packaging.
+The installer preserves that bundle so its embedded worker hashes remain valid.
+Native macOS 14 qualification is pending.
 
 ```bash
 python3 tools/ci/package_macos.py \
@@ -20,7 +18,7 @@ python3 tools/ci/package_macos.py \
   --output /absolute/fresh-output \
   --version 0.3.0.123 \
   --source-sha 0123456789abcdef0123456789abcdef01234567 \
-  --minimum-os 15.0
+  --minimum-os 14.0
 ```
 
 `--minimum-os` defaults to `MACOSX_DEPLOYMENT_TARGET`, or `15.0` when it is not
@@ -29,7 +27,7 @@ lower minimum therefore requires suitable dependencies, not just a changed
 plist value. Apple's [minimum-system-version key](https://developer.apple.com/documentation/bundleresources/information-property-list/lsminimumsystemversion)
 describes the runtime OS requirement independently of the build host.
 
-The staged payload contract is:
+For a flat payload, the packager also supports the following inputs.
 
 - Real executables at its root: `creator-desktop`, `creator-analysis`,
   `creator-render`, `creator-animation`, `creator-capture`, `ffmpeg`, `ffprobe`,
@@ -116,11 +114,10 @@ copied bundle. These commands validate loading after relocation, not GUI,
 document-event delivery, device permission prompts or physical-media UAT.
 Apple documents this [packaging and copied-app verification sequence](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution).
 
-Final files are `content-creator-pro-{version}-macos-arm64.dmg` (or `macos-x64`
-on a separately invoked native Intel runner), a `.packaging.json` with final
+Final files include the Apple silicon DMG and PKG named in [installer_names.json](installer_names.json), a `.packaging.json` with final
 artifact/code digests and explicit qualification gaps, and separate
 `.commands.json` diagnostics. Existing candidates are never overwritten.
-Configured signing also emits separate `.notary-app.json`, `.notary-dmg.json`
+Configured signing also emits separate `.notary-app.json`, `.notary-dmg.json`, `.notary-pkg.json`
 and submission-log files. Without the protected profile the artifact remains
 explicitly unnotarized. Actual credentialed execution and physical target
 acceptance are required before claiming that a published release passed these

@@ -32,7 +32,11 @@ def digest(path):
 
 
 def run(*args, cwd=None):
-    return subprocess.check_output(args, cwd=cwd, text=True, stderr=subprocess.STDOUT)
+    try:
+        return subprocess.check_output(args, cwd=cwd, text=True, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as error:
+        print(error.output, flush=True)
+        raise
 
 
 def fetch(url, destination, expected):
@@ -84,21 +88,21 @@ def extract_media(archive, destination):
 
 
 def stage(args):
-    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", args.version) or not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
-        raise ValueError("Expected numeric four-part version and full source commit")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.version) or not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+        raise ValueError("Expected numeric major.minor.patch[.build] and full source commit")
     systems = {"Linux": ("linux", "x86_64-unknown-linux-gnu", "x86_64"),
                "Windows": ("windows", "x86_64-pc-windows-msvc", "amd64"),
                "Darwin": ("macos", "aarch64-apple-darwin", "arm64")}
     system, target, machine = systems[platform.system()]
     if args.apple_preview and system != "macos":
-        raise ValueError("The Apple preview requires an Apple Silicon runner")
+        raise ValueError("The Apple preview requires a native Mac runner")
     if args.target != target or platform.machine().lower() != machine:
         raise RuntimeError("The installer must be built on its declared native architecture")
     if system == "macos":
         translated = subprocess.run(["sysctl", "-in", "sysctl.proc_translated"], text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
         if translated.stdout.strip() == "1":
-            raise RuntimeError("Rosetta cannot build the native Apple silicon installer")
+            raise RuntimeError("Rosetta cannot build the native Mac installer")
         if translated.returncode and "unknown oid" not in translated.stderr.lower():
             raise RuntimeError("Cannot establish native Apple execution")
     final = args.output.absolute()
@@ -118,12 +122,12 @@ def stage(args):
     lock = json.loads((ROOT / "tools/ci/media-lock.json").read_text())
     # CC-11.06. A CPU payload has no mandatory MLX dependency.
     mlx = args.binaries / "creator-mlx"
-    for name in WORKERS + (("creator-mlx",) if system == "macos" and mlx.exists() else ()):
+    for name in WORKERS + (("creator-mlx",) if machine == "arm64" and mlx.exists() else ()):
         source = args.binaries / (name + suffix)
         if not source.is_file() or source.is_symlink():
             raise RuntimeError(f"Missing regular native binary: {source.name}")
         shutil.copy2(source, output / source.name)
-    # CC-11.02–03 / CC-148. Ship only the pinned native ManimGL pack.
+    # CC-11.02–03 / CC-148. Keep GL and Community in separate, independently pinned interpreters.
     family = {"linux": "linux-x86_64", "windows": "windows-x86_64",
               "macos": "macos-aarch64"}[system]
     packs = args.binaries / "runtimes" / family
@@ -149,125 +153,139 @@ def stage(args):
         base = roots[0]
         packs = work / family
         packs.mkdir()
-    engine = "manimgl-1.7.2"
-    folder = packs / engine
-    pin = packs / (engine + ".sha256")
-    sums = folder / "SHA256SUMS"
-    lock_path = ROOT / "tools/ci" / f"{engine}.requirements.txt"
-    if build_packs:
-        for path in base.rglob("*"):
-            if path.is_symlink() and (path.is_dir() or not path.resolve(strict=True).is_relative_to(base)):
-                raise ValueError("Unsafe CPython distribution link")
-        shutil.copytree(base, folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        python = folder / ("python.exe" if system == "windows" else "bin/python3.13")
-        packages = folder / ("Lib/site-packages" if system == "windows" else "lib/python3.13/site-packages")
-        subprocess.run(["uv", "--no-config", "pip", "install", "--python", str(python),
-                        "--target", str(packages), "--require-hashes", "--no-deps", "--link-mode", "copy",
-                        "-r", str(lock_path)], cwd=work, check=True)
-        subprocess.run(["uv", "--no-config", "pip", "check", "--python", str(python)], cwd=work, check=True)
-        if system == "windows":
-            # The isolated interpreter has its own DLL search root. Supply
-            # its x64 CRT before pinning, independently of the editor CRT.
-            redist = os.environ.get("VCToolsRedistDir")
-            # Keep the CRT family together, including the concurrency and
-            # atomic-wait companions used by native Python extensions.
-            roots = list((Path(redist) / "x64").glob("Microsoft.VC*.CRT")) if redist else []
-            if len(roots) != 1 or roots[0].is_symlink():
-                raise ValueError("Missing or ambiguous x64 Visual C++ redistributable")
-            for source in roots[0].glob("*.dll"):
-                if source.is_symlink() or not source.is_file():
-                    raise ValueError("Invalid x64 Visual C++ redistributable")
-                shutil.copy2(source, folder / source.name)
-            for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-                if not (roots[0] / dll).is_file():
-                    raise ValueError(f"Missing x64 Visual C++ redistributable {dll}")
-            # CC-152. Keep Mesa outside the normal DLL search path. The
-            # AppContainer adapter selects it only in a private CPU job.
-            gl = lock["windows"]["software_gl"]
-            args.cache.mkdir(parents=True, exist_ok=True)
-            archive = args.cache / Path(gl["url"]).name
-            fetch(gl["url"], archive, gl["sha256"])
-            software = folder / "software-gl"
-            software.mkdir()
-            for dll in ("opengl32.dll", "libgallium_wgl.dll"):
-                with (software / dll).open("xb") as stream:
-                    subprocess.run(["7z", "e", "-so", archive, "x64/" + dll],
-                                   stdout=stream, timeout=120, check=True)
-        elif system == "macos":
-            # Pillow and SciPy wheels can retain the build host's search
-            # directories even when their actual imports are loader-relative.
-            # Strip those paths only on newly built packs, before pinning.
-            for binary in folder.rglob("*"):
-                if binary.is_file() and binary.suffix in (".so", ".dylib"):
-                    loads = run("/usr/bin/otool", "-arch", "arm64", "-l", binary)
-                    edits = []
-                    for path in set(re.findall(r"(?m)^\s*path (/.*) \(offset \d+\)$", loads)):
-                        edits.extend(["-delete_rpath", path])
-                    if edits:
-                        run("/usr/bin/install_name_tool", *edits, binary)
-                        run("/usr/bin/codesign", "--force", "--sign", "-", binary)
-        with sums.open("x", encoding="utf-8", newline="\n") as listing:
-            for path in sorted(folder.rglob("*")):
-                if path.is_file() and path != sums:
-                    listing.write(f"{digest(path)}  {path.relative_to(folder).as_posix()}\n")
-        pin.write_text(digest(sums) + "\n", encoding="ascii")
-    shutil.copy2(lock_path, notices / lock_path.name)
-    if not folder.is_dir() or not pin.is_file() or not sums.is_file():
-        raise RuntimeError(f"Missing offline {family} runtime or pin for {engine}")
-    for source in (folder, pin, sums):
-        info = source.lstat()
-        if (getattr(info, "st_file_attributes", 0) & 0x400
-                or not (stat.S_ISDIR(info.st_mode) if source == folder else stat.S_ISREG(info.st_mode))):
-            raise ValueError("Unsafe runtime pack entry")
-    if pin.stat().st_size > 128 or sums.stat().st_size > 32 << 20:
-        raise ValueError("Oversize runtime manifest")
-    pin_bytes = pin.read_bytes()
-    approved = pin_bytes.decode("ascii").strip()
-    catalog = sums.read_bytes()
-    if hashlib.sha256(catalog).hexdigest() != approved:
-        raise ValueError(f"Manifest digest mismatch for {engine}")
-    files = {}
-    for row in catalog.decode("utf-8").splitlines():
-        sha, separator, name = row.partition("  ")
-        if (not separator or not re.fullmatch("[a-f0-9]{64}", sha) or not name
-                or name in files or name == "SHA256SUMS" or ":" in name or "\\" in name
-                or re.search(r"(?i)/site-packages/manim(?:/|-[^/]+\.dist-info/)", name)
-                or PurePosixPath(name).is_absolute() or ".." in PurePosixPath(name).parts
-                or PurePosixPath(name).as_posix() != name):
-            raise ValueError(f"Invalid runtime catalog entry in {engine}")
-        files[name] = sha
-    interpreter = "python.exe" if system == "windows" else "bin/python3.13"
-    required = ("manimlib/__init__.py", f"{engine}.dist-info/METADATA",
-                "numpy/__init__.py", "manimpango/__init__.py")
-    if interpreter not in files or not all(
-            any(path.endswith("/" + item) for path in files) for item in required):
-        raise ValueError(f"Incomplete Python environment for {engine}")
-    files["SHA256SUMS"] = approved
-    destination = output / "runtimes" / family / engine
-    destination.mkdir(parents=True)
-    for source in folder.rglob("*"):
-        info = source.lstat()
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
-            raise ValueError("Runtime packs cannot contain links or reparse points")
-        if stat.S_ISDIR(info.st_mode):
-            continue
-        name = source.relative_to(folder).as_posix()
-        if not stat.S_ISREG(info.st_mode) or name not in files:
-            raise ValueError(f"Unexpected file in {engine}")
-        dest = destination / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with source.open("rb") as src, dest.open("xb") as dst:
-            shutil.copyfileobj(src, dst, 1024 * 1024)
-        if system != "windows":
-            dest.chmod(0o755 if info.st_mode & 0o111 else 0o644)
-        expected[dest] = files.pop(name)
-        if name == interpreter or re.search(r"(?i)\.(?:pyd|dll|dylib|so(?:\.\d+)*)$", name):
-            if digest(dest) != expected[dest]:
-                raise ValueError(f"Invalid pinned native file: {name}")
-            native.append(dest)
-    if files:
-        raise ValueError(f"Incomplete runtime pack for {engine}")
-    (destination.parent / pin.name).write_bytes(pin_bytes)
+    engines = ("manimgl-1.7.2", "manim-0.22.1")
+    for engine in engines:
+        community = engine == "manim-0.22.1"
+        folder = packs / engine
+        pin = packs / (engine + ".sha256")
+        sums = folder / "SHA256SUMS"
+        lock_path = ROOT / "tools/ci" / f"{engine}.requirements.txt"
+        if build_packs:
+            for path in base.rglob("*"):
+                if path.is_symlink() and (path.is_dir() or not path.resolve(strict=True).is_relative_to(base)):
+                    raise ValueError("Unsafe CPython distribution link")
+            shutil.copytree(base, folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            python = folder / ("python.exe" if system == "windows" else "bin/python3.13")
+            packages = folder / ("Lib/site-packages" if system == "windows" else "lib/python3.13/site-packages")
+            subprocess.run(["uv", "--no-config", "pip", "install", "--python", str(python),
+                            "--target", str(packages), "--require-hashes", "--no-deps", "--link-mode", "copy",
+                            "-r", str(lock_path)], cwd=work, check=True)
+            subprocess.run(["uv", "--no-config", "pip", "check", "--python", str(python)], cwd=work, check=True)
+            if system == "windows":
+                # The isolated interpreter has its own DLL search root. Supply
+                # its x64 CRT before pinning, independently of the editor CRT.
+                redist = os.environ.get("VCToolsRedistDir")
+                # Keep the CRT family together, including the concurrency and
+                # atomic-wait companions used by native Python extensions.
+                roots = list((Path(redist) / "x64").glob("Microsoft.VC*.CRT")) if redist else []
+                if len(roots) != 1 or roots[0].is_symlink():
+                    raise ValueError("Missing or ambiguous x64 Visual C++ redistributable")
+                for source in roots[0].glob("*.dll"):
+                    if source.is_symlink() or not source.is_file():
+                        raise ValueError("Invalid x64 Visual C++ redistributable")
+                    shutil.copy2(source, folder / source.name)
+                for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+                    if not (roots[0] / dll).is_file():
+                        raise ValueError(f"Missing x64 Visual C++ redistributable {dll}")
+                if not community:
+                    # CC-152. Keep Mesa outside the normal DLL search path. The
+                    # AppContainer adapter selects it only in a private CPU job.
+                    gl = lock["windows"]["software_gl"]
+                    args.cache.mkdir(parents=True, exist_ok=True)
+                    archive = args.cache / Path(gl["url"]).name
+                    fetch(gl["url"], archive, gl["sha256"])
+                    software = folder / "software-gl"
+                    software.mkdir()
+                    for dll in ("opengl32.dll", "libgallium_wgl.dll"):
+                        with (software / dll).open("xb") as stream:
+                            subprocess.run(["7z", "e", "-so", archive, "x64/" + dll],
+                                           stdout=stream, timeout=120, check=True)
+            elif system == "macos":
+                # Pillow and SciPy wheels can retain the build host's search
+                # directories even when their actual imports are loader-relative.
+                # Strip those paths only on newly built packs, before pinning.
+                from package_macos import macho
+                signer = os.environ.get("CCPRO_MACOS_SIGN_IDENTITY", "-")
+                if signer != "-" and not signer.startswith("Developer ID Application:"):
+                    raise ValueError("Expected a Developer ID Application signing identity")
+                for binary in folder.rglob("*"):
+                    if macho(binary):
+                        loads = run("/usr/bin/otool", "-arch", machine, "-l", binary)
+                        edits = []
+                        for path in set(re.findall(r"(?m)^\s*path (/.*) \(offset \d+\)$", loads)):
+                            edits.extend(["-delete_rpath", path])
+                        if edits:
+                            run("/usr/bin/install_name_tool", *edits, binary)
+                        # Notarization covers embedded interpreter code as well as
+                        # the editor. Sign before writing the immutable pack pin.
+                        if signer != "-":
+                            run("/usr/bin/codesign", "--force", "--timestamp", "--options",
+                                "runtime", "--sign", signer, binary)
+                        elif edits:
+                            run("/usr/bin/codesign", "--force", "--sign", "-", binary)
+            with sums.open("x", encoding="utf-8", newline="\n") as listing:
+                for path in sorted(folder.rglob("*")):
+                    if path.is_file() and path != sums:
+                        listing.write(f"{digest(path)}  {path.relative_to(folder).as_posix()}\n")
+            pin.write_text(digest(sums) + "\n", encoding="ascii")
+        shutil.copy2(lock_path, notices / lock_path.name)
+        if not folder.is_dir() or not pin.is_file() or not sums.is_file():
+            raise RuntimeError(f"Missing offline {family} runtime or pin for {engine}")
+        for source in (folder, pin, sums):
+            info = source.lstat()
+            if (getattr(info, "st_file_attributes", 0) & 0x400
+                    or not (stat.S_ISDIR(info.st_mode) if source == folder else stat.S_ISREG(info.st_mode))):
+                raise ValueError("Unsafe runtime pack entry")
+        if pin.stat().st_size > 128 or sums.stat().st_size > 32 << 20:
+            raise ValueError("Oversize runtime manifest")
+        pin_bytes = pin.read_bytes()
+        approved = pin_bytes.decode("ascii").strip()
+        catalog = sums.read_bytes()
+        if hashlib.sha256(catalog).hexdigest() != approved:
+            raise ValueError(f"Manifest digest mismatch for {engine}")
+        files = {}
+        for row in catalog.decode("utf-8").splitlines():
+            sha, separator, name = row.partition("  ")
+            if (not separator or not re.fullmatch("[a-f0-9]{64}", sha) or not name
+                    or name in files or name == "SHA256SUMS" or ":" in name or "\\" in name
+                    or re.search(r"(?i)/site-packages/manim(?:lib/|gl-[^/]+\.dist-info/)" if community
+                                 else r"(?i)/site-packages/manim(?:/|-[^/]+\.dist-info/)", name)
+                    or PurePosixPath(name).is_absolute() or ".." in PurePosixPath(name).parts
+                    or PurePosixPath(name).as_posix() != name):
+                raise ValueError(f"Invalid runtime catalog entry in {engine}")
+            files[name] = sha
+        interpreter = "python.exe" if system == "windows" else "bin/python3.13"
+        required = ("manim/__init__.py" if community else "manimlib/__init__.py", f"{engine}.dist-info/METADATA",
+                    "numpy/__init__.py", "manimpango/__init__.py")
+        if interpreter not in files or not all(
+                any(path.endswith("/" + item) for path in files) for item in required):
+            raise ValueError(f"Incomplete Python environment for {engine}")
+        files["SHA256SUMS"] = approved
+        destination = output / "runtimes" / family / engine
+        destination.mkdir(parents=True)
+        for source in folder.rglob("*"):
+            info = source.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+                raise ValueError("Runtime packs cannot contain links or reparse points")
+            if stat.S_ISDIR(info.st_mode):
+                continue
+            name = source.relative_to(folder).as_posix()
+            if not stat.S_ISREG(info.st_mode) or name not in files:
+                raise ValueError(f"Unexpected file in {engine}")
+            dest = destination / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as src, dest.open("xb") as dst:
+                shutil.copyfileobj(src, dst, 1024 * 1024)
+            if system != "windows":
+                dest.chmod(0o755 if info.st_mode & 0o111 else 0o644)
+            expected[dest] = files.pop(name)
+            if name == interpreter or re.search(r"(?i)\.(?:pyd|dll|dylib|so(?:\.\d+)*)$", name):
+                if digest(dest) != expected[dest]:
+                    raise ValueError(f"Invalid pinned native file: {name}")
+                native.append(dest)
+        if files:
+            raise ValueError(f"Incomplete runtime pack for {engine}")
+        (destination.parent / pin.name).write_bytes(pin_bytes)
     shutil.copy2(WORKSPACE / "LICENSE", output / "LICENSE")
     for name in ("OFL.txt", "FONT_NOTICES.txt", "MONTSERRAT_LICENSE.txt"):
         shutil.copy2(WORKSPACE / "assets/brand/concept-04/type" / name, notices / name)
@@ -282,7 +300,7 @@ def stage(args):
             icon.save(resources / "icon.icns")
     media = {"lock": lock}
     if system == "windows":
-        if any(not (destination / "software-gl" / dll).is_file()
+        if any(not (output / "runtimes" / family / engines[0] / "software-gl" / dll).is_file()
                for dll in ("opengl32.dll", "libgallium_wgl.dll")):
             raise ValueError("Missing pinned Windows software OpenGL runtime")
         gl = lock["windows"]["software_gl"]
@@ -367,7 +385,7 @@ def stage(args):
                 shutil.copy2(path, dest)
         shutil.rmtree(extracted)
     # CC-11. Reject foreign workers, media tools and native modules before
-    # running the first media command. Universal Mach-O must contain arm64.
+    # running the first media command. Universal Mach-O must contain the native slice.
     native.extend(output / (name + suffix) for name in (*WORKERS, "ffmpeg", "ffprobe"))
     # CC-11.06 / CC-132. Only the matching redistributable pair may enter
     # this directory. The OS supplies the driver. No need for a CUDA SDK.
@@ -444,7 +462,7 @@ def stage(args):
             library = output / "libomp.dll"
             native.append(library)
         else:
-            options = ["-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0",
+            options = [f"-DCMAKE_OSX_ARCHITECTURES={machine}", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0",
                        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names"]
             library = output.parent / "libomp.dylib"
         run("cmake", "-S", omp, "-B", build, "-DCMAKE_BUILD_TYPE=Release", *options,
@@ -469,11 +487,8 @@ def stage(args):
                 if header[:7] != b"\x7fELF\x02\x01\x01" or header[18:20] != b"\x3e\0":
                     raise ValueError(f"Expected x86-64 ELF for {binary.name}")
             else:
-                run("/usr/bin/lipo", str(binary), "-verify_arch", "arm64")
-                loads = run("/usr/bin/otool", "-arch", "arm64", "-l", str(binary))
-                versions = re.findall(r"(?m)^\s*minos (\d+)\.(\d+)", loads)
-                if not versions or any((int(a), int(b)) > (14, 0) for a, b in versions):
-                    raise ValueError(f"Cannot confirm macOS 14 compatibility for {binary.name}")
+                run("/usr/bin/lipo", str(binary), "-verify_arch", machine)
+                # Package.inspect below checks modern and legacy deployment targets.
     # CC-11.04. Resolve native dependencies before running the payload. Never
     # collect GPU drivers or resolve a missing library from a developer PATH.
     host = set()
@@ -676,7 +691,7 @@ def stage(args):
         from package_macos import Package, system_library
         with tempfile.TemporaryDirectory(dir=output) as scratch:
             work = Path(scratch)
-            graph = Package(output, work / "runtime", "arm64", work / "loads.json", "14.0")
+            graph = Package(output, work / "runtime", machine, work / "loads.json", "14.0")
             roots = []
             for binary in native:
                 if binary in expected:
@@ -796,20 +811,27 @@ def stage(args):
     ) if re.search(r"\s" + re.escape(name) + r"\s", encoders)]
     # CC-11 / CC-152. Run the existing CLI capability probe after relocation,
     # without developer Python, Homebrew, user packages or global FFmpeg.
-    with tempfile.TemporaryDirectory(prefix="creator-probe-") as home:
-        clean = {"HOME": home, "TMPDIR": home, "LANG": "C.UTF-8", "PATH": str(output),
-                 "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-        if system == "windows":
-            clean.update(SystemRoot=os.environ["SystemRoot"], TEMP=home, TMP=home, USERPROFILE=home)
-        elif system == "linux":
-            clean["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, (destination / "lib", private)))
-        help_text = subprocess.check_output(
-            [destination / interpreter, "-IB", "-m", "manimlib", "--help"],
-            cwd=home, env=clean, text=True, timeout=90)
-        if not all(flag in help_text for flag in ("--write_file", "--resolution", "--fps",
-                   "--file_name", "--video_dir", "--transparent", "--vcodec", "--pix_fmt")):
-            raise RuntimeError("The staged ManimGL CLI lacks required render options")
-        media["manimgl"] = {"pin": approved, "lock_sha256": digest(lock_path)}
+    for engine in engines:
+        destination = output / "runtimes" / family / engine
+        community = engine == "manim-0.22.1"
+        lock_path = ROOT / "tools/ci" / f"{engine}.requirements.txt"
+        with tempfile.TemporaryDirectory(prefix="creator-probe-") as home:
+            clean = {"HOME": home, "TMPDIR": home, "LANG": "C.UTF-8", "PATH": str(output),
+                     "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+            if system == "windows":
+                clean.update(SystemRoot=os.environ["SystemRoot"], TEMP=home, TMP=home, USERPROFILE=home)
+            elif system == "linux":
+                clean["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, (destination / "lib", private)))
+            cli = ["manim", "render"] if community else ["manimlib"]
+            help_text = subprocess.check_output(
+                [destination / interpreter, "-IB", "-m", *cli, "--help"],
+                cwd=home, env=clean, text=True, timeout=90)
+            flags = (("--renderer", "cairo", "--format", "mov") if community else
+                     ("--write_file", "--file_name", "--video_dir", "--vcodec", "--pix_fmt"))
+            if not all(flag in help_text for flag in (*flags, "--resolution", "--fps", "--transparent")):
+                raise RuntimeError(f"The staged {engine} CLI lacks required render options")
+            media["manim" if community else "manimgl"] = {
+                "pin": digest(destination / "SHA256SUMS"), "lock_sha256": digest(lock_path)}
     (notices / "media-provenance.json").write_text(json.dumps(media, indent=2) + "\n")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=WORKSPACE))
     # CC-43 / CC-84. Preserve notices for statically linked native codecs.
@@ -847,9 +869,9 @@ def stage(args):
             raise ValueError("Expected a Developer ID Application signing identity")
         preview = output.parent / "mac-preview"
         preview.mkdir()
-        bundle = Package(output, preview / "Content Creator Pro.app", "arm64",
+        bundle = Package(output, preview / "Content Creator Pro.app", machine,
                          output.parent / "preview-loads.json", "14.0")
-        optional = []
+        optional = [output / "Frameworks/libomp.dylib"]
         names = [*WORKERS, "ffmpeg", "ffprobe"]
         if args.native_media:
             names.append("oiiotool")
@@ -859,13 +881,14 @@ def stage(args):
             names.append("creator-mlx")
             subprocess.run(["/bin/bash", ROOT / "tools/ci/stage-mlx.sh", output],
                            cwd=ROOT, env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0"), check=True)
-            for name in ("libmlxc.dylib", "libmlx.dylib", "libomp.dylib"):
+            for name in ("libmlxc.dylib", "libmlx.dylib"):
                 source = output / "Frameworks" / name
                 bundle.add_file(source, bundle.frameworks / name)
                 optional.append(source)
             shutil.copy2(output / "Frameworks/mlx.metallib", bundle.frameworks)
-        else:
+        elif machine == "arm64":
             raise ValueError("The Apple Silicon preview requires the isolated MLX worker")
+        bundle.add_file(optional[0], bundle.frameworks / optional[0].name)
         roots = [output / name for name in names]
         for source in roots:
             bundle.add_file(source, bundle.binaries / source.name)
@@ -876,8 +899,9 @@ def stage(args):
                 "CFBundleIdentifier": "com.nexyra.contentcreatorpro.preview",
                 "CFBundleName": "Content Creator Pro",
                 "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": args.version.rsplit(".", 1)[0],
-                "CFBundleVersion": args.version.rsplit(".", 1)[0],
+                "CFBundleShortVersionString": ".".join(args.version.split(".")[:3]),
+                "CFBundleVersion": os.environ.get("GITHUB_RUN_NUMBER", args.version.split(".")[-1]),
+                "CCProCandidateVersion": args.version, "CCProSourceRevision": args.source_sha,
                 "LSMinimumSystemVersion": "14.0",
                 "CFBundleIconFile": "icon.icns",
                 "NSCameraUsageDescription": "Record your camera when you select it for a recording.",
@@ -890,10 +914,20 @@ def stage(args):
             folder.rename(bundle.resources / folder.name)
         # Sign inside out. Hash workers only after their signatures are final.
         # The desktop itself is covered by the outer seal to avoid a self-hash.
-        signing = ["--force", "--sign", identity, "--timestamp=none"]
+        permissions = output.parent / "capture.entitlements"
+        with permissions.open("wb") as stream:
+            plistlib.dump({"com.apple.security.device.audio-input": True,
+                           "com.apple.security.device.camera": True}, stream)
+        capture = [] if identity == "-" else ["--entitlements", str(permissions)]
+        signing = ["--force", "--sign", identity]
+        if identity == "-":
+            signing.append("--timestamp=none")
+        else:
+            signing.extend(["--timestamp", "--options", "runtime"])
         for binary in sorted(bundle.nodes.values()):
             if binary != bundle.binaries / "creator-desktop":
-                bundle.run("/usr/bin/codesign", *signing, binary)
+                extra = capture if binary == bundle.binaries / "creator-capture" else []
+                bundle.run("/usr/bin/codesign", *signing, *extra, binary)
         for framework in sorted(bundle.frameworks.rglob("*.framework"), key=lambda p: -len(p.parts)):
             bundle.run("/usr/bin/codesign", *signing, framework)
         manifest["files"] = []
@@ -905,7 +939,7 @@ def stage(args):
                 manifest["files"].append({"path": relative.as_posix(), "sha256": digest(path),
                                           "size": path.stat().st_size})
         (bundle.resources / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-        bundle.run("/usr/bin/codesign", *signing, bundle.app)
+        bundle.run("/usr/bin/codesign", *signing, *capture, bundle.app)
         bundle.run("/usr/bin/codesign", "--verify", "--strict", "--deep", bundle.app)
         launcher = preview / "creator-desktop"
         launcher.write_text("""#!/bin/sh
@@ -943,9 +977,9 @@ exec "$root/Content Creator Pro.app/Contents/MacOS/creator-desktop" "$@"
         for entry in candidate["files"]:
             rel = entry["path"]
             src = peer / rel
-            if (rel.startswith("runtimes/") and not (
+            if (rel.startswith("runtimes/") and not any(
                     rel.startswith(f"runtimes/{family}/{engine}/") or
-                    rel == f"runtimes/{family}/{engine}.sha256")):
+                    rel == f"runtimes/{family}/{engine}.sha256" for engine in engines)):
                 raise ValueError(f"Unexpected runtime in Ubuntu 26.04 payload: {rel}")
             if (not rel or Path(rel).is_absolute() or ".." in Path(rel).parts
                     or src.resolve(strict=True) != src or not src.is_file()

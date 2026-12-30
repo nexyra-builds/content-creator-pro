@@ -256,3 +256,14 @@ Linux x86-64, i9-11950H, 16 logical threads, 125 GiB RAM, NVIDIA RTX A3000 Lapto
 | CC-147 / 149 / 152 / 155 preview pipeline | No comparable pre-change measurement | One observation per cache state below | No before/after benchmark |
 
 Staging directory birth to final verification file modification via `stat -c '%w %y %n' . scene.mov verify` on 2026-12-29 CST. Empty chapter cache 12:58:55.271639249 to 13:00:02.253874392 (66.98 s). Same session with all seven reused 13:00:12.104761907 to 13:00:19.573676621 (7.47 s). One sample each, no aggregation or OS cache flush. These intervals exclude final preview sample loading and presentation.
+
+### CC-153 · Parallel Community preview on Ubuntu 26.04
+
+The supplied BusinessReasoning script was opened in Manual mode in an
+isolated editor profile using the preview build described in
+[the runtime report](PORTABLE_RUNTIME_DELIVERY_2026-12-29.md). The Cairo
+renderer launched six concurrent Python workers, played verified sections
+during the render and reported six verified sections. The assembled movie
+played through the editor preview with a displayed duration of 01:03.466,
+consistent with the earlier serial preview. No pixel comparison or timing
+benchmark was performed.

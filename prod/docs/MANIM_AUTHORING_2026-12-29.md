@@ -433,3 +433,15 @@ The original attachment and embedded source file matched byte for byte with SHA-
 | Operation | Original | Updated | Time reduction |
 | --- | --- | --- | --- |
 | OpenAI scene generation | Unmeasured | Unmeasured | No benchmark |
+
+
+## CC-158 · Chapter instructions
+
+[Complete prompt snapshot](../../MANIMGL_SYSTEM_PROMPT.md) includes the
+[creative brief](../crates/creator-broker/src/manimgl_system_prompt.md)
+and the [Animation Studio instructions](../crates/creator-broker/src/cc_158.rs).
+The Responses request asks for one Scene with ordered, no-argument chapter
+calls in construct. The scheduler can also group compatible direct play
+calls. Dynamic scenes may still run serially. The root copy matched the
+compiled preview instructions excluding its final newline. No live request
+was sent for this check.

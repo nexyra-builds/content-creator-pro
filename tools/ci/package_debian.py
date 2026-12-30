@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """CC-11 / CC-12 / CC-13: build an unsigned amd64 DEB from a verified CI payload.
 
-The current user directive authorizes this helper and ubuntu-cc-pro_v{version}.deb.
-It supersedes the earlier installer deferral; original tickets remain unchanged.
 No installed-system changes, signing, or clean-machine qualification occur here.
 
-Run on the Debian 12 amd64 build image with python3, dpkg-dev, binutils, xz-utils,
-and desktop-file-utils. Inputs are the root CI stager's runtime-manifest.json and
+Run on an amd64 Ubuntu or Debian host with python3, dpkg-dev, binutils,
+and desktop-file-utils. Each native tree supplies a runtime-manifest.json and
 its regular files. Private libraries, when present, need valid $ORIGIN paths.
 
 References:
@@ -146,7 +144,7 @@ def payload_manifest(payload: Path, version: str, source_sha: str) -> dict:
     return manifest
 
 
-def elf_info(path: Path) -> dict | None:
+def elf_info(path: Path, ceiling=BASELINE, private_resolver=False) -> dict | None:
     with path.open("rb") as stream:
         header = stream.read(20)
     if not header.startswith(b"\x7fELF"):
@@ -160,13 +158,15 @@ def elf_info(path: Path) -> dict | None:
         if symbol == "GLIBC_ABI_DT_RELR":  # Supported by glibc 2.36.
             numeric.append(BASELINE)
             continue
+        if symbol == "GLIBC_PRIVATE" and private_resolver:
+            continue  # Pinned FFmpeg resolver imports checked by the native stager.
         match = re.fullmatch(r"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?", symbol)
         if not match:
             raise ValueError(f"Unsupported/private glibc requirement {symbol} in {path.name}")
         numeric.append(tuple(int(value or 0) for value in match.groups()))
     highest = max(numeric, default=(0, 0, 0))
-    if highest > BASELINE:
-        raise ValueError(f"{path.name} needs GLIBC_{'.'.join(map(str, highest))}; rebuild on Debian 12 (maximum 2.36)")
+    if highest > ceiling:
+        raise ValueError(f"{path.name} needs GLIBC_{'.'.join(map(str, highest))}; exceeds {ceiling}")
     dynamic = run(["readelf", "--wide", "--dynamic", str(path)])
     return {
         "needed": re.findall(r"\(NEEDED\).*\[([^\]]+)\]", dynamic),
@@ -241,6 +241,12 @@ def inspect_archive(archive: Path, expected: dict[str, tuple[int, int, str]], li
                         if name != f"usr/bin/{PACKAGE}" or member.linkname != link:
                             raise ValueError(f"Unexpected package link: {name}")
                         continue
+                    if member.islnk():
+                        other = member.linkname.removeprefix("./")
+                        if (other == name or other not in seen or other not in expected
+                                or expected.get(name) != expected[other] or member.mode != expected[other][1]):
+                            raise ValueError(f"Unexpected archive hard link: {name}")
+                        continue
                     if not member.isfile() or name not in expected:
                         raise ValueError(f"Unexpected package member: {name}")
                     size, mode, sha256 = expected[name]
@@ -287,9 +293,25 @@ def main() -> int:
     output = args.output.resolve()
     if output == payload or output.is_relative_to(payload):
         raise ValueError("Artifact output must be outside the input payload")
-    manifest = payload_manifest(payload, args.version, args.source_sha)
+    combined = (payload / "ubuntu-22.04").is_dir()
+    variants = ("ubuntu-22.04", "ubuntu-26.04") if combined else ("",)
+    if combined and ({p.name for p in payload.iterdir()} != {*variants, "creator-desktop"}
+                     or any(p.is_symlink() for p in payload.iterdir())):
+        raise ValueError("Expected two native Ubuntu trees and their selector")
+    manifests = {name: payload_manifest(payload / name, args.version, args.source_sha) for name in variants}
+    manifest = manifests[variants[0]]
+    for name, inventory in manifests.items():
+        media = inventory["media"]
+        if combined and name != "ubuntu-" + media.get("ubuntu", ""):
+            raise ValueError(f"Wrong native runtime in {name}")
+        if "ubuntu" in media and media.get("glibc_ceiling") != {"22.04": "2.35", "26.04": "2.43"}.get(media["ubuntu"]):
+            raise ValueError("Unexpected Ubuntu runtime ABI")
     output.mkdir(parents=True, exist_ok=True)
-    filename = f"ubuntu-cc-pro_v{args.version}.deb"
+    names = json.loads(Path(__file__).with_name("installer_names.json").read_text())
+    filename = names["deb"].format(version=args.version)
+    if not combined:
+        baseline = manifest["media"].get("ubuntu", "native")
+        filename = f"Ubuntu-{baseline}_64-bit-amd64_Nexyra-{args.version}.deb"
     destination = output / filename
     published_names = (filename, f"{filename}.sha256", f"{filename}.manifest.json", f"{filename}.inspection.txt")
     for name in published_names:
@@ -302,46 +324,83 @@ def main() -> int:
         app.mkdir(parents=True)
         included = []
         elfs = {}
-        for entry in manifest["files"]:
-            source = payload / entry["path"]
-            if source.stat().st_size != entry["size"] or digest(source) != entry["sha256"]:
-                raise ValueError(f"Staged payload digest/size mismatch: {entry['path']}")
-            if entry["path"] == "creator-mlx":
-                continue  # The Linux CPU baseline does not ship the Apple helper.
-            target = app / entry["path"]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target, follow_symlinks=False)
-            if target.stat().st_size != entry["size"] or digest(target) != entry["sha256"]:
-                raise ValueError(f"Payload changed while staging: {entry['path']}")
-            target.chmod(0o755 if entry["path"] in EXECUTABLES else 0o644)
-            info = elf_info(target)
-            if info is not None:
-                elfs[target] = info
-            elif entry["path"] in EXECUTABLES:
-                raise ValueError(f"Required runtime is not a real amd64 ELF binary: {entry['path']}")
-            included.append(entry)
-        manifest["files"] = included
-        put(app / "runtime-manifest.json", json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-        dependencies = shared_dependencies(work, package_root, app, elfs)
+        linked = {}
+        for name, inventory in manifests.items():
+            media = inventory["media"]
+            ceiling = (2, int(media["glibc_ceiling"].split(".")[1]), 0) if "ubuntu" in media else BASELINE
+            tree = app / name
+            if combined:
+                # The launcher pins the exact manifest bytes for each ABI.
+                selector = payload / "creator-desktop"
+                original = payload / name / "runtime-manifest.json"
+                pins = (f'dir="$root/{name}"', f"expected={digest(original)}",
+                        f'desktop={digest(payload / name / "creator-desktop")}')
+                lines = [line.strip() for line in selector.read_text().splitlines()]
+                if not any(tuple(lines[i:i + 3]) == pins for i in range(len(lines))):
+                    raise ValueError(f"Selector does not match {name}")
+                put(tree / original.name, original.read_bytes())
+            for entry in inventory["files"]:
+                relative = entry["path"]
+                source = payload / name / relative
+                file = source.stat()
+                if file.st_size != entry["size"] or digest(source) != entry["sha256"]:
+                    raise ValueError(f"Staged payload digest/size mismatch: {relative}")
+                if relative == "creator-mlx" and not combined:
+                    continue
+                target = tree / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                inode = (file.st_dev, file.st_ino)
+                if inode in linked:
+                    os.link(linked[inode], target)
+                else:
+                    shutil.copyfile(source, target, follow_symlinks=False)
+                    if digest(target) != entry["sha256"]:
+                        raise ValueError(f"Payload changed while staging: {relative}")
+                    target.chmod(0o755 if relative in EXECUTABLES or file.st_mode & 0o111 else 0o644)
+                    if file.st_nlink > 1:
+                        linked[inode] = target
+                info = elf_info(target, ceiling, relative in ("ffmpeg", "ffprobe")
+                                and relative in media.get("private_glibc_imports", []))
+                if info is not None:
+                    elfs[target] = info
+                elif relative in EXECUTABLES:
+                    raise ValueError(f"Expected an amd64 executable: {relative}")
+                included.append(entry)
+        if combined:
+            put(app / "creator-desktop", selector.read_bytes(), 0o755)
+        else:
+            manifest["files"] = included
+            put(app / "runtime-manifest.json", json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        if "ubuntu" in manifest["media"]:
+            # The 26.04 tree is unreachable on older hosts. Scanning both with
+            # Jammy's dpkg-shlibdeps would impose the wrong ABI on the selector.
+            minimum = manifest["media"]["glibc_ceiling"]
+            dependencies = ", ".join((*RUNTIME_DEPENDENCIES, f"libc6 (>= {minimum})",
+                "libpipewire-0.3-0 | libpipewire-0.3-0t64", "libsystemd0", "libdbus-1-3",
+                "libegl1", "libgl1", "libgl1-mesa-dri"))
+        else:
+            minimum = "2.36"
+            dependencies = shared_dependencies(work, package_root, app, elfs)
+        resources = app / variants[0]
         desktop = package_root / f"usr/share/applications/{PACKAGE}.desktop"
         # The existing positional CLI works both with and without a document.
         put(desktop, f"[Desktop Entry]\nType=Application\nName=Content Creator Pro by Nexyra\nComment=Record and edit video projects\nExec=/usr/bin/{PACKAGE} %f\nIcon={PACKAGE}\nTerminal=false\nCategories=AudioVideo;Video;AudioVideoEditing;\nMimeType=application/x-nexyra-ccpro;\nStartupNotify=true\n")
         run(["desktop-file-validate", str(desktop)])
         put(package_root / f"usr/share/mime/packages/{PACKAGE}.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n  <mime-type type="application/x-nexyra-ccpro"><comment>Content Creator Pro project</comment><glob pattern="*.ccpro"/><icon name="application-x-nexyra-ccpro"/></mime-type>\n</mime-info>\n')
         for context, icon in (("apps", PACKAGE), ("mimetypes", "application-x-nexyra-ccpro")):
-            put(package_root / f"usr/share/icons/hicolor/scalable/{context}/{icon}.svg", (app / "resources/cc-pro-v7.svg").read_bytes())
-            png = (app / "resources/icon.png").read_bytes()
+            put(package_root / f"usr/share/icons/hicolor/scalable/{context}/{icon}.svg", (resources / "resources/cc-pro-v7.svg").read_bytes())
+            png = (resources / "resources/icon.png").read_bytes()
             if png[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or len(png) < 24:
                 raise ValueError("resources/icon.png is not a PNG with a valid IHDR")
             width, height = struct.unpack_from(">II", png, 16)
             if width != height or width not in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
                 raise ValueError("resources/icon.png must use a standard square icon size")
             put(package_root / f"usr/share/icons/hicolor/{width}x{height}/{context}/{icon}.png", png)
-        put(package_root / f"usr/share/doc/{PACKAGE}/copyright", (app / "LICENSE").read_bytes())
+        put(package_root / f"usr/share/doc/{PACKAGE}/copyright", (resources / "LICENSE").read_bytes())
         put(package_root / f"usr/share/doc/{PACKAGE}/CI-BUILD.json", json.dumps({
             "schema": 1, "version": args.version, "source_sha": args.source_sha,
             "target": manifest["target"], "toolchain": manifest["toolchain"],
-            "minimum_glibc_ceiling": "2.36", "signing": "unsigned-preview",
+            "minimum_glibc_ceiling": minimum, "signing": "unsigned-preview",
             "clean_machine_qualification": "not performed by this helper",
         }, indent=2, sort_keys=True) + "\n")
         launcher = package_root / f"usr/bin/{PACKAGE}"
@@ -376,7 +435,7 @@ exit 0
         put(control / "control", f"Package: {PACKAGE}\nVersion: {args.version}\nSection: video\nPriority: optional\nArchitecture: amd64\nMaintainer: {MAINTAINER}\nInstalled-Size: {installed_size}\nDepends: {dependencies}\nDescription: Content Creator Pro by Nexyra\n Native desktop recording and video-editing application with bundled media\n runtimes. This CI preview is unsigned; native release qualification is separate.\n")
         put(control / "md5sums", "".join(f"{digest(package_root / name, 'md5')}  {name}\n" for name in sorted(expected)))
         archive = work / filename
-        run(["dpkg-deb", "--root-owner-group", "--uniform-compression", "-Zxz", "-z6", "--threads-max=2", "--build", str(package_root), str(archive)], timeout=900)
+        run(["dpkg-deb", "--root-owner-group", "--uniform-compression", "-Zzstd", "-z8", "--build", str(package_root), str(archive)], timeout=1800)
         for field, value in (("Package", PACKAGE), ("Version", args.version), ("Architecture", "amd64"), ("Depends", dependencies)):
             if run(["dpkg-deb", "--field", str(archive), field]).strip() != value:
                 raise ValueError(f"Finished DEB has unexpected {field}")

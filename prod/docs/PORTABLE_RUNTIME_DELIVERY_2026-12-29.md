@@ -2,12 +2,12 @@
 
 ## CC-11 and CC-12 · Delivery
 
-The only bundled animation engine is **ManimGL 1.7.2**. The separate Community adapter in the source tree has no place in this payload. A previous development pack can remain on disk. Staging selects the native ManimGL folder and its SHA-256 pin explicitly. The normal editor command remains `(cd prod && ./target/preview/creator-desktop --dev-unlimited-reports)`.
+The desktop runtime includes **ManimGL 1.7.2** and **Manim Community 0.22.1**. Each uses a separate CPython directory, dependency lock and SHA-256 pin. Manual mode selects the engine. The OpenAI brief targets ManimGL. The normal editor command remains `(cd prod && ./target/preview/creator-desktop --dev-unlimited-reports)`.
 
 [Native staging](../../tools/ci/stage_runtime.py) consumes the editor, four workers, native media tools, optional compute libraries, brand assets and notices. It resolves the native library graph, checks architecture, records host imports and hashes the tree. [The Rust stager](../crates/creator-release/src/cc_011.rs) checks the supplied pack and its full file list. [Executable resolution](../crates/creator-probe/src/local.rs) checks installed worker, tool, pin and accelerator files against the inventory. The desktop uses native HTTPS for the existing provider request. A transport check does not establish API billing or access.
 
 - Use a matching native build and fresh output folder. Pass `--binaries`, `--output`, `--cache`, `--target`, the full `--source-sha` and four-part `--version`. The optional `--cuda-runtime` folder supplies a matched cuBLAS and cuBLASLt pair and LICENSE. Only the build system needs the SDK inputs.
-- With no prebuilt pack, [uv](https://docs.astral.sh/uv/guides/install-python/) 0.11.26 prepares private CPython 3.13.14 and installs the [ManimGL lock](../../tools/ci/manimgl-1.7.2.requirements.txt) using required hashes. Native package builds can require Cairo, Pango and compiler headers. The lock was generated with `uv --no-config pip compile --python-version 3.13.14 --universal --no-header --no-annotate --generate-hashes` from manimgl 1.7.2, mapbox-earcut 1.0.3, setuptools 80.10.2 and audioop-lts 0.3.1. A supplied pack needs its own verified inventory. A corrupt pack fails staging.
+- With no prebuilt pack, [uv](https://docs.astral.sh/uv/guides/install-python/) 0.11.26 prepares private CPython 3.13.14 and installs the [ManimGL lock](../../tools/ci/manimgl-1.7.2.requirements.txt) and [Community lock](../../tools/ci/manim-0.22.1.requirements.txt) using required hashes. Native package builds can require Cairo, Pango and compiler headers. The ManimGL lock was generated with `uv --no-config pip compile --python-version 3.13.14 --universal --no-header --no-annotate --generate-hashes` from manimgl 1.7.2, mapbox-earcut 1.0.3, setuptools 80.10.2 and audioop-lts 0.3.1. A supplied pack needs its own verified inventory. A corrupt pack fails staging.
 - Build on [Ubuntu 22.04](https://packages.ubuntu.com/jammy/libc6) and [26.04](https://packages.ubuntu.com/resolute/libc6) independently. Supply the completed 26.04 tree as `--ubuntu-26-runtime` on the 22.04 build. The launcher uses the 22.04 tree on 22.04 and 24.04 and selects 26.04 on Ubuntu 26+ with glibc 2.43+. Each tree keeps its own editor, workers and private libraries. Matching files can share storage through hard links. The launcher checks the chosen inventory and desktop digest. It rejects Ubuntu hosts below glibc 2.35.
 - [OpenCV build selection](../../tools/ci/opencv.cmake) uses the native compiler on each Ubuntu release. Jammy uses CPAL's ALSA playback with matching speaker IDs because [PipeWire 0.3.48](https://packages.ubuntu.com/jammy/libpipewire-0.3-0) predates the [sized stream clock API](https://docs.pipewire.org/group__pw__stream.html). Portal capture keeps the host PipeWire service. The 22.04 build used newer PipeWire and SPA development headers via PKG_CONFIG_PATH to compile the pinned Rust bindings against the Jammy library. No host driver or daemon ships with the payload.
 - Windows staging targets MSVC x64, walks [PE imports](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format) with dumpbin and selects [redistributable VC libraries](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170) from VCToolsRedistDir. Apple staging targets arm64, rejects translated builds, checks macOS 14 minimum versions and uses the existing Mach-O relocation logic. Pinned Python libraries must already be relocatable. The optional native MLX helper needs separate macOS 14 validation. [MLX Python requirements](https://ml-explore.github.io/mlx/build/html/install.html) do not establish native helper compatibility.
@@ -117,3 +117,20 @@ All six tickets were partial before and after this pass. Each has the same zero 
 | CC-143 MLX startup | Unmeasured | Unmeasured | Unknown |
 | CC-149 sandbox startup | Unmeasured | Unmeasured | Unknown |
 | CC-152 renderer selection | Unmeasured | Unmeasured | Unknown |
+
+
+## CC-11, CC-152 and CC-153 · Two animation runtimes
+
+The Ubuntu 26.04 staging run based on `cab9b60` included 31,114 files.
+Both pinned interpreters passed the dependency checks and isolated CLI
+probes. This used the previously built native executables. Native Windows
+and macOS scene execution and the combined Ubuntu payload remain unverified.
+
+The desktop preview built separately from the working tree with
+`cargo build --profile preview --offline --locked -p creator-desktop` in
+`prod`. The saved CPGImmersiveReasoning script ran from an isolated copy
+of the local library in the Linux editor. With the existing accelerated
+settings (78% CPU, 50% RAM) on the RTX A3000, six Python workers ran
+concurrently. The editor showed verified sections during rendering and
+then played a 20.533-second preview. That duration describes the movie.
+No comparative timing benchmark was run.

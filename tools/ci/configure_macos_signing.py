@@ -43,7 +43,7 @@ def configure(cleanup, preview=False):
         command("security", "set-keychain-settings", "-lut", "7200", str(keychain))
         command("security", "unlock-keychain", "-p", password, str(keychain))
         command("security", "import", str(p12), "-k", str(keychain), "-P", values["MACOS_SIGNING_PASSWORD"],
-                "-T", "/usr/bin/codesign", "-T", "/usr/bin/security")
+                "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild", "-T", "/usr/bin/security")
         command("security", "set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", password, str(keychain))
         prior = re.findall(r'"([^"]+)"', command("security", "list-keychains", "-d", "user"))
         command("security", "list-keychains", "-d", "user", "-s", str(keychain), *prior)
@@ -51,6 +51,14 @@ def configure(cleanup, preview=False):
         identities = [value for value in identities if value.endswith("(" + values["APPLE_TEAM_ID"] + ")")]
         if len(identities) != 1:
             raise RuntimeError("Expected one valid Developer ID Application identity for APPLE_TEAM_ID")
+        if os.environ.get("VERSION"):
+            installers = re.findall(r'"(Developer ID Installer:[^"]+)"',
+                                    command("security", "find-identity", "-v", str(keychain)))
+            installers = [item for item in installers if item.endswith("(" + values["APPLE_TEAM_ID"] + ")")]
+            if len(installers) != 1:
+                raise RuntimeError("Include exactly one matching Developer ID Installer in MACOS_SIGNING_P12_BASE64")
+            with open(os.environ["GITHUB_ENV"], "a") as env:
+                env.write(f"CCPRO_MACOS_INSTALLER_IDENTITY={installers[0]}\n")
         if preview:
             with open(os.environ["GITHUB_ENV"], "a") as env:
                 env.write(f"CCPRO_MACOS_SIGN_IDENTITY={identities[0]}\n")

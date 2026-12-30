@@ -27,7 +27,7 @@ pub(crate) fn render_pinned_manim_community(
     request: &SceneRequest,
     policy: &IsolationPolicy,
     runtime: &std::path::Path,
-    source_dir: &std::path::Path,
+    source_dir: Option<&std::path::Path>,
     active: &str,
     raw: &std::path::Path,
 ) -> Result<(), Failure> {
@@ -40,59 +40,68 @@ pub(crate) fn render_pinned_manim_community(
     {
         return Err(unsupported);
     }
-    let probe = raw.with_file_name("community-help");
     let python = "/runtime/bin/python3.13";
-    run(
-        ctx,
-        policy,
-        &Invocation {
-            stage: "community-probe",
-            args: &[python, "-IB", "-m", "manim", "render", "--help"],
-            runtime: Some(runtime),
-            input: None,
-            output: &probe,
-            max_output: 1 << 20,
-            failure: "Cannot start the Manim Community runtime.",
-        },
-    )?;
-    let help = std::fs::read_to_string(probe).map_err(|_| unsupported.clone())?;
-    if [
-        "--renderer",
-        "cairo",
-        "--format",
-        "mov",
-        "--transparent",
-        "--fps",
-        "--resolution",
-    ]
-    .iter()
-    .any(|flag| !help.contains(flag))
-    {
-        return Err(unsupported);
-    }
+    let Some(source_dir) = source_dir else {
+        let probe = raw.with_file_name("community-help");
+        run(
+            ctx,
+            policy,
+            &Invocation {
+                stage: "community-probe",
+                args: &[python, "-IB", "-m", "manim", "render", "--help"],
+                runtime: Some(runtime),
+                input: None,
+                output: &probe,
+                max_output: 1 << 20,
+                failure: "Cannot start the Manim Community runtime.",
+            },
+        )?;
+        let help = std::fs::read_to_string(probe).map_err(|_| unsupported.clone())?;
+        if [
+            "--renderer",
+            "cairo",
+            "--format",
+            "mov",
+            "--transparent",
+            "--fps",
+            "--resolution",
+        ]
+        .iter()
+        .any(|flag| !help.contains(flag))
+        {
+            return Err(unsupported);
+        }
+        return Ok(());
+    };
     // Load user code only inside the isolated worker. Set project output
     // parameters after module-level config, without rewriting the source.
     let bootstrap = r#"import sys, pathlib
 import manim
 from manim.utils.module_ops import get_module
 if manim.__version__ != "0.22.1": raise RuntimeError("Wrong Manim version")
-path, name, w, h, fps = sys.argv[1:]
-sys.path.append("/src")
+path, name, w, h, fps, mode = sys.argv[1:]
+work = str(pathlib.Path.cwd())
+sys.path.append(str(pathlib.Path(path).parent))
 scene = getattr(get_module(pathlib.Path(path)), name)
 with manim.tempconfig(dict(renderer="cairo", input_file=path, output_file="scene",
-        media_dir="/work", video_dir="/work", format="mov", transparent=True,
+        media_dir=work, video_dir=work, format="mov", transparent=True,
         pixel_width=int(w), pixel_height=int(h), frame_rate=int(fps),
         disable_caching=True, preview=False, progress_bar="none", verbosity="ERROR")):
-    with manim.tempconfig(dict(dry_run=True)):
-        plan = scene(skip_animations=True)
-        plan.render()
-        expected = round(plan.renderer.time * int(fps))
-        del plan
+    expected = 0
+    if mode == "whole":
+        with manim.tempconfig(dict(dry_run=True)):
+            plan = scene(skip_animations=True)
+            plan.render()
+            expected = round(plan.renderer.time * int(fps))
+            del plan
     from manim.renderer.cairo_renderer import CairoRenderer
     add = CairoRenderer.add_frame
     def report(renderer, frame, num_frames=1):
         add(renderer, frame, num_frames)
-        count = round(renderer.time * int(fps))
+        if renderer.skip_animations:
+            return
+        renderer.nx_frames = getattr(renderer, "nx_frames", 0) + num_frames
+        count = renderer.nx_frames
         if count == 1 or count % 4 == 0 or num_frames > 1:
             print(f"\nNX_FRAME {count} {expected}", file=sys.stderr, flush=True)
     CairoRenderer.add_frame = report
@@ -118,6 +127,11 @@ with manim.tempconfig(dict(renderer="cairo", input_file=path, output_file="scene
                 &request.target.width.to_string(),
                 &request.target.height.to_string(),
                 &fps.to_string(),
+                if policy.segment.is_some() {
+                    "segment"
+                } else {
+                    "whole"
+                },
             ],
             runtime: Some(runtime),
             input: Some(source_dir),

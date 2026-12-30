@@ -1,0 +1,39 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Content Creator Pro by Nexyra" Manufacturer="Nexyra"
+           Version="$(var.ProductVersion)" UpgradeCode="AA6038BE-2E0E-43EF-865B-764608B373E1"
+           Scope="perMachine" InstallerVersion="500" Language="1033">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of Content Creator Pro is installed." />
+    <MediaTemplate EmbedCab="yes" MaximumUncompressedMediaSize="800" CompressionLevel="medium" />
+    <Property Id="PERUSERSETUP">
+      <RegistrySearch Id="FindUserSetup" Root="HKCU" Bitness="always64"
+                      Key="Software\Nexyra\Content Creator Pro\Installer" Name="Version" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR NOT PERUSERSETUP"
+            Message="Uninstall the per-user Content Creator Pro setup before installing this managed version." />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Content Creator Pro" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Icon Id="Creator.ico" SourceFile="!(bindpath.Payload)\resources\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Creator.ico" />
+    <Feature Id="Application" Title="Content Creator Pro" Level="1">
+      <ComponentGroupRef Id="Runtime" />
+    </Feature>
+    <ComponentGroup Id="Runtime" Directory="INSTALLFOLDER">
+      <Component Id="Desktop" Guid="*" Bitness="always64">
+        <File Id="Editor" Source="!(bindpath.Payload)\creator-desktop.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Content Creator Pro"
+                    Advertise="yes" WorkingDirectory="INSTALLFOLDER" Icon="Creator.ico" />
+        </File>
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ccpro\OpenWithProgids"
+                       Name="Nexyra.ContentCreatorPro.Project" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Nexyra.ContentCreatorPro.Project\shell\open\command"
+                       Type="string" Value="&quot;[#Editor]&quot; --open &quot;%1&quot;" />
+      </Component>
+      <Files Include="!(bindpath.Payload)\**">
+        <Exclude Files="!(bindpath.Payload)\creator-desktop.exe" />
+      </Files>
+    </ComponentGroup>
+  </Package>
+</Wix>

@@ -1,61 +1,44 @@
 # Automatic installer builds and delivery
 
-CC-09/10/11/12/13/16/17/19/20/24. The user authorized installer CI/CD on
-2026-12-13, overriding the earlier installer deferral for these packages.
+The [installer workflow](../../.github/workflows/installers.yml) calls the
+[portable workflow](../../.github/workflows/portable-preview.yml) for pushes
+and merges to `main`, pull requests targeting `main`, and manual runs.
+Only successful main builds publish to
+[GitHub Releases](https://github.com/nexyra-builds/content-creator-pro/releases).
+The standalone portable workflow remains available for development builds.
 
-The [GitHub Actions workflow](../../.github/workflows/installers.yml) builds on
-pull requests to `main`, pushes to `main` (including merges), and manual runs.
-Only successful main-branch runs publish. Pull requests receive no publishing,
-Apple, or Windows signing credentials. A direct push to main also builds;
-require pull requests in GitHub branch protection if all changes must be merged.
-
-| Installer | Native build | Declared baseline |
+| Installer | Native builds | Target |
 |---|---|---|
-| `.deb` | Debian 12 amd64 container on Ubuntu runner | Debian 12+ / Ubuntu 24.04+ amd64; actual ELF dependencies recorded |
-| `.exe` | Windows 2025 x64, MSVC, NSIS 3.13 | Windows 10/11 x64; native installer/GUI qualification still required |
-| `.dmg` | macOS 15 arm64 | Apple silicon M1 onward, macOS 15+ |
+| `.deb` | Ubuntu 22.04 and 26.04 | Ubuntu 22.04+ x64 with automatic runtime selection |
+| `.snap` | Ubuntu 22.04, Snapcraft 8.14.5, strict confinement | Ubuntu 22.04+ x64 with snapd |
+| `.exe` | Windows 2022, MSVC, NSIS 3.13 | Windows 10/11 x64, per user |
+| `.msi` | Windows 2022, WiX 5.0.2 | Windows 10/11 x64, per machine |
+| `.dmg` and `.pkg` | macOS 26 arm64 | Apple silicon M1 or newer on macOS 14+ |
 
-The target repository is the public
-[nexyra-builds/content-creator](https://github.com/nexyra-builds/content-creator).
-The publisher uploads installers as **GitHub Release assets**, not binary Git
-commits. It initializes a README/default branch if that repository is empty.
-Each version is `{workspace-version}.{Actions-run-number}`, bound to one full
-source commit. Reruns retain the version and refuse to replace a published set
-with different bytes. New main commits produce new versioned preview releases.
+## Versions and downloads
 
-All three platform jobs must succeed before publication. The publisher checks
-the expected installer set, version/source bindings and corresponding source
-archive, creates a draft, streams uploads, checks returned SHA-256 digests,
-and only then publishes it. A failed upload leaves a resumable draft. It never
-overwrites an existing public candidate. Releases remain marked **prerelease**
-even when signed; this workflow does not certify unfinished product features or
-human UAT. Use the destination's Releases page, since `/releases/latest` excludes
-prereleases.
+The first release is **v0.0.1**. Main builds [queue in sequence](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
+and increment the highest published `v0.0.N` tag. A new manual build on main
+also advances the patch number. Only the publisher gets
+[write access](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token)
+through the built-in GitHub token. Repository rules must permit release tags.
 
-## One-time GitHub setup
+The publisher checks all six installers against packaging reports, runtime
+manifests, version and commit. It streams release assets into a draft and
+verifies the returned SHA-256 digests before publishing the version tag on
+the built commit. Failed uploads leave a draft for the run. Builds are
+marked **prerelease** pending native qualification. Use the Releases page
+to find them, since the latest stable release link excludes previews.
 
-In the **source** repository `nexyra-builds/content-creator-pro`, open
-Settings → Secrets and variables → Actions → New repository secret:
+## Build diagnostics
 
-| Secret | Required value |
-|---|---|
-| `INSTALLER_PUBLISH_TOKEN` | Fine-grained token restricted to `nexyra-builds/content-creator`, with repository **Contents: Read and write** and the automatically granted Metadata access |
-
-Authorize the token for the organization if required. Keep the token in Actions
-secrets. It is consumed only by the final main-branch publisher and is never
-embedded in the application. The existing application's reporting mechanism is
-unchanged, as explicitly requested. Do not reuse its reporting token for CI.
-
-The repository's normal `GITHUB_TOKEN` covers source checkout and Actions
-artifacts; it does not grant cross-repository release access. See GitHub's
-[token scope documentation](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token)
-and [fine-grained token setup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
-
-Commit and merge the workflow and its scripts to main after setting that secret.
-No separate deployment click is required on subsequent merges. To rebuild the
-same commit, use Actions → Build and publish installers → Run workflow on main.
-Actions must be enabled in the source repository, with the pinned official
-checkout/cache/artifact/Python actions allowed by organization policy.
+Open **Actions → Build and publish installers → run summary** for each
+platform's status and error excerpts. Under **Artifacts**, download the
+matching `diagnostics-<runner>-<attempt>` for command output, compiler errors,
+worker checks and packaging logs. A runner that never starts cannot write
+a log. Portable archives are retained for seven days. Diagnostics and
+installer artifacts are retained for fourteen days. Signing setup runs
+outside the captured build commands.
 
 ## Optional trusted signing
 
@@ -73,19 +56,18 @@ failed verification fails the job instead of silently falling back.
 Windows expects an available valid publisher code-signing certificate/private
 key in the PFX. The runner imports it into a temporary user certificate store,
 uses the Windows SDK SignTool with SHA-256 and an RFC3161 timestamp, and verifies
-the five publisher executables, embedded NSIS uninstaller and outer setup EXE.
+the five publisher executables, embedded NSIS uninstaller, EXE and MSI.
 FFmpeg's third-party executables retain their original provenance. The private
 key is removed from the runner after packaging. A hardware-backed or hosted
 signing service requires its vendor integration instead of this PFX import.
 See [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
 
-Apple expects a **Developer ID Application** P12, its password, and an Apple
+Apple expects a P12 containing **Developer ID Application** and **Developer ID Installer** identities for the same team, its password, and an Apple
 Developer account/team plus app-specific password for notarization. A private
 temporary keychain stores the identity and notary profile. Packaging signs
 nested code first, notarizes and staples the app, then creates, notarizes and
-staples the DMG. The keychain is removed afterward. Apple credentials never
-enter recorded packaging command logs. No Developer ID Installer certificate
-is needed for a DMG. See [Apple notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+staples the DMG and direct PKG. The keychain is removed afterward. Apple credentials never
+enter recorded packaging command logs. See [Apple notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 and the [Mac packager details](../../tools/ci/README-macos.md).
 
 ## Included runtime and provenance
@@ -95,11 +77,9 @@ and the [Mac packager details](../../tools/ci/README-macos.md).
 - Windows/Linux media tools come from the digest-pinned GPL FFmpeg month-end
   build in [media-lock.json](../../tools/ci/media-lock.json). Upstream retains
   month-end builds for two years; refresh the lock before November 2028.
-- Mac uses Homebrew `ffmpeg@8` at or above the recorded minimum. Installed
-  formulas, versions, source checksums, recipes and dependency origins are
-  captured. The packager recursively embeds and relocates non-system dylibs,
-  rejects newer deployment targets, and verifies a copied/ejected bundle.
-  Homebrew bottles are recorded inputs, not a fully reproducible input lock.
+- macOS uses FFmpeg and FFprobe built from the pinned vcpkg revision for
+  macOS 14. The disk image preserves the staged app signature. Packaging
+  validates the relocated bundle after copying and ejecting the image.
 - FFmpeg and FFprobe must expose the `fd` protocol; explicit nonfree builds
   and missing core H.264/HEVC/VP9/AAC/Opus encoders fail staging. Optional codec
   availability still follows the shipped runtime; no universal codec claim is
@@ -112,18 +92,42 @@ and the [Mac packager details](../../tools/ci/README-macos.md).
   that this broader audit is complete.
 
 Pinned Rust comes from `prod/rust-toolchain.toml`; Cargo always uses `--locked`.
-Native architecture is checked. Actions and the Debian image are pinned to
-immutable digests. Dependency/build caches are separated by platform, Rust
-version and lockfile. Every payload and output directory starts fresh. No new
-tests or test cases were added.
+Native architecture is checked and Actions are pinned to immutable revisions.
+
+## Internal store candidates
+
+Store jobs run after publication and upload only encrypted `.cms` artifacts. Set
+`STORE_ARTIFACT_CERT_PEM` to the release team's public encryption certificate.
+Keep the matching private key offline. To enable a job, configure its identity
+as a repository variable and use the protected `store-packaging` environment.
+
+- Windows MSIX uses variables `MS_STORE_IDENTITY`, `MS_STORE_PUBLISHER` and
+  `MS_STORE_PUBLISHER_DISPLAY` from Partner Center. Version 0.0.N maps to 1.0.N.0.
+- The sandboxed Apple silicon PKG uses variable `MAC_STORE_BUNDLE_ID` and secrets
+  `APPLE_TEAM_ID`, `MAC_STORE_P12_BASE64`, `MAC_STORE_PASSWORD` and
+  `MAC_STORE_PROFILE_BASE64`. Include both Store distribution identities in the P12.
+
+These jobs prepare candidates. Submission and store review remain separate.
 
 ## Qualification and scope
 
 This implements automatic preview delivery, with optional supplied signing
-credentials. It does not implement an in-app updater, APT repository, managed
-MSI/PKG, RPM/AppImage, or automatic Intel Mac delivery. Full clean-machine
+credentials. Windows setup checks include installation and removal, plus MSI repair. Both Mac packages use the same app bundle. The Mac target is Apple silicon only. Full clean-machine
 install/upgrade/uninstall, hardware qualification, physical display/media UAT
 and production release approval remain open under their existing tickets.
 
-Local verification and remaining activation requirements are recorded below
-after the current build checks complete. No CI speedup benchmark is claimed.
+### Local verification on 2026-12-29
+
+An isolated checkout based on `cab9b60` with the updated build scripts
+stamped the workspace as `0.0.1` and built the Ubuntu 26.04 x64 preview
+using `cmake -DPROFILE=preview -DJOBS=8 -P tools/ci/opencv.cmake`.
+Staging used the local pinned media cache, native image tools and bundled
+CUDA option. The worker self-check, MP4 probe, CPU and automatic hardware
+checks and CPU analysis completed. Packaging this single runtime produced
+`Ubuntu-26.04_64-bit-amd64_Nexyra-0.0.1.deb`. The archive inspection and
+SHA-256 check passed. The same five checks passed after extraction outside
+the repository with an empty home directory and only `/usr/bin:/bin` on PATH.
+The local digest was `9a3bc7e46b3cb4de57505f7eceda79524e3d7e8389e666588e594781927ec144`.
+
+The combined DEB, confined Snap, Windows EXE/MSI, Apple silicon DMG/PKG and
+GitHub publication still need a hosted run. The local DEB was never installed.

@@ -4009,4 +4009,4 @@ relate, why those relationships matter, and what practical
 conclusions can be drawn from them.
 
 The result should resemble a professionally produced educational
-visualization, not a slideshow with animated transitions.
+visualization, not a powerpoint style slideshow with animated transitions.

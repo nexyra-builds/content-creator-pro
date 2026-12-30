@@ -6,7 +6,7 @@
 param(
     [Parameter(Mandatory)][string]$Payload,
     [Parameter(Mandatory)][string]$Output,
-    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$Version,
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')][string]$Version,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{40}$')][string]$SourceSha
 )
 
@@ -93,10 +93,14 @@ if ($signingEnabled) {
     if (-not $signTool) { throw 'Configured signing requires the Windows SDK x64 signtool.exe.' }
 }
 [IO.Directory]::CreateDirectory($outputPath) | Out-Null
-$artifactName = "windows-cc-pro_v$Version.exe"
+$names = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer_names.json') | ConvertFrom-Json
+$artifactName = $names.exe.Replace('{version}', $Version)
 $artifact = Join-Path $outputPath $artifactName
 if (Test-Path -LiteralPath $artifact) { throw "Refusing to overwrite an existing candidate: $artifactName" }
-$buildPath = Join-Path $outputPath ('.nsis-' + [Guid]::NewGuid().ToString('N'))
+$msiName = $names.msi.Replace('{version}', $Version)
+$msi = Join-Path $outputPath $msiName
+if (Test-Path -LiteralPath $msi) { throw "Refusing to overwrite $msiName" }
+$buildPath = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 [IO.Directory]::CreateDirectory($buildPath) | Out-Null
 
 function ConvertTo-NsisLiteral([string]$Value) {
@@ -138,7 +142,7 @@ try {
         # NSIS !uninstfinalize requires an actual zero exit; no signing fallback.
         $hook = @'
 param([Parameter(Mandatory)][string]$Artifact,
-      [Parameter(Mandatory)][ValidateSet('publisher','uninstaller','installer')][string]$Kind)
+      [Parameter(Mandatory)][ValidateSet('publisher','uninstaller','installer','msi')][string]$Kind)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 try {
@@ -184,6 +188,17 @@ try {
             & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $signHook -Artifact (Join-Path $stage $publisherFile) -Kind publisher
             if ($LASTEXITCODE -ne 0) { throw "Publisher signing failed: $publisherFile" }
         }
+        # Worker integrity checks run against the installed, signed bytes.
+        foreach ($record in $manifest.files) {
+            if ($record.path -match '^creator-[a-z]+\.exe$') {
+                $signedFile = Get-Item -LiteralPath (Join-Path $stage $record.path)
+                $record.size = $signedFile.Length
+                $record.sha256 = (Get-FileHash -LiteralPath $signedFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+        }
+        $signedManifest = Join-Path $stage 'runtime-manifest.json'
+        [IO.File]::WriteAllText($signedManifest, ($manifest | ConvertTo-Json -Depth 64 -Compress), [Text.UTF8Encoding]::new($false))
+        $manifestDigest = (Get-FileHash -LiteralPath $signedManifest -Algorithm SHA256).Hash.ToLowerInvariant()
         # FFmpeg, FFprobe and other vendor files retain their original verified
         # bytes. Only the explicit publisher-owned list above may be re-signed.
         $inventory = @($files | ForEach-Object {
@@ -195,7 +210,7 @@ try {
     $release = [ordered]@{ schema = 1; product = 'Content Creator Pro by Nexyra'; version = $Version;
         source_sha = $SourceSha.ToLowerInvariant(); target = 'x86_64-pc-windows-msvc';
         toolchain = $manifest.toolchain; media = $manifest.media; runtime_manifest_sha256 = $manifestDigest;
-        runtime_manifest_role = 'verified-presigning-input';
+        runtime_manifest_role = 'installed-runtime';
         channel = $(if ($signingEnabled) { 'signed-windows-preview' } else { 'unsigned-preview' });
         publisher_signature_verified = $signingEnabled; payload = $inventory;
         signing = $(if ($signingEnabled) { [ordered]@{ certificate_thumbprint = $thumbprint; subject = $certificate.Subject;
@@ -239,7 +254,8 @@ try {
     $include = Join-Path $buildPath 'payload.nsh'
     [IO.File]::WriteAllLines($include, @($install) + @($uninstall) + @($lockCheck), [Text.UTF8Encoding]::new($true))
     $compiled = Join-Path $buildPath $artifactName
-    $defines = @('/NOCONFIG', '/V3', "/DVERSION=$Version", "/DSOURCE_SHA=$($SourceSha.ToLowerInvariant())",
+    $numericVersion = if ($Version.Split('.').Count -eq 3) { "$Version.0" } else { $Version }
+    $defines = @('/NOCONFIG', "/DNUMERIC_VERSION=$numericVersion", '/V3', "/DVERSION=$Version", "/DSOURCE_SHA=$($SourceSha.ToLowerInvariant())",
         "/DOUTFILE=$compiled", "/DPAYLOAD_INCLUDE=$include", "/DPAYLOAD_ICON=$(Join-Path $stage 'resources\icon.ico')")
     if ($signingEnabled) {
         $defines += @('/DSIGN_WINDOWS', "/DSIGN_PWSH=$(Join-Path $PSHOME 'pwsh.exe')", "/DSIGN_HOOK=$signHook")
@@ -265,6 +281,27 @@ try {
         bytes = (Get-Item -LiteralPath $compiled).Length; compiler = $compilerVersion;
         silent_arguments = '/S'; successful_exit_code = 0; native_lifecycle_verified = $false;
         publisher_signature_verified = $signingEnabled }
+    # CC-18. Both formats consume exactly the same post-signing payload.
+    $compiledMsi = Join-Path $buildPath $msiName
+    $wix = Join-Path $env:RUNNER_TEMP 'ccpro-wix\wix.exe'
+    & $wix build (Join-Path $PSScriptRoot 'Product.wxs') -arch x64 -d "ProductVersion=$Version" `
+        -b "Payload=$stage" -intermediateFolder (Join-Path $buildPath 'obj') -o $compiledMsi 2>&1 |
+        Tee-Object -FilePath (Join-Path $outputPath "$msiName.build.log")
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $compiledMsi -PathType Leaf)) {
+        throw "WiX build or MSI validation failed with exit code $LASTEXITCODE."
+    }
+    if ($signingEnabled) {
+        & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $signHook -Artifact $compiledMsi -Kind msi
+        if ($LASTEXITCODE -ne 0) { throw 'MSI signing or verification failed.' }
+        $release.signing['verified_artifacts'] = @(Get-Content -LiteralPath $signRecords | ForEach-Object { $_ | ConvertFrom-Json })
+    }
+    $msiDigest = (Get-FileHash -LiteralPath $compiledMsi -Algorithm SHA256).Hash.ToLowerInvariant()
+    $release['msi'] = [ordered]@{ filename = $msiName; sha256 = $msiDigest;
+        bytes = (Get-Item -LiteralPath $compiledMsi).Length; compiler = 'WiX 5.0.2';
+        upgrade_code = 'AA6038BE-2E0E-43EF-865B-764608B373E1'; publisher_signature_verified = $signingEnabled }
+    Copy-Item (Join-Path $stage 'runtime-manifest.json') (Join-Path $outputPath 'runtime-windows.json')
+    [IO.File]::Move($compiledMsi, $msi)
+    [IO.File]::WriteAllText("$msi.sha256", "$msiDigest  $msiName`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::Move($compiled, $artifact)
     [IO.File]::WriteAllText("$artifact.sha256", "$digest  $artifactName`n", [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText("$artifact.inventory.json", ($release | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))

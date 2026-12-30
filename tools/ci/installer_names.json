@@ -1,0 +1,8 @@
+{
+  "deb": "Ubuntu-22.04-and-newer-including-26.04_64-bit-amd64_Nexyra-{version}.deb",
+  "snap": "Ubuntu-22.04-and-newer_64-bit-amd64_Snap_Nexyra-{version}.snap",
+  "exe": "Windows-10-and-11_64-bit-x64_Standard-Setup_Nexyra-{version}.exe",
+  "msi": "Windows-10-and-11_64-bit-x64_Managed-Setup_Nexyra-{version}.msi",
+  "dmg": "macOS-14-and-newer_Apple-Silicon-M1-and-newer_Nexyra-{version}.dmg",
+  "pkg": "macOS-14-and-newer_Apple-Silicon-M1-and-newer_Nexyra-{version}.pkg"
+}

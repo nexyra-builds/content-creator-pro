@@ -59,8 +59,8 @@ pub(crate) fn run(
         return Err(denied);
     }
     let (program, phase) = match job.stage {
-        "probe" => ("python", "Starting the local renderer"),
-        "render" => ("python", "Calculating scene timing"),
+        "probe" | "community-probe" => ("python", "Starting the local renderer"),
+        "render" | "community-render" => ("python", "Calculating scene timing"),
         "inspect" => ("ffprobe", "Checking rendered frames"),
         "normalize" => ("ffmpeg", "Encoding the transparent movie"),
         "verify" => ("ffprobe", "Verifying frame rate and duration"),
@@ -141,7 +141,7 @@ pub(crate) fn run(
             let copy = root.join("runtime");
             // CC-11 / CC-152. Never install an ICD or replace a system DLL.
             // Only this job's interpreter sees the verified CPU renderer.
-            if policy.budget.gpu_bytes == 0 {
+            if policy.budget.gpu_bytes == 0 && !job.stage.starts_with("community-") {
                 for dll in ["opengl32.dll", "libgallium_wgl.dll"] {
                     let from = copy.join("software-gl").join(dll);
                     if !regular(&from)?.is_file() {
@@ -239,7 +239,7 @@ pub(crate) fn run(
             );
         }
         stage => {
-            let first = if stage == "render" {
+            let first = if matches!(stage, "render" | "community-render") {
                 output = work.join("scene.mov");
                 5
             } else {
@@ -274,7 +274,10 @@ pub(crate) fn run(
     #[cfg(windows)]
     let env = {
         let mut vars = env.to_vec();
-        if program == "python" && policy.budget.gpu_bytes == 0 {
+        if program == "python"
+            && policy.budget.gpu_bytes == 0
+            && !job.stage.starts_with("community-")
+        {
             vars.push(("GALLIUM_DRIVER", "llvmpipe".into()));
         }
         vars
@@ -299,7 +302,7 @@ pub(crate) fn run(
                 "The animation exceeded its output budget.",
             ));
         }
-        if job.stage == "render" {
+        if matches!(job.stage, "render" | "community-render") {
             let mut block = [0; 8192];
             let n = stream.read(&mut block).map_err(io)?;
             for &b in &block[..n] {
@@ -574,17 +577,7 @@ pub fn render_pinned_manimgl(
         return Err(bad);
     }
     let raw = staging.join("untrusted.mov");
-    if community {
-        crate::cc_153::render_pinned_manim_community(
-            ctx,
-            request,
-            policy,
-            runtime,
-            &source_dir,
-            &sources.active,
-            &raw,
-        )?;
-    } else {
+    {
         let mut route = IsolationPolicy {
             budget: policy.budget,
             progress: policy.progress.clone(),
@@ -598,72 +591,90 @@ pub fn render_pinned_manimgl(
         };
         let probe = staging.join("help");
         let python = "/runtime/bin/python3.13";
-        // Qualify WGL/CGL in the same confined process as the CLI check.
-        // A driver name alone cannot demonstrate offscreen framebuffer support.
-        #[cfg(any(windows, target_os = "macos"))]
-        let probe_args = [
-            python,
-            "-IB",
-            "-c",
-            r#"import moderngl, runpy
-c = moderngl.create_standalone_context(require=330)
-f = c.simple_framebuffer((2, 2), components=4)
-f.use()
-f.clear(1, 0, 0, 1)
-if f.read(components=4) != bytes([255,0,0,255])*4:
-    raise SystemExit(1)
-print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
-f.release()
-c.release()
-runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
-            "--help",
-        ];
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let probe_args = [python, "-IB", "-m", "manimlib", "--help"];
-        let probe_job = Invocation {
-            stage: "probe",
-            runtime: Some(runtime),
-            input: None,
-            output: &probe,
-            max_output: 1024 * 1024,
-            args: &probe_args,
-            failure: "Cannot initialize ManimGL. Check the local runtime and OpenGL 3.3 support.",
-        };
-        #[cfg(windows)]
-        let probe_start = std::time::Instant::now();
-        let result = run(ctx, &route, &probe_job);
-        #[cfg(windows)]
-        let result = match result {
-            Err(Failure::Unavailable(message))
-                if message == probe_job.failure
-                    && route.budget.gpu_bytes > 0
-                    && !ctx.cancelled.load(Ordering::Acquire) =>
+        // CC-153 uses the same bounded scheduler after its own Cairo probe.
+        let help = if community {
+            route.budget.gpu_bytes = 0;
+            crate::cc_153::render_pinned_manim_community(
+                ctx,
+                request,
+                &route,
+                runtime,
+                None,
+                &sources.active,
+                &raw,
+            )?;
+            String::new()
+        } else {
+            // Qualify WGL/CGL in the same confined process as the CLI check.
+            // A driver name alone cannot demonstrate offscreen framebuffer support.
+            #[cfg(any(windows, target_os = "macos"))]
+            let probe_args = [
+                python,
+                "-IB",
+                "-c",
+                r#"import moderngl, runpy
+    c = moderngl.create_standalone_context(require=330)
+    f = c.simple_framebuffer((2, 2), components=4)
+    f.use()
+    f.clear(1, 0, 0, 1)
+    if f.read(components=4) != bytes([255,0,0,255])*4:
+        raise SystemExit(1)
+    print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
+    f.release()
+    c.release()
+    runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
+                "--help",
+            ];
+            #[cfg(not(any(windows, target_os = "macos")))]
+            let probe_args = [python, "-IB", "-m", "manimlib", "--help"];
+            let probe_job = Invocation {
+                stage: "probe",
+                runtime: Some(runtime),
+                input: None,
+                output: &probe,
+                max_output: 1024 * 1024,
+                args: &probe_args,
+                failure: "Cannot initialize ManimGL. Check the local runtime and OpenGL 3.3 support.",
+            };
+            #[cfg(windows)]
+            let probe_start = std::time::Instant::now();
+            let result = run(ctx, &route, &probe_job);
+            #[cfg(windows)]
+            let result = match result {
+                Err(Failure::Unavailable(message))
+                    if message == probe_job.failure
+                        && route.budget.gpu_bytes > 0
+                        && !ctx.cancelled.load(Ordering::Acquire) =>
+                {
+                    // Retry only a failed renderer launch. Never relax isolation
+                    // or bypass a failed integrity check to obtain a GL context.
+                    route.budget.gpu_bytes = 0;
+                    route.deadline = policy.deadline.saturating_sub(probe_start.elapsed());
+                    run(ctx, &route, &probe_job)
+                }
+                other => other,
+            };
+            result?;
+            let help = fs::read_to_string(probe).map_err(io)?;
+            if [
+                "--write_file",
+                "--resolution",
+                "--fps",
+                "--file_name",
+                "--video_dir",
+                "--transparent",
+                "--vcodec",
+                "--pix_fmt",
+            ]
+            .iter()
+            .any(|flag| !help.contains(flag))
             {
-                // Retry only a failed renderer launch. Never relax isolation
-                // or bypass a failed integrity check to obtain a GL context.
-                route.budget.gpu_bytes = 0;
-                route.deadline = policy.deadline.saturating_sub(probe_start.elapsed());
-                run(ctx, &route, &probe_job)
+                return Err(pin_error);
             }
-            other => other,
+            help
         };
-        result?;
-        let help = fs::read_to_string(probe).map_err(io)?;
-        if [
-            "--write_file",
-            "--resolution",
-            "--fps",
-            "--file_name",
-            "--video_dir",
-            "--transparent",
-            "--vcodec",
-            "--pix_fmt",
-        ]
-        .iter()
-        .any(|flag| !help.contains(flag))
-        {
-            return Err(pin_error);
-        }
+        #[cfg(target_os = "linux")]
+        let _ = help;
         // ManimGL 1.7.2 parses --fps as a string. Normalize the typed integer
         // before Camera reads it. Bind EGL explicitly in a windowless session.
         let bootstrap = r#"import os, sys, functools, moderngl
@@ -674,6 +685,12 @@ from manimlib.config import manim_config
 manim_config.camera.fps = int(manim_config.camera.fps)
 sys.path.append(os.environ.get("NX_SCENE_INPUT", "/src"))
 from manimlib.scene.scene_file_writer import SceneFileWriter
+from manimlib.scene.scene import Scene
+from manimlib.utils.color import color_to_rgba
+# Older authored scenes may call this convenience method. Keep the
+# authored file intact and set the GL clear color in this worker only.
+if not hasattr(Scene, "set_background_color"):
+    Scene.set_background_color = lambda scene, color: setattr(scene.camera, "background_rgba", list(color_to_rgba(color)))
 write = SceneFileWriter.write_frame
 def report(writer, camera):
     write(writer, camera)
@@ -710,7 +727,7 @@ main()"#;
             "--pix_fmt",
             "argb",
         ];
-        // CC-152/155. Partition only direct, deterministic Scene chapters.
+        // CC-152/153/155. Split only at deterministic top-level scene boundaries.
         // The prefix reconstructs earlier objects in ManimGL's native skip
         // mode. A dynamic construct, shared module or updater stays serial.
         let source = &sources.files[&sources.active];
@@ -725,18 +742,19 @@ main()"#;
                     "updater",
                     "always_",
                     "random",
-                    "getattr",
                     "setattr",
                     "eval(",
                     "exec(",
                     "__",
                     "get_image",
-                    "self.camera",
                     "self.get_time",
                     "vars(",
+                    "self.renderer",
+                    "config.from_animation_number",
+                    "config.upto_animation_number",
+                    "self.next_section",
                     "self.skip",
                     "self.file_writer",
-                    "self.frame",
                     "self.num_plays",
                     "self.wait_until",
                     "UpdateFrom",
@@ -771,6 +789,28 @@ main()"#;
             let mut cursor = root.walk();
             loop {
                 let node = cursor.node();
+                // A fixed camera frame lookup is replayable. Reject arbitrary
+                // reflection, camera buffers and frame-dependent callbacks.
+                if node.kind() == "identifier"
+                    && text(node) == "getattr"
+                    && !node.parent().is_some_and(|p| {
+                        !community
+                            && matches!(
+                                text(p),
+                                "getattr(self, \"frame\", None)" | "getattr(self, 'frame', None)"
+                            )
+                    })
+                {
+                    return None;
+                }
+                if node.kind() == "attribute"
+                    && text(node) == "self.camera"
+                    && !node
+                        .parent()
+                        .is_some_and(|p| !community && text(p) == "self.camera.frame")
+                {
+                    return None;
+                }
                 if node.kind() == "identifier"
                     && matches!(
                         text(node),
@@ -783,7 +823,10 @@ main()"#;
                             | "id"
                             | "uuid"
                     )
-                    || matches!(node.kind(), "lambda" | "yield" | "await")
+                    || matches!(
+                        node.kind(),
+                        "lambda" | "yield" | "await" | "while_statement"
+                    )
                     || (node.parent().is_some_and(|p| p.kind() == "block")
                         && matches!(node.kind(), "import_statement" | "import_from_statement"))
                 {
@@ -805,11 +848,34 @@ main()"#;
             for node in root.named_children(&mut root.walk()) {
                 match node.kind() {
                     "comment" => (),
+                    // Community scripts often specify these before the class.
+                    // Only literal values can be replayed by each worker.
+                    "expression_statement" if community => {
+                        let assignment = node.named_child(0)?;
+                        if assignment.kind() != "assignment"
+                            || !matches!(
+                                text(assignment.child_by_field_name("left")?),
+                                "config.pixel_width"
+                                    | "config.pixel_height"
+                                    | "config.frame_rate"
+                                    | "config.background_color"
+                            )
+                            || !matches!(
+                                assignment.child_by_field_name("right")?.kind(),
+                                "integer" | "float" | "string"
+                            )
+                        {
+                            return None;
+                        }
+                    }
                     "import_statement" | "import_from_statement"
-                        if matches!(
-                            text(node),
-                            "from manimlib import *" | "import numpy as np"
-                        ) =>
+                        if text(node) == "import numpy as np"
+                            || text(node)
+                                == if community {
+                                    "from manim import *"
+                                } else {
+                                    "from manimlib import *"
+                                } =>
                     {
                         ()
                     }
@@ -843,6 +909,57 @@ main()"#;
                 }
             }
             let construct = methods.remove("construct")?;
+            // Manual scenes often put all actions inside construct. Keep
+            // loops/conditionals intact. Skip the entire dependency prefix,
+            // including any helper animations before the first direct play.
+            let mut inline = Vec::new();
+            let mut direct_play = false;
+            for line in construct.named_children(&mut construct.walk()) {
+                if line.kind() == "expression_statement"
+                    && let Some(expr) = line.named_child(0)
+                    && expr.kind() == "call"
+                    && let Some(name) =
+                        text(expr.child_by_field_name("function")?).strip_prefix("self.")
+                {
+                    if name == "play" {
+                        direct_play = true;
+                        inline.push(line.start_byte());
+                    } else if text(expr.child_by_field_name("arguments")?) == "()"
+                        && methods
+                            .get(name)
+                            .is_some_and(|method| text(*method).contains("self.play("))
+                    {
+                        inline.push(line.start_byte());
+                    }
+                }
+            }
+            if direct_play && inline.len() >= 2 {
+                let first = construct.start_byte();
+                let indent = construct.start_position().column;
+                if indent == 0
+                    || inline.iter().any(|&start| {
+                        !source[..start]
+                            .rsplit_once('\n')
+                            .is_some_and(|(_, s)| s.len() == indent && s.trim().is_empty())
+                    })
+                {
+                    return None;
+                }
+                inline[0] = first;
+                return Some(
+                    inline
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &start)| {
+                            (
+                                start,
+                                inline.get(i + 1).copied().unwrap_or(construct.end_byte()),
+                                Vec::new(),
+                            )
+                        })
+                        .collect(),
+                );
+            }
             let mut calls = Vec::new();
             for line in construct.named_children(&mut construct.walk()) {
                 if line.kind() == "comment" {
@@ -908,18 +1025,21 @@ main()"#;
         // Probe the actual isolated GL context and an offscreen readback.
         // Management telemetry alone never qualifies the renderer.
         #[cfg(target_os = "linux")]
-        let mut backend = String::from("software EGL");
+        let mut backend = String::from(if community { "Cairo" } else { "software EGL" });
         #[cfg(not(target_os = "linux"))]
-        let backend = help
-            .lines()
-            .find_map(|s| s.strip_prefix("NX_GL "))
-            .filter(|s| !s.is_empty() && s.len() <= 512)
-            .ok_or(Failure::Unavailable(
-                "The isolated OpenGL check did not return a renderer.",
-            ))?
-            .to_owned();
+        let backend = if community {
+            "Cairo".to_owned()
+        } else {
+            help.lines()
+                .find_map(|s| s.strip_prefix("NX_GL "))
+                .filter(|s| !s.is_empty() && s.len() <= 512)
+                .ok_or(Failure::Unavailable(
+                    "The isolated OpenGL check did not return a renderer.",
+                ))?
+                .to_owned()
+        };
         #[cfg(target_os = "linux")]
-        if policy.budget.gpu_bytes > 0 && !ctx.cancelled.load(Ordering::Acquire) {
+        if !community && policy.budget.gpu_bytes > 0 && !ctx.cancelled.load(Ordering::Acquire) {
             let device = (|| {
                 let status = std::process::Command::new("/usr/bin/timeout")
                     .args([
@@ -1022,6 +1142,17 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             .iter()
             .any(|name| backend.to_ascii_lowercase().contains(name));
         let render = |isolation: &IsolationPolicy, input: &Path, output: &Path| {
+            if community {
+                return crate::cc_153::render_pinned_manim_community(
+                    ctx,
+                    request,
+                    isolation,
+                    runtime,
+                    Some(input),
+                    &sources.active,
+                    output,
+                );
+            }
             // A duration prepass would replay the complete dependency prefix twice.
             let flags: Vec<_> = args
                 .iter()
@@ -1049,10 +1180,10 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             let gpu = route.device.is_some();
             #[cfg(not(target_os = "linux"))]
             let gpu = native_accelerated && !retry_serial;
-            let pieces = if retry_serial { 0 } else { chapters.len() };
+            let available = if retry_serial { 0 } else { chapters.len() };
             let pixels = u64::from(w) * u64::from(h);
             let memory_per_worker = (768 << 20) + pixels * 96;
-            let cpu_slots = route.budget.threads / (if gpu { 2 } else { 4 });
+            let cpu_slots = route.budget.threads / (if gpu || community { 2 } else { 4 });
             let gpu_slots = if gpu {
                 (route.budget.gpu_bytes / ((256 << 20) + pixels * 64)) as usize
             } else {
@@ -1062,14 +1193,23 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             let slots = cpu_slots
                 .min(gpu_slots)
                 .min(ram_slots)
-                .min(pieces)
+                .min(available)
                 .min(8)
                 .max(1);
-            let split = pieces > 1 && ram_slots > 0;
+            // Coalesce inline actions to avoid starting a new Python process
+            // per play. Preserve explicit chapter boundaries and cache keys.
+            let pieces = if chapters.first().is_some_and(|c| c.2.is_empty()) {
+                available.min(slots)
+            } else {
+                available
+            };
+            let split = slots > 1 && pieces > 1;
             if let Ok(mut p) = policy.progress.lock() {
                 p.started = std::time::Instant::now();
                 p.workers = if split { slots } else { 1 };
-                p.renderer = if cfg!(windows) && route.budget.gpu_bytes == 0 {
+                p.renderer = if community {
+                    "CPU · Cairo"
+                } else if cfg!(windows) && route.budget.gpu_bytes == 0 {
                     "CPU · Mesa OpenGL"
                 } else if !cfg!(target_os = "linux") {
                     "Native OpenGL"
@@ -1124,7 +1264,8 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                         abort_group: route.abort_group.clone(),
                         deadline: policy.deadline.saturating_sub(begin.elapsed()),
                     };
-                    let (start, stop, unused) = &chapters[i];
+                    let (start, _, _) = &chapters[i * available / pieces];
+                    let (_, stop, unused) = &chapters[(i + 1) * available / pieces - 1];
                     let directory = staging.join(format!("{}-{i}", if gpu { "gl" } else { "cpu" }));
                     let src = directory.join("src");
                     let script = src.join(&sources.active);
@@ -1140,7 +1281,16 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     // Keep the class definitions after construct intact.
                     let tail = source[chapters.last().unwrap().1..].to_owned();
                     fragment.push_str(&tail);
-                    if i != 0 {
+                    if i != 0 && community {
+                        fragment.insert_str(
+                            *start,
+                            &format!("config.from_animation_number = 0\n{indent}"),
+                        );
+                        fragment.insert_str(
+                            chapters[0].0,
+                            &format!("config.from_animation_number = 2147483647\n{indent}"),
+                        );
+                    } else if i != 0 {
                         fragment.insert_str(*start,&format!("self.skip_time = self.time\n{indent}if self.file_writer.write_to_movie: self.stop_skipping()\n{indent}"));
                         fragment.insert_str(
                             chapters[0].0,
@@ -1159,7 +1309,8 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     }
                     let key: [u8; 32] = Sha256::digest(
                         serde_json::json!([
-                            "cc-152-segment-v1",
+                            "cc-152-segment-v2",
+                            start,
                             request.source.project_id,
                             request.pin.digest,
                             request.target,
@@ -1305,6 +1456,7 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             })();
             let Err(error) = result else { break };
             if ctx.cancelled.load(Ordering::Acquire)
+                || (!split && matches!(error, Failure::Invalid(_)))
                 || begin.elapsed() >= policy.deadline
                 || ((!gpu || !cfg!(target_os = "linux")) && !split)
             {

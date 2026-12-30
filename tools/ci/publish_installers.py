@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""CC-09/10/234: publish one complete preview set to a separate GitHub repository."""
+"""CC-09/10/234: publish one complete preview set at the exact source commit."""
 import argparse
-import base64
 import hashlib
 import http.client
 import json
@@ -21,7 +20,7 @@ def sha256(path):
 def api(method, path, token, data=None, missing=False):
     request = urllib.request.Request("https://api.github.com" + path, method=method,
         headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
-                 "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Content-Creator-Pro-CI"},
+                 "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "Content-Creator-Pro-CI"},
         data=json.dumps(data).encode() if data is not None else None)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -30,37 +29,76 @@ def api(method, path, token, data=None, missing=False):
     except urllib.error.HTTPError as error:
         if missing and error.code == 404:
             return None
-        raise RuntimeError(f"GitHub {method} failed with HTTP {error.code}") from None
+        request_id = error.headers.get("X-GitHub-Request-Id", "unavailable")
+        raise RuntimeError(f"GitHub {method} {path} failed with HTTP {error.code} (request {request_id})") from None
 
 
 def publish(args):
-    if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", args.version) or not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+)?", args.version) or not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
         raise ValueError("Invalid candidate version/revision")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.source_repository):
         raise ValueError("Invalid source repository")
     paths = sorted(args.directory.iterdir())
     if not paths or any(p.is_symlink() or not p.is_file() for p in paths):
         raise ValueError("Release staging must contain regular files only")
-    expected = {"linux": ".deb", "windows": ".exe", "macos": ".dmg"}
-    for platform, extension in expected.items():
-        installers = [p for p in paths if p.suffix == extension]
-        if len(installers) != 1 or args.version not in installers[0].name:
-            raise ValueError(f"Expected one version-matched {platform} installer")
-        manifest = json.loads((args.directory / f"runtime-{platform}.json").read_text())
-        if manifest.get("source_sha") != args.source_sha or manifest.get("version") != args.version:
-            raise ValueError(f"Mismatched {platform} build provenance")
-    if not (args.directory / f"content-creator-pro-{args.version}-source.tar.gz").is_file():
-        raise ValueError("Corresponding application source is missing")
-    paths = [p for p in paths if p.name not in ("release-manifest.json", "SHA256SUMS")]
+    names = {key: template.format(version=args.version) for key, template in
+             json.loads(Path(__file__).with_name("installer_names.json").read_text()).items()}
+    targets = {"linux": "x86_64-unknown-linux-gnu", "linux-26.04": "x86_64-unknown-linux-gnu",
+               "windows": "x86_64-pc-windows-msvc", "macos": "aarch64-apple-darwin"}
+    reports = {"deb": names["deb"] + ".manifest.json", "snap": names["snap"] + ".manifest.json",
+               "exe": names["exe"] + ".inventory.json",
+               "dmg": names["dmg"].removesuffix(".dmg") + ".packaging.json"}
+    expected = set(names.values()) | set(reports.values()) | {
+        "source.spdx.json", f"content-creator-pro-{args.version}-source.tar.gz",
+        *(f"runtime-{system}.json" for system in targets),
+        *(names[key] + ".sha256" for key in ("exe", "msi", "deb", "snap"))}
+    actual = {p.name for p in paths} - {"release-manifest.json", "SHA256SUMS"}
+    if actual != expected:
+        raise ValueError(f"Missing assets {expected - actual}, unexpected assets {actual - expected}")
+    paths = sorted(args.directory / filename for filename in expected)
+    if any(not 0 < p.stat().st_size < 2**31 for p in paths):
+        raise ValueError("Release assets must be nonempty and smaller than 2 GiB")
+    if not json.loads((args.directory / "source.spdx.json").read_text()).get("packages"):
+        raise ValueError("Empty source SBOM")
     inventory = [{"name": p.name, "size": p.stat().st_size, "sha256": sha256(p)} for p in paths]
-    windows_metadata = list(args.directory.glob("*.exe.inventory.json"))
-    macos_metadata = list(args.directory.glob("*.packaging.json"))
-    if len(windows_metadata) != 1 or len(macos_metadata) != 1:
-        raise ValueError("Installer signing/provenance reports are required")
-    windows = json.loads(windows_metadata[0].read_text())
-    macos = json.loads(macos_metadata[0].read_text())
+    hashes = {item["name"]: item["sha256"] for item in inventory}
+    for platform, target in targets.items():
+        manifest = json.loads((args.directory / f"runtime-{platform}.json").read_text())
+        ubuntu = {"linux": "22.04", "linux-26.04": "26.04"}.get(platform)
+        if (manifest.get("source_sha") != args.source_sha or manifest.get("version") != args.version
+                or manifest.get("target") != target or not manifest.get("files")
+                or (ubuntu and manifest["media"].get("ubuntu") != ubuntu)):
+            raise ValueError(f"Mismatched {platform} build provenance")
+    metadata = {kind: json.loads((args.directory / path).read_text(encoding="utf-8-sig"))
+                for kind, path in reports.items()}
+    windows, macos = metadata["exe"], metadata["dmg"]
+    for kind, platform in (("deb", "linux"), ("snap", "linux"), ("exe", "windows"),
+                           ("msi", "windows"), ("dmg", "macos"), ("pkg", "macos")):
+        report = {"msi": windows, "pkg": macos}.get(kind, metadata.get(kind))
+        asset = report[{"exe": "installer", "dmg": "artifact"}.get(kind, kind)] if kind not in ("deb", "snap") else report
+        name = names[kind]
+        if (report.get("source_sha") != args.source_sha or report.get("target") != targets[platform]
+                or report.get("version", report.get("candidate_version")) != args.version
+                or (asset.get("filename") or asset.get("name") or asset.get("artifact")) != name
+                or asset.get("sha256") != hashes[name]):
+            raise ValueError(f"Installer verification failed for {name}")
+        if name + ".sha256" in expected and (args.directory / (name + ".sha256")).read_text().split() != [hashes[name], name]:
+            raise ValueError(f"Invalid checksum for {name}")
+        print(f"Verified {name} ({hashes[name]})")
+    if (metadata["deb"].get("root_ownership_and_member_digests_verified") is not True
+            or metadata["snap"].get("installed_self_check") is not True
+            or metadata["snap"].get("runtime_manifest_sha256") != hashes["runtime-linux.json"]
+            or windows.get("runtime_manifest_sha256") != hashes["runtime-windows.json"]
+            or macos.get("runtime_manifest_sha256") != hashes["runtime-macos.json"]):
+        raise ValueError("Package validation or runtime manifest binding failed")
     windows_signed = windows.get("publisher_signature_verified") is True
-    macos_signing = macos.get("signing", "unknown")
+    if any(windows[k]["publisher_signature_verified"] != windows_signed for k in ("installer", "msi")):
+        raise ValueError("Inconsistent Windows signature evidence")
+    macos_signing = macos["signing"]
+    if macos_signing == "developer-id-notarized" and (
+            not macos["pkg"]["signature_verified"] or not macos["notarized"]
+            or any(macos["notary"][k]["status"] != "Accepted" for k in ("app", "pkg", "dmg"))):
+        raise ValueError("Incomplete Apple notarization evidence")
     (args.directory / "release-manifest.json").write_text(json.dumps({
         "schema": 1, "version": args.version, "source_sha": args.source_sha,
         "source_repository": args.source_repository, "channel": "preview",
@@ -68,81 +106,80 @@ def publish(args):
         "macos_signing": macos_signing,
         "assets": inventory}, indent=2) + "\n")
     paths.append(args.directory / "release-manifest.json")
-    (args.directory / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in paths))
+    hashes[paths[-1].name] = sha256(paths[-1])
+    (args.directory / "SHA256SUMS").write_text("".join(f"{hashes[p.name]}  {p.name}\n" for p in paths))
     paths.append(args.directory / "SHA256SUMS")
+    hashes[paths[-1].name] = sha256(paths[-1])
+    print(f"Validated complete installer set: {len(paths)} release assets")
     if args.prepare_only:
-        print(f"Validated complete installer set: {len(paths)} release assets")
         return
     destination = os.environ.get("INSTALLER_REPOSITORY", "")
     token = os.environ.get("INSTALLER_PUBLISH_TOKEN", "")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", destination) or destination.lower() == args.source_repository.lower():
-        raise ValueError("Set INSTALLER_REPOSITORY to a separate owner/repository")
-    if not token:
-        raise ValueError("Missing INSTALLER_PUBLISH_TOKEN secret with destination Contents: write")
+    if destination != args.source_repository or os.environ.get("GITHUB_REPOSITORY") != destination:
+        raise ValueError("Publish only to the repository that built this commit")
+    if not token or os.environ.get("GITHUB_SHA") != args.source_sha or os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise ValueError("Publication requires the main workflow token and matching source revision")
     if os.environ.get("INSTALLER_CHANNEL") != "preview":
-        raise ValueError("This workflow publishes preview candidates; production promotion is separate")
+        raise ValueError("Production qualification is separate")
     base = f"/repos/{destination}"
-    repo = api("GET", base, token)
-    if repo.get("archived"):
-        raise ValueError("Installer repository is archived")
-    # Destination must have an initialized branch. Never attach a source-repo SHA
-    # as target_commitish in an unrelated repository where it does not exist.
-    branch_path = base + "/branches/" + urllib.parse.quote(repo["default_branch"], safe="")
-    branch = api("GET", branch_path, token, missing=True)
-    if branch is None and repo.get("size") == 0:
-        readme = ("# Content Creator Pro installers\n\n"
-                  "Download the current desktop installers from this repository's Releases page. "
-                  "Every preview includes matching source, runtime manifests and SHA-256 checksums. "
-                  "Signing status is recorded for each build in its release notes and manifests.\n")
-        api("PUT", base + "/contents/README.md", token, {"message": "Initialize desktop installer repository",
-            "content": base64.b64encode(readme.encode()).decode(), "branch": repo["default_branch"]})
-        branch = api("GET", branch_path, token)
-    if branch is None:
-        raise ValueError("Destination default branch is missing; initialize the repository first")
-    tag = f"preview-{args.version}-{args.source_sha[:12]}"
+    tag = f"v{args.version}"
     release = api("GET", base + "/releases/tags/" + tag, token, missing=True)
+    # Unpublished drafts are absent from the by-tag endpoint. A failed
+    # upload must not block the next build or consume its public version.
+    draft_tag = f"{tag}-run-{os.environ['GITHUB_RUN_ID']}"
+    if release is None:
+        drafts = api("GET", base + "/releases?per_page=100", token)
+        release = next((item for item in drafts if item["draft"] and item["tag_name"] == draft_tag), None)
     source_url = f"https://github.com/{args.source_repository}/commit/{args.source_sha}"
-    body = (f"Automatic preview from {source_url}.\n\n"
-            "Includes Windows x64 EXE, Debian 12+/Ubuntu 24.04+ amd64 DEB, and macOS 15+ Apple silicon DMG. "
-            "GPU/MLX hardware remains optional; these packages do not install drivers. "
+    body = (f"Content Creator Pro {args.version} · [source commit]({source_url})\n\n"
+            "### Choose one installer for your computer\n\n"
+            "- **Windows 10 or 11, 64-bit** — use the EXE for standard setup or MSI for managed installation.\n"
+            "- **Ubuntu 22.04 or newer, 64-bit** — the DEB selects the runtime automatically. "
+            "The alternative Snap is a local build without a Snap Store assertion.\n"
+            "- **Mac with Apple silicon (M1 or later), macOS 14 or newer** — open the DMG and drag "
+            "the app into Applications, or use the PKG installation wizard.\n\n"
             f"Windows publisher signature: {'verified' if windows_signed else 'unsigned'}. "
-            f"macOS signing: {macos_signing}. "
-            "See SHA256SUMS, runtime manifests and corresponding application source. "
-            "This is not a production qualification or a completed human UAT sign-off.\n")
+            f"Mac signing: {macos_signing}. "
+            "Preview build. See SHA256SUMS and release-manifest.json for verification.\n\n"
+            f"<!-- actions-run:{os.environ['GITHUB_RUN_ID']} -->")
     if release is None:
         release = api("POST", base + "/releases", token, {
-            "tag_name": tag, "target_commitish": branch["commit"]["sha"],
+            "tag_name": draft_tag, "target_commitish": args.source_sha,
             "name": f"Content Creator Pro {args.version} (preview)", "body": body,
             "draft": True, "prerelease": True, "make_latest": "false"})
     release_path = base + f"/releases/{release['id']}"
     assets = api("GET", release_path + "/assets?per_page=100", token)
     by_name = {asset["name"]: asset for asset in assets}
     if not release["draft"]:
+        ref = api("GET", base + "/git/ref/tags/" + tag, token)
+        if ref["object"]["sha"] != args.source_sha:
+            raise RuntimeError("Existing tag points at a different commit")
         if len(assets) != len(paths) or any(
-            p.name not in by_name or by_name[p.name].get("digest") != "sha256:" + sha256(p)
+            p.name not in by_name or by_name[p.name].get("digest") != "sha256:" + hashes[p.name]
             for p in paths):
             raise RuntimeError("Published release differs from this candidate; refusing to overwrite it")
         print("The exact candidate is already published: " + release["html_url"])
         return
     # Retrying a failed draft is safe; an incomplete set never becomes public.
-    if release.get("body") != body:
+    if (release.get("body") or "").replace("\r\n", "\n").strip() != body.strip() or release.get("target_commitish") != args.source_sha:
         raise RuntimeError("Existing draft does not match this candidate")
     upload = urllib.parse.urlsplit(release["upload_url"].split("{", 1)[0])
     if upload.scheme != "https" or upload.netloc != "uploads.github.com":
         raise RuntimeError("Unexpected release upload host")
     for path in paths:
-        expected_digest = "sha256:" + sha256(path)
+        expected_digest = "sha256:" + hashes[path.name]
         old = by_name.pop(path.name, None)
         if old and old.get("digest") == expected_digest:
             continue
         if old:
             api("DELETE", base + f"/releases/assets/{old['id']}", token)
-        connection = http.client.HTTPSConnection(upload.netloc, timeout=300)
+        print(f"Uploading {path.name} ({path.stat().st_size:,} bytes)")
+        connection = http.client.HTTPSConnection(upload.netloc, timeout=900)
         try:
             connection.putrequest("POST", upload.path + "?" + urllib.parse.urlencode({"name": path.name}))
             for key, value in {"Authorization": "Bearer " + token, "User-Agent": "Content-Creator-Pro-CI",
                                "Content-Type": "application/octet-stream", "Content-Length": str(path.stat().st_size),
-                               "X-GitHub-Api-Version": "2022-11-28"}.items():
+                               "X-GitHub-Api-Version": "2026-03-10"}.items():
                 connection.putheader(key, value)
             connection.endheaders()
             with path.open("rb") as stream:
@@ -158,7 +195,18 @@ def publish(args):
             connection.close()
     for extra in by_name.values():
         api("DELETE", base + f"/releases/assets/{extra['id']}", token)
-    published = api("PATCH", release_path, token, {"draft": False, "prerelease": True, "make_latest": "false"})
+    # Read back the complete remote set just before the single public transition.
+    remote = api("GET", release_path + "/assets?per_page=100", token)
+    wanted = {p.name: (p.stat().st_size, "sha256:" + hashes[p.name], "uploaded") for p in paths}
+    if len(remote) != len(paths) or wanted != {
+            a["name"]: (a["size"], a.get("digest"), a["state"]) for a in remote}:
+        raise RuntimeError("Remote draft verification failed. Nothing was published.")
+    ref = api("GET", base + "/git/ref/tags/" + tag, token, missing=True)
+    if ref and ref["object"]["sha"] != args.source_sha:
+        raise RuntimeError("Tag is already attached to a different commit")
+    published = api("PATCH", release_path, token, {
+        "tag_name": tag, "target_commitish": args.source_sha,
+        "draft": False, "prerelease": True, "make_latest": "false"})
     print("Published complete installer set: " + published["html_url"])
 
 

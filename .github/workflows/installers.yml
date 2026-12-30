@@ -1,4 +1,4 @@
-# CC-09/10/11/13/17/19/20: native builds; CC-234: complete-set preview publication.
+# CC-09/10/11/13/16/17/18/19/20/21/24: native builds; CC-234: complete-set preview publication.
 name: Build and publish installers
 
 on:
@@ -11,16 +11,10 @@ on:
 permissions:
   contents: read
 
-# Never cancel a publisher midway through its draft transaction. Concurrent
-# runs get unique versions; publication itself is serialized below.
+# Serialize tag selection through publication, including manual main builds.
 concurrency:
-  group: installers-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
-
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: '0'
-  CARGO_BUILD_JOBS: '2'
+  group: installers-${{ github.ref }}
+  queue: max
 
 jobs:
   candidate:
@@ -28,17 +22,21 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.identity.outputs.version }}
-      rust: ${{ steps.identity.outputs.rust }}
+      stores: ${{ steps.identity.outputs.stores }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Identify the immutable source and package version
         id: identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_STORE: ${{ vars.MS_STORE_IDENTITY }}
+          MAC_STORE: ${{ vars.MAC_STORE_BUNDLE_ID }}
         shell: bash
         run: |
-          python3 - <<'PY'
-          import os, pathlib, re, subprocess, tomllib
+          python3 -u - <<'PY'
+          import json, os, pathlib, re, subprocess, tomllib
           root = pathlib.Path('.')
           if not (root / 'prod/Cargo.lock').is_file():
               raise SystemExit('Cargo.lock is required')
@@ -49,241 +47,201 @@ jobs:
           rust = tomllib.loads((root / 'prod/rust-toolchain.toml').read_text())['toolchain']['channel']
           if not re.fullmatch(r'\d+\.\d+\.\d+', base) or not re.fullmatch(r'\d+\.\d+\.\d+', rust):
               raise SystemExit('Pin numeric workspace and Rust versions')
-          revision = int(os.environ['GITHUB_RUN_NUMBER'])
-          if not 0 < revision < 65536 or any(int(x) > 65535 for x in base.split('.')):
-              raise SystemExit('Version exceeds Windows four-part version limits')
-          version = f'{base}.{revision}'
+          tags = subprocess.check_output(['gh', 'api', '--paginate',
+              f'repos/{os.environ["GITHUB_REPOSITORY"]}/tags?per_page=100', '--jq', '.[].name'], text=True)
+          # A rerun after successful publication must not allocate a second release.
+          if int(os.environ['GITHUB_RUN_ATTEMPT']) > 1:
+              releases = subprocess.check_output(['gh', 'api', '--paginate',
+                  f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases?per_page=100',
+                  '--jq', '.[] | select(.draft == false) | .body'], text=True)
+              if f'<!-- actions-run:{os.environ["GITHUB_RUN_ID"]} -->' in releases:
+                  print("This run has already published.")
+                  raise SystemExit(0)
+          patch = max((int(m[1]) for tag in tags.splitlines()
+                       if (m := re.fullmatch(r'v0\.0\.([0-9]+)', tag))), default=0) + 1
+          if patch > 65535:
+              raise SystemExit('Patch exceeds Windows version limits')
+          version = f'0.0.{patch}'
+          print(f'Building v{version} at {sha}')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write(f'version={version}\nrust={rust}\n')
+              print(f'version={version}', file=output)
+              runners = [runner for runner, key in (("windows-2022", "WINDOWS_STORE"), ("macos-26", "MAC_STORE"))
+                         if os.environ.get(key)]
+              print(f"stores={json.dumps(runners)}", file=output)
+              if len(runners) < 2:
+                  print("::notice::Store builds require MS_STORE_IDENTITY or MAC_STORE_BUNDLE_ID. Direct downloads are independent.")
           pathlib.Path('dist').mkdir()
           subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=content-creator-pro/',
                           '-o', f'dist/content-creator-pro-{version}-source.tar.gz', 'HEAD',
                           'prod', 'tools/ci', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
           PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Generate SPDX inventory for the release source
+        if: steps.identity.outputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+        run: |
+          curl --retry 3 -fsSL https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz -o syft.tgz
+          echo '8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  syft.tgz' | sha256sum -c -
+          tar -xzf syft.tgz syft
+          python3 tools/ci/stamp_version.py "$VERSION"
+          ./syft scan dir:prod --source-name Nexyra --source-version "$VERSION" -o spdx-json=dist/source.spdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.identity.outputs.version != ''
         with:
+          overwrite: true
           name: installers-source
           path: dist/*
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
 
-  debian:
+  build:
     needs: candidate
-    runs-on: ubuntu-24.04
-    container: debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
-    timeout-minutes: 90
-    defaults:
-      run:
-        shell: bash
-    env:
-      CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo
-      RUSTUP_HOME: ${{ github.workspace }}/.ci-cache/rustup
-      VERSION: ${{ needs.candidate.outputs.version }}
-      RUST_VERSION: ${{ needs.candidate.outputs.rust }}
-    steps:
-      - name: Install Debian 12 build prerequisites
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config cmake clang libclang-dev \
-            libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev \
-            libx11-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libfontconfig1-dev python3 python3-pil dpkg-dev binutils xz-utils \
-            desktop-file-utils shared-mime-info
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            .ci-cache
-            prod/target
-          key: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-${{ github.sha }}
-          restore-keys: debian12-amd64-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-
-      - name: Install the repository-pinned Rust toolchain
-        run: |
-          test "$(uname -m)" = x86_64
-          curl --fail --silent --show-error --proto '=https' --tlsv1.2 https://sh.rustup.rs -o /tmp/ccpro-rustup.sh
-          sh /tmp/ccpro-rustup.sh -y --profile minimal --default-toolchain "$RUST_VERSION"
-          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
-      - name: Build the complete native workspace
-        working-directory: prod
-        run: cmake -DPROFILE=release -DTARGET_TRIPLE=x86_64-unknown-linux-gnu -P ../tools/ci/opencv.cmake
-      - name: Stage and build the Debian installer
-        run: |
-          python3 tools/ci/stage_runtime.py --binaries prod/target/x86_64-unknown-linux-gnu/release \
-            --output build/payload --version "$VERSION" --source-sha "$GITHUB_SHA" --target x86_64-unknown-linux-gnu
-          python3 tools/ci/package_debian.py --payload build/payload --output dist --version "$VERSION" --source-sha "$GITHUB_SHA"
-          cp build/payload/runtime-manifest.json dist/runtime-linux.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: installers-linux
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
+    if: needs.candidate.outputs.version != ''
+    uses: ./.github/workflows/portable-preview.yml
+    with:
+      version: ${{ needs.candidate.outputs.version }}
+    secrets:
+      WINDOWS_SIGNING_PFX_BASE64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.WINDOWS_SIGNING_PFX_BASE64 || '' }}
+      WINDOWS_SIGNING_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.WINDOWS_SIGNING_PASSWORD || '' }}
+      MACOS_SIGNING_P12_BASE64: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.MACOS_SIGNING_P12_BASE64 || '' }}
+      MACOS_SIGNING_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.MACOS_SIGNING_PASSWORD || '' }}
+      APPLE_ID: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLE_ID || '' }}
+      APPLE_TEAM_ID: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLE_TEAM_ID || '' }}
+      APPLE_APP_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.APPLE_APP_PASSWORD || '' }}
 
-  desktop:
-    needs: candidate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025
-            platform: windows
-            target: x86_64-pc-windows-msvc
-          - os: macos-15
-            platform: macos
-            target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    env:
-      VERSION: ${{ needs.candidate.outputs.version }}
-      RUST_VERSION: ${{ needs.candidate.outputs.rust }}
-      NATIVE_TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.12'
-      - name: Install icon conversion dependency
-        run: python -m pip install Pillow==12.0.0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            prod/target
-            .ci-cache/media
-          key: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-${{ github.sha }}
-          restore-keys: ${{ matrix.os }}-${{ matrix.target }}-${{ needs.candidate.outputs.rust }}-${{ hashFiles('prod/Cargo.lock', 'tools/ci/media-lock.json', 'tools/ci/opencv.cmake') }}-
-      - name: Install native Rust toolchain
-        shell: bash
-        run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
-          actual="$(rustc +"$RUST_VERSION" -vV | sed -n 's/^host: //p' | tr -d '\r')"
-          test "$actual" = "$NATIVE_TARGET"
-      - name: Prepare Windows packaging
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          choco install nsis --version=3.13 --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'NSIS installation failed' }
-          'RUSTFLAGS=-C target-feature=+crt-static' >> $env:GITHUB_ENV
-      - name: Prepare Apple silicon packaging
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          test "$(uname -m)" = arm64
-          brew install pkg-config ffmpeg@8 llvm
-          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
-          echo 'MACOSX_DEPLOYMENT_TARGET=15.0' >> "$GITHUB_ENV"
-          echo 'RUSTFLAGS=-C link-arg=-Wl,-headerpad_max_install_names' >> "$GITHUB_ENV"
-      - name: Build complete native workspace
-        shell: bash
-        working-directory: prod
-        run: cmake -DPROFILE=release -DTARGET_TRIPLE="$NATIVE_TARGET" -P ../tools/ci/opencv.cmake
-      - name: Stage native binaries and media tools
-        shell: bash
-        run: |
-          python tools/ci/stage_runtime.py --binaries "prod/target/$NATIVE_TARGET/release" \
-            --output build/payload --version "$VERSION" --source-sha "$GITHUB_SHA" --target "$NATIVE_TARGET"
-      - name: Stage native MLX and Metal for the signed Apple silicon bundle
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: bash tools/ci/stage-mlx.sh
-      - name: Configure optional Windows publisher certificate
-        if: matrix.platform == 'windows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_PFX_BASE64: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
-          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not $env:WINDOWS_SIGNING_PFX_BASE64 -and -not $env:WINDOWS_SIGNING_PASSWORD) {
-            Write-Host 'No Windows signing credentials configured; building an unsigned preview.'
-            exit 0
-          }
-          if (-not $env:WINDOWS_SIGNING_PFX_BASE64 -or -not $env:WINDOWS_SIGNING_PASSWORD) {
-            throw 'Both Windows certificate secrets are required when signing is configured.'
-          }
-          $pfx = Join-Path $env:RUNNER_TEMP 'ccpro-signing.pfx'
-          try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGNING_PFX_BASE64))
-            $password = ConvertTo-SecureString $env:WINDOWS_SIGNING_PASSWORD -AsPlainText -Force
-            $certificates = @(Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password)
-            $leaf = @($certificates | Where-Object HasPrivateKey)
-            if ($leaf.Count -ne 1) { throw 'Expected one private-key publisher certificate.' }
-            "WINDOWS_SIGNING_THUMBPRINT=$($leaf[0].Thumbprint)" >> $env:GITHUB_ENV
-          } finally {
-            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
-          }
-      - name: Configure optional Apple signing and notarization
-        if: matrix.platform == 'macos' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
-          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: python tools/ci/configure_macos_signing.py
-      - name: Build Windows setup EXE
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          ./tools/ci/package_windows.ps1 -Payload build/payload -Output dist -Version $env:VERSION -SourceSha $env:GITHUB_SHA
-          Copy-Item build/payload/runtime-manifest.json dist/runtime-windows.json
-      - name: Build Apple silicon DMG
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          python tools/ci/package_macos.py --payload build/payload --output dist --version "$VERSION" --source-sha "$GITHUB_SHA" --minimum-os 15.0
-          cp build/payload/runtime-manifest.json dist/runtime-macos.json
-      - name: Remove temporary Windows signing identity
-        if: always() && matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          if ($env:WINDOWS_SIGNING_THUMBPRINT -match '^[A-Fa-f0-9]{40}$') {
-            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$env:WINDOWS_SIGNING_THUMBPRINT" -Force -ErrorAction SilentlyContinue
-          }
-      - name: Remove temporary Apple signing keychain
-        if: always() && matrix.platform == 'macos'
-        run: python tools/ci/configure_macos_signing.py --cleanup
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: installers-${{ matrix.platform }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-
-  publish:
-    needs: [candidate, debian, desktop]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+  verify-only:
+    needs: [candidate, build]
+    if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    concurrency:
-      group: installer-repository-publication
-      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: installers-*
           path: dist
           merge-multiple: true
-      - name: Verify complete set and publish a destination-repository release
+      - name: Verify the full download set without publication credentials
         env:
-          INSTALLER_REPOSITORY: nexyra-builds/content-creator
-          INSTALLER_CHANNEL: preview
-          INSTALLER_PUBLISH_TOKEN: ${{ secrets.INSTALLER_PUBLISH_TOKEN }}
           VERSION: ${{ needs.candidate.outputs.version }}
         run: |
-          python3 tools/ci/publish_installers.py --directory dist --version "$VERSION" \
-            --source-sha "$GITHUB_SHA" --source-repository "$GITHUB_REPOSITORY"
+          python3 -u tools/ci/publish_installers.py --prepare-only --directory dist \
+            --version "$VERSION" --source-sha "$GITHUB_SHA" --source-repository "$GITHUB_REPOSITORY"
+
+  publish:
+    needs: [candidate, build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Verify complete set and publish the GitHub release
+        shell: bash
+        env:
+          INSTALLER_REPOSITORY: ${{ github.repository }}
+          INSTALLER_CHANNEL: preview
+          INSTALLER_PUBLISH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          for delay in 0 15 60; do
+            sleep "$delay"
+            if python3 -u tools/ci/publish_installers.py --directory dist --version "$VERSION" \
+                --source-sha "$GITHUB_SHA" --source-repository "$GITHUB_REPOSITORY" 2>&1 | tee -a release.log; then
+              exit 0
+            fi
+          done
+          exit 1
+      - name: Record publication result
+        if: always()
+        shell: bash
+        run: |
+          echo '### GitHub Releases' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f release.log ]]; then
+            tail -n 50 release.log | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'The release inputs could not be prepared. Check the checkout and download steps.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Keep store identities, entitlements and outputs isolated from direct downloads.
+  store:
+    needs: [candidate, publish]
+    if: needs.candidate.outputs.stores != '[]' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.candidate.outputs.stores) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    environment: store-packaging
+    env:
+      VERSION: ${{ needs.candidate.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: preview-${{ matrix.runner }}-${{ github.sha }}
+      - name: Unpack the exact native runtime
+        shell: bash
+        run: |
+          tar -xf preview.tar
+          rm preview.tar
+      - name: Package Microsoft Store MSIX
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MS_STORE_IDENTITY: ${{ vars.MS_STORE_IDENTITY }}
+          MS_STORE_PUBLISHER: ${{ vars.MS_STORE_PUBLISHER }}
+          MS_STORE_PUBLISHER_DISPLAY: ${{ vars.MS_STORE_PUBLISHER_DISPLAY }}
+          MS_STORE_SDK: '10.0.26100.0'
+        run: |
+          python -m pip install pillow==12.2.0
+          if ($LASTEXITCODE -ne 0) { throw 'Missing MSIX image tooling' }
+          python tools/ci/package_store.py
+      - name: Sign sandboxed Apple silicon Mac App Store package
+        if: runner.os == 'macOS'
+        env:
+          STORE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          STORE_BUNDLE_ID: ${{ vars.MAC_STORE_BUNDLE_ID }}
+          STORE_P12: ${{ secrets.MAC_STORE_P12_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MAC_STORE_PASSWORD }}
+          STORE_PROFILE: ${{ secrets.MAC_STORE_PROFILE_BASE64 }}
+        run: python tools/ci/package_store.py
+      - name: Encrypt store-only artifacts for the release team
+        shell: bash
+        env:
+          RECIPIENT: ${{ vars.STORE_ARTIFACT_CERT_PEM }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$RECIPIENT" > recipient.pem
+          for package in store/*.msix store/*.pkg; do
+            [[ -f "$package" ]] || continue
+            openssl cms -encrypt -binary -stream -aes256 -in "$package" -outform DER -out "$package.cms" recipient.pem
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-${{ matrix.runner }}-${{ env.VERSION }}
+          path: store/*.cms
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""CC-19/20/22: stage, relocate, verify and package a native macOS DMG.
+"""CC-19/20/21: stage and package a native Apple silicon DMG and PKG.
 
-CC-24 notarization is conditional on a protected keychain profile; CC-21 PKG
-remains separate. This entry point defaults to an explicitly ad-hoc preview.
+CC-24 notarization uses a protected keychain profile. This entry point defaults to an explicitly ad-hoc preview.
 """
 
 from __future__ import annotations
@@ -373,19 +372,22 @@ def main() -> None:
     require(int(args.minimum_os.split(".")[0]) >= 14, "ScreenCaptureKit requires macOS 14 or later")
     require(platform.system() == "Darwin", "macOS packaging requires a native macOS runner")
     arch = platform.machine()
-    require(arch in ("arm64", "x86_64"), f"Unsupported native Mac architecture: {arch}")
+    require(arch == "arm64", f"Unsupported native Mac architecture: {arch}")
     translated = subprocess.run(["/usr/sbin/sysctl", "-in", "sysctl.proc_translated"],
                                 capture_output=True, check=False)
     require(translated.stdout.strip() != b"1", "Rosetta packaging is not a native target build")
-    label = "arm64" if arch == "arm64" else "x64"
-    target = "aarch64-apple-darwin" if arch == "arm64" else "x86_64-apple-darwin"
+    label = "arm64"
+    target = "aarch64-apple-darwin"
     payload = args.payload.resolve(strict=True)
     require(payload.is_dir(), "Payload must be a directory")
     output = args.output.resolve()
     require(not output.is_relative_to(payload), "Output must not be inside the input payload")
     output.mkdir(parents=True, exist_ok=True)
-    name = f"content-creator-pro-{args.version}-macos-{label}"
+    names = json.loads(Path(__file__).with_name("installer_names.json").read_text())
+    name = names["dmg"].format(version=args.version).removesuffix(".dmg")
     final = output / f"{name}.dmg"
+    installer = output / names["pkg"].format(version=args.version)
+    require(not installer.exists(), "Refusing to overwrite a previous PKG")
     report = output / f"{name}.packaging.json"
     require(not final.exists() and not report.exists(), "Refusing to overwrite an existing candidate")
     identity = os.environ.get("CCPRO_MACOS_SIGN_IDENTITY", "-").strip()
@@ -405,7 +407,21 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=output) as temporary:
         stage = Path(temporary)
         package = Package(payload, stage / APP_NAME, arch, diagnostics, args.minimum_os)
-        inventory_path = payload / "runtime-manifest.json"
+        prepared = payload / APP_NAME
+        if prepared.is_dir():
+            # The stager already relocated and sealed the workers, Python and MLX.
+            # Re-signing here would invalidate their embedded inventory.
+            package.run("/usr/bin/ditto", prepared, package.app, timeout=600)
+            package.run("/usr/bin/codesign", "--verify", "--deep", "--strict", package.app)
+            package.validate(package.app)
+            with (package.contents / "Info.plist").open("rb") as stream:
+                info = plistlib.load(stream)
+            require(info["CFBundleShortVersionString"] == ".".join(args.version.split(".")[:3])
+                    and info["LSMinimumSystemVersion"] == args.minimum_os,
+                    "Staged application version or macOS deployment target differs")
+            inventory_path = package.resources / "runtime-manifest.json"
+        else:
+            inventory_path = payload / "runtime-manifest.json"
         regular(inventory_path)
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         require(isinstance(inventory, dict) and inventory.get("schema") == 1
@@ -416,115 +432,118 @@ def main() -> None:
                 "Runtime manifest does not match candidate version/revision/target/toolchain")
         records = inventory.get("files")
         require(isinstance(records, list) and records, "Runtime manifest has no files")
-        recorded = set()
-        for record in records:
-            require(isinstance(record, dict) and isinstance(record.get("path"), str),
-                    "Invalid runtime file record")
-            relative = Path(record["path"])
-            require(not relative.is_absolute() and ".." not in relative.parts
-                    and str(relative) == record["path"] and record["path"] not in recorded,
-                    "Unsafe or duplicate runtime file name")
-            path = payload / relative
-            regular(path)
-            require(path.resolve().is_relative_to(payload)
-                    and path.stat().st_size == record.get("size")
-                    and digest(path) == record.get("sha256"),
-                    f"Runtime payload digest/size mismatch: {relative}")
-            recorded.add(record["path"])
-        actual = {str(path.relative_to(payload)) for path in payload.rglob("*")
-                  if path.is_file() and not path.is_symlink() and path != inventory_path}
-        require(actual == recorded, "Runtime manifest does not cover the exact payload file set")
-        programs = list(PROGRAMS) + (["creator-mlx"] if arch == "arm64" else [])
-        origins = {}
-        origin_file = payload / "macho-origins.json"
-        if origin_file.exists():
-            regular(origin_file)
-            origins = json.loads(origin_file.read_text(encoding="utf-8"))
-            require(isinstance(origins, dict) and all(isinstance(k, str) and isinstance(v, str)
-                    for k, v in origins.items()), "Invalid macho-origins.json mapping")
-        roots = []
-        for name_in_payload in programs:
-            staged = payload / name_in_payload
-            regular(staged)
-            origin = Path(origins.get(name_in_payload, str(staged)))
-            require(origin.is_absolute(), f"Original Mach-O path must be absolute: {origin}")
-            origin = origin.resolve(strict=True)
-            require(digest(origin) == digest(staged), f"Origin/payload mismatch: {name_in_payload}")
-            package.add_file(origin, package.binaries / name_in_payload)
-            roots.append(origin)
-        regular(payload / "LICENSE")
-        shutil.copy2(payload / "LICENSE", package.resources / "LICENSE")
-        shutil.copy2(inventory_path, package.resources / "runtime-manifest.json")
-        require((payload / "notices").is_dir() and any((payload / "notices").iterdir()),
-                "Payload must include nonempty notices/")
-        package.copy_tree(payload / "notices", package.resources / "notices")
-        for name_in_payload in ("icon.icns", "icon.png"):
-            regular(payload / "resources" / name_in_payload)
-        package.copy_tree(payload / "resources", package.resources)
-        require(not any(macho(path) for path in package.resources.rglob("*") if path.is_file()),
-                "Executable code belongs in MacOS/Frameworks, not Resources")
-        optional = []
-        runtime = payload / "Frameworks"
-        if runtime.exists():
-            require(not runtime.is_symlink(), "Frameworks must be a real directory")
-            for entry in runtime.iterdir():
-                if arch == "x86_64" and ("mlx" in entry.name.lower() or entry.suffix == ".metallib"):
-                    continue
-                destination = package.frameworks / entry.name
-                if entry.is_dir():
-                    package.copy_tree(entry, destination)
-                    for item in entry.rglob("*"):
-                        if item.is_symlink() or not macho(item):
-                            continue
-                        origin = item.resolve()
-                        target_file = destination / item.relative_to(entry)
-                        target_file.unlink()
-                        package.add_file(origin, target_file)
-                        optional.append(origin)
-                else:
-                    regular(entry)
-                    if macho(entry):
-                        origin = entry.resolve()
-                        package.add_file(origin, destination)
-                        optional.append(origin)
+        if not prepared.is_dir():
+            recorded = set()
+            for record in records:
+                require(isinstance(record, dict) and isinstance(record.get("path"), str),
+                        "Invalid runtime file record")
+                relative = Path(record["path"])
+                require(not relative.is_absolute() and ".." not in relative.parts
+                        and str(relative) == record["path"] and record["path"] not in recorded,
+                        "Unsafe or duplicate runtime file name")
+                path = payload / relative
+                regular(path)
+                require(path.resolve().is_relative_to(payload)
+                        and path.stat().st_size == record.get("size")
+                        and digest(path) == record.get("sha256"),
+                        f"Runtime payload digest/size mismatch: {relative}")
+                recorded.add(record["path"])
+            actual = {str(path.relative_to(payload)) for path in payload.rglob("*")
+                      if path.is_file() and not path.is_symlink() and path != inventory_path}
+            require(actual == recorded, "Runtime manifest does not cover the exact payload file set")
+            programs = list(PROGRAMS) + (["creator-mlx"] if arch == "arm64" else [])
+            origins = {}
+            origin_file = payload / "macho-origins.json"
+            if origin_file.exists():
+                regular(origin_file)
+                origins = json.loads(origin_file.read_text(encoding="utf-8"))
+                require(isinstance(origins, dict) and all(isinstance(k, str) and isinstance(v, str)
+                        for k, v in origins.items()), "Invalid macho-origins.json mapping")
+            roots = []
+            for name_in_payload in programs:
+                staged = payload / name_in_payload
+                regular(staged)
+                origin = Path(origins.get(name_in_payload, str(staged)))
+                require(origin.is_absolute(), f"Original Mach-O path must be absolute: {origin}")
+                origin = origin.resolve(strict=True)
+                require(digest(origin) == digest(staged), f"Origin/payload mismatch: {name_in_payload}")
+                package.add_file(origin, package.binaries / name_in_payload)
+                roots.append(origin)
+            regular(payload / "LICENSE")
+            shutil.copy2(payload / "LICENSE", package.resources / "LICENSE")
+            shutil.copy2(inventory_path, package.resources / "runtime-manifest.json")
+            require((payload / "notices").is_dir() and any((payload / "notices").iterdir()),
+                    "Payload must include nonempty notices/")
+            package.copy_tree(payload / "notices", package.resources / "notices")
+            for name_in_payload in ("icon.icns", "icon.png"):
+                regular(payload / "resources" / name_in_payload)
+            package.copy_tree(payload / "resources", package.resources)
+            require(not any(macho(path) for path in package.resources.rglob("*") if path.is_file()),
+                    "Executable code belongs in MacOS/Frameworks, not Resources")
+            optional = []
+            runtime = payload / "Frameworks"
+            if runtime.exists():
+                require(not runtime.is_symlink(), "Frameworks must be a real directory")
+                for entry in runtime.iterdir():
+                    if arch == "x86_64" and ("mlx" in entry.name.lower() or entry.suffix == ".metallib"):
+                        continue
+                    destination = package.frameworks / entry.name
+                    if entry.is_dir():
+                        package.copy_tree(entry, destination)
+                        for item in entry.rglob("*"):
+                            if item.is_symlink() or not macho(item):
+                                continue
+                            origin = item.resolve()
+                            target_file = destination / item.relative_to(entry)
+                            target_file.unlink()
+                            package.add_file(origin, target_file)
+                            optional.append(origin)
                     else:
-                        shutil.copy2(entry, destination)
-        package.relocate(roots, optional)
-        components = args.version.split(".")
-        short_version = ".".join(components[:3])
-        build_version = components[3] if len(components) == 4 else short_version
-        info = {
-            "CFBundleIdentifier": BUNDLE_ID,
-            "CFBundleName": "Content Creator Pro",
-            "CFBundleDisplayName": "Content Creator Pro by Nexyra",
-            "CFBundleExecutable": "creator-desktop", "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleIconFile": "icon.icns",
-            "CFBundleShortVersionString": short_version, "CFBundleVersion": build_version,
-            "CCProCandidateVersion": args.version, "CCProSourceRevision": args.source_sha,
-            "LSMinimumSystemVersion": args.minimum_os, "LSApplicationCategoryType": "public.app-category.video",
-            "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True,
-            "NSCameraUsageDescription": "Add your camera to a recording when you choose to enable it.",
-            "NSMicrophoneUsageDescription": "Record microphone audio when you choose to enable it.",
-            "CFBundleDocumentTypes": [{"CFBundleTypeName": "Content Creator Pro project",
-                "CFBundleTypeRole": "Editor", "LSHandlerRank": "Owner",
-                "CFBundleTypeIconFile": "icon.icns",
-                "LSItemContentTypes": ["com.nexyra.ccpro-project"]}],
-            "UTExportedTypeDeclarations": [{"UTTypeIdentifier": "com.nexyra.ccpro-project",
-                "UTTypeDescription": "Content Creator Pro project", "UTTypeIconFile": "icon.icns",
-                "UTTypeConformsTo": ["public.data"], "UTTypeTagSpecification": {
-                    "public.filename-extension": ["ccpro"],
-                    "public.mime-type": "application/x-nexyra-ccpro"}}],
-        }
-        with (package.contents / "Info.plist").open("wb") as stream:
-            plistlib.dump(info, stream)
+                        regular(entry)
+                        if macho(entry):
+                            origin = entry.resolve()
+                            package.add_file(origin, destination)
+                            optional.append(origin)
+                        else:
+                            shutil.copy2(entry, destination)
+            package.relocate(roots, optional)
+            components = args.version.split(".")
+            short_version = ".".join(components[:3])
+            build_version = components[3] if len(components) == 4 else short_version
+            info = {
+                "CFBundleIdentifier": BUNDLE_ID,
+                "CFBundleName": "Content Creator Pro",
+                "CFBundleDisplayName": "Content Creator Pro by Nexyra",
+                "CFBundleExecutable": "creator-desktop", "CFBundlePackageType": "APPL",
+                "CFBundleInfoDictionaryVersion": "6.0", "CFBundleIconFile": "icon.icns",
+                "CFBundleShortVersionString": short_version, "CFBundleVersion": build_version,
+                "CCProCandidateVersion": args.version, "CCProSourceRevision": args.source_sha,
+                "LSMinimumSystemVersion": args.minimum_os, "LSApplicationCategoryType": "public.app-category.video",
+                "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True,
+                "NSCameraUsageDescription": "Add your camera to a recording when you choose to enable it.",
+                "NSMicrophoneUsageDescription": "Record microphone audio when you choose to enable it.",
+                "CFBundleDocumentTypes": [{"CFBundleTypeName": "Content Creator Pro project",
+                    "CFBundleTypeRole": "Editor", "LSHandlerRank": "Owner",
+                    "CFBundleTypeIconFile": "icon.icns",
+                    "LSItemContentTypes": ["com.nexyra.ccpro-project"]}],
+                "UTExportedTypeDeclarations": [{"UTTypeIdentifier": "com.nexyra.ccpro-project",
+                    "UTTypeDescription": "Content Creator Pro project", "UTTypeIconFile": "icon.icns",
+                    "UTTypeConformsTo": ["public.data"], "UTTypeTagSpecification": {
+                        "public.filename-extension": ["ccpro"],
+                        "public.mime-type": "application/x-nexyra-ccpro"}}],
+            }
+            with (package.contents / "Info.plist").open("wb") as stream:
+                plistlib.dump(info, stream)
         manifest = {"schema": 1, "candidate_version": args.version,
                     "source_sha": args.source_sha, "target": target, "minimum_macos": args.minimum_os,
                     "signing": "ad-hoc-preview" if identity == "-" else "developer-id",
                     "notarization_requested": bool(profile), "input_sha256": package.inputs,
                     "runtime_manifest_sha256": digest(inventory_path), "toolchain": inventory["toolchain"]}
-        (package.resources / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        package.run("/usr/bin/plutil", "-lint", package.contents / "Info.plist")
-        package.sign(identity, keychain)
+        if not prepared.is_dir():
+            shutil.copy2(inventory_path, package.resources / "runtime-manifest.json")
+            (package.resources / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            package.run("/usr/bin/plutil", "-lint", package.contents / "Info.plist")
+            package.sign(identity, keychain)
         notary = {}
         if profile:
             archive = stage / "notary-app.zip"
@@ -569,6 +588,7 @@ def main() -> None:
         finally:
             for attached in devices[:1] or list(reversed(volumes)):
                 package.run("/usr/bin/hdiutil", "detach", attached, timeout=120)
+        shutil.rmtree(disk)
         # Existing CLI paths validate copied-and-ejected resolution. They do
         # not qualify GUI activation, camera/microphone grants or human UAT.
         package.validate(copied)
@@ -580,6 +600,37 @@ def main() -> None:
             require(plistlib.load(stream) == info, "Copied bundle metadata changed")
         for executable, flag in (("creator-desktop", "--help"), ("ffmpeg", "-version"), ("ffprobe", "-version")):
             package.run(copied / "Contents/MacOS" / executable, flag)
+        package.run(copied / "Contents/MacOS/creator-desktop", "--self-check")
+        shutil.rmtree(copied)
+        # The direct Installer package contains the very same sealed .app.
+        pkg = stage / installer.name
+        pkg_identity = os.environ.get("CCPRO_MACOS_INSTALLER_IDENTITY", "")
+        require((identity == "-" and not pkg_identity) or pkg_identity.startswith("Developer ID Installer:"),
+                "Direct PKG signing requires Developer ID Installer in the signing keychain")
+        options = ["--sign", pkg_identity, "--timestamp"] if pkg_identity else []
+        if keychain:
+            options += ["--keychain", keychain]
+        package.run("/usr/bin/productbuild", "--component", package.app, "/Applications",
+                    *options, pkg, timeout=1200)
+        if pkg_identity:
+            signature = package.run("/usr/sbin/pkgutil", "--check-signature", pkg)
+            require(pkg_identity.encode() in signature, "Unexpected PKG signer")
+        if profile:
+            notary["pkg"] = package.notarize(pkg, "pkg", profile, keychain)
+            package.run("/usr/bin/xcrun", "stapler", "staple", pkg)
+            package.run("/usr/bin/xcrun", "stapler", "validate", pkg)
+            package.run("/usr/sbin/spctl", "--assess", "--type", "install", pkg)
+        expanded = stage / "expanded"
+        package.run("/usr/sbin/pkgutil", "--expand-full", pkg, expanded, timeout=600)
+        apps = list(expanded.rglob(APP_NAME))
+        require(len(apps) == 1 and apps[0].parent.name == "Payload", "Unexpected installer layout")
+        package.run("/usr/bin/codesign", "--verify", "--deep", "--strict", apps[0])
+        require(digest(apps[0] / "Contents/Resources/runtime-manifest.json") == digest(inventory_path),
+                "PKG runtime differs from DMG")
+        package.run(apps[0] / "Contents/MacOS/creator-desktop", "--self-check")
+        manifest["runtime_manifest_sha256"] = digest(inventory_path)
+        manifest["pkg"] = {"name": installer.name, "sha256": digest(pkg), "bytes": pkg.stat().st_size,
+                           "signature_verified": bool(pkg_identity)}
         manifest["artifact"] = {"name": final.name, "sha256": digest(image), "bytes": image.stat().st_size}
         manifest["notarized"] = bool(profile)
         manifest["notary"] = notary
@@ -593,11 +644,12 @@ def main() -> None:
                                     "strict-code-signatures", "dmg-integrity", "copied-and-ejected-cli"]
         if profile:
             manifest["verification"] += ["app-and-dmg-accepted", "app-and-dmg-stapled", "gatekeeper-assessment"]
-        manifest["qualification_pending"] = (["Gatekeeper trust/notarization"] if not profile else []) + ["physical-target GUI/media UAT", "PKG"]
+        manifest["qualification_pending"] = (["Gatekeeper trust/notarization"] if not profile else []) + ["physical-target GUI/media UAT"]
         staged_report = stage / report.name
         staged_report.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         # Same-volume hard links publish only complete bytes, without silently
         # overwriting a previous candidate. The private stage is then removed.
+        os.link(pkg, installer)
         os.link(image, final)
         os.link(staged_report, report)
     print(f"Created {final.name} ({manifest['signing']}); SHA-256 {manifest['artifact']['sha256']}")

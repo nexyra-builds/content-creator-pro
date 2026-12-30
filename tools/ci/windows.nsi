@@ -41,7 +41,7 @@ OutFile "${OUTFILE}"
 InstallDir ""
 Icon "${PAYLOAD_ICON}"
 UninstallIcon "${PAYLOAD_ICON}"
-VIProductVersion "${VERSION}"
+VIProductVersion "${NUMERIC_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "CompanyName" "Nexyra"
 !ifdef SIGN_WINDOWS

@@ -156,7 +156,7 @@ pub fn stage_offline_payload(
         };
         let mut staged = Vec::with_capacity(files.len() + 1);
         let mut inventory = std::collections::BTreeMap::new();
-        let pack_id = "manimgl-1.7.2";
+        let pack_ids = ["manimgl-1.7.2", "manim-0.22.1"];
         let helpers = if mac {
             root.join("Contents/Helpers")
         } else {
@@ -195,7 +195,7 @@ pub fn stage_offline_payload(
                     .and_then(|n| n.to_str())
                     .ok_or(invalid())?;
                 let engine = pack.strip_suffix(".sha256").unwrap_or(pack);
-                if engine != pack_id
+                if !pack_ids.contains(&engine)
                     || pack.ends_with(".sha256") != (native.iter().count() == 1)
                     || native
                         .iter()
@@ -448,7 +448,7 @@ pub fn stage_offline_payload(
                 return Err(invalid());
             }
         }
-        {
+        for pack_id in pack_ids {
             let prefix = format!("runtimes/{family}/{pack_id}");
             let folder = helpers.join(&prefix);
             let pin = format!("{prefix}.sha256");
