@@ -198,8 +198,10 @@ pub fn open_screen_capture_kit(
             0
         };
         let fits = |surface: u64| {
+            // In addition to the native surface pool, the worker owns
+            // one packed mailbox picture and one readback buffer.
             surface
-                .checked_mul(u64::from(DEPTH))
+                .checked_mul(u64::from(DEPTH) + 2)
                 .and_then(|n| n.checked_add(audio_bytes))
                 .is_some_and(|n| n <= budget.ram_bytes)
         };
@@ -266,6 +268,7 @@ pub fn open_screen_capture_kit(
         // callback. Overflow and revocation invalidate queued samples.
         let (tx, rx) = mpsc::sync_channel(QUEUE);
         let lost = Arc::new(AtomicBool::new(false));
+        let overflow = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&lost);
         let delegate = ErrorHandler::new(move |_| stop.store(true, Release));
         let mut stream =
@@ -276,6 +279,7 @@ pub fn open_screen_capture_kit(
             }
             let sender = tx.clone();
             let error = Arc::clone(&lost);
+            let full = Arc::clone(&overflow);
             stream
                 .add_output_handler(
                     move |sample: CMSampleBuffer, actual| {
@@ -285,8 +289,14 @@ pub fn open_screen_capture_kit(
                         }
                         if kind != actual
                             || (kind == Audio && sample.num_samples() > AUDIO_FRAMES as i64)
-                            || sender.try_send((kind, host, sample)).is_err()
                         {
+                            error.store(true, Release);
+                            return;
+                        }
+                        if let Err(reason) = sender.try_send((kind, host, sample)) {
+                            if matches!(reason, mpsc::TrySendError::Full(_)) {
+                                full.store(true, Release);
+                            }
                             error.store(true, Release);
                         }
                     },
@@ -298,6 +308,11 @@ pub fn open_screen_capture_kit(
         let live = || {
             check()?;
             if lost.load(Acquire) {
+                if overflow.load(Acquire) {
+                    return Err(Failure::Unavailable(
+                        "Screen capture fell behind. Close other workloads or reduce the recording frame rate.",
+                    ));
+                }
                 return Err(LOST);
             }
             Ok(())

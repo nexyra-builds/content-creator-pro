@@ -40,7 +40,11 @@ pub fn plan_magnetic_trim(
     let paired = pieces.iter().any(|p| p.paired_audio.is_some());
     let mut lineage = std::collections::BTreeMap::new();
     let mut kept = Vec::new();
-    let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
+    // A compound edit can remove the largest ID on an earlier pass.
+    // Its descendants still own that ID until the entire edit commits.
+    let mut next = pieces.iter().map(|p| p.id)
+        .chain(descendants.iter().map(|&(parent, child)| parent.max(child)))
+        .max().unwrap_or(0);
     for p in pieces {
         let end = p.start + p.len;
         // An all-layer ripple reaches every audio row. A paired range
@@ -80,7 +84,7 @@ pub fn plan_magnetic_trim(
                     len: hi - lo,
                     lanes: mask,
                     mix: if mask & 2 != 0 { p.mix } else { None },
-                gain: if mask & 2 != 0 { p.gain } else { None },
+                    gain: if mask & 2 != 0 { p.gain } else { None },
                     paired_audio: p.paired_audio,
                     ..part
                 });
@@ -91,11 +95,11 @@ pub fn plan_magnetic_trim(
     }
     if paired && pieces.len() > 1 {
         let audio: std::collections::BTreeMap<_,_> = kept.iter().filter(|p| p.lanes == 2)
-            .map(|p| ((lineage.get(&p.id).copied().unwrap_or(p.id),p.start,p.len,p.offset,p.source_len),p.id))
+            .map(|p| ((lineage.get(&p.id).copied().unwrap_or(p.id),p.source,p.start,p.len,p.offset,p.source_len.unwrap_or(p.len)),p.id))
             .collect();
         for p in &mut kept {
             if let Some(old) = p.paired_audio {
-                p.paired_audio = audio.get(&(old,p.start,p.len,p.offset,p.source_len)).copied();
+                p.paired_audio = audio.get(&(old,p.source,p.start,p.len,p.offset,p.source_len.unwrap_or(p.len))).copied();
             }
         }
     }

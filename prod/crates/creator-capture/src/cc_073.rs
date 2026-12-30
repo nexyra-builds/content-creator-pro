@@ -41,7 +41,7 @@ pub fn open_avfoundation_devices(
         return Err(Failure::Cancelled("CC-73"));
     }
     match &grant.source {
-        DeviceChoice::Microphone(id) if id.starts_with("avname:") => {
+        DeviceChoice::Microphone(id) | DeviceChoice::Camera(id) if id.starts_with("avname:") => {
             let name = &id["avname:".len()..];
             if name.contains([':', '\0'])
                 || name.starts_with("none")
@@ -54,7 +54,20 @@ pub fn open_avfoundation_devices(
             {
                 return Err(Failure::Invalid("CC-73"));
             }
-            cmd.args(["-f", "avfoundation", "-i", &format!("none:{name}")]);
+            // Indices can move when a camera or microphone disconnects.
+            // The picker supplies a name only for unambiguous prefixes.
+            if matches!(grant.source, DeviceChoice::Camera(_)) {
+                cmd.args([
+                    "-f",
+                    "avfoundation",
+                    "-framerate",
+                    "30",
+                    "-i",
+                    &format!("{name}:none"),
+                ]);
+            } else {
+                cmd.args(["-f", "avfoundation", "-i", &format!("none:{name}")]);
+            }
         }
         DeviceChoice::Microphone(id) if id.parse::<u32>().is_ok() => {
             cmd.args(["-f", "avfoundation", "-i", &format!("none:{id}")]);

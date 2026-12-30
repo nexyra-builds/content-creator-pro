@@ -460,6 +460,14 @@ pub fn open_windows_graphics_capture(
                     Ok(())
                 })();
                 let released = bitmap.Close();
+                // A device can disappear after readback starts. Only the
+                // same authorized item's replacement may resume capture.
+                if (transfer.as_ref().err() == Some(&DEVICE) || released.is_err())
+                    && snapshot()?.device != active.device
+                {
+                    gap = sequence != 0;
+                    continue;
+                }
                 transfer?;
                 released.map_err(|_| DEVICE)?;
                 let length = bytes as usize;

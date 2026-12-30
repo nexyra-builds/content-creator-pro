@@ -1253,7 +1253,15 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
             ]
             .spacing(2),
             preview,
-            hint("Apply changes to resize the workspace.")
+            w::checkbox("Always reduce motion", prefs.reduce_motion)
+                .on_toggle(|enabled| M::Appearance(Action::ReduceMotion(enabled))),
+            hint(if e.appearance.force_reduced {
+                "Reduced motion is on for this launch."
+            } else if e.appearance.host_reduced {
+                "Your system has reduced motion turned on."
+            } else {
+                "Leave unchecked to follow your system. This only affects editor animations."
+            })
         ]
         .spacing(16),
     )

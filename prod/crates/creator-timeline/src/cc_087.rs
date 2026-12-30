@@ -39,7 +39,10 @@ pub fn retime_with_pitch_preservation(
         return Err(Failure::Unavailable("CC-87"));
     }
     let mut result = pieces.to_vec();
+    // Ripple in timeline order, independently of the source inventory.
+    result.sort_by_key(|p| (p.start, p.id));
     let mut shift = 0i64;
+    let mut video_end = 0i64;
     let mut links = std::collections::BTreeMap::new();
     let mut found = false;
     for p in &mut result {
@@ -55,29 +58,45 @@ pub fn retime_with_pitch_preservation(
         let prior = *p;
         let source = p.source_len.unwrap_or(p.len);
         let len = i64::try_from(((i128::from(source) * den + num / 2) / num).max((i128::from(source) + 3) / 4)).map_err(|_| BAD)?;
-        if source <= 0 || len <= 0 || source > len.saturating_mul(4) {
+        if p.start < video_end || p.len <= 0 || p.offset < 0 || p.offset.checked_add(source).is_none()
+            || source <= 0 || len <= 0 || source > len.saturating_mul(4)
+            || len > source.saturating_mul(4) {
             return Err(BAD);
         }
+        video_end = p.start.checked_add(p.len).ok_or(BAD)?;
         p.start = p.start.checked_add(shift).ok_or(BAD)?;
+        p.start.checked_add(len).ok_or(BAD)?;
         shift = shift.checked_add(len.checked_sub(p.len).ok_or(BAD)?).ok_or(BAD)?;
         p.source_len = (source != len).then_some(source);
         p.len = len;
-        if let Some(id) = p.paired_audio {
-            links.insert(id, (prior, *p));
+        if let Some(id) = p.paired_audio
+            && (p.lanes != 1 || links.insert(id, (prior, *p)).is_some())
+        {
+            return Err(BAD);
         }
     }
     if !found {
         return Err(BAD);
     }
     for p in &mut result {
-        if let Some((before, after)) = links.get(&p.id)
-            && p.lanes == 2 && p.source == before.source && p.start == before.start
-            && p.offset == before.offset && p.len == before.len && p.source_len == before.source_len
-        {
+        if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-87"));
+        }
+        if let Some((before, after)) = links.remove(&p.id) {
+            // Never commit a speed change on only half of a linked clip.
+            if p.lanes != 2 || p.source != before.source || p.start != before.start
+                || p.offset != before.offset || p.len != before.len
+                || p.source_len.unwrap_or(p.len) != before.source_len.unwrap_or(before.len)
+            {
+                return Err(BAD);
+            }
             p.start = after.start;
             p.len = after.len;
             p.source_len = after.source_len;
         }
+    }
+    if !links.is_empty() {
+        return Err(BAD);
     }
     result.sort_by_key(|p| (p.start, p.id));
     // Never overwrite an independent sound occurrence during a slowdown.

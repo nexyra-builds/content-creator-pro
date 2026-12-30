@@ -39,6 +39,7 @@ const UI_FONT: iced::Font = iced::Font {
 #[derive(Clone, Debug, PartialEq)]
 enum Intent {
     New,
+    Sample,
     Open,
     OpenPath(PathBuf),
     DeleteLayer(u64, String),
@@ -146,8 +147,11 @@ enum Message {
     OpenAiBilling,
     DocumentationOpened(Result<(), String>),
     AutoSaveToggle,
-    AutoSaveLoaded(Result<bool, String>),
-    AutoSaveStored(bool, Result<Option<String>, String>),
+    FirstEditHelp,
+    DismissFirstEdit,
+    PreviewSelection,
+    AutoSaveLoaded(Result<(bool, bool), String>),
+    AutoSaveStored(bool, bool, Result<Option<String>, String>),
     AutoSaveDue(Instant),
     AutoSaveFinished(u64, session::Reply),
     StillImageReady(std::sync::Arc<creator_contracts::TaskContext>, PathBuf, [u8; 32],
@@ -309,7 +313,7 @@ struct Viewer {
     hovering: bool,
     studio_rate: Option<u32>,
     controls_alpha: f32,
-    controls_fade: Option<(Instant, f32)>,
+    controls_fade: Option<(Instant, creator_contracts::domain::MotionCurve)>,
     options: Option<MonitorMenu>,
     speed_input: String,
     closed: bool,
@@ -659,6 +663,7 @@ struct Editor {
     media_row: usize,
     checking_assets: bool,
     track_goal: f32,
+    track_motion: Option<(Instant, creator_contracts::domain::MotionCurve)>,
     piece_press: Option<Instant>,
     lifting_piece: bool,
     audio_target: u32,
@@ -698,6 +703,9 @@ struct Editor {
     recent_projects: Option<Result<Vec<PathBuf>, String>>,
     // CC-32 / CC-50 / CC-54. Optional periodic saves share the file-operation
     // owner. This preference never disables the durable edit journal.
+    first_edit_help: bool,
+    first_undo_shown: bool,
+    first_undo_hint: bool,
     auto_save: bool,
     auto_save_pending: bool,
     auto_save_failed: bool,
@@ -779,7 +787,7 @@ impl Default for Editor {
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
             guide: false, spotlight: None,
-            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, checking_assets: false, track_goal: 0., piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
+            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, checking_assets: false, track_goal: 0., track_motion: None, piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
                 initial_restore: true,
@@ -811,6 +819,9 @@ impl Default for Editor {
             recent_warmup: None,
             opening_project: None,
             recent_projects: None,
+            first_edit_help: false,
+            first_undo_shown: false,
+            first_undo_hint: false,
             auto_save: true,
             auto_save_pending: true,
             auto_save_failed: false,
@@ -958,6 +969,7 @@ impl Editor {
         }
         // CC-32 / CC-50. Abandoned recovery data remains intact until its
         // validated replacement actually becomes the active editor session.
+        self.first_undo_hint = false;
         if let Some(workspace) = &session.workspace { workspace.accept(); }
         if let Some(old) = self.viewer.owner.take() {
             old.cancelled
@@ -993,6 +1005,7 @@ impl Editor {
         self.drop_deadline = None;
         self.track_scroll = 0.;
         self.track_goal = 0.;
+        self.track_motion = None;
         self.layers.clear();
         self.perf.bars = Default::default();
         self.perf.covers = Default::default();
@@ -1077,6 +1090,7 @@ impl Editor {
             Job::Redo(_) => Some("redo-edit"),
             Job::ApplyRelink(..) => Some("media-relink"),
             Job::New => Some("project-created"),
+            Job::Sample => Some("sample-project"),
             Job::Restore(..) => Some("version-restoration"),
             _ => None,
         };
@@ -1111,7 +1125,7 @@ impl Editor {
         self.history.snapshot_in_flight = matches!(&job, Job::Snapshot(..));
         self.history.loading = matches!(&job, Job::History(_));
         self.history.restoring = matches!(&job, Job::Restore(..));
-        let owner = if matches!(job, Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) | Job::Restore(..)) {
+        let owner = if matches!(job, Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::Sample | Job::ResolvePortable(_) | Job::Restore(..)) {
             None
         } else {
             self.session.project
@@ -1169,6 +1183,7 @@ impl Editor {
             Intent::Open => self.begin(Job::Open),
             Intent::OpenPath(path) => self.begin(Job::OpenPath(path)),
             Intent::New => self.replace(Default::default()),
+            Intent::Sample => self.begin(Job::Sample),
             confirmed @ Intent::DeleteTime { .. } => self.dispatch(Message::ConfirmedDelete(confirmed)),
             Intent::DeleteSignal(slot,index,revision) => {
                 let Some(a)=&self.acoustic else {return Task::none()};
@@ -1205,6 +1220,14 @@ impl Editor {
             owner.project.zip(owner.revision).is_some_and(|grant| Some(grant) != self.session.project))
         {
             result = Err("The project revision changed. The previous result was not applied.".into());
+        }
+        // A temporary v1 copy or sample is still disposable until UI
+        // handoff, even if cancellation arrived after the worker finished.
+        if matches!(&result, Ok(Change::Reopened(next)) if next.document.is_none() && next.dirty)
+            && self.file_context.as_ref().is_some_and(|owner|
+                owner.cancelled.load(std::sync::atomic::Ordering::Acquire))
+        {
+            result = Ok(Change::Cancelled);
         }
         if self.file_navigation {
             if let Ok(Change::Saved(saved) | Change::History(saved)) = &mut result {
@@ -1400,8 +1423,12 @@ impl Editor {
                 };
             }
             Ok(Change::PortableNeeds(review)) => {
+                self.info = if review.destination.is_none() {
+                    "The current project stays open until the new copy is ready.".into()
+                } else {
+                    "Choose the required originals before reopening this snapshot.".into()
+                };
                 self.portable_review = Some(review);
-                self.info = "Choose the required originals before reopening this snapshot.".into();
             }
             Ok(Change::DependencyIssues(issues)) => {
                 self.dependency_issues = Some(issues);
@@ -1487,6 +1514,13 @@ impl Editor {
                 return analysis;
             }
             Ok(Change::Edited(session, message)) => {
+                // CC-61.03. A failed or cancelled operation never reaches
+                // this branch. Keep the hint passive and out of the timeline.
+                self.first_undo_hint = self.first_edit_help && !self.first_undo_shown
+                    && session.project.is_some()
+                    && matches!(operation, Some("timeline-edit" | "transition-edit" | "retime"
+                        | "scene-clip" | "acoustic-edit" | "animation-video"));
+                self.first_undo_shown |= self.first_undo_hint;
                 // Source revisions change no media, timing or viewer selection.
                 // Retain the highlighted interval for follow-up generation.
                 if self.session.animation != session.animation
@@ -1545,10 +1579,15 @@ impl Editor {
                 if let Some(id) = added && let Some(index) = session.rows.iter().position(|r| r.0 == id) {
                     self.track_scroll = self.track_scroll.min(index as f32).max(index.saturating_sub(5) as f32);
                     self.track_goal = self.track_scroll;
+                    self.track_motion = None;
                 }
                 let limit = session.rows.len().saturating_sub(6) as f32;
                 self.track_scroll = self.track_scroll.min(limit);
-                self.track_goal = self.track_goal.min(limit);
+                if self.track_goal > limit {
+                    self.track_goal = limit;
+                    self.track_scroll = limit;
+                    self.track_motion = None;
+                }
                 // CC-55.05. Keep a moved clip targeted for repeated nudges.
                 // A replacement, split or deleted clip must not inherit focus.
                 let moved = self.viewer.piece.filter(|&id|
@@ -1825,6 +1864,8 @@ impl Editor {
                 }
             }
         }
+        let refresh_motion = matches!(&message, Message::Window(_, window::Event::Focused)
+            | Message::Appearance(accessibility::Action::Loaded(_)));
         let original_range = self.viewer.range;
         let before = self.session.project;
         let modal_waiting = self.modal.waiting;
@@ -1856,6 +1897,8 @@ impl Editor {
                 self.fullscreen_titlebar.clock = clock;
                 return Task::none();
             }
+            Message::Appearance(action @ accessibility::Action::HostMotion(_)) =>
+                self.appearance_action(action),
             Message::ModalTick(now) => { self.modal.tick(now); Task::none() }
             Message::ModalCaptured(owner, shot) => {
                 let dark = self.theme().palette().background == iced::Color::BLACK;
@@ -1870,6 +1913,24 @@ impl Editor {
                 self.dispatch(message)
             }
         };
+        // CC-58.06. Keep host, launch and saved preferences independent.
+        // A host update can interrupt a press or hover while a dialog is open.
+        if refresh_motion {
+            task = Task::batch([task, self.appearance_action(accessibility::Action::RefreshMotion)]);
+        }
+        let reduced = self.appearance.force_reduced || self.appearance.host_reduced
+            || self.appearance.active.reduce_motion;
+        if reduced && !self.modal.reduced {
+            self.pulse = None;
+            self.tracker_opened = None;
+            self.track_scroll = self.track_goal;
+            self.track_motion = None;
+            self.viewer.controls_fade = None;
+            self.viewer.controls_alpha = if self.viewer.hovering { 1. } else { 0. };
+            self.modal.reduced = true;
+            self.modal.tick(Instant::now());
+        }
+        self.modal.reduced = reduced;
         // CC-147. A stale grant cannot cross a project or selection change.
         if !self.perf.open {
             self.scene.settings = false;
@@ -2209,7 +2270,7 @@ impl Editor {
         if matches!(message, SpaceReleased | Window(_, window::Event::Unfocused)) {
             self.space_down = false;
         }
-        if matches!(message, Window(_, window::Event::Unfocused) | PlayPause | StopViewer
+        if matches!(message, Window(_, window::Event::Unfocused) | PlayPause | PreviewSelection | StopViewer
             | CloseViewer | Sequence | PrepareReview | Select(_) | Step(_) | Undo | Redo | Cancel | Back
             | PickPiece(..) | SetSelection(..) | SetIn | SetOut | ClearRange | Intent(_))
         {
@@ -2221,6 +2282,7 @@ impl Editor {
         }
         if matches!(message, PickLayer(..) | SetSelection(..) | PickPiece(..) | Layer(..) | ClipLevel(..) | Scrub(_)) {
             self.track_goal = self.track_scroll;
+            self.track_motion = None;
         }
         if matches!(message, Select(_) | SetSelection(..) | PickPiece(..) | ClipLevel(..) | MovePiece(..)
             | Undo | Redo | AddTrack(_) | Layer(..) | PasteRange | CloseViewer | Scrub(_)
@@ -2847,17 +2909,7 @@ impl Editor {
                         if changed {
                             clear_preview(state,&mut self.viewer);
                             state.library_status.clear();
-                            // Reflect the explicit engine import on paste. The
-                            // visible picker remains authoritative for rendering.
-                            if let Some(engine) = state.editor.lines().take(128).find_map(|line| {
-                                let mut words = line.split_whitespace();
-                                if !matches!(words.next(),Some("import" | "from")) {return None;}
-                                match words.next()?.split('.').next()? {
-                                    "manim" => Some(true),
-                                    "manimlib" => Some(false),
-                                    _ => None,
-                                }
-                            }) { state.community=engine; }
+                            // CC-153.05. Preserve the explicit engine when editing or pasting.
                             if pasted {return self.dispatch(Scene(A::LibrarySave(true)));}
                         }
                     }
@@ -3353,17 +3405,6 @@ impl Editor {
                                         } else {
                                             ("manimgl-1.7.2", SceneEngine::ManimGl, "1.7.2")
                                         };
-                                        if let Some(text)=tree.files.get(&tree.active) {
-                                            for line in text.lines() {
-                                                let mut words=line.split_whitespace();
-                                                if !matches!(words.next(),Some("from" | "import")) {continue;}
-                                                match words.next().and_then(|word|word.split('.').next()) {
-                                                    Some("manim") if !community => return Err("This script uses Manim Community. Choose Manual → Manim Community and render again.".into()),
-                                                    Some("manimlib") if community => return Err("This script uses ManimGL. Choose ManimGL and render again.".into()),
-                                                    _=>(),
-                                                }
-                                            }
-                                        }
                                         let project=owner.project.ok_or("Save a project first.")?;
                                         let revision=owner.revision.ok_or("Save a project first.")?;
                                         let mut video=target.ok_or("Choose a video export profile before rendering.")?;
@@ -3639,7 +3680,13 @@ impl Editor {
                                 let inspect = |text: String| {
                                     let owner = Arc::clone(&owner);
                                     tokio::task::spawn_blocking(move || {
-                                        open_animation_authoring(&owner, Selection::Clips(vec![]), None, None, Some(&text))
+                                        use creator_contracts::domain::SceneEngine;
+                                        let selected = (job == J::Inspect).then_some(if community {
+                                            SceneEngine::ManimCommunity
+                                        } else {
+                                            SceneEngine::ManimGl
+                                        });
+                                        open_animation_authoring(&owner, Selection::Clips(vec![]), None, None, Some(&text), selected.as_ref())
                                             .map(|draft| (text, draft.classes, draft.diagnostic))
                                             .map_err(fail)
                                     })
@@ -3668,6 +3715,7 @@ impl Editor {
                                         selection,
                                         None,
                                         Some(&prompt),
+                                        None,
                                         None,
                                     )?;
                                     let scope = ToolScope {
@@ -3823,7 +3871,7 @@ impl Editor {
             }
             _ if self.recorder.challenge.is_some() && matches!(&message,
                 KeyPressed(..) | MenuCommand(_) | Show(_) | File | Menu(_) | Import(_)
-                | Performance(performance::Msg::Open) | Intent(crate::Intent::Open | crate::Intent::New)) => (),
+                | Performance(performance::Msg::Open) | Intent(crate::Intent::Open | crate::Intent::Sample | crate::Intent::New)) => (),
             Performance(performance::Msg::Open) if self.recorder.commands.is_some() => {
                 self.perf.open = true;
                 self.recorder.security = true;
@@ -4060,16 +4108,20 @@ impl Editor {
             AutoSaveLoaded(result) => {
                 self.auto_save_pending = false;
                 match result {
-                    Ok(enabled) => self.auto_save = enabled,
+                    Ok((enabled, dismissed)) => {
+                        self.auto_save = enabled;
+                        self.first_edit_help = !dismissed;
+                    }
                     Err(error) if self.auto_save_failed => self.info = error,
                     Err(error) => self.auto_save_error = error,
                 }
             }
-            AutoSaveStored(enabled, result) => {
+            AutoSaveStored(enabled, dismissed, result) => {
                 self.auto_save_pending = false;
                 match result {
                     Ok(warning) => {
                         self.auto_save = enabled;
+                        self.first_edit_help = !dismissed;
                         if self.auto_save_failed {
                             if let Some(warning) = warning { self.info = warning; }
                         } else {
@@ -4799,6 +4851,9 @@ impl Editor {
                     if let Some(mut frame) = frame {
                         frame.shown = Instant::now();
                         spot.frame = Some(frame);
+                        // One wakeup suffices for a static reduced-motion guide.
+                        // Pulse checks the current guide's own deadline first.
+                        return Task::perform(async { tokio::time::sleep(ui::GUIDE_TIME).await }, |_| Pulse);
                     } else if spot.frame.is_none() {
                         self.spotlight = None;
                         self.info = "The control is open, but the guide preview was unavailable.".into();
@@ -4924,7 +4979,7 @@ impl Editor {
             // Only file operations competing with publication wait for
             // the new destination identity. Editing remains independent.
             command @ (Save | SaveAs | ConfirmSave
-                | Intent(crate::Intent::Quit | crate::Intent::Open | crate::Intent::OpenPath(_) | crate::Intent::New))
+                | Intent(crate::Intent::Quit | crate::Intent::Open | crate::Intent::OpenPath(_) | crate::Intent::Sample | crate::Intent::New))
                 if self.auto_save_in_flight => {
                 self.file = false;
                 self.menu = None;
@@ -5233,8 +5288,22 @@ impl Editor {
                 return self.begin(Job::Upload(kind, self.session.clone()));
             }
             Upload(_) => (),
-            AutoSaveToggle if !self.auto_save_pending => {
-                let enabled = !self.auto_save;
+            FirstEditHelp | DismissFirstEdit | AutoSaveToggle if !self.auto_save_pending => {
+                // CC-61.10. Store dismissal alongside Auto Save with one
+                // serialized, atomic preferences writer. Replay never imports.
+                let enabled = self.auto_save ^ matches!(message, AutoSaveToggle);
+                let dismissed = match message {
+                    FirstEditHelp => {
+                        self.media_drawer = !ui::media_docked(self);
+                        self.library = false;
+                        self.rail = 0;
+                        self.first_undo_shown = false;
+                        self.first_undo_hint = false;
+                        false
+                    }
+                    DismissFirstEdit => true,
+                    _ => !self.first_edit_help,
+                };
                 self.auto_save_pending = true;
                 if !self.auto_save_failed { self.auto_save_error.clear(); }
                 return Task::perform(async move {
@@ -5243,22 +5312,22 @@ impl Editor {
                         let parent = file.parent().ok_or("No preferences directory.")?;
                         std::fs::create_dir_all(parent).map_err(|_| "Cannot create preferences directory.")?;
                         let mut staged = tempfile::NamedTempFile::new_in(parent)
-                            .map_err(|_| "Cannot stage Auto Save preference.")?;
-                        serde_json::to_writer(&mut staged, &serde_json::json!({"schema":1,"auto_save":enabled}))
-                            .map_err(|_| "Cannot serialize Auto Save preference.")?;
-                        staged.as_file().sync_all().map_err(|_| "Cannot sync Auto Save preference.")?;
-                        staged.persist(&file).map_err(|_| "Cannot save Auto Save preference.")?;
+                            .map_err(|_| "Cannot stage editor preferences.")?;
+                        serde_json::to_writer(&mut staged, &serde_json::json!({"schema":1,"auto_save":enabled,"first_edit_dismissed":dismissed}))
+                            .map_err(|_| "Cannot serialize editor preferences.")?;
+                        staged.as_file().sync_all().map_err(|_| "Cannot sync editor preferences.")?;
+                        staged.persist(&file).map_err(|_| "Cannot save editor preferences.")?;
                         #[cfg(unix)]
                         let warning = std::fs::File::open(parent).and_then(|directory| directory.sync_all())
-                            .err().map(|_| "Auto Save preference was written; directory durability needs attention.".to_owned());
+                            .err().map(|_| "Editor preferences were written; directory durability needs attention.".to_owned());
                         #[cfg(not(unix))]
                         let warning = None;
                         Ok(warning)
                     }).await.map_err(|_| "Auto Save preference worker failed.".to_owned()).and_then(|r| r);
                     (enabled, result)
-                }, |(enabled, result)| AutoSaveStored(enabled, result));
+                }, move |(enabled, result)| AutoSaveStored(enabled, dismissed, result));
             }
-            AutoSaveToggle => (),
+            FirstEditHelp | DismissFirstEdit | AutoSaveToggle => (),
             Documentation | OpenAiUsage | OpenAiBilling => {
                 // CC-51 / CC-55. A native app opens documentation in the
                 // default browser, separate from its workspace. No URL is
@@ -5474,10 +5543,29 @@ impl Editor {
                 if self.rename_layer.is_none() && delta.is_finite() {
                     let limit = self.session.rows.len().saturating_sub(6) as f32;
                     let base = if precise { self.track_scroll } else { self.track_goal };
-                    self.track_goal = (base + delta).clamp(0., limit);
-                    if precise || self.modal.reduced {
-                        self.track_scroll = self.track_goal;
+                    let goal = (base + delta).clamp(0., limit);
+                    // CC-58.01–04. Wheel notches redirect the spring, while
+                    // direct gestures and active edits stay under the pointer.
+                    if precise || self.modal.reduced || self.piece_press.is_some() || goal == self.track_scroll {
+                        self.track_scroll = goal;
+                        self.track_motion = None;
+                    } else if goal != self.track_goal {
+                        use creator_contracts::domain::{MotionCurve, MotionSample, Point};
+                        let now = Instant::now();
+                        let row = |y| MotionSample {
+                            offset: Point { x: 0., y }, scale: 1., opacity: 1.,
+                        };
+                        let initial = self.track_scroll;
+                        let (start, curve) = self.track_motion.get_or_insert_with(|| (now,
+                            MotionCurve { keys: vec![(Duration::ZERO, row(initial))] }));
+                        if curve.keys.len() >= 64 {
+                            *start = now;
+                            curve.keys.clear();
+                            curve.keys.push((Duration::ZERO, row(initial)));
+                        }
+                        curve.keys.push((now.duration_since(*start), row(goal)));
                     }
+                    self.track_goal = goal;
                 }
             }
             PickLayer(id, name, rect) => {
@@ -7201,7 +7289,22 @@ impl Editor {
                     v.controls_alpha = if over { 1. } else { 0. };
                     v.controls_fade = None;
                 } else {
-                    v.controls_fade = Some((Instant::now(), v.controls_alpha));
+                    // CC-58.02. Redirect the running spring without resetting
+                    // its velocity. Only alpha changes, never viewer bounds.
+                    use creator_contracts::domain::{MotionCurve, MotionSample, Point};
+                    let now = Instant::now();
+                    let key = |opacity| MotionSample {
+                        offset: Point { x: 0., y: 0. }, scale: 1., opacity,
+                    };
+                    let alpha = v.controls_alpha;
+                    let (start, curve) = v.controls_fade.get_or_insert_with(|| (now,
+                        MotionCurve { keys: vec![(Duration::ZERO, key(alpha))] }));
+                    if curve.keys.len() >= 64 {
+                        *start = now;
+                        curve.keys.clear();
+                        curve.keys.push((Duration::ZERO, key(alpha)));
+                    }
+                    curve.keys.push((now.duration_since(*start), key(if over { 1. } else { 0. })));
                 }
             }
             MonitorOptions(menu) => {
@@ -7393,18 +7496,22 @@ impl Editor {
                         })))
                     });
                 }
-                if let Some((started, initial)) = self.viewer.controls_fade {
-                    let progress = (started.elapsed().as_secs_f32() / 0.16).min(1.);
+                if let Some((started, curve)) = &self.viewer.controls_fade {
                     let target = if self.viewer.hovering { 1. } else { 0. };
-                    self.viewer.controls_alpha = initial + (target - initial) * progress;
-                    if progress == 1. { self.viewer.controls_fade = None; }
+                    self.viewer.controls_alpha = creator_ui::cc_058::sample_liquid_motion(
+                        &Default::default(), curve, started.elapsed(), self.modal.reduced,
+                    ).map_or(target, |sample| sample.opacity);
+                    if self.viewer.controls_alpha == target { self.viewer.controls_fade = None; }
                 }
-                let remaining = self.track_goal - self.track_scroll;
-                self.track_scroll = if remaining.abs() < 0.015 || self.modal.reduced {
-                    self.track_goal
-                } else {
-                    self.track_scroll + remaining * 0.46
-                };
+                if let Some((started, curve)) = &self.track_motion {
+                    let goal = self.track_goal;
+                    let row = creator_ui::cc_058::sample_liquid_motion(
+                        &Default::default(), curve, started.elapsed(), self.modal.reduced,
+                    ).map_or(goal, |sample| sample.offset.y);
+                    // Do not overshoot a row or change the timeline clock.
+                    self.track_scroll = row.clamp(self.track_scroll.min(goal), self.track_scroll.max(goal));
+                    if self.track_scroll == goal { self.track_motion = None; }
+                }
                 if let Some((index, started, _)) = self.pulse {
                     use creator_contracts::domain::{MotionCurve, MotionSample, Point};
                     let key = |y| MotionSample {
@@ -7431,7 +7538,7 @@ impl Editor {
             Hand(down) => {
                 self.viewer.drag = (down && self.pan).then_some(iced::Point::new(-1., -1.));
             }
-            Zoom(_) | PickTarget | Pointer(_) | Step(_) | Scrub(_) | PlayPause | ReviewTransition(..) | NarrationPlayback(_) | SetIn | SetOut | ClearRange => {
+            Zoom(_) | PickTarget | Pointer(_) | Step(_) | Scrub(_) | PlayPause | PreviewSelection | ReviewTransition(..) | NarrationPlayback(_) | SetIn | SetOut | ClearRange => {
                 use creator_contracts::domain::{
                     FileRecord, MediaMetadata, Point, Rate, Rect, ResourceBudget, TimeSpan,
                     Timestamp, Transport, TransportAction as Cmd, ViewState, ViewerAction as Act,
@@ -7516,6 +7623,19 @@ impl Editor {
                     hi=total.min(lo.saturating_add((b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64));
                     if hi<=lo {return Task::none();}
                 }
+                // CC-61.02. Run the existing player from the selected
+                // interval only. A stale highlight must never play everything.
+                if matches!(message, PreviewSelection) {
+                    let Some((from, to, _)) = v.range.filter(|&(a,b,_)|
+                        v.selection_revision == Some(self.media_revision) && a >= 0 && b > a && b <= total)
+                    else { return Task::none(); };
+                    if self.scene.studio || self.busy { return Task::none(); }
+                    lo = from;
+                    hi = to;
+                    let transport = view.transport.as_mut().unwrap();
+                    transport.position = at(from);
+                    transport.playing = false;
+                }
                 let narration_origin = if let NarrationPlayback(origin) = message {
                     let Some(start) = self.recorder.narration_at.filter(|&at| at >= 0 && at < total) else {
                         return Task::none();
@@ -7577,7 +7697,7 @@ impl Editor {
                     Zoom(n) => Act::Zoom(n),
                     PlayPause if self.scene.deploy.is_some() && !v.playing => return Task::none(),
                     PlayPause if v.playing => Act::Playback(Cmd::Pause),
-                    PlayPause | ReviewTransition(..) | NarrationPlayback(_) => {
+                    PlayPause | PreviewSelection | ReviewTransition(..) | NarrationPlayback(_) => {
                         // At the exclusive edge replay starts at In. Mark a
                         // fresh device generation even for an unchanged cursor.
                         let t = view.transport.as_mut().unwrap();
@@ -7655,7 +7775,7 @@ impl Editor {
                     v.range_fields[..2].fill(None);
                     v.range = (!matches!(message, ClearRange) && lo < hi).then_some((lo,hi,7));
                 }
-                if review.is_none() && studio_track.is_none() {
+                if review.is_none() && studio_track.is_none() && !matches!(message, PreviewSelection) {
                     v.start = lo;
                     v.end = if hi == total { 0 } else { hi };
                 }
@@ -8030,7 +8150,9 @@ impl Editor {
             || a.spike.is_none() && a.monitor.analyzed.load(std::sync::atomic::Ordering::Relaxed)<(a.end-a.start) as u64
             || !a.monitor.ready.load(std::sync::atomic::Ordering::Relaxed)))
             || self.acoustic.as_ref().is_some_and(|a|a.zoom!=a.zoom_target)
-            || self.tracker_opened.is_some() || self.spotlight.is_some() || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_goal != self.track_scroll {
+            || self.tracker_opened.is_some()
+            || self.spotlight.as_ref().is_some_and(|spot| !self.modal.reduced || spot.frame.is_none())
+            || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_motion.is_some() {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
         }
         if self.scene.progress.is_some() {
@@ -8837,6 +8959,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut e = Editor::default();
             e.history.epoch = launch_epoch;
             e.history.next = launch_epoch + Duration::from_secs(5 * 60);
+            e.appearance.force_reduced = reduced_motion;
             e.modal.reduced = reduced_motion;
             e.report_unlimited = unlimited_reports;
             if enabled {
@@ -8923,28 +9046,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }).await.map_err(|_| "Shortcut loading worker failed.".to_owned())?
             }, Message::ShortcutLoaded);
             let autosave = Task::perform(async {
-                tokio::task::spawn_blocking(|| -> Result<bool, String> {
+                tokio::task::spawn_blocking(|| -> Result<(bool, bool), String> {
                     use std::io::Read;
                     let path = creator_resources::Settings::path()?.with_file_name("editor.json");
                     let metadata = match path.symlink_metadata() {
                         Ok(metadata) => metadata,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-                        Err(_) => return Err("Cannot read Auto Save preference.".into()),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((true, false)),
+                        Err(_) => return Err("Cannot read editor preferences.".into()),
                     };
                     if !metadata.is_file() || metadata.len() > 4096 {
-                        return Err("Invalid Auto Save preference.".into());
+                        return Err("Invalid editor preferences.".into());
                     }
                     let mut bytes = Vec::new();
-                    std::fs::File::open(path).map_err(|_| "Cannot open Auto Save preference.")?
-                        .take(4097).read_to_end(&mut bytes).map_err(|_| "Cannot read Auto Save preference.")?;
-                    if bytes.len() > 4096 { return Err("Invalid Auto Save preference.".into()); }
+                    std::fs::File::open(path).map_err(|_| "Cannot open editor preferences.")?
+                        .take(4097).read_to_end(&mut bytes).map_err(|_| "Cannot read editor preferences.")?;
+                    if bytes.len() > 4096 { return Err("Invalid editor preferences.".into()); }
                     let value: serde_json::Value = serde_json::from_slice(&bytes)
-                        .map_err(|_| "Invalid Auto Save preference.")?;
+                        .map_err(|_| "Invalid editor preferences.")?;
                     if value.get("schema").and_then(|v| v.as_u64()) != Some(1) {
                         return Err("Unsupported Auto Save preference version.".into());
                     }
-                    value.get("auto_save").and_then(|v| v.as_bool())
-                        .ok_or_else(|| "Invalid Auto Save preference.".into())
+                    let enabled = value.get("auto_save").and_then(|v| v.as_bool())
+                        .ok_or("Invalid editor preferences.")?;
+                    let dismissed = match value.get("first_edit_dismissed") {
+                        None => false,
+                        Some(v) => v.as_bool().ok_or("Invalid first edit preference.")?,
+                    };
+                    Ok((enabled, dismissed))
                 }).await.map_err(|_| "Auto Save preference loading failed.".to_owned())?
             }, Message::AutoSaveLoaded);
             let devices=e.record_action(recording::Action::Load);

@@ -821,12 +821,41 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     if drawer {
         heading = heading.push(tool("Close", M::ToggleMedia, false, 26.));
     }
-    let compact = height < 408.;
+    // CC-61. Keep guidance in the existing media panel. It never
+    // takes focus or covers the timeline. Help can replay it on demand.
+    let guide = e.first_edit_help && !e.library && e.rail == 0;
+    let compact = height < if guide { 620. } else { 408. };
     let tiles = scroll_area(tiles).id(scrollable::Id::new("asset-cards"))
         .on_scroll(|v| M::MediaScroll((v.absolute_offset().y / 118.) as usize))
         .height(if compact { iced::Length::Fixed(140.) } else { Fill });
-    let mut body = column![
-        heading,
+    let mut body = column![heading].spacing(if height < 420. { 7 } else { 10 });
+    if guide {
+        use creator_ui::cc_061::{GuideContext, suggest_next_edit};
+        let ready = e.viewer.duration.is_some_and(|duration| duration > 0)
+            && e.session.selected.is_some_and(|i| e.session.items.get(i)
+                .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()));
+        let range = ready && e.viewer.selection_revision == Some(e.media_revision)
+            && e.viewer.range.is_some_and(|(a,b,_)| a >= 0 && b > a && b <= e.viewer.duration.unwrap_or(0));
+        let state = GuideContext::Editor {
+            has_media: !e.session.items.is_empty(),
+            ready,
+            range: range && e.viewer.range.is_some_and(|(_,_,mask)| mask & 1 != 0),
+            first_edit: e.first_undo_hint,
+        };
+        if let Ok(note) = suggest_next_edit(&Default::default(), state, None) {
+            let mut help = column![hint(note.message_key)].spacing(4);
+            if range {
+                help = help.push(pill("Preview selection", M::PreviewSelection, 1)
+                    .on_press_maybe((!e.busy).then_some(M::PreviewSelection)).width(Fill));
+            } else if e.session.items.is_empty() {
+                help = help.push(pill("Try the sample", M::Intent(Intent::Sample), 1)
+                    .on_press_maybe((!e.busy).then_some(M::Intent(Intent::Sample))).width(Fill));
+            }
+            body = body.push(help.push(pill("Dismiss tips", M::DismissFirstEdit, 0)
+                .on_press_maybe((!e.auto_save_pending).then_some(M::DismissFirstEdit)).width(Fill)));
+        }
+    }
+    let mut body = body.push(column![
         locate!(e, "search", search),
         tabs,
         tiles,
@@ -834,11 +863,12 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
             4 => pill("Add graphic", M::Upload("image"), 2).width(Fill),
             5 => pill("Insert clip", M::Upload("video"), 2).width(Fill),
             6 => pill("Add sound", M::Upload("audio"), 2).width(Fill),
+            _ if guide && e.session.items.is_empty() => act("Import", "Import a video", M::Import(None), 2).width(Fill),
             _ => act("Import", "Import", M::Import(None), 2).width(Fill),
         },
-        act("Record", "Record", M::Show(P::Record), 1).width(Fill)
+        act("Record", if guide && e.session.items.is_empty() { "Record a demo" } else { "Record" }, M::Show(P::Record), 1).width(Fill)
     ]
-    .spacing(if height < 420. { 7 } else { 10 });
+    .spacing(if height < 420. { 7 } else { 10 }));
     if e.import_progress.is_some() {
         body = body.push(hint("Importing…"));
     }
@@ -5295,9 +5325,13 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .push(pill("Close", M::Cancel, 1))
             .into()
     } else if let Some(review) = &e.portable_review {
+        // CC-31.03. Approve the exact reviewed v1 digest in the existing
+        // project-open dialog. Dismissal never authorizes file access.
+        let legacy = review.destination.is_none();
         let mut rows = column![
-            title("Locate required originals"),
-            hint("This snapshot needs the original files listed below before it can be reopened."),
+            title(if legacy { "Open a version 1 copy" } else { "Locate required originals" }),
+            hint(if legacy { "Version 1 kept some settings in the browser. Use these settings for the new copy?" }
+                else { "This snapshot needs the original files listed below before it can be reopened." }),
         ]
         .spacing(10);
         for issue in &review.issues {
@@ -5306,10 +5340,11 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
         if !e.info.is_empty() {
             rows = rows.push(hint(e.info.clone()));
         }
-        rows.push(hint("Choose the originals together, or add them in several selections. Each file is checked by content."))
+        rows.push(hint(if legacy { "The original project stays unchanged." }
+            else { "Choose the originals together, or add them in several selections. Each file is checked by content." }))
             .push(row![
                 pill("Cancel", M::Cancel, 1),
-                pill("Choose originals", M::ResolvePortable, 2).width(160),
+                pill(if legacy { "Create copy" } else { "Choose originals" }, M::ResolvePortable, 2).width(160),
             ].spacing(10)).into()
     } else if let Some(preview) = &e.relink {
         let mut rows = column![
@@ -5712,6 +5747,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .is_some_and(|url| url.starts_with("https://") && url.len() <= 2048
                 && !url.chars().any(char::is_whitespace));
         let mut items = column![
+            menu_item("First edit tips", String::new(), M::FirstEditHelp, !e.auto_save_pending),
+            menu_item("Try the sample", String::new(), M::Intent(Intent::Sample), !e.busy),
             menu_item("Documentation", "F1".into(), M::Documentation, documentation),
             menu_item("Report a bug or request a feature…", String::new(), M::ReportOpen(false),
                 !matches!(e.after_save, Some(Intent::Quit))),
@@ -5820,7 +5857,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             w::horizontal_rule(1),
             menu_item("Quit", shortcut("quit"), M::Intent(Intent::Quit), !e.busy),
         ].spacing(2);
-        if e.auto_save_pending { entries = entries.push(hint("Updating Auto Save preference…")); }
+        if e.auto_save_pending { entries = entries.push(hint("Updating editor preferences…")); }
         if e.auto_save_failed { entries = entries.push(hint("Auto Save paused after a save failure. Use Save to retry.")); }
         if !e.auto_save_error.is_empty() { entries = entries.push(hint(e.auto_save_error.clone())); }
         entries.into()
@@ -6122,10 +6159,16 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             .center_x(Fill).center_y(row_gap))
             .interaction(mouse::Interaction::ResizingVertically)
             .on_press(M::DividerStart);
+        // CC-31.04. Keep the first unresolved caption visible even when
+        // playback or a later edit replaces the transient status message.
+        let status = e.session.caption_review_ms.map(|ms|
+            format!("Review captions at {} · {}", clock(ms), e.info))
+            .or_else(|| (e.first_edit_help && e.first_undo_hint && !can_dock_media && !media_drawer)
+                .then(|| format!("Undo reverses your edit · {}", e.info)));
         let content = column![
             middle, divider,
             timeline(e, content_w, t),
-            container(hint(short(&e.info, (content_w / 8.) as usize))).center_y(foot)
+            container(hint(short(status.as_deref().unwrap_or(&e.info), (content_w / 8.) as usize))).center_y(foot)
         ]
         .width(Fill);
         // At large reading sizes preserve usable controls and accessible lanes.
@@ -6326,7 +6369,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         let elapsed = frame.shown.elapsed().as_secs_f32();
         let smooth = |t: f32| { let t = t.clamp(0., 1.); t * t * (3. - 2. * t) };
         let exit = smooth((GUIDE_TIME.as_secs_f32() - elapsed) / 0.25);
-        let fade = smooth(elapsed / 0.10) * exit;
+        let fade = if e.modal.reduced { 1. } else { smooth(elapsed / 0.10) * exit };
         let wave = if e.modal.reduced { 1. } else {
             0.5 - 0.5 * (elapsed * std::f32::consts::TAU / 0.5).cos()
         };
@@ -6344,7 +6387,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         let photo = |handle: &w::image::Handle, w: f32, h: f32, alpha: f32|
             w::image(handle.clone()).width(w).height(h).content_fit(iced::ContentFit::Fill).opacity(alpha);
         if let Some((ready, background)) = &frame.background {
-            let opacity = smooth(ready.elapsed().as_secs_f32() / 0.20) * exit;
+            let opacity = if e.modal.reduced { 1. } else { smooth(ready.elapsed().as_secs_f32() / 0.20) * exit };
             window = window.push(photo(background, size.width, size.height, opacity));
         }
         window = window.push(container(photo(&frame.item, w, h, fade)).padding(place(x, y)));

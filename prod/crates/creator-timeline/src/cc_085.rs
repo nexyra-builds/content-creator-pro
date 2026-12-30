@@ -35,15 +35,36 @@ pub fn plan_media_placement(
     if incoming.is_empty() {
         return pieces.to_vec();
     }
-    let mut next = pieces.iter().map(|p| p.id).max().unwrap_or(0);
+    // A compound edit can remove the largest ID on an earlier pass.
+    // Its descendants still own that ID until the entire edit commits.
+    let mut next = pieces.iter().map(|p| p.id)
+        .chain(descendants.iter().map(|&(parent, child)| parent.max(child)))
+        .max().unwrap_or(0);
     let duration = incoming.iter().map(|p| p.start + p.len).max().unwrap_or(0);
     let mut result = if insert {
         crate::cc_082::plan_magnetic_trim(pieces, at, at, 7, duration, 0, descendants)
     } else {
-        let mask = incoming.iter().fold(0, |mask, p| mask | p.lanes);
-        crate::cc_082::plan_magnetic_trim(pieces, at, at + duration, mask, 0, incoming[0].track.unwrap_or_default(), descendants)
+        // Only replace rows represented in this paste. The value 7 means
+        // every row to the trim planner, so keep graphics separate.
+        let mut rows = std::collections::BTreeMap::new();
+        for p in incoming {
+            let key = (p.track.unwrap_or_default(), p.lanes == 4);
+            let entry = rows.entry(key).or_insert((0u8, p.start, p.start + p.len));
+            entry.0 |= p.lanes;
+            entry.1 = entry.1.min(p.start);
+            entry.2 = entry.2.max(p.start + p.len);
+        }
+        let mut edited = None;
+        for ((track, _), (mask, begin, end)) in rows {
+            edited = Some(crate::cc_082::plan_magnetic_trim(
+                edited.as_deref().unwrap_or(pieces), at + begin, at + end, mask, 0, track, descendants,
+            ));
+        }
+        edited.unwrap_or_else(|| pieces.to_vec())
     };
-    next = next.max(result.iter().map(|p| p.id).max().unwrap_or(0));
+    next = next.max(result.iter().map(|p| p.id)
+        .chain(descendants.iter().map(|&(parent, child)| parent.max(child)))
+        .max().unwrap_or(0));
     // CC-82.03. Rebind each duplicated picture to the new occurrence
     // of its own sound. A lane-only paste cannot own the old partner.
     let ids: std::collections::BTreeMap<_,_> = incoming.iter().enumerate()

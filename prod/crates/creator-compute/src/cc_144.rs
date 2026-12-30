@@ -23,12 +23,83 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach the hardware and driver manifest, forced backend, input digest, raw measurements, fallback result and reproducible commands.
-#[allow(unused_variables)]
+/// CC-144.01–04. The signed worker owns its MLX handles and supplies
+/// its synchronous reduction. Planes are full-range CC-142 thumbnails.
 pub fn score_mlx_shot_changes(
     ctx: &TaskContext,
-    worker: &WorkerReport,
-    frames: &[VideoFrame],
+    mut worker: impl FnMut(&[f32], &[f32]) -> Result<f32, String>,
+    frames: &[(Timestamp, &[f32])],
     reference: &[ShotScore],
 ) -> Result<Vec<ShotScore>, Failure> {
-    ctx.pending("CC-144")
+    use crate::cc_142::{SAMPLES, delta};
+    use std::sync::atomic::Ordering;
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-144"));
+    }
+    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return Err(Failure::Unavailable("CC-144"));
+    }
+    if frames.len() != reference.len() {
+        return Err(Failure::Invalid("CC-144"));
+    }
+    let mut scores = Vec::new();
+    scores
+        .try_reserve_exact(frames.len())
+        .map_err(|_| Failure::Unavailable("CC-144"))?;
+    let mut previous: Option<(Timestamp, &[f32])> = None;
+    for batch in frames.chunks(32) {
+        for &(pts, plane) in batch {
+            if ctx.cancelled.load(Ordering::Acquire) {
+                return Err(Failure::Cancelled("CC-144"));
+            }
+            let expected = &reference[scores.len()];
+            if plane.len() != SAMPLES
+                || !plane.iter().all(|v| (0.0..=1.0).contains(v))
+                || pts != expected.pts
+                || !(0.0..=1.0).contains(&expected.difference)
+            {
+                return Err(Failure::Invalid("CC-144"));
+            }
+            let prior = previous.replace((pts, plane)).filter(|(a, _)| {
+                i128::from(a.ticks)
+                    * i128::from(a.rate.denominator.get())
+                    * i128::from(pts.rate.numerator.get())
+                    <= i128::from(pts.ticks)
+                        * i128::from(pts.rate.denominator.get())
+                        * i128::from(a.rate.numerator.get())
+            });
+            let difference = if let Some((_, before)) = prior {
+                let actual = worker(plane, before).map_err(|_| Failure::Unavailable("CC-144"))?;
+                if ctx.cancelled.load(Ordering::Acquire) {
+                    return Err(Failure::Cancelled("CC-144"));
+                }
+                if !(0.0..=1.0).contains(&actual) || (actual - expected.difference).abs() > 0.00001
+                {
+                    return Err(Failure::Unavailable("CC-144"));
+                }
+                // Keep the CPU decision for values within one tolerance of
+                // its reference, including color-only and flash suppression.
+                if actual != expected.difference {
+                    let checked = delta(plane, before);
+                    if checked != expected.difference {
+                        return Err(Failure::Invalid("CC-144"));
+                    }
+                    checked
+                } else {
+                    actual
+                }
+            } else {
+                if expected.difference != 0. || expected.suggested {
+                    return Err(Failure::Invalid("CC-144"));
+                }
+                0.
+            };
+            scores.push(ShotScore {
+                pts,
+                difference,
+                suggested: expected.suggested,
+            });
+        }
+    }
+    Ok(scores)
 }

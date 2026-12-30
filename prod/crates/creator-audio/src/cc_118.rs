@@ -56,10 +56,32 @@ pub fn enhance_narration(
     output.clear();
     let wet = f32::from(settings.noise_reduction.min(100)) / 100.;
     let gain = 10f32.powf(f32::from(settings.gain_db.clamp(-18, 12)) / 20.);
+    // On a wet-to-dry change, retain the outstanding block exactly
+    // once and discard the old recurrent state before a future restart.
+    if wet == 0. && state.engine.is_some() {
+        output.append(&mut state.previous);
+        state.engine = None;
+    }
     if wet == 0. && gain == 1. && !settings.low_cut && !settings.limit && !settings.level_voice {
+        output.append(&mut state.buffer);
         output.extend_from_slice(input);
+        *state = Narration::default();
         return;
     }
+    if !settings.low_cut {
+        state.notches = Default::default();
+        state.x = [0.; 2];
+        state.y = [0.; 2];
+    }
+    // CC-118.01. Two narrow mains notches ahead of the voice processor.
+    // 48 kHz stereo, Q=12. Use f64 poles near DC and keep separate
+    // delay elements for each channel and microphone, never system audio.
+    let notches = [50., 60.].map(|hz| {
+        let (sin, cos) = (std::f64::consts::TAU * hz / 48000.).sin_cos();
+        let alpha = sin / 24.;
+        let b0 = (1. + alpha).recip();
+        (b0, -2. * cos * b0, (1. - alpha) * b0)
+    });
     state.buffer.extend_from_slice(input);
     let mut used = 0;
     while state.buffer.len() - used >= 960
@@ -75,7 +97,14 @@ pub fn enhance_narration(
                 let y = 0.9883 * (state.y[channel] + sample - state.x[channel]);
                 state.x[channel] = sample;
                 state.y[channel] = y;
-                y
+                let mut value = f64::from(y);
+                for (delay, (b0, b1, a2)) in state.notches[channel].iter_mut().zip(notches) {
+                    let filtered = b0 * value + delay[0];
+                    delay[0] = b1 * (value - filtered) + delay[1];
+                    delay[1] = b0 * value - a2 * filtered;
+                    value = filtered;
+                }
+                value as f32
             } else {
                 sample
             };
@@ -132,6 +161,9 @@ pub fn enhance_narration(
         used += count;
     }
     state.buffer.drain(..used);
+    if finish {
+        *state = Narration::default();
+    }
 }
 
 #[derive(Default)]
@@ -139,6 +171,7 @@ pub struct Narration {
     engine: Option<Box<nnnoiseless::DenoiseState<'static>>>,
     buffer: Vec<f32>,
     previous: Vec<f32>,
+    notches: [[[f64; 2]; 2]; 2],
     reduction: f32,
     x: [f32; 2],
     y: [f32; 2],

@@ -56,6 +56,8 @@ pub struct Session {
     // CC-81. Derived from the opened project; never serialize UI selection.
     pub frame_ticks: i64,
     pub transcript: Arc<Vec<([u8;32], String, i64, i64)>>,
+    /// CC-31.04. Rebuilt from the committed cues on edit, undo and reopen.
+    pub caption_review_ms: Option<u64>,
     /// CC-32. The writable local store; never point writers at a packet.
     pub file: Option<PathBuf>,
     /// CC-36 / CC-50. Public document name, independent of its local working store.
@@ -174,7 +176,8 @@ pub struct RelinkPreview {
 #[derive(Clone, Debug)]
 pub struct PortableReview {
     pub bundle: (PathBuf, [u8; 32], u64),
-    pub destination: PathBuf,
+    /// CC-31. A v1 copy is staged in a new private workspace after approval.
+    pub destination: Option<PathBuf>,
     pub originals: Vec<(PathBuf, [u8; 32], u64)>,
     pub issues: Vec<String>,
 }
@@ -268,6 +271,7 @@ pub enum Job {
     /// CC-50 / CC-84. Typed pickers reuse the existing verified import transaction.
     Upload(&'static str, Session),
     New,
+    Sample,
     Open,
     /// CC-36 / CC-50. An OS document-open event supplies the explicit file grant.
     OpenPath(PathBuf),
@@ -307,7 +311,7 @@ pub struct ImportProgress {
     pub started: Option<std::time::Instant>,
 }
 
-/// CC-32 / CC-33 / CC-34 / CC-35 / CC-36 / CC-50 / CC-51 / CC-54 / CC-84.
+/// CC-31 / CC-32 / CC-33 / CC-34 / CC-35 / CC-36 / CC-50 / CC-51 / CC-54 / CC-84.
 /// The native dialog runs asynchronously with the application's native parent.
 /// Hashing, snapshot recovery and commits stay off the window thread.
 pub async fn handle(
@@ -443,7 +447,39 @@ pub async fn handle(
         }
         other => (other, None),
     };
+    // CC-61.08/.12. Only the explicit sample command can materialize
+    // this bundled source. Reuse the private project and verified import
+    // transaction so a cancelled or failed sample never replaces a session.
+    const SAMPLE: &[u8] = include_bytes!("../../../docs/media/hd.mp4");
+    let sample = matches!(job, Job::Sample);
     let (job, take) = match job {
+        Job::Sample => {
+            let path = tokio::task::spawn_blocking(|| -> Result<PathBuf, String> {
+                use std::io::Write;
+                let data = SAMPLE;
+                let path = creator_resources::Settings::path()?
+                    .with_file_name(format!("Sample-{:x}.mp4", Sha256::digest(data)));
+                let directory = path.parent().ok_or("No local sample directory.")?;
+                std::fs::create_dir_all(directory).map_err(|_| "Cannot access the sample directory.")?;
+                if !path.try_exists().map_err(|_| "Cannot check the sample.")? {
+                    let mut temp = tempfile::NamedTempFile::new_in(directory)
+                        .map_err(|_| "Cannot create the sample.")?;
+                    temp.write_all(data).and_then(|_| temp.as_file().sync_all())
+                        .map_err(|_| "Cannot write the sample.")?;
+                    if let Err(err) = temp.persist_noclobber(&path)
+                        && err.error.kind() != std::io::ErrorKind::AlreadyExists
+                    {
+                        return Err("Cannot save the sample.".into());
+                    }
+                }
+                if !path.symlink_metadata().is_ok_and(|meta| meta.is_file() && meta.len() == data.len() as u64)
+                {
+                    return Err("The sample changed. Your current project is still open.".into());
+                }
+                Ok(path)
+            }).await.map_err(|_| "Sample preparation interrupted.")??;
+            (Job::Import(Some(vec![path]), Session::default()), true)
+        }
         Job::Take(path, active) => (Job::Import(Some(vec![path]), active), true),
         other => (other, false),
     };
@@ -480,7 +516,7 @@ pub async fn handle(
         picked.first().cloned()
     };
     let target = match &job {
-        Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
+        Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
         Job::Import(Some(files), _) => {
             picked.clone_from(files);
             picked.first().cloned()
@@ -511,6 +547,7 @@ pub async fn handle(
         Job::Open => f
             .set_title("Open Project")
             .add_filter("Content Creator Pro", &["ccpro", "ccp", "ccplist", "ccpbundle"])
+            .add_filter("Version 1 project", &["json", "JSON"])
             .pick_file()
             .await
             .map(pick),
@@ -605,11 +642,12 @@ pub async fn handle(
         };
         Some(destination)
     } else if let Job::ResolvePortable(review) = &job {
-        Some(review.destination.clone())
+        review.destination.clone()
     } else {
         None
     };
-    let supplied_originals = if matches!(job, Job::ResolvePortable(_)) {
+    let migration_dialog = dialog.clone();
+    let supplied_originals = if matches!(&job, Job::ResolvePortable(r) if r.destination.is_some()) {
         let Some(files) = dialog
             .set_title("Choose Required Originals")
             .pick_files()
@@ -633,7 +671,7 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
-            Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
+            Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
             | Job::SceneRevision(s, _) | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
@@ -724,6 +762,9 @@ pub async fn handle(
             let mut asset = inspected.ok_or(unreadable)??;
             let (media, mut file) = media.map_err(|_| "Cannot verify the original. Check whether it changed during import.")?;
             let identity = (media.original.sha256, media.original.bytes);
+            if sample && identity != (Sha256::digest(SAMPLE).into(), SAMPLE.len() as u64) {
+                return Err("The sample changed. Your current project is still open.".into());
+            }
             if asset.identity.is_some_and(|stored| stored != identity) {
                 return Err("An imported source changed. Import that file again before saving.".into());
             }
@@ -1478,6 +1519,65 @@ pub async fn handle(
         let mut portable_update = None;
         let mut recovered_changes = false;
         let mut historical_access = None;
+        // CC-31.01–06. Never attach a legacy file to the writer or the recent
+        // project list. The new workspace survives only a successful handoff.
+        if matches!(job, Job::Open | Job::ResolvePortable(_)) && !restoring
+            && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            let original = hash_file(&path)?;
+            if let Job::ResolvePortable(review) = &job
+                && (original.sha256, original.bytes) != (review.bundle.1, review.bundle.2)
+            {
+                return Err("The original changed. Cancel and reopen it to review the new version.".into());
+            }
+            let directory = workspace()?;
+            let store = directory.path().join("project.ccp");
+            let handle = tokio::runtime::Handle::current();
+            let result = creator_storage::cc_031::migrate_legacy_copy(
+                ctx, &original, &store,
+                match &job {
+                    Job::ResolvePortable(review) if review.destination.is_none() => Some(review.bundle.1),
+                    _ => None,
+                },
+                |label| {
+                    // The path in the document must never become a read grant.
+                    let name: String = label.rsplit(['/', '\\']).next().unwrap_or("")
+                        .chars().filter(|c| !c.is_control()).take(120).collect();
+                    let selected = handle.block_on(migration_dialog.clone()
+                        .set_title(format!("Select the original for {name}"))
+                        .pick_file()).ok_or(Failure::Cancelled("CC-31"))?;
+                    let asset = verified_source(selected.path(), None)
+                        .map_err(|_|Failure::Unavailable("Cannot verify the selected original. Check the file and retry."))?;
+                    let media = source(&asset).map_err(|_|Failure::Invalid("Invalid original media."))?;
+                    Ok((media,asset.streams))
+                },
+            );
+            use creator_storage::cc_031::Migration;
+            let update = match result {
+                Ok(Migration::Review(issues)) => {
+                    return Ok(Change::PortableNeeds(Arc::new(PortableReview {
+                        bundle: (original.path, original.sha256, original.bytes),
+                        destination: None, originals: Vec::new(), issues,
+                    })));
+                }
+                Ok(Migration::Created(update)) => *update,
+                Err(Failure::Cancelled(_)) => return Ok(Change::Cancelled),
+                Err(Failure::Invalid("CC-31" | "CC-30" | "CC-32")) =>
+                    return Err("Check the version 1 project and the duration of its selected originals.".into()),
+                Err(Failure::Unavailable("CC-31" | "CC-32")) =>
+                    return Err("Cannot create the project copy. Check free space and permissions.".into()),
+                Err(Failure::Invalid(reason) | Failure::Unavailable(reason)) => return Err(reason.into()),
+                Err(_) => return Err("Cannot migrate this project. The original has been kept.".into()),
+            };
+            check()?;
+            active.approved = Arc::new(update.project.media.iter().map(|m|
+                (m.original.path.clone(),(m.original.sha256,m.original.bytes))).collect());
+            active.workspace = Some(directory);
+            active.job_notice = Some("Version 1 copy opened. Use Save As to keep the new project.");
+            recovered_changes = true;
+            path = store;
+            portable_update = Some(update);
+        }
         if let Some(mut destination) = portable_destination {
             if destination.extension().is_none() {
                 destination.set_extension("ccp");
@@ -1548,7 +1648,7 @@ pub async fn handle(
                     }
                     return Ok(Change::PortableNeeds(Arc::new(PortableReview {
                         bundle: (bundle.path, bundle.sha256, bundle.bytes),
-                        destination,
+                        destination: Some(destination),
                         originals: originals.into_iter().map(|file| (file.path, file.sha256, file.bytes)).collect(),
                         issues,
                     })));
@@ -2379,7 +2479,7 @@ pub async fn handle(
                                     cmd,
                                     1024,
                                     std::time::Duration::from_secs(86400),
-                                    Some(&|_| {}),
+                                    Some((&|_| {}, None)),
                                 ) {
                                     Ok(_) => break,
                                     Err(err) if encoder == software => return Err(err),
@@ -2582,9 +2682,57 @@ pub async fn handle(
                         let rate = Rate { numerator: 48000u32.try_into().unwrap(), denominator: 1u32.try_into().unwrap() };
                         let mut by_source = BTreeMap::<_, Vec<&Splice>>::new();
                         for p in old { by_source.entry(p.source).or_default().push(p); }
-                        for track in &mut intent.captions {
-                            for cue in std::mem::take(&mut track.cues) {
+                        // CC-31.04. Compute the actual holes in retained source
+                        // coverage. A split, move or rate change alone is not a cut.
+                        let mut removed = Vec::<(i64,i64)>::new();
+                        if intent.captions.iter().any(|t| t.cues.iter().any(|c| c.words.is_empty())) {
+                            let picture = old.iter().any(|p| p.lanes & 1 != 0 && p.track.is_none());
+                            for p in old {
                                 check()?;
+                                let lane = if p.lanes & 1 != 0 && p.track.is_none() {
+                                    1
+                                } else if p.lanes & 2 != 0 && (!picture || p.track.is_some_and(|row|
+                                    intent.track_types.get(&row).is_some_and(|role| role=="Narration"))) {
+                                    2
+                                } else { continue };
+                                let len = p.source_len.unwrap_or(p.len);
+                                let end = p.offset + len;
+                                let project = |t: i64| p.start + (i128::from(t - p.offset)
+                                    * i128::from(p.len) / i128::from(len)) as i64;
+                                let mut kept: Vec<_> = children.get(&p.id).into_iter().flatten()
+                                    .filter(|q| q.lanes & lane != 0)
+                                    .map(|q| (q.offset.max(p.offset),end.min(q.offset.saturating_add(q.source_len.unwrap_or(q.len)))))
+                                    .filter(|(a,b)| a < b).collect();
+                                kept.sort_unstable();
+                                let mut cursor = p.offset;
+                                for (a,b) in kept.into_iter().chain([(end,end)]) {
+                                    if cursor < a && project(cursor) < project(a) { removed.push((project(cursor),project(a))); }
+                                    cursor = cursor.max(b);
+                                }
+                            }
+                            removed.sort_unstable();
+                            // Audio-only rows can overlap. Use a prefix maximum
+                            // so each caption requires only a binary search.
+                            let mut last = 0;
+                            for (_,end) in &mut removed {
+                                last = last.max(*end);
+                                *end = last;
+                            }
+                        }
+                        for track in &mut intent.captions {
+                            for mut cue in std::mem::take(&mut track.cues) {
+                                check()?;
+                                if cue.needs_alignment {
+                                    track.cues.push(cue);
+                                    continue;
+                                }
+                                if cue.words.is_empty() && let Some(span) = cue.scope {
+                                    let (a,b) = (ticks(span.start)?,ticks(span.end_exclusive)?);
+                                    let n = removed.partition_point(|&(start,_)| start < b);
+                                    if n > 0 && removed[n-1].1 > a {
+                                        cue.needs_alignment = true;
+                                    }
+                                }
                                 let Some((span,parts)) = cue.scope.zip(cue.words.first()
                                     .and_then(|id| words.get(&id.0)).and_then(|w| by_source.get(&w.source.0)))
                                 else { track.cues.push(cue); continue; };
@@ -2618,7 +2766,7 @@ pub async fn handle(
                                 if !matched { track.cues.push(cue); }
                             }
                             track.cues.sort_by_key(|c| c.scope.and_then(|t| ticks(t.start).ok()).unwrap_or(i64::MAX));
-                            track.cues.dedup();
+                            track.cues.dedup_by(|a,b| !a.words.is_empty() && a == b);
                         }
                     }
                     // CC-89. Follow a translated pair, never rebind to other media at
@@ -2705,6 +2853,24 @@ pub async fn handle(
             _ => "Project unavailable. Check file permissions and free space, then retry.",
         })?;
         let project = update.project;
+        active.caption_review_ms = project.settings.intent.captions.iter()
+            .flat_map(|t| &t.cues)
+            .filter(|cue| cue.needs_alignment)
+            .map(|cue| cue.scope.map_or(0, |scope| {
+                let t = scope.start;
+                let ms = i128::from(t.ticks) * i128::from(t.rate.denominator.get()) * 1000
+                    / i128::from(t.rate.numerator.get());
+                ms.clamp(0, i128::from(u64::MAX)) as u64
+            })).min();
+        let review_captions = active.caption_review_ms.is_some();
+        const REVIEW: &str = "Caption timing needs review. The original text was kept. Check alignment before using the captions.";
+        if matches!(job, Job::Open | Job::ResolvePortable(_)) {
+            if review_captions {
+                active.job_notice = Some(REVIEW);
+            } else if project.settings.intent.legacy_import.as_ref().is_some_and(|import| !import.titles.is_empty()) {
+                active.job_notice = Some("Legacy titles preserved for review. Preview omits them and export is blocked.");
+            }
+        }
         let id = project
             .project_id
             .parse::<u128>()
@@ -2920,10 +3086,16 @@ pub async fn handle(
             active.splices = Some(Arc::new(cuts));
         }
         active.items = Arc::new(items);
+        if sample {
+            check()?;
+            active.job_notice = Some("Sample project. Select a range to try an edit. Save to keep your own copy.");
+            return Ok(Change::Reopened(active));
+        }
         match job {
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
             Job::SceneRevision(..) => Ok(Change::Edited(active, "Scene revision saved.")),
             Job::DeleteMedia(..) => Ok(Change::Edited(active, "Media removed from project. Original file kept.")),
+            Job::Splices(..) | Job::Redo(_) if review_captions => Ok(Change::Edited(active, REVIEW)),
             Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Use Move clip to reposition a clip.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),
             Job::Redo(_) => Ok(Change::Edited(active, "Edit restored")),

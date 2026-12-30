@@ -4,6 +4,12 @@
 
 use creator_contracts::{Failure, TaskContext, domain::*};
 
+/// CC-31.03. The first pass has no authority to resolve media or save.
+pub enum Migration {
+    Review(Vec<String>),
+    Created(Box<ProjectUpdate>),
+}
+
 /// CC-31 · Migrate v1 projects without altering the originals
 ///
 /// Import legacy floating times and incomplete browser-owned settings into a separate, validated v2 copy.
@@ -23,15 +29,17 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-#[allow(unused_variables)]
 pub fn migrate_legacy_copy(
     ctx: &TaskContext,
     original: &FileRecord,
     destination: &Path,
-) -> Result<ProjectSnapshot, Failure> {
-    use rusqlite::{Connection, OpenFlags, params};
+    approved_digest: Option<Digest>,
+    mut resolve: impl FnMut(&str) -> Result<(MediaSource, Vec<StreamInfo>), Failure>,
+) -> Result<Migration, Failure> {
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
+    use std::collections::BTreeMap;
+    use std::hash::{BuildHasher, RandomState};
     use std::{collections::BTreeSet, fs, io::Read, sync::atomic::Ordering};
 
     const INVALID: Failure = Failure::Invalid("CC-31");
@@ -46,8 +54,8 @@ pub fn migrate_legacy_copy(
     };
     check()?;
 
-    // CC-31.01, .06. Only read the requested project. The v1 model permits
-    // offline originals. A sourcePath in JSON never grants access to a file.
+    // CC-31.01, .06. Validate the document before requesting originals.
+    // A sourcePath in JSON never grants access to a file.
     let name = destination.file_name().ok_or(INVALID)?;
     let directory = destination
         .parent()
@@ -73,7 +81,19 @@ pub fn migrate_legacy_copy(
     if !meta.is_file() || meta.len() != original.bytes || original.bytes == 0 {
         return Err(INVALID);
     }
-    let mut source = fs::File::open(&original.path).map_err(|_| UNAVAILABLE)?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let mut source = options.open(&original.path).map_err(|_| UNAVAILABLE)?;
     if !source
         .metadata()
         .is_ok_and(|m| m.is_file() && m.len() == original.bytes)
@@ -100,7 +120,7 @@ pub fn migrate_legacy_copy(
         hasher.update(&buffer[..n]);
     }
     let digest: [u8; 32] = hasher.finalize().into();
-    let source_bytes = i64::try_from(original.bytes).map_err(|_| INVALID)?;
+
     if bytes.len() as u64 != original.bytes || digest != original.sha256 {
         return Err(INVALID);
     }
@@ -143,7 +163,8 @@ pub fn migrate_legacy_copy(
     let mut ids = BTreeSet::new();
     let mut primary = Vec::new();
     let mut timing = serde_json::Map::new();
-    let mut unaligned = Vec::new();
+    let mut unaligned = 0;
+    let mut paths = BTreeSet::new();
     for kind in ["clips", "audio", "overlays", "captions"] {
         let items: &[Value] = match project.get(kind) {
             Some(Value::Array(items)) => items,
@@ -151,7 +172,7 @@ pub fn migrate_legacy_copy(
             _ => return Err(INVALID),
         };
         let mut records = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
+        for item in items {
             check()?;
             // V1 auto-assigns missing IDs at load. Keep missing IDs distinct
             // by array and ordinal in the review, never by caption text.
@@ -168,6 +189,7 @@ pub fn migrate_legacy_copy(
                 {
                     return Err(INVALID);
                 }
+                paths.insert(item["sourcePath"].as_str().ok_or(INVALID)?);
                 let from = number(item, "sourceIn", None)?;
                 let to = number(item, "sourceOut", None)?;
                 let speed = number(item, "speed", Some(1.0))?;
@@ -256,7 +278,7 @@ pub fn migrate_legacy_copy(
                     _ => return Err(INVALID),
                 };
                 if words.is_empty() {
-                    unaligned.push(index);
+                    unaligned += 1;
                 }
                 let mut previous = start;
                 let mut ranges = Vec::with_capacity(words.len());
@@ -287,35 +309,10 @@ pub fn migrate_legacy_copy(
     {
         return Err(INVALID);
     }
-    let times = Value::Object(timing).to_string();
-    let reconciliation = json!({
-        "untimedCaptionIndices": unaligned,
-        "onPartialCut": "Align to source audio or request manual correction. Preserve text until reviewed."
-    }).to_string();
     check()?;
-
-    // CC-31.03–06. Stage a review in isolation. Preserve the verified
-    // original and timing by array ordinal. Leave user_version at zero:
-    // this is never eligible for adoption as a saved v2 project.
-    let mut staging = tempfile::Builder::new();
-    staging.prefix(".cc-31-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        staging.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let private = staging.tempdir_in(&directory).map_err(|_| UNAVAILABLE)?;
-    let file = tempfile::NamedTempFile::new_in(private.path()).map_err(|_| UNAVAILABLE)?;
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-    let mut db = Connection::open_with_flags(file.path(), flags).map_err(|_| UNAVAILABLE)?;
-    let mode: String = db
-        .query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))
-        .map_err(|_| UNAVAILABLE)?;
-    if !mode.eq_ignore_ascii_case("delete") {
-        return Err(UNAVAILABLE);
-    }
-    db.execute_batch("PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;")
-        .map_err(|_| UNAVAILABLE)?;
+    // A duplicate key must not let the picker and the migration disagree
+    // about the original media, text or timing.
+    let db = rusqlite::Connection::open_in_memory().map_err(|_| UNAVAILABLE)?;
     // serde_json::Value alone would silently keep the last duplicate key.
     let duplicate: bool = db
         .query_row(
@@ -331,74 +328,353 @@ pub fn migrate_legacy_copy(
         return Err(INVALID);
     }
     check()?;
-    let tx = db.transaction().map_err(|_| UNAVAILABLE)?;
-    tx.execute_batch(
-        "CREATE TABLE migration_review (
-            source_sha256 BLOB NOT NULL CHECK(length(source_sha256)=32),
-            source_bytes INTEGER NOT NULL CHECK(source_bytes=length(source_json)),
-            source_json BLOB NOT NULL, timing_ns TEXT NOT NULL,
-            conversion_assumptions TEXT NOT NULL,
-            preferences_pending INTEGER NOT NULL CHECK(preferences_pending=1),
-            reconciliation TEXT NOT NULL
-        ) STRICT;",
-    )
-    .map_err(|_| UNAVAILABLE)?;
-    let assumptions = "V1 seconds rounded to nine decimal places as in the legacy exporter. \
-        Intervals are half-open. Confirm browser-only export settings before adoption.";
-    tx.execute(
-        "INSERT INTO migration_review VALUES(?1,?2,?3,?4,?5,1,?6)",
-        params![
-            &digest[..],
-            source_bytes,
-            &bytes,
-            &times,
-            assumptions,
-            &reconciliation
-        ],
-    )
-    .map_err(|_| UNAVAILABLE)?;
-    check()?;
-    tx.commit().map_err(|_| UNAVAILABLE)?;
-    db.close().map_err(|_| UNAVAILABLE)?;
-    let db = Connection::open_with_flags(
-        file.path(),
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(|_| UNAVAILABLE)?;
-    let integrity: String = db
-        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
-        .map_err(|_| UNAVAILABLE)?;
-    let valid: bool = db
-        .query_row(
-            "SELECT source_sha256=?1 AND source_bytes=?2 AND source_json=?3
-             AND timing_ns=?4 AND conversion_assumptions=?5 AND preferences_pending=1
-             AND reconciliation=?6 FROM migration_review",
-            params![
-                &digest[..],
-                source_bytes,
-                &bytes,
-                &times,
-                assumptions,
-                &reconciliation
-            ],
-            |r| r.get(0),
-        )
-        .map_err(|_| UNAVAILABLE)?;
-    if integrity != "ok" || !valid {
-        return Err(INVALID);
+    drop(db);
+    drop(bytes);
+    // CC-31.03. Browser settings were never part of the v1 document.
+    // Consent covers this copy only. A JSON path is a label for a picker,
+    // never an instruction to open an arbitrary local or network file.
+    let overlays = timing["overlays"].as_array().ok_or(INVALID)?;
+    const ASSUMPTIONS: &str = "Use a 60 fps timeline and 48 kHz audio. Leave automatic ducking and caption burn-in off. Choose the background, dimensions and encoder later.";
+    match approved_digest {
+        None => {
+            let mut notes = vec![ASSUMPTIONS.to_owned()];
+            if !paths.is_empty() {
+                notes.push(format!(
+                    "Choose the original for each of {} media files after approval.",
+                    paths.len()
+                ));
+            }
+            if unaligned > 0 {
+                notes.push(format!("{unaligned} captions have no word timings. Their text will be kept for review after cuts."));
+            }
+            if !overlays.is_empty() {
+                notes.push(format!("{} legacy titles will be retained for review. Preview omits them and export is blocked.",overlays.len()));
+            }
+            return Ok(Migration::Review(notes));
+        }
+        Some(id) if id != digest => {
+            return Err(Failure::Invalid(
+                "The original changed. Open it again to review the new version.",
+            ));
+        }
+        Some(_) => (),
     }
-    db.close().map_err(|_| UNAVAILABLE)?;
-    file.as_file().sync_all().map_err(|_| UNAVAILABLE)?;
+    let mut import = LegacyImport {
+        name: project["name"].as_str().ok_or(INVALID)?.to_owned(),
+        source_sha256: digest,
+        assumptions: ASSUMPTIONS.to_owned(),
+        titles: Vec::new(),
+        unlinked_words: Vec::new(),
+    };
+    check()?;
+    let mut intent = ProjectIntent::default();
+    let mut media = Vec::new();
+    let mut resolved = BTreeMap::new();
+    for path in paths {
+        check()?;
+        let (asset, streams) = resolve(path)?;
+        if asset.original.sha256 != asset.id.0 || asset.original.bytes == 0 {
+            return Err(INVALID);
+        }
+        let id = asset.id.0;
+        let audio = streams.iter().any(|stream| stream.kind == "audio");
+        let video = streams.iter().any(|stream| stream.kind == "video");
+        resolved.insert(path, (id, audio, video));
+        if let std::collections::btree_map::Entry::Vacant(slot) = intent.stream_info.entry(id) {
+            slot.insert(streams);
+            media.push(asset);
+        }
+    }
+    // CC-31.02. Round absolute endpoints once to the editor's 48 kHz
+    // sample clock. Adjacent edits then share the same boundary.
+    let sample = |ns: i64| ((i128::from(ns) * 48_000 + 500_000_000) / 1_000_000_000) as i64;
+    let bounds = |range: &Value| -> Result<(i64, i64), Failure> {
+        Ok((
+            range[0].as_i64().ok_or(INVALID)?,
+            range[1].as_i64().ok_or(INVALID)?,
+        ))
+    };
+    let mut pieces = Vec::new();
+    for kind in ["clips", "audio"] {
+        for (index, record) in timing[kind].as_array().ok_or(INVALID)?.iter().enumerate() {
+            check()?;
+            let item = &project[kind][index];
+            let &(source, sound, video) = resolved
+                .get(item["sourcePath"].as_str().ok_or(INVALID)?)
+                .ok_or(INVALID)?;
+            let picture = kind == "clips";
+            if picture && !video
+                || !picture && !sound
+                || picture && item["hasAudio"].as_bool() == Some(true) && !sound
+            {
+                return Err(Failure::Invalid(
+                    "The selected original does not have the required picture or sound track.",
+                ));
+            }
+            let lanes = if !picture {
+                2
+            } else if sound && item["hasAudio"] == true {
+                3
+            } else {
+                1
+            };
+            let (a, b) = bounds(&record["sequence"])?;
+            let (x, y) = bounds(&record["source"])?;
+            let start = sample(a);
+            let len = sample(b) - start;
+            let offset = sample(x);
+            let span = sample(y) - offset;
+            if len <= 0 || span <= 0 || span > len.saturating_mul(4) || len > span.saturating_mul(4)
+            {
+                return Err(Failure::Invalid(
+                    "A legacy edit is too short or outside the supported speed range.",
+                ));
+            }
+            let gain =
+                (100.0 * number(item, "volume", Some(if picture { 1.0 } else { 0.25 }))?).round();
+            if lanes & 2 != 0 && gain > 200.0 {
+                return Err(Failure::Invalid(
+                    "An audio level exceeds 200%. Reduce it in a copy before importing.",
+                ));
+            }
+            let mut track = None;
+            let mut mix = None;
+            if !picture {
+                // Give independent v1 audio occurrences separate rows, even
+                // when two instances of the same recording overlap.
+                let row = u32::try_from(index)
+                    .map_err(|_| INVALID)?
+                    .checked_add(2)
+                    .ok_or(INVALID)?;
+                let role = match item["role"].as_str() {
+                    Some("voice") => "Narration",
+                    Some("effect") => "Effects",
+                    _ => "Music",
+                };
+                intent.track_types.insert(row, role.into());
+                intent.audio_rows = row - 1;
+                track = Some(row);
+                // V1 clamps fades to the played duration, including after a trim.
+                let fade_in = sample(record["fadeIn"].as_i64().ok_or(INVALID)?).min(len);
+                let fade_out = sample(record["fadeOut"].as_i64().ok_or(INVALID)?).min(len);
+                if fade_in > 0 || fade_out > 0 {
+                    mix = Some(ClipMix {
+                        muted: false,
+                        solo: false,
+                        pan: 0,
+                        envelope: Some(ClipFades {
+                            offset,
+                            span,
+                            duration: len,
+                            fade_in,
+                            fade_out,
+                        }),
+                    });
+                }
+            }
+            pieces.push(Splice {
+                id: pieces.len() as u64 + 1,
+                source,
+                offset,
+                start,
+                len,
+                lanes,
+                source_len: (span != len).then_some(span),
+                paired_audio: None,
+                track,
+                gain: (lanes & 2 != 0 && gain != 100.0).then_some(gain as u16),
+                mix,
+            });
+        }
+    }
+    pieces.sort_unstable_by_key(|p| (p.start, p.id));
+    let ns = Rate {
+        numerator: NonZeroU32::new(1_000_000_000).unwrap(),
+        denominator: NonZeroU32::MIN,
+    };
+    let clock = Rate {
+        numerator: NonZeroU32::new(48_000).unwrap(),
+        denominator: NonZeroU32::MIN,
+    };
+    for (index, record) in overlays.iter().enumerate() {
+        check()?;
+        let item = &project["overlays"][index];
+        let (a, b) = bounds(&record["sequence"])?;
+        import.titles.push(LegacyTitle {
+            text: item["text"].as_str().ok_or(INVALID)?.to_owned(),
+            scope: TimeSpan {
+                start: Timestamp { ticks: a, rate: ns },
+                end_exclusive: Timestamp { ticks: b, rate: ns },
+            },
+            x: number(item, "x", None)?,
+            y: number(item, "y", None)?,
+            font_size: number(item, "fontSize", Some(48.0))?,
+            color: Some(item["color"].as_str().unwrap_or("#ffffff").to_owned()),
+            enter: item["enter"].as_str().map(str::to_owned),
+            exit: item["exit"].as_str().map(str::to_owned),
+            transition_ns: record["transitionSeconds"].as_i64().ok_or(INVALID)?,
+        });
+    }
+    // Index possible speakers by sequence start and the furthest two
+    // ends in each prefix. Each word needs one binary search, even when
+    // there are thousands of overlapping clips.
+    let mut speakers = Vec::new();
+    let mut longest: Option<&Splice> = None;
+    let mut second_end = 0;
+    for p in &pieces {
+        check()?;
+        if p.lanes & 2 == 0
+            || p.track.is_some_and(|row| {
+                !intent
+                    .track_types
+                    .get(&row)
+                    .is_some_and(|name| name == "Narration")
+            })
+        {
+            continue;
+        }
+        match longest {
+            Some(previous) if previous.start + previous.len >= p.start + p.len => {
+                second_end = second_end.max(p.start + p.len);
+            }
+            previous => {
+                if let Some(q) = previous {
+                    second_end = q.start + q.len;
+                }
+                longest = Some(p);
+            }
+        }
+        speakers.push((p.start, longest.ok_or(INVALID)?, second_end));
+    }
+    let mut cues = Vec::new();
+    for (index, record) in timing["captions"]
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .enumerate()
+    {
+        check()?;
+        let item = &project["captions"][index];
+        let (a, b) = bounds(&record["sequence"])?;
+        let mut words = Vec::new();
+        // v1 word intervals are on the sequence clock. Link them only
+        // when one source occurrence covers the complete word.
+        for (i, range) in record["words"]
+            .as_array()
+            .ok_or(INVALID)?
+            .iter()
+            .enumerate()
+        {
+            check()?;
+            let (x, y) = bounds(range)?;
+            let text = item["words"][i]["text"].as_str().ok_or(INVALID)?.to_owned();
+            let original_span = TimeSpan {
+                start: Timestamp { ticks: x, rate: ns },
+                end_exclusive: Timestamp { ticks: y, rate: ns },
+            };
+            let (x, y) = (sample(x), sample(y));
+            let n = speakers.partition_point(|&(start, _, _)| start <= x);
+            if n == 0 || x >= y {
+                import
+                    .unlinked_words
+                    .push((index as u64, original_span, text));
+                continue;
+            }
+            let (_, p, other_end) = speakers[n - 1];
+            if p.start + p.len < y || other_end >= y {
+                import
+                    .unlinked_words
+                    .push((index as u64, original_span, text));
+                continue;
+            }
+            let at = |t| Timestamp {
+                ticks: p.offset
+                    + ((i128::from(t - p.start) * i128::from(p.source_len.unwrap_or(p.len))
+                        + i128::from(p.len) / 2)
+                        / i128::from(p.len)) as i64,
+                rate: clock,
+            };
+            let (start, end_exclusive) = (at(x), at(y));
+            if end_exclusive.ticks <= start.ticks {
+                import
+                    .unlinked_words
+                    .push((index as u64, original_span, text));
+                continue;
+            }
+            let id = WordId(intent.words.len() as u128 + 1);
+            intent.words.push(SpokenWord {
+                id: id.clone(),
+                source: SourceId(p.source),
+                text,
+                timing: Some(TimeSpan {
+                    start,
+                    end_exclusive,
+                }),
+                confidence: None,
+                speaker: None,
+            });
+            words.push(id);
+        }
+        let needs_alignment = words.len() != record["words"].as_array().ok_or(INVALID)?.len();
+        cues.push(CaptionCue {
+            text: item["text"].as_str().ok_or(INVALID)?.to_owned(),
+            scope: Some(TimeSpan {
+                start: Timestamp { ticks: a, rate: ns },
+                end_exclusive: Timestamp { ticks: b, rate: ns },
+            }),
+            words,
+            needs_alignment,
+        });
+    }
+    if !cues.is_empty() {
+        intent.captions.push(SubtitleTrack {
+            format: "v1".into(),
+            language: "und".into(),
+            cues,
+        });
+    }
+    intent.legacy_import = Some(import);
+    intent.splices = Some(pieces);
+    let seed = RandomState::new();
+    let id = (u128::from(seed.hash_one((&digest, 0u8))) << 64)
+        | u128::from(seed.hash_one((&digest, 1u8)));
+    let candidate = ProjectSnapshot {
+        project_id: id.to_string(),
+        revision: Revision(0),
+        media,
+        settings: ProjectSettings {
+            intent,
+            timeline_rate: Rate {
+                numerator: NonZeroU32::new(60).unwrap(),
+                denominator: NonZeroU32::MIN,
+            },
+            audio_rate: clock.numerator,
+            layouts: Vec::new(),
+        },
+        clips: Vec::new(),
+        maps: Vec::new(),
+        attachments: Vec::new(),
+        audio: Vec::new(),
+        graphics: Vec::new(),
+        dependencies: Vec::new(),
+        dependency_versions: Vec::new(),
+    };
+    // CC-31.05–06. Validate through CC-30, then reopen the private copy
+    // through the normal journal path before the editor can adopt it.
     vacant()?;
     check()?;
-    file.persist_noclobber(&destination).map_err(|e| {
-        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-            INVALID
-        } else {
-            UNAVAILABLE
-        }
-    })?;
-    // The review has been published. This signature has no UI confirmation
-    // input or caption track, so it cannot authorize a lossy replacement.
-    Err(Failure::Pending("CC-31"))
+    let update = crate::cc_032::save_transactional_snapshot(
+        ctx,
+        ProjectCommand::Create(&candidate),
+        &destination,
+    )?;
+    check()?;
+    let reopened =
+        crate::cc_032::save_transactional_snapshot(ctx, ProjectCommand::Open, &destination)?;
+    if reopened.document_digest != update.document_digest
+        || reopened.project.settings != candidate.settings
+    {
+        return Err(INVALID);
+    }
+    Ok(Migration::Created(Box::new(reopened)))
 }

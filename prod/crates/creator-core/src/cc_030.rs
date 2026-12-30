@@ -341,6 +341,30 @@ pub fn snapshot_project_v2(
     // CC-30.02–05. Validate authored preferences against the stage contract,
     // independently of the capabilities measured on the machine opening it.
     let intent = &settings.intent;
+    // CC-31.05. Validate the retained v1 title data on every reopen as well
+    // as during migration. It cannot be interpreted as a file or script.
+    if let Some(import) = &intent.legacy_import {
+        if import.assumptions.trim().is_empty() { return Err(INVALID); }
+        for (_, scope, _) in &import.unlinked_words {
+            check()?;
+            span_clock(*scope)?;
+            if scope.start.ticks < 0 { return Err(INVALID); }
+        }
+    }
+    for title in intent.legacy_import.iter().flat_map(|import| &import.titles) {
+        check()?;
+        span_clock(title.scope)?;
+        if title.scope.start.ticks < 0 || title.transition_ns < 0
+            || !(0.0..=1.0).contains(&title.x) || !(0.0..=1.0).contains(&title.y)
+            || !title.font_size.is_finite() || title.font_size <= 0.0
+            || title.color.as_ref().is_some_and(|color| color.strip_prefix('#')
+                .is_none_or(|hex| hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit())))
+            || [title.enter.as_deref(), title.exit.as_deref()].into_iter().flatten()
+                .any(|v| !matches!(v, "none" | "fade" | "pop" | "slideLeft" | "slideRight" | "slideUp" | "slideDown"))
+        {
+            return Err(INVALID);
+        }
+    }
     // CC-147.03. Never interpret document keys as host paths. Reject ambiguous
     // names on all hosts, including case aliases and Windows device names.
     for (key,binding) in &intent.animation_media {

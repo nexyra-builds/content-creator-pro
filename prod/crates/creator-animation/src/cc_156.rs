@@ -43,6 +43,27 @@ pub fn plan_animation_placement(
         "{:x}",
         Sha256::digest(
             serde_json::json!([
+                "scene-verification-v2",
+                binding.runtime_digest,
+                binding.source_revision,
+                binding.width,
+                binding.height,
+                binding.fps, binding.fps_denominator, binding.native_fps,
+                binding.timing,
+                binding.output_id,
+                source,
+                media_digest,
+                binding.frames,
+                true
+            ]).to_string()
+        )
+    );
+    // Existing v1 receipts have no separate runtime or timing fields.
+    // Replay their original verification without silently upgrading them.
+    let legacy = || format!(
+        "{:x}",
+        Sha256::digest(
+            serde_json::json!([
                 "scene-verification-v1",
                 binding.output_id,
                 source,
@@ -57,7 +78,11 @@ pub fn plan_animation_placement(
         || revision.0 != binding.source_revision
         || binding.output_digest != media_digest
         || binding.source_digest != source
-        || binding.verification_id != receipt
+        || (binding.verification_id != receipt && binding.verification_id != legacy())
+        || binding.output_id.len()!=64 || !binding.output_id.bytes().all(|b|b.is_ascii_hexdigit())
+        || !(1..=8192).contains(&binding.width) || !(1..=8192).contains(&binding.height)
+        || !(1..=240).contains(&binding.native_fps)
+        || (f64::from(binding.fps) / f64::from(binding.fps_denominator)).round() != f64::from(binding.native_fps)
         || binding.fps == 0
         || binding.fps_denominator == 0
         || binding.frames == 0
@@ -75,7 +100,7 @@ pub fn plan_animation_placement(
     match placement {
         PlacementMode::Overlay
             if pieces.iter().any(|p| {
-                p.lanes == 4 && p.track.is_none() && p.start < end && p.start + p.len > at
+                p.lanes == 4 && p.track.is_none() && p.start < end && p.start.checked_add(p.len).is_none_or(|stop|stop > at)
             }) =>
         {
             Err(Failure::Invalid(

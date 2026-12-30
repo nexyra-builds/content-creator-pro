@@ -1147,6 +1147,7 @@ dependencies = [
 name = "creator-desktop"
 version = "0.3.0"
 dependencies = [
+ "ashpd",
  "chrono",
  "cpal",
  "creator-analysis",
@@ -1172,6 +1173,7 @@ dependencies = [
  "iced_winit",
  "image",
  "libc",
+ "objc2-app-kit 0.3.2",
  "rayon",
  "realfft",
  "regex",
@@ -1190,6 +1192,7 @@ dependencies = [
  "tempfile",
  "tiny-skia",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

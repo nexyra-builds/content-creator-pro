@@ -795,7 +795,7 @@ def stage(args):
     required = ("afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
                 "aresample", "apad", "atrim", "asetpts", "arnndn", "amix", "asplit",
                 "volume", "pan", "atempo", "fps", "colorspace", "scale", "format", "pad",
-                "setpts", "settb", "trim", "tpad", "select", "overlay")
+                "setpts", "settb", "trim", "tpad", "select", "overlay", "setparams", "showinfo")
     for name in required:
         if not re.search(r"\s" + re.escape(name) + r"\s", filters):
             raise RuntimeError(f"Bundled media runtime lacks the required filter {name}")
@@ -901,7 +901,9 @@ def stage(args):
                 source = output / "Frameworks" / name
                 bundle.add_file(source, bundle.frameworks / name)
                 optional.append(source)
-            shutil.copy2(output / "Frameworks/mlx.metallib", bundle.frameworks)
+            # CC-143.03. Seal the Metal library as an application resource.
+            # Frameworks is reserved for independently signed nested code.
+            shutil.copy2(output / "mlx.metallib", bundle.resources)
         elif machine == "arm64":
             raise ValueError("The Apple Silicon preview requires the isolated MLX worker")
         bundle.add_file(optional[0], bundle.frameworks / optional[0].name)

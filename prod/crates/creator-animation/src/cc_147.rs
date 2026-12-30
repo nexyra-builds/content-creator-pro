@@ -29,6 +29,7 @@ pub fn open_animation_authoring(
     source: Option<AnimationManifest>,
     prompt: Option<&str>,
     working_text: Option<&str>,
+    selected_engine: Option<&SceneEngine>,
 ) -> Result<AnimationDraft, Failure> {
     if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-147"));
@@ -84,6 +85,7 @@ pub fn open_animation_authoring(
         } else {
             // CC-147.03/05. Inspect top-level declarations in source order.
             // Decorators, import aliases and local subclasses need no interpreter.
+            let engine = selected_engine.or_else(|| source.as_ref().map(|m| &m.runtime.engine));
             let mut aliases = std::collections::BTreeMap::new();
             let mut local = std::collections::BTreeSet::new();
             let mut declared = std::collections::BTreeSet::new();
@@ -96,6 +98,34 @@ pub fn open_animation_authoring(
                     let from = node
                         .child_by_field_name("module_name")
                         .map(|n| &text[n.byte_range()]);
+                    // CC-152.06 / CC-153.05. Inspect unconditional imports only.
+                    // A wildcard import has a module but no named children.
+                    let mut cursor = node.walk();
+                    let modules = from.into_iter().chain(
+                        node.children_by_field_name("name", &mut cursor)
+                            .filter(|_| from.is_none())
+                            .map(|item| {
+                                &text[item
+                                    .child_by_field_name("name")
+                                    .unwrap_or(item)
+                                    .byte_range()]
+                            }),
+                    );
+                    for module in modules {
+                        match (engine, module.split('.').next()) {
+                            (Some(SceneEngine::ManimGl), Some("manim")) => {
+                                return Err(Failure::Invalid(
+                                    "This script uses Manim Community. Choose Manual → Manim Community and render again.",
+                                ));
+                            }
+                            (Some(SceneEngine::ManimCommunity), Some("manimlib")) => {
+                                return Err(Failure::Invalid(
+                                    "This script uses ManimGL. Choose ManimGL and render again.",
+                                ));
+                            }
+                            _ => (),
+                        }
+                    }
                     for item in node.children_by_field_name("name", &mut node.walk()) {
                         let original = &text[item
                             .child_by_field_name("name")

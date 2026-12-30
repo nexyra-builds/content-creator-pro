@@ -28,27 +28,63 @@ pub fn review_mov_webm_profiles(
     _decodes: &[Proof],
 ) -> Result<Review, Failure> {
     use std::sync::atomic::Ordering;
-    if ctx.cancelled.load(Ordering::Acquire){return Err(Failure::Cancelled("CC-216"));}
-    if profiles.is_empty(){return Err(Failure::Invalid("CC-216"));}
-    let encoders=match crate::cc_214::available_encoders(ctx){
-        Ok(encoders)=>encoders,
-        Err(error)=>return Ok(Review::Blocked(vec![error])),
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-216"));
+    }
+    if profiles.is_empty() {
+        return Err(Failure::Invalid("CC-216"));
+    }
+    let encoders = match crate::cc_214::available_encoders(ctx) {
+        Ok(encoders) => encoders,
+        Err(error) => return Ok(Review::Blocked(vec![error])),
     };
-    let options=crate::cc_214::EncodingOptions{rate_control:"Quality".into(),quality:20,
-        compression:"medium".into(),audio_bitrate:192_000,channels:2,audio_quality:10,
-        target_bytes:None,project_digest:[0;32]};
-    let mut blocked=Vec::new();
-    for profile in profiles{
-        if ctx.cancelled.load(Ordering::Acquire){return Err(Failure::Cancelled("CC-216"));}
-        if let Err(error)=options.validate(profile){blocked.push(error);continue;}
-        let video=options.video_encoder(profile).map_err(|_|Failure::Invalid("CC-216"))?;
-        if !encoders.contains(video){blocked.push(format!("The installed FFmpeg does not provide {video}. Choose an available video codec."));}
-        if let Some(audio)=&profile.audio_codec{
-            let audio=crate::cc_214::audio_encoder(audio).map_err(|_|Failure::Invalid("CC-216"))?;
-            if !encoders.contains(audio){blocked.push(format!("The installed FFmpeg does not provide {audio}. Choose an available audio codec."));}
+    let options = crate::cc_214::EncodingOptions {
+        rate_control: "Quality".into(),
+        quality: 20,
+        compression: "medium".into(),
+        audio_bitrate: 192_000,
+        channels: 2,
+        audio_quality: 10,
+        target_bytes: None,
+        project_digest: [0; 32],
+    };
+    let mut blocked = Vec::new();
+    for profile in profiles {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-216"));
+        }
+        if let Err(error) = options.validate(profile) {
+            blocked.push(error);
+            continue;
+        }
+        if let Err(reason) =
+            creator_compute::cc_131::plan_cpu_only_route(ctx, profile, &[Stage::Encode])
+        {
+            if matches!(reason, Failure::Cancelled(_)) {
+                return Err(Failure::Cancelled("CC-216"));
+            }
+            blocked.push("Select a supported BT.709 video profile and a matching audio rate, or turn off audio and its sample rate.".into());
+            continue;
+        }
+        let video = options
+            .video_encoder(profile)
+            .map_err(|_| Failure::Invalid("CC-216"))?;
+        if !encoders.contains(video) {
+            blocked.push(format!(
+                "The installed FFmpeg does not provide {video}. Choose an available video codec."
+            ));
+        }
+        if let Some(audio) = &profile.audio_codec {
+            let audio =
+                crate::cc_214::audio_encoder(audio).map_err(|_| Failure::Invalid("CC-216"))?;
+            if !encoders.contains(audio) {
+                blocked.push(format!("The installed FFmpeg does not provide {audio}. Choose an available audio codec."));
+            }
         }
     }
-    if !blocked.is_empty(){return Ok(Review::Blocked(blocked));}
+    if !blocked.is_empty() {
+        return Ok(Review::Blocked(blocked));
+    }
     // Encoder inventory establishes availability, not native-player acceptance.
     // Every job still runs independent decode validation before publication.
     Ok(Review::Pending(vec!["Container and encoders are compatible. Installed player qualification remains separate from per-output decoding validation.".into()]))

@@ -41,6 +41,11 @@ pub fn encode_cpu_mp4(
         sync::{Arc, RwLock, atomic::Ordering}, time::Instant};
 
     options.validate(profile)?;
+    creator_compute::cc_131::plan_cpu_only_route(ctx, profile, &[Stage::Decode, Stage::Compose, Stage::Mix, Stage::Encode])
+        .map_err(|err| match err {
+            creator_contracts::Failure::Cancelled(_) => "Export cancelled.",
+            _ => "Select an opaque BT.709 export with a compatible video and audio profile.",
+        })?;
     let video = profile.video.as_ref().ok_or("Select a video profile.")?;
     let output_bytes=u64::from(video.width)*u64::from(video.height)*4;
     if budget.threads==0 || budget.ram_bytes<output_bytes.saturating_mul(8) {
@@ -126,7 +131,7 @@ pub fn encode_cpu_mp4(
         .arg("-framerate").arg(format!("{}/{}", video.fps.numerator, video.fps.denominator))
         .arg("-filter_threads").arg(budget.threads.clamp(1, 4).to_string())
         .args(["-i", "pipe:0", "-map", "0:v:0", "-an", "-vf",
-            "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads"])
+            "scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd,format=yuv420p,setsar=1,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709", "-c:v", encoder, "-pix_fmt", "yuv420p", "-threads"])
         .arg(budget.threads.max(1).to_string());
     match encoder {
         "libx264" | "libx265" => {
@@ -422,18 +427,81 @@ pub fn audio_encoder(codec:&str)->Result<&'static str,String> {
 pub fn tool(name:&str)->Result<std::path::PathBuf,String> {
     creator_probe::tool(name)
 }
+// CC-135 / CC-214-sub-1. Match diagnostic categories only. Never put
+// FFmpeg's stderr (which can include user paths) into public job reports.
+const STORAGE_ERRORS: &[&str] = &[
+    "no space left", "disk full", "quota exceeded", "permission denied",
+    "input/output error", "error writing", "error closing file", "read-only file system",
+];
+const INPUT_ERRORS: &[&str] = &[
+    "invalid data", "corrupt", "invalid nal", "error reading input", "error while decoding",
+];
+const DEVICE_ERRORS: &[&str] = &[
+    "device lost", "device removed", "cuda_error", "nvenc error", "nv_enc_err",
+    "openencodesessionex failed", "no capable devices", "device busy",
+    "failed to initialise vaapi", "amf_fail", "cannot create compression session",
+    "hardware encoder failed", "cannot load libcuda", "cannot load libnvidia-encode",
+    "no cuda capable devices", "driver does not support the required nvenc",
+    "cannot load nvcuda", "failed to load amfrt", "amf failed to initialise",
+    "amf not available", "createcomponent(amfvideoencoder", "no va display found",
+    "failed to create a vaapi device", "initialisation failure: device",
+    "nvenc api", "cannot init cuda", "cuinit(", "failed to initialise cuda",
+    "failed to create compression session", "cannot load amfrt", "amfrt64.dll",
+    "no device available for decoder", "error creating a cuda device",
+];
+pub const DEVICE_FAILURE: &str = "The media device is unavailable for this operation.";
+const STORAGE_FAILURE: &str = "Cannot write the export. Check free disk space and folder permissions.";
+const INPUT_FAILURE: &str = "The original media could not be decoded. Check the source file.";
+
 /// CC-214 / CC-216 / CC-221. Bounded diagnostics with cancellation while a child runs.
-pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,timeout:Duration, frames:Option<&(dyn Fn(u64) + Sync)>)->Result<Vec<u8>,String> {
+pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,timeout:Duration, frames:Option<(&(dyn Fn(u64) + Sync), Option<&str>)>)->Result<Vec<u8>,String> {
     use std::{io::Read,process::Stdio,sync::atomic::{AtomicBool,Ordering},time::Instant};
-    command.stdout(Stdio::piped()).stderr(Stdio::null()).env_remove("FFREPORT");
+    command.stdout(Stdio::piped())
+        .stderr(if frames.is_some() { Stdio::piped() } else { Stdio::null() })
+        .env_remove("FFREPORT");
     #[cfg(windows)] {use std::os::windows::process::CommandExt;command.creation_flags(0x0800_0000);}
     let mut child=command.spawn().map_err(|_|"Cannot start the installed media tool.")?;
     let output=child.stdout.take().ok_or("The media tool opened no output pipe.")?;
     let large=AtomicBool::new(false);let start=Instant::now();
     std::thread::scope(|scope| {
+        let diagnostics = child.stderr.take().map(|pipe| scope.spawn(move || {
+            use std::io::{BufRead, BufReader};
+            let mut pipe = BufReader::new(pipe);
+            let mut bytes = Vec::new();
+            let mut checked = 0u64;
+            let mut valid = true;
+            if let Some((_, Some(space))) = frames {
+                // CC-221.03. Consume showinfo in the same strict decode. Side
+                // data can span very long lines. Never buffer a whole movie
+                // or retain decoder text outside this process.
+                let mut line = Vec::new();
+                let mut continued = false;
+                loop {
+                    line.clear();
+                    if Read::take(&mut pipe, 4096).read_until(b'\n', &mut line)? == 0 { break; }
+                    let start = !continued;
+                    continued = !line.ends_with(b"\n");
+                    bytes.extend_from_slice(&line[..line.len().min(32768 - bytes.len())]);
+                    if !start || !line.starts_with(b"[Parsed_showinfo_") { continue; }
+                    let text = String::from_utf8_lossy(&line);
+                    let field = |key: &str| text.split_ascii_whitespace().find_map(|word| word.strip_prefix(key));
+                    if let Some(range) = field("color_range:") {
+                        checked += 1;
+                        valid &= matches!(range, "tv" | "unknown")
+                            && field("color_space:") == Some(space)
+                            && field("color_primaries:") == Some("bt709")
+                            && field("color_trc:") == Some("bt709");
+                    }
+                }
+            } else {
+                (&mut pipe).take(32768).read_to_end(&mut bytes)?;
+                std::io::copy(&mut pipe, &mut std::io::sink())?;
+            }
+            Ok::<_,std::io::Error>((String::from_utf8_lossy(&bytes).to_ascii_lowercase(), checked, valid))
+        }));
         let reader = scope.spawn(|| -> std::io::Result<Vec<u8>> {
             let mut bytes = Vec::new();
-            if let Some(notify) = frames {
+            if let Some((notify, _)) = frames {
                 // FFmpeg -progress can run for hours. Retain only the last frame
                 // count and bound each line, independent of the export duration.
                 use std::io::{BufRead, BufReader};
@@ -460,10 +528,43 @@ pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,ti
         });
         let result=loop {
             if ctx.cancelled.load(Ordering::Acquire)||start.elapsed()>timeout||large.load(Ordering::Acquire){let _=child.kill();let _=child.wait();break Err(if ctx.cancelled.load(Ordering::Acquire){"Export cancelled."}else{"The media tool exceeded its output or time limit."}.to_owned());}
-            match child.try_wait(){Ok(Some(status))=>break if status.success(){Ok(())}else{Err("The installed media tool could not process the requested output.".into())},Ok(None)=>std::thread::sleep(Duration::from_millis(20)),Err(_)=>{let _=child.kill();let _=child.wait();break Err("The media tool could not be monitored.".into());}}
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let (log, checked, valid) = diagnostics.and_then(|reader| reader.join().ok()?.ok()).unwrap_or_default();
+                    if status.success() {
+                        if matches!(frames, Some((_, Some(_)))) && (!valid || checked == 0) {
+                            break Err("Decoded frame color metadata is missing or differs from the selected profile.".to_owned());
+                        }
+                        break Ok(checked);
+                    }
+                    let contains = |terms: &[&str]| terms.iter().any(|term| log.contains(term));
+                    let message = if contains(STORAGE_ERRORS) {
+                        STORAGE_FAILURE
+                    } else if contains(INPUT_ERRORS) {
+                        INPUT_FAILURE
+                    } else if contains(DEVICE_ERRORS) || (frames.is_some() && status.code().is_none()) {
+                        DEVICE_FAILURE
+                    } else {
+                        "The installed media tool could not process the requested output."
+                    };
+                    break Err(message.to_owned());
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err("The media tool could not be monitored.".into());
+                }
+            }
         };
         let bytes=reader.join().map_err(|_|"The media response reader failed.")?.map_err(|_|"Cannot read the media response.")?;
-        result?;Ok(bytes)
+        let checked = result?;
+        if matches!(frames, Some((_, Some(_)))) && std::str::from_utf8(&bytes).ok()
+            .and_then(|v| v.strip_prefix("frame=")).and_then(|v| v.trim().parse::<u64>().ok()) != Some(checked)
+        {
+            return Err("The color check did not cover every decoded frame.".into());
+        }
+        Ok(bytes)
     })
 }
 pub fn available_encoders(ctx:&TaskContext)->Result<std::collections::BTreeSet<String>,String>{
@@ -503,6 +604,11 @@ pub fn encode_accelerated_mp4(
         time::Instant,
     };
     options.validate(profile)?;
+    creator_compute::cc_131::plan_cpu_only_route(ctx, profile, &[Stage::Decode, Stage::Compose, Stage::Mix, Stage::Encode])
+        .map_err(|err| match err {
+            creator_contracts::Failure::Cancelled(_) => "Export cancelled.",
+            _ => "Select an opaque BT.709 export with a compatible video and audio profile.",
+        })?;
     let video = profile.video.as_ref().ok_or("Missing export profile.")?;
     let [clip] = plan.clips.as_slice() else {
         return Ok(None);
@@ -514,6 +620,7 @@ pub fn encode_accelerated_mp4(
         || plan.mix.tracks.iter().any(|a| {
             a.source != clip.source
                 || a.muted
+                || a.scope.end_exclusive != clip.sequence.end_exclusive
                 || !a.gain.points.is_empty()
                 || a.scope.start.ticks != 0
         })
@@ -646,7 +753,7 @@ pub fn encode_accelerated_mp4(
     let copy = high_quality && video.codec == "h264" && options.rate_control == "Quality"
         && options.quality == 16 && profile.container == "mp4"
         && !resize
-        && sd == "bt709"
+        && sd == "bt709" && v["color_transfer"]=="bt709" && v["color_primaries"]=="bt709"
         && v["r_frame_rate"] == fps
         && v["avg_frame_rate"] == fps
         && v["nb_frames"].as_str().and_then(|s| s.parse::<u64>().ok()) == Some(frames)
@@ -691,10 +798,13 @@ pub fn encode_accelerated_mp4(
     let sound = profile.audio_codec.as_deref().map(audio_encoder).transpose()?;
     let bitrate = options.video_bitrate(profile, seconds)?.to_string();
     let quality = options.rate_control == "Quality";
+    if !copy && !available.contains(software) {
+        return Err("The required software video encoder is unavailable. Check the installed runtime.".into());
+    }
     if sound.is_some_and(|codec| !available.contains(codec)) {
         return Err("The selected audio encoder is unavailable.".into());
     }
-    let amd = if cfg!(target_os = "linux") {
+    let amd = if mode != Mode::Cpu && !copy && cfg!(target_os = "linux") {
         std::fs::read_dir("/sys/class/drm")
             .into_iter()
             .flatten()
@@ -785,11 +895,12 @@ pub fn encode_accelerated_mp4(
         .and_then(|(a,b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
         .is_some_and(|(a,b)| b > 0 && a as u128 * u128::from(video.fps.denominator.get())
             > b as u128 * u128::from(video.fps.numerator.get()));
+    use creator_ipc::Fault;
     let run = |codec: &str,
                label: &'static str,
                scale: Scale,
                path: &Path,
-               sample: bool|
+               sample: bool, fault: &mut Option<Fault>|
      -> Result<u64, String> {
         check()?;
         let start = Instant::now();
@@ -897,6 +1008,11 @@ pub fn encode_accelerated_mp4(
                 .args(["-frames:v"]).arg(if sample {sample_frames} else {frames}.to_string())
                 .args(["-threads:v","1","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]);
             let mut mlx = Command::new(worker);
+            for (key, _) in std::env::vars_os() {
+                if key.to_string_lossy().starts_with("DYLD_") {
+                    mlx.env_remove(key);
+                }
+            }
             mlx.arg("--scale-1080p-2x");
             upstream.extend([decode, mlx]);
         } else {
@@ -959,7 +1075,7 @@ pub fn encode_accelerated_mp4(
                 filter.push_str(&cadence);
                 filter.push(',');
             }
-            filter.push_str(&format!("trim=end_frame={frames}"));
+            filter.push_str(&format!("setsar=1,trim=end_frame={frames},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"));
             cmd.args([
                 "-vf",
                 &filter,
@@ -1069,13 +1185,18 @@ pub fn encode_accelerated_mp4(
         // OS pipes bound the number of frames in flight. Drop parent
         // copies immediately so EOF and cancellation reach every stage.
         let mut children = Vec::<std::process::Child>::new();
-        for mut stage in upstream.into_iter().chain(std::iter::once(cmd)) {
+        let last = upstream.len();
+        for (i, mut stage) in upstream.into_iter().chain(std::iter::once(cmd)).enumerate() {
             if let Some(previous) = children.last_mut() {
                 stage.stdin(previous.stdout.take().unwrap());
             }
-            match stage.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+            let stderr = if i == last && !sample { Stdio::piped() } else { Stdio::null() };
+            match stage.stdout(Stdio::piped()).stderr(stderr).spawn() {
                 Ok(c) => children.push(c),
                 Err(_) => {
+                    if scale == Scale::Mlx && i == 1 {
+                        *fault = Some(Fault::Disconnected);
+                    }
                     for mut c in children { let _ = c.kill(); let _ = c.wait(); }
                     return Err("Cannot start the media pipeline.".into());
                 }
@@ -1083,7 +1204,19 @@ pub fn encode_accelerated_mp4(
         }
         let mut child = children.pop().unwrap();
         let pipe = child.stdout.take().unwrap();
+        // Drain in parallel with progress. Never expose raw paths or
+        // infinite stderr to the UI. Unknown errors stop the job.
+        let diagnostics = child.stderr.take();
         let result = std::thread::scope(|scope| -> Result<_, String> {
+            let errors = diagnostics.map(|mut pipe| scope.spawn(move || {
+                let mut retained = Vec::new();
+                let mut block = [0u8; 4096];
+                while let Ok(n) = pipe.read(&mut block) {
+                    if n == 0 { break; }
+                    retained.extend_from_slice(&block[..n.min(32768usize.saturating_sub(retained.len()))]);
+                }
+                String::from_utf8_lossy(&retained).to_ascii_lowercase()
+            }));
             let monitor = scope.spawn(move || {
                 let mut count = 0;
                 let mut first = None;
@@ -1110,7 +1243,17 @@ pub fn encode_accelerated_mp4(
                     || start.elapsed() > Duration::from_secs(if !sample { 86400 }
                         else if scale == Scale::Nvdec && resize { 30 }
                         else if scale == Scale::Cuda { 3 } else { 12 })
-                    || children.iter_mut().any(|c| !c.try_wait().is_ok_and(|s| s.is_none_or(|status| status.success())))
+                    // Look downstream first. If the MLX helper exits, the
+                    // decoder may also have failed writing to its closed pipe.
+                    || children.iter_mut().enumerate().rev().any(|(index, child)| {
+                        let failed = !child.try_wait().is_ok_and(|s| s.is_none_or(|status| status.success()));
+                        // Only the second upstream process is the MLX helper.
+                        // Decoder errors on the first process remain terminal.
+                        if failed && scale == Scale::Mlx && index == 1 {
+                            *fault = Some(Fault::Disconnected);
+                        }
+                        failed
+                    })
                 {
                     let _ = child.kill();
                     let _ = child.wait();
@@ -1123,7 +1266,24 @@ pub fn encode_accelerated_mp4(
                         if children.iter_mut().all(|c| matches!(c.try_wait(), Ok(Some(_)))) { break; }
                         std::thread::sleep(Duration::from_millis(8));
                     }
-                    Ok(Some(_)) => return Err(format!("{label} could not encode this video.")),
+                    Ok(Some(status)) => {
+                        let log = errors.and_then(|r| r.join().ok()).unwrap_or_default();
+                        let contains = |terms: &[&str]| terms.iter().any(|t| log.contains(t));
+                        if contains(STORAGE_ERRORS) {
+                            *fault = Some(Fault::StorageFailure);
+                            return Err(STORAGE_FAILURE.into());
+                        }
+                        if contains(INPUT_ERRORS) {
+                            *fault = Some(Fault::InvalidInput);
+                            return Err(INPUT_FAILURE.into());
+                        }
+                        if contains(DEVICE_ERRORS) {
+                            *fault = Some(Fault::DeviceLost);
+                        } else if status.code().is_none() {
+                            *fault = Some(Fault::Disconnected);
+                        }
+                        return Err(format!("{label} could not encode this video."));
+                    }
                     Err(_) => {
                         let _ = child.kill();
                         let _ = child.wait();
@@ -1136,9 +1296,13 @@ pub fn encode_accelerated_mp4(
                 .map_err(|_| "The encoder progress reader stopped.".into())
         });
         let mut complete = result.is_ok();
-        for mut c in children.into_iter().rev() {
+        for (index, mut c) in children.into_iter().enumerate().rev() {
             if !complete { let _ = c.kill(); } // Always reap a failed pipeline.
-            complete &= c.wait().is_ok_and(|status|status.success());
+            let success = c.wait().is_ok_and(|status|status.success());
+            if complete && !success && scale == Scale::Mlx && index == 1 {
+                *fault = Some(Fault::Disconnected);
+            }
+            complete &= success;
         }
         let (count, first, delivered) = result?;
         if !complete { return Err("The MLX stream ended early.".into()); }
@@ -1172,12 +1336,12 @@ pub fn encode_accelerated_mp4(
             let result = creator_compute::cc_132::probe_stage_profile(
                 ctx, platform, Stage::Encode, backend.clone(), video, label, sample_frames,
                 &budget, || {
-                    let ns = run(codec, label, scale, &sample, true)?;
+                    let ns = run(codec, label, scale, &sample, true, &mut None)?;
                     let mut verify = Command::new(&probe);
                     verify.args([
                         "-v", "error", "-threads", "1", "-protocol_whitelist", "fd",
                         "-select_streams", "v:0", "-count_frames", "-show_entries",
-                        "stream=codec_name,width,height,pix_fmt,color_space,avg_frame_rate,sample_aspect_ratio,nb_read_frames",
+                        "stream=codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,color_range,avg_frame_rate,sample_aspect_ratio,nb_read_frames",
                         "-of", "json", "-i", "fd:",
                     ]).stdin(Stdio::from(File::open(&sample).map_err(|_| "Cannot read encoder sample.")?));
                     let bytes = capture(ctx, verify, 16384, Duration::from_secs(12), None)?;
@@ -1246,14 +1410,30 @@ pub fn encode_accelerated_mp4(
     check()?;
     let mut path = staging.with_file_name(format!("stream.{}", profile.container));
     let mut label = selected.1;
-    if let Err(error) = run(selected.0, label, selected.3, &path, false) {
+    let mut cause = None;
+    if let Err(error) = run(selected.0, label, selected.3, &path, false, &mut cause) {
         check()?;
-        if selected.0 == cpu.0 {
+        let Some(cause @ (Fault::DeviceLost | Fault::Disconnected)) = cause else {
             return Err(error);
-        }
+        };
+        if selected.2 == Backend::Cpu { return Err(error); }
+        let media = pins.2.iter().find(|m| m.id == clip.source).ok_or("Missing original media.")?;
+        let failed = StageRoute { stage: Stage::Encode, preferred: selected.2.clone(),
+            selected: selected.2, reason: format!("{cause:?}") };
+        progress(0, frames, Duration::ZERO, "Hardware failed · checking original for CPU retry");
+        let retry = creator_compute::cc_135::resume_failed_stage(
+            ctx, &failed, &media.original, clip.original, cause, &file, budget,
+        ).map_err(|e| match e {
+            creator_contracts::Failure::Cancelled(_) => "Export cancelled.",
+            _ => "Cannot verify the original for CPU recovery. Previous exports are unchanged.",
+        })?;
+        creator_compute::cc_134::reserve_realtime_capacity(ctx, &budget, &[], &retry)
+            .map_err(|_| "CPU recovery could not acquire the export budget.")?;
+        // The staging owner cleans up the failed attempt. Never unlink
+        // a path that might have existed before the encoder opened it.
         label = cpu_label;
         path = staging.with_file_name(format!("recovery.{}", profile.container));
-        run(cpu.0, label, cpu.3, &path, false)?;
+        run(cpu.0, label, cpu.3, &path, false, &mut None)?;
     }
     progress(frames, frames, Duration::ZERO, label);
     let mut output = File::open(&path).map_err(|_| "The encoder produced no output.")?;

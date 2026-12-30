@@ -32,8 +32,8 @@ pub fn open_wasapi_and_camera(
     ctx: &TaskContext,
     grant: &CaptureGrant,
     cmd: &mut std::process::Command,
-    mut receive: impl FnMut(AudioBuffer) -> Result<(), Failure> + Send + 'static,
-    mut disconnected: impl FnMut() + Send + 'static,
+    mut receive: impl FnMut(AudioBuffer, std::time::Instant) -> Result<(), Failure> + Send + 'static,
+    disconnected: impl FnMut() + Send + 'static,
 ) -> Result<Option<cpal::Stream>, Failure> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire)
@@ -74,37 +74,140 @@ pub fn open_wasapi_and_camera(
                 d.default_output_config()
             }
             .map_err(|_| failed.clone())?;
-            if mic && config.sample_rate() != 48000 {
+            use cpal::SampleFormat as Format;
+            use std::time::{Duration, Instant};
+            let source_hz = config.sample_rate();
+            let format = config.sample_format();
+            let channels = usize::from(config.channels());
+            if channels == 0
+                || source_hz == 0
+                || (mic && !matches!(source_hz, 44100 | 48000))
+                || !matches!(
+                    format,
+                    Format::U8
+                        | Format::I16
+                        | Format::I24
+                        | Format::I32
+                        | Format::I64
+                        | Format::F32
+                        | Format::F64
+                )
+            {
                 return Err(failed);
             }
-            if config.sample_format() != cpal::SampleFormat::F32 || config.channels() == 0 {
-                return Err(failed);
-            }
-            let channels = config.channels() as usize;
-            let hz = std::num::NonZeroU32::new(config.sample_rate()).ok_or(failed.clone())?;
-            let mut ticks = 0;
+            // Microphone cleanup uses 48 kHz. Keep the independent render
+            // endpoint at its native rate, including loopback at 44.1 kHz.
+            let hz = std::num::NonZeroU32::new(if mic { 48000 } else { source_hz })
+                .ok_or(failed.clone())?;
             let rate = Rate {
                 numerator: hz,
                 denominator: std::num::NonZeroU32::MIN,
             };
+            let mut ticks = 0i64;
+            let mut previous: Option<[f32; 2]> = None;
+            let mut phase = 0u32;
+            let expiry = grant.expiry;
+            // Only touch the shared error sink on a terminal fault.
+            let fault = std::sync::Arc::new(std::sync::Mutex::new(Some(disconnected)));
+            let errors = fault.clone();
+            let mut stopped = false;
             let stream = d
-                .build_input_stream::<f32, _, _>(
+                .build_input_stream_raw(
                     config.config(),
-                    move |data, _| {
-                        let samples = data
-                            .chunks_exact(channels)
-                            .flat_map(|f| [f[0], f[1.min(channels - 1)]])
-                            .collect();
-                        let pts = Timestamp { ticks, rate };
-                        ticks += (data.len() / channels) as i64;
-                        let _ = receive(AudioBuffer {
-                            pts,
-                            sample_rate: hz,
-                            channels: 2,
-                            samples,
+                    format,
+                    move |data, info| {
+                        if stopped || data.len() == 0 {
+                            return;
+                        }
+                        let now = Instant::now();
+                        let frames = data.len() / channels;
+                        // CC-71.02. CPAL already converted GetBuffer's 100 ns
+                        // QPC value. The take clock expects the packet END.
+                        let stamp = info.timestamp();
+                        let span = Duration::from_secs_f64(frames as f64 / f64::from(source_hz));
+                        let host = stamp
+                            .callback
+                            .checked_duration_since(stamp.capture)
+                            .filter(|_| stamp.capture.as_nanos() != 0)
+                            .and_then(|age| now.checked_sub(age.saturating_sub(span)))
+                            .unwrap_or(now);
+                        let valid = data.len() % channels == 0
+                            && !expiry.is_some_and(|t| t <= std::time::SystemTime::now());
+                        let mut samples = Vec::with_capacity(if source_hz == hz.get() {
+                            frames * 2
+                        } else {
+                            (frames * 160).div_ceil(147) * 2
                         });
+                        macro_rules! unpack {
+                            ($ty:ty) => {
+                                if let Some(packet) = data.as_slice::<$ty>() {
+                                    for frame in packet.chunks_exact(channels) {
+                                        let next = [0, 1.min(channels - 1)].map(|i| {
+                                            <f32 as cpal::FromSample<$ty>>::from_sample_(frame[i])
+                                        });
+                                        if source_hz == hz.get() {
+                                            samples.extend_from_slice(&next);
+                                        } else if let Some(last) = previous.replace(next) {
+                                            // Carry the exact 147/160 phase across callbacks.
+                                            while phase <= hz.get() {
+                                                let mix = phase as f32 / hz.get() as f32;
+                                                samples.extend(
+                                                    [0, 1].map(|i| {
+                                                        last[i] + (next[i] - last[i]) * mix
+                                                    }),
+                                                );
+                                                phase += source_hz;
+                                            }
+                                            phase -= hz.get();
+                                        } else {
+                                            samples.extend_from_slice(&next);
+                                            phase = source_hz;
+                                        }
+                                    }
+                                }
+                            };
+                        }
+                        if valid {
+                            match format {
+                                Format::U8 => unpack!(u8),
+                                Format::I16 => unpack!(i16),
+                                Format::I24 => unpack!(cpal::I24),
+                                Format::I32 => unpack!(i32),
+                                Format::I64 => unpack!(i64),
+                                Format::F32 => unpack!(f32),
+                                Format::F64 => unpack!(f64),
+                                _ => {}
+                            }
+                        }
+                        if samples.is_empty() || samples.iter().any(|v| !v.is_finite()) {
+                            stopped = true;
+                            if let Ok(mut sink) = fault.try_lock()
+                                && let Some(mut notify) = sink.take()
+                            {
+                                notify();
+                            }
+                            return;
+                        }
+                        let pts = Timestamp { ticks, rate };
+                        ticks += (samples.len() / 2) as i64;
+                        stopped = receive(
+                            AudioBuffer {
+                                pts,
+                                sample_rate: hz,
+                                channels: 2,
+                                samples,
+                            },
+                            host,
+                        )
+                        .is_err();
                     },
-                    move |_| disconnected(),
+                    move |_| {
+                        if let Ok(mut sink) = errors.try_lock()
+                            && let Some(mut notify) = sink.take()
+                        {
+                            notify();
+                        }
+                    },
                     None,
                 )
                 .map_err(|_| failed.clone())?;

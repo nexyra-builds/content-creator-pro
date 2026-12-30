@@ -74,7 +74,7 @@ Only populate numeric performance results from actual comparable measurements. I
 
 Strictly adhere to the following requirements throughout implementation:
 
-- **Cross-platform compatibility:** All code must support Windows 10/11 on x86-64 and macOS 14+ on Apple Silicon (M1 or newer).
+- **Cross-platform compatibility:** All code must support Ubuntu 22.04 LTS and newer on x86-64, Windows 10/11 on x86-64, and macOS 14+ on Apple Silicon (M1 or newer).
 - **Vendor-specific research:** Proactively research the latest official vendor documentation, SDKs, APIs, drivers, and compatibility requirements whenever functionality may require platform-specific or hardware-specific implementation. Never assume compatibility.
 - **Hardware awareness:** Automatically detect available hardware, processor architecture, instruction sets, memory, accelerators, and runtime capabilities.
 - **Adaptive acceleration:** Automatically select the optimal supported execution backend:

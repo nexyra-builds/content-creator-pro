@@ -246,29 +246,40 @@ pub fn review_accelerator_matrix(
                 Backend::Nvenc => vendor == "nvidia" && c.stage == Stage::Encode,
                 Backend::Nvdec => vendor == "nvidia" && c.stage == Stage::Decode,
                 Backend::Cuda => {
-                    vendor == "nvidia" && !matches!(c.stage, Stage::Encode | Stage::Decode)
+                    vendor == "nvidia"
+                        && !matches!(c.stage, Stage::Encode | Stage::Decode | Stage::Publish)
                 }
                 Backend::VideoToolbox => {
                     vendor == "apple" && matches!(c.stage, Stage::Encode | Stage::Decode)
                 }
                 Backend::Metal | Backend::Mlx => {
-                    vendor == "apple" && !matches!(c.stage, Stage::Encode | Stage::Decode)
+                    vendor == "apple"
+                        && !matches!(c.stage, Stage::Encode | Stage::Decode | Stage::Publish)
                 }
                 Backend::Graphics(id) => {
                     vendor != "cpu"
                         && !id.trim().is_empty()
                         && match c.stage {
                             Stage::Encode => {
+                                // The encoder id names both the codec and its
+                                // platform binding. An AVC observation cannot
+                                // qualify HEVC on the same adapter.
+                                let suffix = if os.starts_with("ubuntu-") {
+                                    "vaapi"
+                                } else {
+                                    "amf"
+                                };
                                 vendor == "amd"
-                                    && if os.starts_with("ubuntu-") {
-                                        matches!(id.as_str(), "h264_vaapi" | "hevc_vaapi")
-                                    } else {
-                                        matches!(id.as_str(), "h264_amf" | "hevc_amf")
-                                    }
+                                    && matches!(c.profile.codec.as_str(), "h264" | "hevc")
+                                    && id == &format!("{}_{suffix}", c.profile.codec)
                             }
                             Stage::Decode => {
                                 vendor == "amd"
-                                    && matches!(id.as_str(), "vaapi" | "d3d11va" | "dxva2")
+                                    && if os.starts_with("ubuntu-") {
+                                        id == "vaapi"
+                                    } else {
+                                        matches!(id.as_str(), "d3d11va" | "dxva2")
+                                    }
                             }
                             Stage::Draw | Stage::Compose | Stage::Animate => true,
                             Stage::SceneAnalysis | Stage::Speech | Stage::Mix => {
@@ -294,6 +305,20 @@ pub fn review_accelerator_matrix(
                 let scenario = run["case"].as_str().unwrap_or("");
                 let actual = &run["actual_backend"];
                 let retries = run["retries"].as_u64();
+                // Only compare observations for the same declared input.
+                // An individual run may inherit the report's input digest.
+                if run
+                    .get("input_sha256")
+                    .is_some_and(|v| v != &report["input_sha256"])
+                    || run
+                        .get("candidate_sha256")
+                        .is_some_and(|v| v != &report["candidate_sha256"])
+                    || run.get("profile").is_some_and(|v| v != &route["profile"])
+                {
+                    failed.insert(format!(
+                        "CC-268-sub-1.03 Mixed candidate, input or profile for {label}."
+                    ));
+                }
                 let valid = match scenario {
                     "cpu_only" | "no_accelerator" => actual == "Cpu" && retries == Some(0),
                     "auto" => {

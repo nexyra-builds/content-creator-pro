@@ -39,7 +39,13 @@ pub fn choose_stage_routes(
     if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-133"));
     }
-    if profile.width == 0 || profile.height == 0 {
+    if profile.width == 0
+        || profile.height == 0
+        || profile.codec.trim().is_empty()
+        || matches!(&preference, RoutingMode::Preferred(pairs)
+            if pairs.iter().enumerate().any(|(i, (stage, _))|
+                pairs[..i].iter().any(|p| p.0 == *stage)))
+    {
         return Err(Failure::Invalid("CC-133"));
     }
     let mut result = Vec::new();
@@ -62,12 +68,16 @@ pub fn choose_stage_routes(
         let usable = |p: &&Capability| {
             matches(p)
                 && p.headroom_ok
+                && !p.adapter.trim().is_empty()
+                && p.median_ns != Some(0)
+                && (!matches!(p.status, ProbeStatus::Measured) || p.median_ns.is_some())
                 && matches!(p.status, ProbeStatus::Verified(_) | ProbeStatus::Measured)
         };
         let cpu = probes
             .iter()
             .filter(usable)
-            .find(|p| p.backend == Backend::Cpu)
+            .filter(|p| p.backend == Backend::Cpu)
+            .min_by_key(|p| p.median_ns.unwrap_or(u64::MAX))
             .ok_or(Failure::Unavailable("CC-133"))?;
         let wanted = match &preference {
             RoutingMode::CpuOnly => Some(&Backend::Cpu),
@@ -78,6 +88,15 @@ pub fn choose_stage_routes(
             .iter()
             .filter(usable)
             .filter(|p| allowed(stage, &p.backend))
+            .filter(|p| match (&p.backend, stage) {
+                (Backend::Graphics(name), Stage::Encode) => name
+                    .split_once('_')
+                    .is_some_and(|(codec, _)| codec == profile.codec),
+                (Backend::Nvenc | Backend::VideoToolbox, Stage::Encode) => {
+                    matches!(profile.codec.as_str(), "h264" | "hevc")
+                }
+                _ => true,
+            })
             .filter(|p| match wanted {
                 Some(name) => name == &p.backend,
                 None => matches!((p.median_ns,cpu.median_ns),(Some(a),Some(b)) if a > 0 && a < b),
@@ -124,8 +143,10 @@ fn allowed(stage: Stage, backend: &Backend) -> bool {
         Backend::Metal => cfg!(target_os = "macos") && matches!(stage, Draw | Compose | Speech),
         Backend::VideoToolbox => cfg!(target_os = "macos") && matches!(stage, Encode | Decode),
         Backend::Graphics(name) if stage == Encode => {
-            (matches!(name.as_str(), "h264_amf" | "hevc_amf") && cfg!(all(target_os="windows", target_arch="x86_64")))
-                || (matches!(name.as_str(), "h264_vaapi" | "hevc_vaapi") && cfg!(all(target_os="linux", target_arch="x86_64")))
+            (matches!(name.as_str(), "h264_amf" | "hevc_amf")
+                && cfg!(all(target_os = "windows", target_arch = "x86_64")))
+                || (matches!(name.as_str(), "h264_vaapi" | "hevc_vaapi")
+                    && cfg!(all(target_os = "linux", target_arch = "x86_64")))
         }
         Backend::Graphics(_) => matches!(stage, Draw | Compose),
     }

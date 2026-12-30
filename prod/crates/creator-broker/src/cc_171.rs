@@ -39,7 +39,8 @@ pub(crate) fn manim_validate_scene(
 ) -> Reply {
     // Recheck the exact immutable snapshot and current file grants even for
     // retries. A previous receipt is never sufficient authority to disclose it.
-    let (inventory, doc) = crate::cc_165::manim_inspect_project(ctx, host, args, true)?;
+    let runtime = args["mode"] == "runtime";
+    let (inventory, doc) = crate::cc_165::manim_inspect_project(ctx, host, args, !runtime)?;
     let granted: std::collections::BTreeSet<_> =
         host.scope.files.iter().map(|f| f.0.as_str()).collect();
     let mut modules = 0;
@@ -58,12 +59,44 @@ pub(crate) fn manim_validate_scene(
     if modules == 0 {
         return Err(MISSING);
     }
-    if args["mode"] == "runtime" {
+    if runtime {
+        let scene = args["scene_id"].as_str().ok_or(INVALID)?;
+        if args["resource_budget_profile_id"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(INVALID);
+        }
         let pin = doc["runtime_pin"]["runtime_pin_id"]
             .as_str()
             .ok_or(CORRUPT)?;
         if !host.pins.contains_key(pin) {
             return Err(DENIED);
+        }
+        // Resolve the exact authorized record, including its platform,
+        // catalog digest and dependency lock. Never use the current default.
+        let resolved = crate::cc_162::manim_get_runtime(host, &json!({"runtime_pin_id":pin}))?;
+        let record = &resolved["runtimes"][0];
+        if record["availability"] != "available" || record["pin"] != doc["runtime_pin"] {
+            return Err(crate::cc_154::RUNTIME);
+        }
+        if record["pin"]["dependency_lock_sha256"]
+            != format!("{:x}", Sha256::digest(doc["lock"].as_str().ok_or(CORRUPT)?))
+        {
+            return Err(CORRUPT);
+        }
+        let scan = crate::cc_169::manim_list_scenes(ctx, host, args)?;
+        if scan["snapshot"] != inventory["snapshot"] {
+            return Err(CONFLICT);
+        }
+        if scan["discovery_complete"] == true
+            && !scan["scenes"]
+                .as_array()
+                .ok_or(CORRUPT)?
+                .iter()
+                .any(|s| s["scene_id"] == scene)
+        {
+            return Err(MISSING);
         }
         if args
             .get("parameter_values")

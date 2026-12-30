@@ -456,7 +456,13 @@ pub fn preflight_capture(
                 continue;
             }
         };
-        rate = rate.and_then(|v| v.checked_add(bytes_per_second.get()));
+        // Budget uncompressed tap traffic at the delivered device rate.
+        // A fixed 48 kHz estimate undercounts high-rate loopback devices.
+        let mut demand = bytes_per_second.get();
+        if let Preview::Meter {sample_rate, channels, ..} = &preview {
+            demand = demand.max(u64::from(sample_rate.get()) * u64::from(*channels) * 4);
+        }
+        rate = rate.and_then(|v| v.checked_add(demand));
         setup.sources.push(SourceCheck {
             device: grant.source.clone(),
             modes,

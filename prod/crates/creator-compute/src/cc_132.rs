@@ -84,7 +84,14 @@ pub fn probe_stage_profile(
         result.status = ProbeStatus::Unavailable("No native worker for this target.".into());
     } else if stage != Stage::Encode {
         // A successful encoder never qualifies decode, graphics or inference.
-    } else if !supported {
+    } else if !supported
+        || !matches!(profile.codec.as_str(), "h264" | "hevc")
+            && !(result.backend == Backend::Cpu && profile.codec == "vp9")
+        || profile.alpha_mode != "opaque"
+        || profile.color_space != "bt709"
+        || profile.width % 2 != 0
+        || profile.height % 2 != 0
+    {
         result.status = ProbeStatus::Unavailable("No matching native encoder route.".into());
     } else if budget.threads == 0 || pixels.saturating_mul(96) > budget.ram_bytes {
         result.status = ProbeStatus::Busy;
@@ -115,6 +122,9 @@ pub fn probe_stage_profile(
                     && stream["height"] == profile.height
                     && stream["pix_fmt"] == "yuv420p"
                     && stream["color_space"] == profile.color_space
+                    && stream["color_primaries"] == "bt709"
+                    && stream["color_transfer"] == "bt709"
+                    && stream["color_range"] != "pc"
                     && matches_rate("avg_frame_rate", '/', &profile.fps)
                     && matches_rate("sample_aspect_ratio", ':', &profile.pixel_aspect)
                     && stream["nb_read_frames"]

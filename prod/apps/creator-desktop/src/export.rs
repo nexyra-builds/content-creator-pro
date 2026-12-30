@@ -21,7 +21,7 @@ pub enum Msg {
     Cancel,
     Writing(u64, u64, &'static str, u64, u64),
     Progress(u64,u64,u64,Duration,&'static str),
-    Finished(u64,Option<(u128,u64)>,Result<Option<PathBuf>,String>),
+    Finished(u64,Option<(u128,u64)>,Result<Option<(PathBuf, bool)>,String>),
     OpenOutput(bool),
     Opened(Result<(),String>),
 }
@@ -319,7 +319,7 @@ impl Editor {
                                         let _ = sender.try_send(update);
                                     }
                                 }
-                            }).map(|(record,_)|Some(record.path))
+                            }).map(|(record,_,credited)|Some((record.path,credited)))
                         }).await.unwrap_or_else(|_|Err("The export worker stopped. The previous destination was kept.".into()))
                     }else{owner.cancelled.store(true, Ordering::Release);Ok(None)};
                     let _=output.send(Message::Export(Msg::Finished(epoch,original_owner,result))).await;
@@ -376,7 +376,25 @@ impl Editor {
             }
             Msg::Finished(epoch,owner,result) if epoch==self.export.epoch=>{
                 self.export.busy=false;self.export.writing=false;self.export.owner=None;self.export.remaining=None;
-                match result{Ok(Some(path))=>{self.export.progress=1.;self.export.status=if owner==self.session.project{"Export complete · Verified".into()}else{"Export complete for the previously selected project revision. The output passed independent decoding checks.".into()};self.export.output=Some(path);},Ok(None)=>self.export.status="Export cancelled.".into(),Err(error)=>{self.export.status="Export not completed.".into();self.export.error=error;}}
+                match result {
+                    Ok(Some((path, credited))) => {
+                        self.export.progress = 1.;
+                        self.export.status = if owner == self.session.project {
+                            "Export complete · Verified".into()
+                        } else {
+                            "Export complete for the previously selected project revision. The output passed independent decoding checks.".into()
+                        };
+                        if credited {
+                            self.export.status.push_str(" · Asset credits saved alongside the video");
+                        }
+                        self.export.output = Some(path);
+                    }
+                    Ok(None) => self.export.status = "Export cancelled.".into(),
+                    Err(error) => {
+                        self.export.status = "Export not completed.".into();
+                        self.export.error = error;
+                    }
+                }
             }
             Msg::OpenOutput(folder)=>{
                 if let Some(path)=self.export.output.clone(){return Task::perform(async move{tokio::task::spawn_blocking(move||{
@@ -454,7 +472,7 @@ impl Editor {
                         tempfile::tempdir()
                     }.map_err(|_| "No temporary storage.")?;
                     let dest = dir.path().join(format!("prepared.{}", profile.container));
-                    let (record, key) = run_export(
+                    let (record, key, _) = run_export(
                         &owner,
                         session,
                         profile,
@@ -503,7 +521,7 @@ impl Editor {
 
 /// CC-213 / CC-214 / CC-216 / CC-221. Hold the complete session workspace
 /// through encoding, validate authorized bytes, and publish only a verified output.
-fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,budget:ResourceBudget,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32]),String>{
+fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,budget:ResourceBudget,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32],bool),String>{
     use sha2::{Digest as _,Sha256};use std::{fs::File,io::{Read,Seek},sync::Mutex};
     let check=||if ctx.cancelled.load(Ordering::Acquire){Err("Export cancelled.".to_owned())}else{Ok(())};
     check()?;
@@ -532,12 +550,20 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     {
         snapshot.settings.intent.splices = session.splices.as_deref().cloned();
     }
+    // CC-31. A clean export may leave unburned captions in the project.
+    // Never silently publish a composition missing a legacy visual title.
+    if snapshot.settings.intent.legacy_import.as_ref().is_some_and(|import| !import.titles.is_empty()) {
+        return Err("Export is unavailable because this project has legacy titles that cannot be rendered yet.".into());
+    }
     let spliced = snapshot.settings.intent.splices.is_some();
     if snapshot.settings.intent.splices.as_ref() != session.splices.as_deref()
         || spliced && (snapshot.settings.intent != (ProjectIntent {
             animation: snapshot.settings.intent.animation.clone(),
             animation_media:(*session.scene_media).clone(),scene_placements:(*session.scene_placements).clone(),
             stream_info: snapshot.settings.intent.stream_info.clone(),
+            legacy_import: snapshot.settings.intent.legacy_import.clone(),
+            captions: if snapshot.settings.intent.legacy_import.is_some() { snapshot.settings.intent.captions.clone() } else { vec![] },
+            words: if snapshot.settings.intent.legacy_import.is_some() { snapshot.settings.intent.words.clone() } else { vec![] },
             audio_rows: session.audio_rows,
             track_types: (*session.track_types).clone(),
             layer_labels: (*session.layer_labels).clone(),
@@ -548,8 +574,15 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             // CC-82.06. Only the current head contributes rendered frames.
             timeline_inverse: snapshot.settings.intent.timeline_inverse.clone(),
             ..Default::default()
-        }) || !snapshot.dependencies.is_empty() || !snapshot.dependency_versions.is_empty()) {
+        }) || !snapshot.dependency_versions.is_empty()) {
         return Err("The timeline changed or contains edits this renderer cannot preserve.".into());
+    }
+    for dependency in &snapshot.dependencies {
+        check()?;
+        let path = &dependency.file.path;
+        if path.canonicalize().unwrap_or_else(|_| path.clone()) == target_identity {
+            return Err("Choose an output filename different from the project's asset files.".into());
+        }
     }
     if !spliced && snapshot.clips.is_empty(){
         // A source fallback cannot replace authored audio or graphics.
@@ -682,14 +715,33 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     let video=profile.video.as_ref().unwrap();
     let mut layout=snapshot.settings.layouts.first().cloned().unwrap_or_else(||LayoutVariant{aspect:Rate{numerator:NonZeroU32::new(video.width).unwrap(),denominator:NonZeroU32::new(video.height).unwrap()},crop:Rect{origin:Point{x:0.,y:0.},width:1.,height:1.},style:FrameStyle{background:Background::Solid([0,0,0,255]),padding:0.,radius:0.,blur:0.,shadow:0.},layers:vec![]});
     layout.aspect=Rate{numerator:NonZeroU32::new(video.width).unwrap(),denominator:NonZeroU32::new(video.height).unwrap()};
-    let scene = if spliced {None} else {Some(creator_media_scene(ctx,&snapshot,&layout)?)};
-    let seconds = if let Some(pieces) = &session.splices {
-        pieces.iter().map(|p|p.start+p.len).max().unwrap_or(0) as f64 / 48000.
+    let compiled = if spliced {
+        // Spliced timelines bypass the regular scene compiler and encoders.
+        // Enforce the same container contract before staging any output.
+        if let Review::Blocked(reasons) = creator_delivery::cc_216::review_mov_webm_profiles(
+            ctx, std::slice::from_ref(&profile), &[],
+        ).map_err(|_| "The timeline profile check was cancelled or invalid.")? {
+            return Err(reasons.join(" "));
+        }
+        None
     } else {
-        let estimates=creator_delivery::cc_213::estimate_delivery_variants(ctx,&snapshot,std::slice::from_ref(&profile),&[]).map_err(|_|"Cannot estimate this project interval and output profile.")?;
-        estimates.first().and_then(|estimate|estimate.duration).ok_or("The project has no exportable duration.")?.as_secs_f64()
+        Some(creator_media_scene(ctx, &snapshot, &layout)?)
     };
-    if !seconds.is_finite()||seconds<=0.{return Err("The project duration is invalid.".into());}
+    let (content, credits) = creator_platform::cc_007::isolate_delivery_layers(
+        ctx, &snapshot, compiled.as_ref().map(|(view, _)| view),
+    ).map_err(|error| match error {
+        creator_contracts::Failure::Cancelled(_) => "Export cancelled.",
+        creator_contracts::Failure::Invalid("CC-07 credits") => "Check the author, license and source of the project assets before exporting.",
+        _ => "Cannot export the current scene. Check the project revision and retry.",
+    })?;
+    let scene = content.zip(compiled.map(|(_, pins)| pins));
+    let duration = creator_delivery::cc_213::estimate_delivery_variants(
+        ctx, &snapshot, std::slice::from_ref(&profile), &[],
+    )
+    .map_err(|_| "Cannot estimate this project interval and output profile.")?
+    .first()
+    .and_then(|estimate| estimate.duration)
+    .ok_or("The project has no exportable duration.")?;
     let previous=match destination.symlink_metadata(){Ok(meta)=>{
         if !meta.is_file(){return Err("The destination is not a regular file.".into());}
         let mut file=File::open(&destination).map_err(|_|"Cannot read the existing output.")?;let mut hash=Sha256::new();let mut bytes=0;let mut buffer=[0u8;65_536];loop{check()?;let n=file.read(&mut buffer).map_err(|_|"Cannot verify the existing output.")?;if n==0{break;}hash.update(&buffer[..n]);bytes+=n as u64;}Some((hash.finalize().into(),bytes))
@@ -919,11 +971,15 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             tempfile::tempdir().map_err(|_| "Cannot reserve timeline storage.")?,
             Default::default(),
         );
-        for (encoder, route, device, native) in candidates {
+        let mut retry_on_cpu = false;
+        for (index, (encoder, route, device, native)) in candidates.into_iter().enumerate() {
             check()?;
+            if retry_on_cpu && encoder != software {
+                continue;
+            }
             let attempt = temp
                 .path()
-                .join(format!("timeline-{encoder}.{}", profile.container));
+                .join(format!("timeline-{index}-{encoder}.{}", profile.container));
             let (cmd, _) = render_splices(
                 ctx,
                 &session,
@@ -939,18 +995,23 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             if encoder == software {
                 progress(0, total, Duration::ZERO, route);
             }
+            let started = std::sync::atomic::AtomicBool::new(false);
             let notify = |n: u64| {
                 if n > 0 {
+                    started.store(true, Ordering::Release);
                     progress(n.min(total), total, began.elapsed(), route);
                 }
             };
-            if let Err(error) = capture(ctx, cmd, 1024, Duration::from_secs(86400), Some(&notify)) {
+            if let Err(error) = capture(ctx, cmd, 1024, Duration::from_secs(86400), Some((&notify, None))) {
                 check()?;
-                if encoder == software {
+                if encoder == software || error != creator_delivery::cc_214::DEVICE_FAILURE {
                     return Err(format!("{route} failed. {error}"));
                 }
-                if attempt.exists() {
-                    std::fs::remove_file(&attempt).map_err(|_| "Cannot clear a failed encoder attempt.")?;
+                // Before the first frame another available hardware route
+                // may qualify. An interrupted encode gets one CPU restart.
+                retry_on_cpu = started.load(Ordering::Acquire);
+                if retry_on_cpu {
+                    progress(0, total, Duration::ZERO, "Device lost · restarting on CPU");
                 }
                 continue;
             }
@@ -982,14 +1043,14 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         });
     } else if simple && let Some((scene,pins)) = &scene && let Some(id)=selected_id && let Some(file)=grants.get(&id)
         && infos.get(&id).is_some_and(|i|i.streams.first().is_some_and(|s|s.codec=="h264" && !s.alpha)) {
-        encoded=creator_delivery::cc_214::encode_accelerated_mp4(ctx,&scene.content,&profile,&staged,pins,file,&options,budget,mode,high_quality,progress)?;
+        encoded=creator_delivery::cc_214::encode_accelerated_mp4(ctx,scene,&profile,&staged,pins,file,&options,budget,mode,high_quality,progress)?;
     }
     let encoded=match encoded {
         Some(record)=>record,
         None=>{
             check()?;
             let (scene,pins) = scene.ok_or("Timeline rendering failed.")?;
-            creator_delivery::cc_214::encode_cpu_mp4(ctx,&scene.content,&profile,&staged,&pins,&grants,&options,budget,
+            creator_delivery::cc_214::encode_cpu_mp4(ctx,&scene,&profile,&staged,&pins,&grants,&options,budget,
                 &|done,total,time|progress(done,total,time,"CPU · compositor"))?
         }
     };
@@ -1042,8 +1103,6 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             inputs.into_iter().try_for_each(validate)
         }
     };
-    let duration = Duration::try_from_secs_f64(seconds)
-        .map_err(|_| "The project duration exceeds the delivery clock.")?;
     // Collect verified bytes during the required final read. Avoid reopening
     // and hashing the entire published file just to populate the bounded LRU.
     let mut data = Vec::new();
@@ -1061,6 +1120,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         budget.threads,
         collect.then_some(&mut data),
         mode,
+        if preparing { &[] } else { &credits },
         &recheck,
         writing,
     )?;
@@ -1075,7 +1135,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         }
         slot.push_front((key, Arc::new(data), result.file.sha256));
     }
-    Ok((result.file,key))
+    Ok((result.file,key,!preparing && !credits.is_empty()))
 }
 
 // CC-39 / CC-214. Keep the same immutable scene compiler used by preview.
@@ -1875,12 +1935,18 @@ pub(super) fn render_splices(
         };
         graph.push(format!("{}{sum}{master}{resample}[audio]", mix.concat()));
     }
+    // CC-214/221. Carry the delivery color fields on the frames entering
+    // the encoder, including those uploaded to a hardware surface.
+    let color = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
     let mapped = if native.is_some() {
-        graph.push(format!("[video]format=yuv420p,hwupload_cuda,scale_cuda={dw}:{dh}:interp_algo=lanczos[device_video]"));
+        graph.push(format!("[video]{color},format=yuv420p,hwupload_cuda,scale_cuda={dw}:{dh}:interp_algo=lanczos[device_video]"));
         "[device_video]"
     } else if delivery.is_some_and(|d| d.3.is_some()) {
-        graph.push("[video]format=nv12,hwupload[device_video]".into());
+        graph.push(format!("[video]{color},format=nv12,hwupload[device_video]"));
         "[device_video]"
+    } else if delivery.is_some() {
+        graph.push(format!("[video]{color}[delivery_video]"));
+        "[delivery_video]"
     } else {
         "[video]"
     };

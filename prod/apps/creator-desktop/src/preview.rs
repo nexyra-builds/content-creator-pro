@@ -31,6 +31,7 @@ pub fn frames() -> Result<(), Box<dyn std::error::Error>> {
     // Design exports use the same per-user scale and palette as the window.
     // This CLI path is synchronous. It does not modify preferences.
     editor.appearance.active = accessibility::Preferences::load().unwrap_or_default();
+    editor.modal.reduced = editor.appearance.active.reduce_motion;
     editor.appearance.draft = editor.appearance.active;
     editor.appearance.ready = true;
     if settings || media {

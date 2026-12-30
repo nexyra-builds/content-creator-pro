@@ -1,9 +1,58 @@
 # Project state and restore inventory
 
-Updated 2026-12-28. Owners include CC-30, CC-32, CC-33, CC-36 and CC-50, with the
+Updated 2026-12-30. Owners include CC-30, CC-31, CC-32, CC-33, CC-36 and CC-50, with the
 feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
+
+## Version 1 project copies
+
+CC-31. File → Open reads v1 JSON without changing it. Approval covers the
+reviewed file's SHA-256 and the proposed settings for one copy. The user
+selects each distinct original media file. The new project references
+verified media and stores stream details. The original JSON is not embedded.
+The editor validates, saves and reopens a separate v2 working copy before
+switching projects. Cancelled and failed imports leave the active project alone.
+
+The timeline uses 60 fps and 48 kHz audio. The import rounds seconds to
+nanoseconds and then rounds absolute splice endpoints to samples. Source and
+timeline lengths encode speed (0.25× to 4×). Audible gain uses whole percent
+up to 200%. Audio occurrences retain their role and duration-limited fades.
+Automatic ducking and caption burn-in start off. Background, dimensions and
+encoder remain undecided.
+
+The optional revision field `settings.intent.legacy_import_v1` stores the
+name, original SHA-256, approved assumptions, titles and unlinked words.
+Titles retain text, timing, placement, style and transition settings. Preview
+omits these titles and export is blocked while they are present. Manual
+captions retain text and nanosecond intervals. Partial cuts without word
+timings mark `captions[].cues[].needs_alignment` without deleting text.
+The editor derives the first review timestamp on load. Older revisions
+default to no import record and no warning. False flags are omitted.
+
+The first Save requires a new document name. Save As, subsequent Save,
+Auto Save of a named project, historical snapshots and restore share the
+CC-32 revision encoding. Timeline undo retains the cue flags in
+`timeline_inverse_v1`. Media must remain available separately. The import
+dialog and pending approval are session-only. Native migration, partial-cut
+review and historical restore with a v1 fixture still need qualification.
+
+## First edit tips and sample
+
+CC-61. The local profile's `editor.json` schema 1 stores the Boolean
+`first_edit_dismissed` alongside `auto_save`. Missing dismissal defaults to
+false. Dismiss tips and Help → First edit tips write the preference through
+the same atomic replacement. The one-time Undo hint lasts for the current
+guide session. Guidance is independent of project Save, Auto Save,
+historical snapshots and restore.
+
+Try the sample opens an unnamed project. The bundled `prod/docs/media/hd.mp4`
+is materialized only on request as `Sample-<SHA-256>.mp4` beside the profile
+preferences. Import verifies the digest and size. The cached media may remain
+after cancellation. An accepted sample uses ordinary project media references
+and history. Save As gives it a public document name. Subsequent saves,
+Auto Save and snapshots use the same source identity as any other video.
+Restoring a reference-only copy still requires the matching media file.
 
 ## Open Recent and concurrent preview
 
@@ -143,8 +192,9 @@ identified as a user-selected file.
 | Interrupted history work | Private `.pending-version-*`, `.state-*`, `.retired-version-*` directories | Excluded from the catalog. Cleanup holds the project-history lease. Old versions are renamed out of the catalog atomically before their files are removed. |
 | Active historical selection | `Session.active_version`; recovery binding for an interrupted restored session | Shown in State Manager and reconciled using the canonical authored-state digest. A real new edit clears the active-version marker. Restoring keeps the public working file and preserves the previous live state as an independent historical packet. |
 | Reusable media library | Library-owned durable media copies and index | Separate from project packet ownership. Explicitly added extracted media is preserved before the originating workspace can be cleaned. |
-| Global preferences | `performance.json`, `editor.json` (Auto-save), shortcuts and accessibility preferences | Application-level settings, outside project packets. A saved explicit Auto-save choice is respected; absence of a choice defaults to enabled. |
+| Global preferences | `performance.json`, `editor.json` (Auto-save and first edit tips), shortcuts and accessibility preferences | Application-level settings, outside project packets. Auto-save defaults to enabled and tips default to visible. |
 | Text and control size | `accessibility.json` version 1, integer `settings.font_percent` from 70 to 200 | Default and reset remain 80. Existing values need no migration. Before downgrading to a build with an 80% minimum, apply a value of at least 80%. Save, Auto-save, historical snapshots and project restore exclude this user preference. |
+| Reduced motion (CC-58) | `accessibility.json` version 1, optional Boolean `settings.reduce_motion` | Missing or false follows available system settings. Apply writes only a true override. Clear the option before downgrading to readers that reject unknown fields. The launch flag and host preference are transient. Save, Auto Save, snapshots, restore and export exclude all three. |
 | Red light theme | `accessibility.json` version 1, optional boolean `settings.red_light` | Missing means false. Apply writes the flag only when enabled. It cannot be combined with `ultra_dark`. Older builds reject an unknown field, so apply Navy or Ultra dark before downgrading. This preference is global and excluded from Save, Auto-save, version snapshots and project restore. |
 | UI caches | In-memory sequence duration, version catalog freshness, local library cards, report labels, artwork and calibration curves | Derived on demand or during load. No project schema change or migration. Save, Auto-save and historical snapshots omit these caches. Reopening or restoring uses committed project data and refreshes derived values. |
 
@@ -876,6 +926,18 @@ The v2 `settings.intent` document includes optional animation maps.
   The new Graphics row uses the existing track count and type metadata.
   V1 records load at 100 percent with no target. The writer keeps v1
   for those defaults to preserve historical document bytes.
+
+New CC-155 receipts use the SHA-256 of the compact JSON array tagged
+`scene-verification-v2`. In order it contains the tag, pinned runtime digest,
+source revision, width, height, delivery rate numerator and denominator,
+native rate, timing choice, output ID, source digest, media digest, frame
+count and final-quality flag. CC-156 requires final quality for placement.
+The ID remains a 64-character hex key. Existing v1 receipts retain their
+original checks over output ID, source and media digests, frame count and
+quality. They do not independently attest the runtime or timing fields.
+Saving or restoring a snapshot never upgrades a receipt. Render again to
+obtain a v2 receipt. The session chapter cache uses new v3 keys incorporating
+the runtime identifier and version, native rate and budget profile.
 
 CC-85, CC-89 and CC-156 use `splices_v1` (lane 1 for standalone Video,
 lane 4 for targeted Graphics), `audio_rows_v1` and `track_types_v1`.

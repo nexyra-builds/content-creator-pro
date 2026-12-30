@@ -27,23 +27,76 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a reviewed change, fixture ID, exact build and test invocation, positive and negative results, and a reproducible regression test. Redact user media and secrets.
-pub fn isolate_delivery_layers(ctx: &TaskContext, view: &ScenePlan) -> Result<RenderPlan, Failure> {
-    use std::sync::atomic::Ordering;
+pub fn isolate_delivery_layers(
+    ctx: &TaskContext,
+    snapshot: &ProjectSnapshot,
+    view: Option<&ScenePlan>,
+) -> Result<(Option<RenderPlan>, Vec<u8>), Failure> {
+    use std::{collections::BTreeSet, fmt::Write, sync::atomic::Ordering};
 
     // CC-07.01–03, .06–09. The content branch is the approved composition.
     // Never traverse editor_guides or infer authorship from a title, logo,
     // filename or matching image digest. A user can add that same artwork.
-    let content = &view.content;
     if ctx.cancelled.load(Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-07"));
     }
     if ctx
-        .revision
-        .is_some_and(|revision| revision != content.revision.0)
+        .project
+        .is_some_and(|id| id.to_string() != snapshot.project_id)
+        || ctx
+            .revision
+            .is_some_and(|revision| revision != snapshot.revision.0)
+        || view.is_none() != snapshot.settings.intent.splices.is_some()
+        || view.is_some_and(|scene| scene.content.revision != snapshot.revision)
     {
         return Err(Failure::Invalid("CC-07"));
     }
 
+    // CC-07.05, .10. Export only explicit attribution metadata. A work can
+    // carry more than one notice. Repeated instances need each notice once.
+    let mut entries = BTreeSet::new();
+    for dependency in &snapshot.dependencies {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-07"));
+        }
+        let Credit {
+            work,
+            author,
+            license,
+            notice,
+            source,
+        } = &dependency.credit;
+        if work != &dependency.file.sha256
+            || [author, license, source]
+                .iter()
+                .any(|s| s.trim().is_empty() || s.contains(['\r', '\n', '\0']))
+            || notice.contains('\0')
+        {
+            return Err(Failure::Invalid("CC-07 credits"));
+        }
+        entries.insert((work, author, license, source, notice));
+    }
+    let mut credits = String::new();
+    for (work, author, license, source, notice) in entries {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-07"));
+        }
+        credits.push_str("Asset SHA-256  ");
+        for byte in work {
+            write!(credits, "{byte:02x}").unwrap();
+        }
+        writeln!(
+            credits,
+            "\nAuthor  {author}\nLicense  {license}\nSource  {source}\n{notice}\n"
+        )
+        .unwrap();
+    }
+    // The validated splice graph contains only authored timeline pieces.
+    // Never synthesize a viewer scene or append a credit roll to it.
+    let Some(view) = view else {
+        return Ok((None, credits.into_bytes()));
+    };
+    let content = &view.content;
     let copy_rect = |rect: &Rect| Rect {
         origin: Point {
             x: rect.origin.x,
@@ -177,17 +230,20 @@ pub fn isolate_delivery_layers(ctx: &TaskContext, view: &ScenePlan) -> Result<Re
     if ctx.cancelled.load(Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-07"));
     }
-    Ok(RenderPlan {
-        revision: content.revision,
-        layout,
-        clips,
-        graphics,
-        mix: MixPlan {
-            trade_show: content.mix.trade_show.clone(),
-            sample_rate: content.mix.sample_rate,
-            delay_samples: content.mix.delay_samples,
-            tracks,
-        },
-        maps,
-    })
+    Ok((
+        Some(RenderPlan {
+            revision: content.revision,
+            layout,
+            clips,
+            graphics,
+            mix: MixPlan {
+                trade_show: content.mix.trade_show.clone(),
+                sample_rate: content.mix.sample_rate,
+                delay_samples: content.mix.delay_samples,
+                tracks,
+            },
+            maps,
+        }),
+        credits.into_bytes(),
+    ))
 }

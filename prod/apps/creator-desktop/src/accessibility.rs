@@ -59,6 +59,9 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub red_light: bool,
     pub ink: Ink,
+    // CC-58.06. Only persist the user's opt-in, never the host's preference.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reduce_motion: bool,
 }
 
 impl Default for Preferences {
@@ -70,6 +73,7 @@ impl Default for Preferences {
             ultra_dark: false,
             red_light: false,
             ink: Ink::default(),
+            reduce_motion: false,
         }
     }
 }
@@ -206,6 +210,9 @@ pub enum Action {
     Size(u16),
     Theme { ultra_dark: bool, red_light: bool },
     Text(Ink),
+    ReduceMotion(bool),
+    RefreshMotion,
+    HostMotion(Option<bool>),
     Defaults,
     Apply,
     Saved(Result<Preferences, String>),
@@ -216,6 +223,9 @@ pub enum Action {
 #[derive(Default)]
 pub struct State {
     pub active: Preferences,
+    pub force_reduced: bool,
+    pub host_reduced: bool,
+    motion_pending: bool,
     pub draft: Preferences,
     pub editing: bool,
     pub saving: bool,
@@ -260,6 +270,44 @@ impl Editor {
     pub fn appearance_action(&mut self, action: Action) -> Task<Message> {
         let state = &mut self.appearance;
         match action {
+            // CC-58.06. No polling, child processes, or host preferences
+            // in the project. A missing portal retains the last known state.
+            Action::RefreshMotion if state.motion_pending => (),
+            Action::RefreshMotion => {
+                state.motion_pending = true;
+                #[cfg(target_os = "linux")]
+                return Task::perform(async {
+                    tokio::time::timeout(std::time::Duration::from_millis(500), async {
+                        let portal = ashpd::desktop::settings::Settings::new().await.ok()?;
+                        portal.read::<bool>("org.gnome.desktop.interface", "enable-animations")
+                            .await.ok().map(|enabled| !enabled)
+                    }).await.ok().flatten()
+                }, |value| Message::Appearance(Action::HostMotion(value)));
+                #[cfg(target_os = "macos")]
+                let reduced = Some(objc2_app_kit::NSWorkspace::sharedWorkspace()
+                    .accessibilityDisplayShouldReduceMotion());
+                #[cfg(target_os = "windows")]
+                let reduced = {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{
+                        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+                    };
+                    let mut enabled: windows_sys::core::BOOL = 1;
+                    // SAFETY: SPI_GETCLIENTAREAANIMATION synchronously writes
+                    // a BOOL into the supplied live, aligned local variable.
+                    #[allow(unsafe_code)]
+                    let ok = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,
+                        0, std::ptr::addr_of_mut!(enabled).cast(), 0) };
+                    (ok != 0).then_some(enabled == 0)
+                };
+                #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+                let reduced = None;
+                #[cfg(not(target_os = "linux"))]
+                return Task::done(Message::Appearance(Action::HostMotion(reduced)));
+            }
+            Action::HostMotion(value) => {
+                state.motion_pending = false;
+                if let Some(reduced) = value { state.host_reduced = reduced; }
+            }
             Action::Loaded(result) => {
                 state.ready = true;
                 match result {
@@ -313,6 +361,7 @@ impl Editor {
                 state.draft.red_light = red_light;
             }
             Action::Text(ink) => state.draft.ink = ink,
+            Action::ReduceMotion(value) => state.draft.reduce_motion = value,
             Action::Defaults => state.draft = Preferences::default(),
             Action::Apply if state.draft == state.active && state.note.is_empty() => {
                 return self.leave_accessibility();

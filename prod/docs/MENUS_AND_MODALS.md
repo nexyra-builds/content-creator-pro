@@ -285,6 +285,21 @@ and exported effects are unchanged. Animation subscriptions stop when settled.
 belongs to Iced's renderer and can still cost time on a large display; this
 change does not establish a measured input-to-present latency guarantee.
 
+CC-58. Settings → Accessibility → Always reduce motion persists an opt-in
+for this user. The launch flag and operating system can also enable reduced
+motion. At startup and on focus, the app checks [Windows client-area animation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow),
+[macOS Reduce Motion](https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayshouldreducemotion)
+or the GNOME animation preference through the [XDG Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html).
+If a portal does not expose the key or fails to respond within 500 ms,
+the editor keeps the previous reading. The saved override remains available.
+These settings affect interface decoration only.
+
+The viewer hover fade and timeline wheel use the shared spring. Reversals
+append targets up to 64 keys, then restart at the current visible value.
+Precise scrolling bypasses the spring. Picking or scrubbing stops wheel
+motion. A static reduced-motion shortcut guide uses a deadline after its
+capture instead of requesting frames throughout the seven-second display.
+
 The mapped `sample_liquid_motion` accepts an initial state followed by timed
 target changes. Replay preserves position/velocity when a target changes; work
 is bounded for long frames and invalid inputs fail explicitly. The current

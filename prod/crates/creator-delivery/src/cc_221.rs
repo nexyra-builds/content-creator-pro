@@ -34,6 +34,7 @@ pub fn publish_verified_output(
     threads: usize,
     cache: Option<&mut Vec<u8>>,
     mode: creator_resources::Mode,
+    credits: &[u8],
     recheck: &(dyn Fn() -> Result<(), String> + Sync),
     notify: &(dyn Fn(u64, &'static str, u64, u64) + Sync),
 ) -> Result<PublishedOutput, String> {
@@ -150,7 +151,7 @@ pub fn publish_verified_output(
     // Independently decode the completed file. Container headers alone do
     // not establish frame count, sound decodability or timeline duration.
     let mut probe=Command::new(tool("ffprobe")?);
-    probe.args(["-v","error","-show_entries","stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate,channels,time_base,duration:format=duration","-of","json","-protocol_whitelist","fd","-i","fd:"])
+    probe.args(["-v","error","-show_entries","stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_transfer,color_primaries,color_range,sample_aspect_ratio,avg_frame_rate,sample_rate,channels,time_base,duration:format=duration","-of","json","-protocol_whitelist","fd","-i","fd:"])
         .stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot inspect the staged output.")?));
     let inspection=capture(ctx,probe,256*1024,Duration::from_secs(3600),None)?;
     let mut json:serde_json::Value=serde_json::from_slice(&inspection).map_err(|_|"The output inspection is unreadable.")?;
@@ -161,15 +162,26 @@ pub fn publish_verified_output(
     let actual=actual[0];
     let rate=actual["avg_frame_rate"].as_str().and_then(|s|s.split_once('/')).and_then(|(n,d)|Some((n.parse::<u64>().ok()?,d.parse::<u64>().ok()?))).ok_or("The output frame rate is unreadable.")?;
 
-    let planned_frames=(duration.as_secs_f64()*f64::from(video.fps.numerator.get())/f64::from(video.fps.denominator.get())).ceil() as u64;
+    // The approved Duration is rounded to the nearest nanosecond. Remove
+    // only that half-tick uncertainty before taking the half-open ceiling.
+    let planned_frames=u64::try_from((duration.as_nanos()*2).saturating_sub(1)
+        .checked_mul(u128::from(video.fps.numerator.get())).ok_or("Video duration overflow.")?
+        .div_ceil(2_000_000_000*u128::from(video.fps.denominator.get())))
+        .map_err(|_|"Video frame count overflow.")?;
+    if planned_frames==0 || rate.0==0 || rate.1==0 {return Err("The requested video clock or duration is invalid.".into());}
+    if actual["pix_fmt"]!="yuv420p" || actual["color_space"]!=video.color_space
+        || actual["color_transfer"]!="bt709" || actual["color_primaries"]!="bt709"
+        || actual["color_range"]=="pc" || actual["sample_aspect_ratio"].as_str().is_some_and(|sar|sar!="1:1")
+    {return Err("The output color, pixel format or pixel shape differs from the approved profile.".into());}
     if actual["width"].as_u64()!=Some(u64::from(video.width))||actual["height"].as_u64()!=Some(u64::from(video.height))
-        ||rate.0*u64::from(video.fps.denominator.get())!=rate.1*u64::from(video.fps.numerator.get())
+        ||u128::from(rate.0)*u128::from(video.fps.denominator.get())!=u128::from(rate.1)*u128::from(video.fps.numerator.get())
         ||actual["codec_name"]!=video.codec
     {return Err(format!("Output verification mismatch: decoded {}×{}, {}, {}/{} FPS, requested {}×{}, {}, {}/{} FPS, {} frames. The previous destination was kept.",actual["width"],actual["height"],actual["codec_name"],rate.0,rate.1,video.width,video.height,video.codec,video.fps.numerator,video.fps.denominator,planned_frames));}
     let seconds=json["format"]["duration"].as_str().and_then(|s|s.parse::<f64>().ok()).ok_or("The output duration is unreadable.")?;
     let tolerance=(2.*f64::from(video.fps.denominator.get())/f64::from(video.fps.numerator.get())).max(0.10);
     if !seconds.is_finite()||(seconds-duration.as_secs_f64()).abs()>tolerance{return Err("The encoded duration differs from the approved project interval.".into());}
     let audio=streams.iter().filter(|s|s["codec_type"]=="audio").collect::<Vec<_>>();
+    if streams.len()!=1+audio.len(){return Err("The export contains an unexpected subtitle or data stream.".into());}
     if let Some(codec)=&expected.audio_codec {
         if audio.len()!=1||audio[0]["codec_name"]!=*codec||audio[0]["channels"].as_u64()!=Some(u64::from(channels))
             ||audio[0]["sample_rate"].as_str().and_then(|s|s.parse::<u32>().ok())!=expected.audio_rate.map(NonZeroU32::get)
@@ -189,77 +201,98 @@ pub fn publish_verified_output(
         || cfg!(target_os = "windows")
             && std::env::var_os("SystemRoot")
                 .is_some_and(|dir| Path::new(&dir).join("System32/nvcuda.dll").is_file());
-    let split = (|| -> Option<(u64, String)> {
-        if mode == creator_resources::Mode::Cpu
-            || !(apple || nvidia)
-            || threads < 6
-            || video.codec != "h264"
-            || expected.container != "mp4"
-            || video.width < 1920
-            || video.height < 1080
-            || !(600..=250_000).contains(&planned_frames)
-        {
-            return None;
-        }
-        let (n, d) = actual["time_base"].as_str()?.split_once('/')?;
-        let ticks = d
-            .parse::<u64>()
-            .ok()?
-            .checked_mul(u64::from(video.fps.denominator.get()))?;
-        let scale = n
-            .parse::<u64>()
-            .ok()?
-            .checked_mul(u64::from(video.fps.numerator.get()))?;
-        if scale == 0 || ticks < scale || ticks % scale != 0 {
-            return None;
-        }
-        let step = ticks / scale;
-        let mut packets = Command::new(tool("ffprobe").ok()?);
-        packets.stdin(Stdio::from(File::open(&staged.path).ok()?)).args([
-            "-v",
-            "error",
-            "-protocol_whitelist",
-            "fd",
-            "-f",
-            "mov",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "packet=pts,duration,flags",
-            "-of",
-            "csv=p=0",
-            "-i",
-            "fd:",
-        ]);
-        let bytes = capture(ctx, packets, 8 << 20, Duration::from_secs(30), None).ok()?;
-        let mut seen = vec![false; planned_frames as usize];
-        let mut boundary = None;
-        let target = planned_frames * 55 / 100;
-        for row in std::str::from_utf8(&bytes).ok()?.lines() {
-            let mut fields = row.split(',');
-            let pts = fields.next()?.parse::<u64>().ok()?;
-            let frame = pts / step;
-            if pts % step != 0
-                || fields.next()?.parse::<u64>().ok()? != step
-                || std::mem::replace(seen.get_mut(usize::try_from(frame).ok()?)?, true)
-            {
-                return None;
+    // CC-221.03. Inspect every presentation slot, including CPU-only and
+    // short jobs. B pictures arrive out of order. Keep only the outstanding
+    // reorder window instead of allocating a bitmap for the whole movie.
+    let (num, den) = actual["time_base"].as_str().and_then(|s|s.split_once('/'))
+        .and_then(|(n,d)|Some((n.parse::<u32>().ok()?,d.parse::<u32>().ok()?)))
+        .filter(|(n,d)|*n>0 && *d>0).ok_or("The video clock is invalid.")?;
+    let scale = u128::from(num)*u128::from(video.fps.numerator.get());
+    let ticks = u128::from(den)*u128::from(video.fps.denominator.get());
+    if scale > ticks {return Err("The video clock cannot represent the requested frame rate.".into());}
+    let can_split = mode != creator_resources::Mode::Cpu && (apple || nvidia)
+        && threads >= 6 && video.codec == "h264" && expected.container == "mp4"
+        && video.width >= 1920 && video.height >= 1080 && planned_frames >= 600
+        && ticks % scale == 0;
+    progress(3, "Checking video timestamps");
+    let mut packets = Command::new(tool("ffprobe")?);
+    packets.stdin(Stdio::from(File::open(&staged.path).map_err(|_|"Cannot inspect video timing.")?))
+        .args(["-v","error","-threads","1","-protocol_whitelist","fd","-select_streams","v:0",
+            "-show_entries","packet=pts,duration,flags","-of","compact=p=0:nk=0","-i","fd:"])
+        .stdout(Stdio::piped()).stderr(Stdio::null()).env_remove("FFREPORT");
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; packets.creation_flags(0x0800_0000); }
+    let mut child=packets.spawn().map_err(|_|"Cannot start the video timing check.")?;
+    let pipe=child.stdout.take().ok_or("The video timing inspector returned no stream.")?;
+    let began=Instant::now();
+    let split = std::thread::scope(|scope| -> Result<Option<(u64,String)>,String> {
+        let reader=scope.spawn(move || -> Result<Option<u64>,String> {
+            let mut input=std::io::BufReader::new(pipe);
+            let mut line=String::new();
+            let mut pending=std::collections::BTreeSet::new();
+            let mut next=0u64;
+            let mut boundary=None;
+            let mut first=None;
+            let target=planned_frames/2 + planned_frames/20;
+            loop {
+                check()?;
+                line.clear();
+                if Read::take(&mut input,4097).read_line(&mut line).map_err(|_|"Cannot read video timing.")? == 0 {break;}
+                if line.len()>4096 {return Err("Invalid video timestamp record.".into());}
+                if line.trim().is_empty() {continue;}
+                let field=|key:&str|line.trim().split('|').find_map(|v|v.strip_prefix(key));
+                let pts=field("pts=").and_then(|s|s.parse::<u64>().ok()).ok_or("Missing video presentation timestamp.")?;
+                // WebM can shift the entire timeline for Opus pre-skip.
+                let origin=*first.get_or_insert(pts);
+                if origin != 0 && !(expected.container=="webm" && expected.audio_codec.as_deref()==Some("opus")
+                    && u128::from(origin)*u128::from(num)*1000 <= 8*u128::from(den)) {
+                    return Err("Video does not begin at the approved start.".into());
+                }
+                let t=u128::from(pts.checked_sub(origin).ok_or("Invalid video timestamp.")?)*scale;
+                let ordinal=(t+ticks/2)/ticks;
+                let frame=u64::try_from(ordinal).map_err(|_|"Video time overflow.")?;
+                // Subtracting two separately rounded WebM timestamps can
+                // introduce just under one clock tick of rounding error.
+                let tolerance = if origin != 0 && ticks % scale != 0 {scale - 1} else {scale/2};
+                if t.abs_diff(ordinal*ticks)>tolerance || frame>=planned_frames || frame<next
+                    || !pending.insert(frame) || pending.len()>256 {
+                    return Err(format!("Missing, repeated or off-clock picture near frame {next}. The previous file was kept."));
+                }
+                if let Some(value)=field("duration=").filter(|s|*s!="N/A") {
+                    let length=value.parse::<u64>().map_err(|_|"Invalid video frame duration.")?;
+                    if length==0 || (u128::from(length)*scale).abs_diff(ticks)>=scale {
+                        return Err(format!("Unexpected duration for video frame {frame}."));
+                    }
+                }
+                while pending.remove(&next) {next+=1;}
+                if can_split && field("flags=").is_some_and(|s|s.starts_with('K'))
+                    && frame.abs_diff(target)<=planned_frames/8
+                    && boundary.is_none_or(|old:u64|old.abs_diff(target)>frame.abs_diff(target)) {
+                    boundary=Some(frame);
+                }
             }
-            if fields.next()?.starts_with('K')
-                && frame.abs_diff(target) <= planned_frames / 8
-                && boundary.is_none_or(|old: u64| old.abs_diff(target) > frame.abs_diff(target))
-            {
-                boundary = Some(frame);
+            if next!=planned_frames || !pending.is_empty() {
+                return Err(format!("Video ends at frame {next}, expected {planned_frames} frames."));
             }
-        }
-        if !seen.into_iter().all(|present| present) {
-            return None;
-        }
-        let frame = boundary?;
-        let at =
-            frame as f64 * f64::from(video.fps.denominator.get()) / f64::from(video.fps.numerator.get());
-        Some((frame, format!("{at:.9}")))
-    })();
+            Ok(boundary)
+        });
+        let status=loop {
+            if ctx.cancelled.load(Ordering::Acquire) || began.elapsed()>Duration::from_secs(3600) {
+                let _=child.kill(); let _=child.wait(); check()?;
+                return Err("Video timestamp inspection timed out.".into());
+            }
+            match child.try_wait() {
+                Ok(Some(status))=>break status,
+                Ok(None)=>std::thread::sleep(Duration::from_millis(10)),
+                Err(_)=>{let _=child.kill();let _=child.wait();return Err("Cannot monitor video timing.".into());}
+            }
+        };
+        let boundary=reader.join().map_err(|_|"Video timestamp inspection stopped.")??;
+        if !status.success(){return Err("Video timestamp inspection failed.".into());}
+        Ok(boundary.map(|frame|{
+            let at=frame as f64*f64::from(video.fps.denominator.get())/f64::from(video.fps.numerator.get());
+            (frame,format!("{at:.9}"))
+        }))
+    })?;
     check()?;
     let video_check = || -> Result<u64, String> {
         let counters = std::sync::Mutex::new([0u64; 2]);
@@ -282,8 +315,9 @@ pub fn publish_verified_output(
                 .env("OMP_MAX_ACTIVE_LEVELS", "1")
                 .args([
                     "-nostdin",
+                    "-hide_banner",
                     "-v",
-                    "error",
+                    "repeat+info",
                     "-xerror",
                     "-err_detect",
                     "explode",
@@ -327,6 +361,8 @@ pub fn publish_verified_output(
                     "0:v:0",
                     "-map",
                     "0:a:0?",
+                    "-vf",
+                    "showinfo=checksum=0",
                     "-threads",
                     "1",
                     "-fps_mode",
@@ -353,7 +389,7 @@ pub fn publish_verified_output(
                     notify(3, label, counts[0].saturating_add(counts[1]), planned_frames);
                 }
             };
-            let decoded = capture(ctx, decode, 65536, Duration::from_secs(3600), Some(&report))
+            let decoded = capture(ctx, decode, 65536, Duration::from_secs(3600), Some((&report, Some(&video.color_space))))
                 .map_err(|error| format!("Strict output decoding failed: {error}"))?;
             String::from_utf8_lossy(&decoded)
                 .trim()
@@ -431,7 +467,7 @@ pub fn publish_verified_output(
         audio_check()?;
         count
     };
-    if frame_count.abs_diff(planned_frames)>1 {
+    if frame_count!=planned_frames {
         return Err(format!("Decoded {frame_count} frames, expected {planned_frames}. The previous destination was kept."));
     }
     json["streams"].as_array_mut().unwrap().iter_mut().find(|s|s["codec_type"]=="video").unwrap()["nb_read_frames"]=frame_count.to_string().into();
@@ -440,6 +476,29 @@ pub fn publish_verified_output(
     progress(4, "Checking the final file");
     let final_record=record(&staged.path, cache)?;
     if final_record.sha256!=staged.sha256{return Err("The output changed after independent decoding.".into());}
+    // CC-07.10 / CC-221.01–04. Bind attribution to these exact bytes.
+    // A replacement export must never overwrite another revision's credits.
+    let companion = if credits.is_empty() {
+        None
+    } else {
+        progress(4, "Preparing asset credits");
+        let video_hash = staged.sha256.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let header = format!("Asset credits\nMedia SHA-256  {video_hash}\n\n");
+        let hash = Sha256::new().chain_update(header.as_bytes()).chain_update(credits).finalize();
+        let mut name = destination.as_os_str().to_owned();
+        name.push(format!(".credits-{:.12x}.txt", hash));
+        let path = PathBuf::from(name);
+        let mut file = tempfile::NamedTempFile::new_in(&parent)
+            .map_err(|_| "Cannot stage the asset credits in the output folder.")?;
+        file.write_all(header.as_bytes()).and_then(|_| file.write_all(credits))
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|_| "Cannot save the asset credits. Check available disk space.")?;
+        let written = record(file.path(), None)?;
+        if written.sha256 != <[u8; 32]>::from(hash) {
+            return Err("The staged asset credits failed verification.".into());
+        }
+        Some((file, path, written))
+    };
     check()?;
     let after=parent.symlink_metadata().map_err(|_|"The output directory disappeared.")?;
     #[cfg(unix)]{use std::os::unix::fs::MetadataExt;if parent_before.dev()!=after.dev()||parent_before.ino()!=after.ino(){return Err("The output directory changed.".into());}}
@@ -457,7 +516,36 @@ pub fn publish_verified_output(
     progress(6, "Finishing the file");
     check()?;
     let staged_path=tempfile::TempPath::try_from_path(&staged.path).map_err(|_|"Cannot publish the approved output.")?;
-    if previous.is_some(){staged_path.persist(&destination).map_err(|_|"Cannot replace the output. The previous file was kept.")?;}else{staged_path.persist_noclobber(&destination).map_err(|_|"The output filename is now in use. Nothing was overwritten.")?;}
+    let mut created = None;
+    if let Some((file, path, written)) = companion {
+        match file.persist_noclobber(&path) {
+            Ok(handle) => created = Some((path, handle)),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let prior = record(&path, None)?;
+                if prior.bytes != written.bytes || prior.sha256 != written.sha256 {
+                    return Err("The credits filename is in use. Choose another output filename.".into());
+                }
+            }
+            Err(_) => return Err("Cannot publish the asset credits. The previous video was kept.".into()),
+        }
+    }
+    let published = check().and_then(|_| {
+        if previous.is_some() {
+            staged_path.persist(&destination).map_err(|_| "Cannot replace the output. The previous file was kept.".to_owned())
+        } else {
+            staged_path.persist_noclobber(&destination).map_err(|_| "The output filename is now in use. Nothing was overwritten.".to_owned())
+        }
+    });
+    if let Err(error) = published {
+        // Only roll back a new file we still own, never a reused companion.
+        if let Some((path, file)) = created
+            && let (Ok(ours), Ok(named)) = (same_file::Handle::from_file(file), same_file::Handle::from_path(&path))
+            && ours == named
+        {
+            let _ = fs::remove_file(path);
+        }
+        return Err(error);
+    }
     // Publication is the commit point: a late cancellation cannot undo a valid file.
     #[cfg(unix)] {let _=File::open(&parent).and_then(|dir|dir.sync_all());}
     if let Ok(mut slot)=LAST.lock() {

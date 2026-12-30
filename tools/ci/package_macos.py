@@ -277,6 +277,17 @@ class Package:
 
     def validate(self, app: Path) -> None:
         contents = app / "Contents"
+        # The flat Mach-O relocation pass runs before MLX is built. Apply
+        # the resource check to final app bundles, including copied apps.
+        if app.suffix == ".app" and self.arch == "arm64":
+            for file in ("MacOS/creator-mlx", "Frameworks/libmlxc.dylib", "Frameworks/libmlx.dylib"):
+                regular(contents / file)
+            shader = contents / "Resources/mlx.metallib"
+            regular(shader)
+            with shader.open("rb") as stream:
+                require(stream.read(4) == b"MTLB", "Invalid bundled MLX Metal library")
+            require(not (contents / "Frameworks/mlx.metallib").exists(),
+                    "MLX Metal data must be in Contents/Resources before signing")
         for directory in (contents / "MacOS", contents / "Frameworks"):
             for path in directory.rglob("*"):
                 if path.is_symlink() or not macho(path):
@@ -478,6 +489,9 @@ def main() -> None:
             for name_in_payload in ("icon.icns", "icon.png"):
                 regular(payload / "resources" / name_in_payload)
             package.copy_tree(payload / "resources", package.resources)
+            if arch == "arm64":
+                regular(payload / "mlx.metallib")
+                shutil.copy2(payload / "mlx.metallib", package.resources)
             require(not any(macho(path) for path in package.resources.rglob("*") if path.is_file()),
                     "Executable code belongs in MacOS/Frameworks, not Resources")
             optional = []

@@ -36,7 +36,7 @@ pub fn apply_recording_control(
     if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-75"));
     }
-    if now.ticks < 0 || take_id.is_empty() {
+    if now.ticks < 0 || take_id.trim().is_empty() {
         return Err(Failure::Invalid("CC-75"));
     }
     use CaptureState::*;
@@ -47,7 +47,9 @@ pub fn apply_recording_control(
         (Paused, Resume) => (Recording, "resume"),
         (Recording | Paused, Stop) => (Finalizing, "stop"),
         (AwaitingConsent | Preflight | Countdown, Cancel) => (Idle, "cancel"),
-        (Recording, MarkFocus) => return ctx.pending("CC-75"),
+        // CC-75.04. Marker and pause boundaries share the take clock.
+        // Marking must not restart the stream or consume paused time.
+        (Recording, MarkFocus) => (Recording, "focus"),
         _ => return Err(Failure::Invalid("CC-75")),
     };
     Ok(CaptureEvent {

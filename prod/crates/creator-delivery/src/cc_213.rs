@@ -29,29 +29,97 @@ pub fn estimate_delivery_variants(
     _samples: &[TimingReport],
 ) -> Result<Vec<DeliveryEstimate>, Failure> {
     use std::sync::atomic::Ordering;
-    if ctx.cancelled.load(Ordering::Acquire){return Err(Failure::Cancelled("CC-213"));}
-    if ctx.revision.is_some_and(|revision|revision!=snapshot.revision.0){return Err(Failure::Invalid("CC-213"));}
-    let mut seconds=0_f64;
-    for span in snapshot.clips.iter().map(|clip|clip.sequence).chain(snapshot.audio.iter().map(|track|track.scope)) {
-        let start=span.start.ticks as f64*f64::from(span.start.rate.denominator.get())/f64::from(span.start.rate.numerator.get());
-        let end=span.end_exclusive.ticks as f64*f64::from(span.end_exclusive.rate.denominator.get())/f64::from(span.end_exclusive.rate.numerator.get());
-        if start<0.||end<=start||!end.is_finite(){return Err(Failure::Invalid("CC-213"));}
-        seconds=seconds.max(end);
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-213"));
     }
-    let duration=if seconds>0.{Some(Duration::try_from_secs_f64(seconds).map_err(|_|Failure::Invalid("CC-213"))?)}else{None};
-    profiles.iter().map(|profile|{
-        if ctx.cancelled.load(Ordering::Acquire){return Err(Failure::Cancelled("CC-213"));}
-        let video=profile.video.as_ref().ok_or(Failure::Invalid("CC-213"))?;
-        let fps=f64::from(video.fps.numerator.get())/f64::from(video.fps.denominator.get());
-        if video.width<16||video.height<16||video.width>8192||video.height>8192
-            ||video.width%2!=0||video.height%2!=0||!(1.0..=240.0).contains(&fps){return Err(Failure::Invalid("CC-213"));}
-        // This portable contract has no audio bitrate or measured elapsed
-        // render time. Keep those estimates unknown; the desktop's explicit
-        // EncodingOptions supplies audio bitrate and live throughput separately.
-        let bytes=if profile.audio_codec.is_none(){profile.bitrate.filter(|_|seconds>0.).and_then(|bitrate|{
-            let bytes=bitrate as f64*seconds/8.*1.03;
-            (bytes.is_finite()&&bytes<=u64::MAX as f64).then_some(bytes.ceil()as u64)
-        })}else{None};
-        Ok(DeliveryEstimate{profile:profile.clone(),bytes,duration})
-    }).collect()
+    if ctx
+        .project
+        .is_some_and(|id| id.to_string() != snapshot.project_id)
+        || ctx
+            .revision
+            .is_some_and(|revision| revision != snapshot.revision.0)
+    {
+        return Err(Failure::Invalid("CC-213"));
+    }
+    // CC-213.04. The committed splice list supersedes the original
+    // occurrences. Measure it on its own 48 kHz clock, even for a timeline
+    // consisting solely of a generated layer. Round once to nanoseconds.
+    const INVALID: Failure = Failure::Invalid("CC-213");
+    let mut nanos = 0u128;
+    if let Some(pieces) = &snapshot.settings.intent.splices {
+        for piece in pieces {
+            if ctx.cancelled.load(Ordering::Acquire) {
+                return Err(Failure::Cancelled("CC-213"));
+            }
+            if piece.start < 0 || piece.len <= 0 {
+                return Err(INVALID);
+            }
+            let end = piece.start.checked_add(piece.len).ok_or(INVALID)?;
+            nanos = nanos.max((end as u128 * 1_000_000_000 + 24_000) / 48_000);
+        }
+    } else {
+        for span in snapshot
+            .clips
+            .iter()
+            .map(|clip| clip.sequence)
+            .chain(snapshot.audio.iter().map(|track| track.scope))
+        {
+            if ctx.cancelled.load(Ordering::Acquire) {
+                return Err(Failure::Cancelled("CC-213"));
+            }
+            let (a, b) = (span.start, span.end_exclusive);
+            let start = u128::try_from(a.ticks).map_err(|_| INVALID)?
+                * u128::from(a.rate.denominator.get());
+            let end = u128::try_from(b.ticks).map_err(|_| INVALID)?
+                * u128::from(b.rate.denominator.get());
+            let rate = u128::from(b.rate.numerator.get());
+            if start * rate >= end * u128::from(a.rate.numerator.get()) {
+                return Err(INVALID);
+            }
+            nanos = nanos.max((end * 1_000_000_000 + rate / 2) / rate);
+        }
+    }
+    let duration = if nanos == 0 {
+        None
+    } else {
+        Some(Duration::new(
+            u64::try_from(nanos / 1_000_000_000).map_err(|_| INVALID)?,
+            (nanos % 1_000_000_000) as u32,
+        ))
+    };
+    let seconds = nanos as f64 / 1_000_000_000.;
+    profiles
+        .iter()
+        .map(|profile| {
+            if ctx.cancelled.load(Ordering::Acquire) {
+                return Err(Failure::Cancelled("CC-213"));
+            }
+            creator_compute::cc_131::plan_cpu_only_route(ctx, profile, &[Stage::Encode]).map_err(
+                |err| match err {
+                    Failure::Cancelled(_) => Failure::Cancelled("CC-213"),
+                    _ => Failure::Invalid("CC-213"),
+                },
+            )?;
+            // This portable contract has no audio bitrate or measured elapsed
+            // render time. Keep those estimates unknown; the desktop's explicit
+            // EncodingOptions supplies audio bitrate and live throughput separately.
+            let bytes = if profile.audio_codec.is_none() {
+                profile
+                    .bitrate
+                    .filter(|_| seconds > 0.)
+                    .and_then(|bitrate| {
+                        let bytes = bitrate as f64 * seconds / 8. * 1.03;
+                        (bytes.is_finite() && bytes <= u64::MAX as f64)
+                            .then_some(bytes.ceil() as u64)
+                    })
+            } else {
+                None
+            };
+            Ok(DeliveryEstimate {
+                profile: profile.clone(),
+                bytes,
+                duration,
+            })
+        })
+        .collect()
 }

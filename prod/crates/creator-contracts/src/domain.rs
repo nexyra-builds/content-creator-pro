@@ -462,6 +462,8 @@ pub struct SceneBinding {
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    /// CC-31. Keep legacy titles separate from renderable splice graphics.
+    pub legacy_import: Option<LegacyImport>,
     pub animation: Option<std::sync::Arc<SceneSources>>,
     /// CC-147/156. Occurrence to verification ID and percent-of-canvas translation.
     pub scene_placements: std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>,
@@ -1288,12 +1290,43 @@ pub struct SpokenWord {
     pub confidence: Option<f32>,
     pub speaker: Option<String>,
 }
+/// CC-31. Approved assumptions travel with this copy across Save As and
+/// history. Keep the source identity without granting access to its path.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyImport {
+    pub name: String,
+    pub source_sha256: Digest,
+    pub assumptions: String,
+    pub titles: Vec<LegacyTitle>,
+    /// Original cue ordinal, sequence interval and text when there was
+    /// no unique source for a word. Never treat these as aligned speech.
+    pub unlinked_words: Vec<(u64, TimeSpan, String)>,
+}
+/// CC-31. The browser's normalized anchor and title transitions have no
+/// direct splice equivalent. Retain the authored values for reconciliation.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyTitle {
+    pub text: String,
+    pub scope: TimeSpan,
+    pub x: f64,
+    pub y: f64,
+    pub font_size: f64,
+    pub color: Option<String>,
+    pub enter: Option<String>,
+    pub exit: Option<String>,
+    pub transition_ns: i64,
+}
 /// CC-109 · Display text may differ from original recognition.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CaptionCue {
     pub text: String,
     pub scope: Option<TimeSpan>,
     pub words: Vec<WordId>,
+    /// CC-31.04. A partial edit crossed text without source word timings.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_alignment: bool,
 }
 /// CC-111 · Standalone transcript formats.
 pub enum TextFormat {

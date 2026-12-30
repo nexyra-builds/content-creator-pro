@@ -52,7 +52,14 @@ pub fn activate_mlx_worker(
         .filter(|p| p.extension().is_some_and(|ext| ext == "app"))
         .ok_or_else(unavailable)?;
     if signer.0 != "anchor apple generic"
+        || helper.bytes == 0
         || helper.path != contents.join("MacOS/creator-mlx")
+        || ["Frameworks", "Resources"].iter().any(|dir| {
+            !contents
+                .join(dir)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir())
+        })
         || !helper
             .path
             .symlink_metadata()
@@ -60,12 +67,15 @@ pub fn activate_mlx_worker(
     {
         return Err(unavailable());
     }
-    for file in ["libmlxc.dylib", "libmlx.dylib", "mlx.metallib"] {
+    for file in [
+        "Frameworks/libmlxc.dylib",
+        "Frameworks/libmlx.dylib",
+        "Resources/mlx.metallib",
+    ] {
         if !contents
-            .join("Frameworks")
             .join(file)
             .symlink_metadata()
-            .is_ok_and(|meta| meta.is_file())
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
         {
             return Err(unavailable());
         }
@@ -83,9 +93,36 @@ pub fn activate_mlx_worker(
             "-R=anchor apple generic",
         ])
         .arg(app);
+    // Check the helper's slice explicitly. Verifying the containing app
+    // alone does not rule out a translated executable on Apple silicon.
+    let mut signature = Command::new("/usr/bin/codesign");
+    signature
+        .args([
+            "--verify",
+            "--strict",
+            "--architecture",
+            "arm64",
+            "-R=anchor apple generic",
+        ])
+        .arg(&helper.path);
     let mut hash = Sha256::new();
     let mut file = std::fs::File::open(&helper.path).map_err(|_| unavailable())?;
-    let bytes = std::io::copy(&mut file, &mut hash).map_err(|_| unavailable())?;
+    let mut bytes = 0u64;
+    let mut buffer = vec![0; 256 * 1024];
+    loop {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-143"));
+        }
+        let n = std::io::Read::read(&mut file, &mut buffer).map_err(|_| unavailable())?;
+        if n == 0 {
+            break;
+        }
+        bytes = bytes
+            .checked_add(n as u64)
+            .filter(|n| *n <= helper.bytes)
+            .ok_or_else(unavailable)?;
+        hash.update(&buffer[..n]);
+    }
     if helper.bytes != bytes || helper.sha256 != <[u8; 32]>::from(hash.finalize()) {
         return Err(unavailable());
     }
@@ -94,7 +131,16 @@ pub fn activate_mlx_worker(
     let mut probe = Command::new(&helper.path);
     probe.arg("--scale-1080p-2x");
     let started = Instant::now();
-    for mut cmd in [command, probe] {
+    for mut cmd in [command, signature, probe] {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-143"));
+        }
+        // Qualify the same sealed libraries that the encode worker uses.
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("DYLD_") {
+                cmd.env_remove(key);
+            }
+        }
         let mut child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::null())

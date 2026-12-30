@@ -42,7 +42,7 @@ pub fn verify_scene_output(
         let mut block = vec![0; 262144];
         let mut sha = Sha256::new();
         loop {
-            if ctx.cancelled.load(Ordering::Acquire) {
+            if ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire) {
                 return Err(Failure::Cancelled("Verification stopped."));
             }
             let n = file.read(&mut block).map_err(io)?;
@@ -53,8 +53,14 @@ pub fn verify_scene_output(
         }
         Ok(sha.finalize().into())
     };
-    if request.source.project_id != ctx.project.unwrap_or_default().to_string()
-        || request.source.revision.0 != ctx.revision.unwrap_or_default()
+    if ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("Verification stopped."));
+    }
+    if ctx.project.is_none_or(|id| id.to_string()!=request.source.project_id)
+        || Some(request.source.revision.0) != ctx.revision
+        || request.target.alpha_mode != "straight" || request.target.codec != "qtrle"
+        || artifact.media.bytes == 0 || artifact.media.bytes > policy.budget.scratch_bytes
+        || !artifact.media.path.symlink_metadata().is_ok_and(|m|m.is_file() && m.len()==artifact.media.bytes)
         || hash(&artifact.media.path)? != artifact.media.sha256
     {
         return Err(invalid);
@@ -74,7 +80,8 @@ pub fn verify_scene_output(
     // or access to any sources. Only the canonical movie ever leaves staging.
     for (stage, path) in [("inspect", &artifact.media.path), ("verify", &canonical)] {
         if stage == "verify" {
-            let authored = (count * n + native * d / 2) / (native * d);
+            let authored = count.checked_mul(n).and_then(|v|v.checked_add(native*d/2))
+                .ok_or(invalid.clone())? / (native * d);
             let target = if policy.segment.is_some() || request.frames == 0 {
                 authored
             } else {
@@ -188,15 +195,18 @@ pub fn verify_scene_output(
         if count == 0 {
             count = frames.len() as u64;
         }
-        if policy.segment.is_none() {
+        if stage == "inspect" && policy.segment.is_none() {
             let progress = policy.progress.lock().map_err(|_|invalid.clone())?;
             if !progress.segments.is_empty() && (progress.segments.iter().any(|s|s.media.is_none())
-                || progress.segments.iter().map(|s|s.frames).sum::<u64>() != count) {
+                || progress.segments.iter().try_fold(0u64, |total,s|total.checked_add(s.frames)) != Some(count)) {
                 return Err(invalid);
             }
         }
         if count == 0
             || count != frames.len() as u64
+            || !s["avg_frame_rate"].as_str().and_then(|r|r.split_once('/'))
+                .and_then(|(a,b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
+                .is_some_and(|(a,b)| b>0 && u128::from(a)*u128::from(denominator)==u128::from(b)*u128::from(numerator))
             || s["nb_frames"] != count.to_string()
             || s["codec_name"] != "qtrle"
             || s["pix_fmt"] != "argb"
@@ -279,7 +289,18 @@ pub fn verify_scene_output(
         "{:x}",
         Sha256::digest(
             serde_json::json!([
-                "scene-verification-v1",
+                "scene-verification-v2",
+                request.pin.digest,
+                request.source.revision.0,
+                request.target.width,
+                request.target.height,
+                n, d, native,
+                match request.timing.length {
+                    LengthPolicy::RequireExact => "Authored duration",
+                    LengthPolicy::Retime => "Retime to range",
+                    LengthPolicy::TrimEnd => "Trim end to range",
+                    LengthPolicy::HoldLastFrame => "Hold last frame",
+                },
                 artifact.output_id,
                 artifact.source_digest,
                 digest,

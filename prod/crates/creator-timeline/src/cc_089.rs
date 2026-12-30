@@ -37,6 +37,13 @@ pub fn plan_cut_transition(
     if start < 0 || end <= start || end - start < 1600 {
         return Err("Select at least two video frames.");
     }
+    if pieces.iter().any(|p| p.lanes & 1 != 0 && (p.start < 0 || p.len <= 0
+        || p.offset < 0 || p.source_len.unwrap_or(p.len) <= 0
+        || p.start.checked_add(p.len).is_none()
+        || p.offset.checked_add(p.source_len.unwrap_or(p.len)).is_none()))
+    {
+        return Err("Check the source intervals before previewing a transition.");
+    }
     let visible = |at| {
         pieces
             .iter()
@@ -91,7 +98,10 @@ pub fn plan_cut_transition(
         if sound.lanes & 2 == 0
             && !pieces.iter().any(|p| {
                 Some(p.id) == sound.paired_audio
-                    && p.lanes & 2 != 0
+                    && p.lanes == 2
+                    && p.source == sound.source
+                    && p.offset == sound.offset
+                    && p.source_len.unwrap_or(p.len) == sound.source_len.unwrap_or(sound.len)
                     && p.start == sound.start
                     && p.len == sound.len
             })
@@ -145,9 +155,14 @@ pub fn plan_cut_transition(
     let mut r = source(&right);
     if !plan.fit && !matches!(style, FadeIn | FadeOut | Fade | SmashCut) {
         let extra = scale(cut - start, source(b), b.len);
-        right.offset -= extra;
-        r += extra;
-        l += scale(end - cut, source(a), a.len);
+        let invalid = "Shorten the transition to stay inside the original footage.";
+        right.offset = right.offset.checked_sub(extra).filter(|n| *n >= 0).ok_or(invalid)?;
+        r = r.checked_add(extra).ok_or(invalid)?;
+        l = l.checked_add(scale(end - cut, source(a), a.len)).ok_or(invalid)?;
+        if left.offset.checked_add(l).is_none_or(|n| n > a.offset + source(a) + tail)
+            || right.offset.checked_add(r).is_none_or(|n| n > b.offset + source(b)) {
+            return Err(invalid);
+        }
     }
     for (p, size) in [(&mut left, l), (&mut right, r)] {
         p.start = start;

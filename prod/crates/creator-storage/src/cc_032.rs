@@ -330,6 +330,9 @@ pub fn save_transactional_snapshot(
                 "preferred":i.preferred,"ducking":i.ducking,"burn_in":i.burn_in,
                 "caption_style":i.caption_style,"audio_locked":i.audio_locked});
             // Omit bypassed processing to preserve legacy canonical documents.
+            if let Some(import) = &i.legacy_import {
+                value["legacy_import_v1"] = json!(import);
+            }
             if !i.track_types.is_empty() {
                 value["track_types_v1"] = json!(i.track_types);
             }
@@ -408,6 +411,10 @@ pub fn save_transactional_snapshot(
                 for cue in &t.cues {
                     check()?;
                     let mut c = json!({"text":cue.text,"scope":cue.scope});
+                    // CC-31.04. Preserve canonical bytes for previous journal entries.
+                    if cue.needs_alignment {
+                        c["needs_alignment"] = Value::Bool(true);
+                    }
                     c["words"] = Value::Array(
                         cue.words
                             .iter()
@@ -641,6 +648,9 @@ pub fn save_transactional_snapshot(
             intent.burn_in = field!(i, "burn_in");
             intent.caption_style = field!(i, "caption_style");
             intent.audio_locked = field!(i, "audio_locked");
+            if i.get("legacy_import_v1").is_some() {
+                intent.legacy_import = Some(field!(i, "legacy_import_v1"));
+            }
             if i.get("track_types_v1").is_some() {
                 intent.track_types = field!(i, "track_types_v1");
             }
@@ -733,6 +743,10 @@ pub fn save_transactional_snapshot(
                         text: string(&c["text"])?,
                         scope: field!(c, "scope"),
                         words,
+                        needs_alignment: match c.get("needs_alignment") {
+                            None => false,
+                            Some(v) => v.as_bool().ok_or(INVALID)?,
+                        },
                     });
                 }
                 intent.captions.push(SubtitleTrack {

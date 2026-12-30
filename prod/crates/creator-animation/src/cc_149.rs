@@ -38,7 +38,11 @@ pub(crate) fn confine_linux_scene(
     let unavailable = Failure::Unavailable(
         "ISOLATION_UNAVAILABLE · Check Bubblewrap, user namespaces and the systemd user session.",
     );
+    if ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("Render stopped."));
+    }
     if !cfg!(target_os = "linux")
+        || job.max_output == 0
         || policy.budget.threads == 0
         || policy.budget.ram_bytes == 0
         || policy.budget.scratch_bytes == 0
@@ -48,7 +52,10 @@ pub(crate) fn confine_linux_scene(
         return Err(unavailable);
     }
     let id = ctx.job.ok_or(unavailable.clone())?;
-    let slot=policy.segment.map_or(0,|i|i+1);
+    let slot = match policy.segment {
+        Some(i) => i.checked_add(1).ok_or(unavailable.clone())?,
+        None => 0,
+    };
     let unit = format!("nexyra-scene-{id:x}-{slot}-{}.scope", job.stage);
     let limit = policy.budget.threads.min(256);
     let manager = |name: &str| {
@@ -92,7 +99,7 @@ pub(crate) fn confine_linux_scene(
             policy.deadline.as_secs().max(1)
         ))
         .args(["/usr/bin/prlimit", "--core=0:0", "--nofile=256:256"])
-        .arg(format!("--fsize={0}:{0}", job.max_output))
+        .arg(format!("--fsize={0}:{0}", job.max_output.min(policy.budget.scratch_bytes)))
         .arg("--")
         .arg(sandbox)
         .args([
@@ -241,7 +248,8 @@ pub(crate) fn confine_linux_scene(
             _ => "Checking the animation",
         };
     }
-    if render { cmd.stderr(Stdio::piped()); }
+    // Isolation setup can fail at any stage, including the verifier.
+    cmd.stderr(Stdio::piped());
     let start = Instant::now();
     let mut child = cmd.spawn().map_err(|_| unavailable.clone())?;
     // Drain concurrently, including excessive scene output. Never forward
@@ -254,6 +262,7 @@ pub(crate) fn confine_linux_scene(
             let mut buf = [0; 8192];
             let mut line = Vec::with_capacity(512);
             let mut reason = None;
+            let mut isolation_failed = false;
             while let Ok(n) = stream.read(&mut buf) {
                 if n == 0 { break; }
                 for &byte in &buf[..n] {
@@ -263,6 +272,15 @@ pub(crate) fn confine_linux_scene(
                     }
                     if let Ok(text) = std::str::from_utf8(&line) {
                         let text = text.trim();
+                        if text.starts_with("bwrap:") || text.starts_with("prlimit:")
+                            || text.starts_with("Failed to start transient scope")
+                            || text.starts_with("Failed to connect to bus") {
+                            isolation_failed = true;
+                        }
+                        if !render {
+                            line.clear();
+                            continue;
+                        }
                         if let Some(pair) = text.strip_prefix("NX_FRAME ")
                             && let Some((f, t)) = pair.split_once(' ')
                             && let (Ok(f), Ok(t)) = (f.parse::<u32>(), t.parse::<u32>())
@@ -307,7 +325,7 @@ pub(crate) fn confine_linux_scene(
                     line.clear();
                 }
             }
-            reason
+            (reason, isolation_failed)
         })
     });
     loop {
@@ -315,9 +333,21 @@ pub(crate) fn confine_linux_scene(
         let cancelled = ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire);
         if cancelled || start.elapsed() >= policy.deadline || status.is_err() {
             let _ = child.kill();
-            let _ = manager("/usr/bin/systemctl")
+            // The user bus may itself be unavailable. Do not block Stop
+            // indefinitely waiting for a reply from the scope manager.
+            if let Ok(mut stop) = manager("/usr/bin/systemctl")
                 .args(["kill", "--signal=KILL", &unit])
-                .status();
+                .spawn()
+            {
+                let sent = Instant::now();
+                while matches!(stop.try_wait(), Ok(None))
+                    && sent.elapsed() < std::time::Duration::from_secs(2)
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                let _ = stop.kill();
+                let _ = stop.wait();
+            }
             let _ = child.wait();
             return Err(if cancelled {
                 Failure::Cancelled("Render stopped.")
@@ -328,8 +358,12 @@ pub(crate) fn confine_linux_scene(
             });
         }
         if let Ok(Some(status)) = status {
-            let reason = reader.and_then(|h| h.join().ok()).flatten();
+            let (reason, isolation_failed) = reader.and_then(|h| h.join().ok())
+                .ok_or(unavailable.clone())?;
             if !status.success() {
+                if isolation_failed {
+                    return Err(unavailable);
+                }
                 if start.elapsed() + std::time::Duration::from_secs(1) >= policy.deadline {
                     return Err(Failure::Unavailable("Time limit reached. Reduce scene length or complexity."));
                 }

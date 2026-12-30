@@ -239,32 +239,32 @@ pub fn enumerate(_ffmpeg: &Path, flags: &str) -> Result<Sources> {
                     && id.parse::<usize>().is_ok()
                     && !name.starts_with("Capture screen")
                 {
+                    // AVFoundation renumbers the list on plug/unplug.
+                    // FFmpeg also accepts unique, unambiguous name prefixes.
+                    let named = !name.is_empty()
+                        && !name.contains(':')
+                        && !name.starts_with("none")
+                        && !name.starts_with("default")
+                        && name
+                            .trim_start()
+                            .chars()
+                            .next()
+                            .is_some_and(char::is_alphabetic)
+                        && description
+                            .lines()
+                            .filter_map(|line| line.split_once("] [")?.1.split_once("] "))
+                            .filter(|(_, other)| other.starts_with(name))
+                            .count()
+                            == 1;
+                    let key = if named {
+                        format!("avname:{name}")
+                    } else {
+                        id.to_owned()
+                    };
                     if audio {
-                        // AVFoundation renumbers the list on plug/unplug.
-                        // FFmpeg also accepts unique, unambiguous name prefixes.
-                        let named = !name.is_empty()
-                            && !name.contains(':')
-                            && !name.starts_with("none")
-                            && !name.starts_with("default")
-                            && name
-                                .trim_start()
-                                .chars()
-                                .next()
-                                .is_some_and(char::is_alphabetic)
-                            && description
-                                .lines()
-                                .filter_map(|line| line.split_once("] [")?.1.split_once("] "))
-                                .filter(|(_, other)| other.starts_with(name))
-                                .count()
-                                == 1;
-                        let key = if named {
-                            format!("avname:{name}")
-                        } else {
-                            id.to_owned()
-                        };
                         list.microphones.push((key, name.into()));
                     } else {
-                        list.cameras.push((id.into(), name.into()));
+                        list.cameras.push((key, name.into()));
                     }
                 }
             }
@@ -311,8 +311,10 @@ pub fn enumerate(_ffmpeg: &Path, flags: &str) -> Result<Sources> {
                 for d in devices {
                     if let (Ok(id), Ok(desc), Ok(cfg)) =
                         (d.id(), d.description(), d.default_input_config())
-                        && cfg.sample_format() == cpal::SampleFormat::F32
-                        && cfg.sample_rate() == 48000
+                        && matches!(cfg.sample_format(), cpal::SampleFormat::U8 | cpal::SampleFormat::I16
+                            | cpal::SampleFormat::I24 | cpal::SampleFormat::I32 | cpal::SampleFormat::I64
+                            | cpal::SampleFormat::F32 | cpal::SampleFormat::F64)
+                        && matches!(cfg.sample_rate(), 44100 | 48000)
                         && cfg.channels() > 0
                     {
                         list.microphones
@@ -464,9 +466,13 @@ pub fn start(
                 Win32::{
                     Foundation::HMODULE,
                     Graphics::{
-                        Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*, Dxgi::IDXGIDevice,
+                        Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+                        Direct3D11::*, Dxgi::IDXGIDevice,
                     },
-                    System::WinRT::{Direct3D11::CreateDirect3D11DeviceFromDXGIDevice, *},
+                    System::{
+                        Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
+                        WinRT::{Direct3D11::CreateDirect3D11DeviceFromDXGIDevice, *},
+                    },
                     UI::WindowsAndMessaging::*,
                 },
                 core::{Interface, w},
@@ -475,28 +481,16 @@ pub fn start(
                 Failure::Unavailable("Windows capture device unavailable. Try Entire desktop.");
             const PICKER: Failure = Failure::Unavailable("Cannot open the Windows capture picker.");
             let run = || {
-                // SAFETY: this MTA owns the COM device until the capture pool
-                // shuts down. All returned interfaces are checked before use.
-                let mut raw = None;
-                unsafe {
-                    D3D11CreateDevice(
-                        None,
-                        D3D_DRIVER_TYPE_HARDWARE,
-                        HMODULE::default(),
-                        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                        None,
-                        D3D11_SDK_VERSION,
-                        Some(&mut raw),
-                        None,
-                        None,
-                    )
+                // CC-70.03–04. Keep the owning D3D device alongside its
+                // capture interface so the pool can recover a removed adapter.
+                let mut active: Option<(ID3D11Device, IDirect3DDevice)> = None;
+                let mut epoch = 0u64;
+                let mut frequency = 0;
+                // SAFETY: QPC writes one i64 to a live stack location.
+                unsafe { QueryPerformanceFrequency(&mut frequency) }.map_err(|_| DEVICE)?;
+                if frequency <= 0 {
+                    return Err(DEVICE);
                 }
-                .map_err(|_| DEVICE)?;
-                let dxgi: IDXGIDevice = raw.ok_or(DEVICE)?.cast().map_err(|_| DEVICE)?;
-                let device: IDirect3DDevice =
-                    unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
-                        .and_then(|d| d.cast())
-                        .map_err(|_| DEVICE)?;
                 let selected = grant(config.target.clone());
                 // WGC requires two D3D surfaces even with CPU encoding.
                 let allocation = ResourceBudget {
@@ -556,22 +550,60 @@ pub fn start(
                         rx.recv().map_err(|_| PICKER)?
                     },
                     |_| {
+                        // SAFETY: this MTA owns both interfaces. Every new
+                        // device is checked before replacing the old pair.
+                        if active.as_ref().is_none_or(|(raw, _)| unsafe {
+                            raw.GetDeviceRemovedReason().is_err()
+                        }) {
+                            let mut replacement = None;
+                            for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+                                let mut raw = None;
+                                if unsafe {
+                                    D3D11CreateDevice(
+                                        None, driver, HMODULE::default(),
+                                        D3D11_CREATE_DEVICE_BGRA_SUPPORT, None,
+                                        D3D11_SDK_VERSION, Some(&mut raw), None, None,
+                                    )
+                                }.is_err() {
+                                    continue;
+                                }
+                                let Some(raw) = raw else { continue };
+                                let Ok(dxgi) = raw.cast::<IDXGIDevice>() else { continue };
+                                let Ok(device) = (unsafe {
+                                    CreateDirect3D11DeviceFromDXGIDevice(&dxgi)
+                                }).and_then(|d| d.cast::<IDirect3DDevice>()) else { continue };
+                                replacement = Some((raw, device));
+                                break;
+                            }
+                            active = replacement;
+                            epoch = epoch.checked_add(1).ok_or(DEVICE)?;
+                        }
+                        let (_, device) = active.as_ref().ok_or(DEVICE)?;
                         Ok(WindowsDisplay {
                             source: Arc::new(selected.source.clone()),
                             scope_id: selected.scope_id.as_str().into(),
                             device: device.clone(),
-                            display_epoch: 0,
+                            display_epoch: epoch,
                             origin: [0, 0],
                             scale: 1.,
                             replacement_active: false,
                         })
                     },
                     |frame| {
-                        Ok(Some(screen.picture(
-                            frame.descriptor,
-                            frame.frame,
-                            frame.host,
-                        )))
+                        // The mapped adapter converted SystemRelativeTime to
+                        // nanoseconds. Subtract delivery and readback latency
+                        // before joining picture to sound on the take clock.
+                        let mut counter = 0;
+                        // SAFETY: the output pointer is valid for one i64.
+                        unsafe { QueryPerformanceCounter(&mut counter) }.map_err(|_| DEVICE)?;
+                        let now = Instant::now();
+                        let elapsed = i128::from(counter) * 1_000_000_000 / i128::from(frequency);
+                        let age = elapsed - i128::from(frame.frame.pts.ticks);
+                        let host = u64::try_from(age).ok()
+                            .and_then(|ns| now.checked_sub(Duration::from_nanos(ns)))
+                            .filter(|_| frame.frame.pts.ticks > 0)
+                            .unwrap_or(frame.host);
+                        Ok(Some(screen.picture(frame.descriptor, frame.frame, host)))
                     },
                 )
             };
@@ -730,7 +762,10 @@ pub fn start(
                     .then_some((2, &system)),
                 replacement_live: &false.into(),
             };
-            let _ =
+            // Reuse only the previous owned picture. The borrowed surface
+            // and its read lock never enter the encoder's mailbox.
+            let mut data = Vec::new();
+            let result =
                 open_screen_capture_kit(&feed.ctx, &config, &screen, budget, selected, |sample| {
                     match sample.media {
                         MacMedia::Screen { pixels, .. } => {
@@ -742,18 +777,25 @@ pub fn start(
                             // this copy. No alias is mutable or escapes the callback.
                             let src =
                                 unsafe { guard.as_slice() }.ok_or(Failure::Unavailable("CC-72"))?;
-                            let stride = pixels.width() * 4;
-                            let mut data = Vec::with_capacity(stride * pixels.height());
+                            let stride = pixels.width().checked_mul(4).ok_or(Failure::Invalid("CC-72"))?;
+                            let size = stride.checked_mul(pixels.height()).ok_or(Failure::Invalid("CC-72"))?;
+                            let pitch = guard.bytes_per_row();
+                            if stride == 0 || pitch < stride || size == 0 {
+                                return Err(Failure::Invalid("CC-72"));
+                            }
+                            data.clear();
+                            data.try_reserve(size).map_err(|_| Failure::Unavailable("CC-72"))?;
                             for row in src
-                                .chunks_exact(guard.bytes_per_row())
+                                .chunks_exact(pitch)
                                 .take(pixels.height())
                             {
                                 data.extend_from_slice(&row[..stride]);
                             }
-                            if data.len() != stride * pixels.height() {
+                            if data.len() != size {
                                 return Err(Failure::Invalid("CC-72"));
                             }
-                            feed.picture(
+                            drop(guard);
+                            data = feed.picture(
                                 sample.descriptor.clone(),
                                 VideoFrame {
                                     pts: sample.pts,
@@ -761,7 +803,7 @@ pub fn start(
                                     stride,
                                     format: "bgra8".into(),
                                     color_space: "srgb".into(),
-                                    pixels: data,
+                                    pixels: std::mem::take(&mut data),
                                 },
                                 sample.host,
                             );
@@ -779,10 +821,14 @@ pub fn start(
                     }
                     Ok(true)
                 });
-            let _ = feed.failures.try_send((
-                0,
-                "Mac screen or sound stream ended. Check Screen Recording permissions.".into(),
-            ));
+            if !feed.ctx.cancelled.load(Ordering::Acquire) {
+                let reason = match result {
+                    Err(Failure::Invalid(_)) => "The selected Mac screen or audio format changed. Select the source again.",
+                    Err(Failure::Unavailable(reason)) if reason != "CC-72" => reason,
+                    _ => "Mac screen or sound stream ended. Check Screen Recording permissions.",
+                };
+                let _ = feed.failures.try_send((0, reason.into()));
+            }
         });
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -842,9 +888,9 @@ pub fn start(
                             &feed.ctx,
                             &selected,
                             &mut cmd,
-                            move |block| {
+                            move |block, host| {
                                 descriptor.time_base = block.pts.rate;
-                                let result = sink.sound(descriptor.clone(), block, Instant::now());
+                                let result = sink.sound(descriptor.clone(), block, host);
                                 if result.is_err() {
                                     let _ = sink
                                         .failures

@@ -29,7 +29,7 @@ bytemuck = "1"
 rayon = "1.12"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Performance", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11", "Win32_UI_WindowsAndMessaging"] }
 windows-future = "=0.3.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

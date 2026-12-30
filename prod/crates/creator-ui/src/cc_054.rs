@@ -41,7 +41,7 @@ pub fn summarize_background_jobs(
     let project = ctx.project.map(|id| id.to_string());
     let job = ctx.job.map(|id| id.to_string());
     let mut slots = std::collections::BTreeMap::new();
-    let mut notices = Vec::new();
+    let mut notices: Vec<UiNotice> = Vec::new();
     for progress in jobs {
         check()?;
         let handle = match progress {
@@ -65,6 +65,19 @@ pub fn summarize_background_jobs(
         // Reaching the last byte is not a commit. Only the worker's
         // terminal event can report completion. A retry is a request to
         // revalidate the inputs, never an instruction to publish output.
+        if let Some(last) = notices.get(slot) {
+            // Terminal decisions belong to this job identity. A late
+            // progress or success message cannot undo cancellation.
+            if matches!(
+                last.message_key.as_str(),
+                "job.finished" | "job.failed" | "job.cancelled"
+            ) || matches!(progress, JobProgress::Queued(_))
+                || (last.message_key == "job.finalizing"
+                    && matches!(progress, JobProgress::Running(..)))
+            {
+                continue;
+            }
+        }
         let message_key = match progress {
             JobProgress::Queued(_) => "job.queued",
             JobProgress::Running(_, done, Some(total)) if *total > 0 && done >= total => {

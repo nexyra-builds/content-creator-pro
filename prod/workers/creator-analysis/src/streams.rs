@@ -115,14 +115,14 @@ pub fn video(
         if cancel.load(Acquire) {
             return Err("Analysis cancelled.".into());
         }
-        for frame in pool.convert(batch)? {
+        for (frame, rgb) in pool.convert(batch)?.into_iter().zip(batch) {
             if cancel.load(Acquire) {
                 return Err("Analysis cancelled.".into());
             }
             let score = prev.as_ref().map_or(0., |p| scorer.score(&frame, p));
             let point = bin(v.frames, VIDEO_FPS, d);
             v.motion[point] = v.motion[point].max(score);
-            if peaks.push(score, 0.6) {
+            if peaks.push(score, 0.6, rgb) {
                 let mark = bin(v.frames.saturating_sub(1), VIDEO_FPS, d) as u16;
                 if v.markers.last() != Some(&mark) {
                     v.markers.push(mark);

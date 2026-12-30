@@ -74,6 +74,14 @@ sysinfo = { version = "=0.40.5", default-features = false, features = ["system",
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# CC-58. Read the desktop's motion preference through native APIs.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "=0.11.1", default-features = false, features = ["tokio"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAccessibility", "NSWorkspace"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }
 # CC-08 / CC-50. The existing per-user document registration writes a multi-size ICO.
 image = { version = "=0.24.9", default-features = false, features = ["ico"] }

@@ -36,14 +36,17 @@ pub fn compose_live_camera_preview(
 ) -> Result<VideoFrame, Failure> {
     use creator_ipc::capture::Corner::*;
     use std::sync::atomic::Ordering;
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-78"));
+    }
     for image in [screen, camera] {
         let [w, h] = image.size;
         if w == 0
             || h == 0
             || w > 16384
             || h > 16384
-            || image.stride != w as usize * 4
-            || image.pixels.len() != image.stride * h as usize
+            || image.stride < w as usize * 4
+            || image.stride.checked_mul(h as usize) != Some(image.pixels.len())
             || !matches!(image.format.as_str(), "bgra8" | "rgba8")
         {
             return Err(Failure::Invalid("CC-78"));
@@ -66,7 +69,17 @@ pub fn compose_live_camera_preview(
         h - height - margin
     };
     pixels.clear();
-    pixels.extend_from_slice(&screen.pixels);
+    // Native capture surfaces may have row padding. Keep padding out of
+    // the packed encoder pipe and leave the clean frame unchanged.
+    let stride = w * 4;
+    pixels.try_reserve_exact(stride * h).map_err(|_| Failure::Unavailable("CC-78"))?;
+    if screen.stride == stride {
+        pixels.extend_from_slice(&screen.pixels);
+    } else {
+        for row in screen.pixels.chunks_exact(screen.stride) {
+            pixels.extend_from_slice(&row[..stride]);
+        }
+    }
     let swap = screen.format != camera.format;
     // Align pixel centers in both axes. Use the same uniform fit above for
     // every camera shape and blend adjacent pixels instead of snapping fine
@@ -85,7 +98,7 @@ pub fn compose_live_camera_preview(
         let (top, bottom, wy) = sample(row, ch, height);
         let upper = &camera.pixels[top * camera.stride..][..camera.stride];
         let lower = &camera.pixels[bottom * camera.stride..][..camera.stride];
-        let offset = (y + row) * screen.stride + x * 4;
+        let offset = (y + row) * stride + x * 4;
         for (col, target) in pixels[offset..offset + width * 4]
             .chunks_exact_mut(4)
             .enumerate()
@@ -107,7 +120,7 @@ pub fn compose_live_camera_preview(
     Ok(VideoFrame {
         pixels,
         size: screen.size,
-        stride: screen.stride,
+        stride,
         pts: screen.pts,
         format: screen.format.clone(),
         color_space: screen.color_space.clone(),

@@ -51,6 +51,23 @@ pub fn evaluate_local_access(
     // CC-06.04, .08–09. Inspect the alternatives supplied for this operation.
     // A failed optional accelerator must not hide an available CPU path.
     // No access decision consumes a queued job or changes its requested quality.
+    // Validate the complete list before returning the first available
+    // route. A successful probe for another stage or format cannot grant
+    // this operation, even when it appears before the applicable failure.
+    let scope = &capabilities[0];
+    for candidate in capabilities {
+        if ctx.cancelled.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled("CC-06"));
+        }
+        if candidate.stage != scope.stage
+            || candidate.profile != scope.profile
+            || (matches!(candidate.status, ProbeStatus::Measured)
+                && (candidate.adapter.trim().is_empty()
+                    || !candidate.median_ns.is_some_and(|t| t > 0)))
+        {
+            return Err(Failure::Invalid("CC-06"));
+        }
+    }
     let mut pressure = false;
     let mut busy = false;
     let mut untested = false;

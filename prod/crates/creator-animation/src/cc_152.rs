@@ -86,8 +86,7 @@ pub(crate) fn run(
     // Keep the project, the editor and their ACLs outside the worker. Windows
     // grants its per-job SID access only to private copies. macOS can constrain
     // reads to the exact authenticated pack and relocated media executables.
-    let regular = |path: &Path| -> Result<fs::Metadata, Failure> {
-        let m = path.symlink_metadata().map_err(io)?;
+    let regular = |m: fs::Metadata| -> Result<fs::Metadata, Failure> {
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
@@ -110,7 +109,7 @@ pub(crate) fn run(
     }
     while let Some((from, to)) = pending.pop() {
         check()?;
-        if regular(&from)?.is_dir() {
+        if regular(from.symlink_metadata().map_err(io)?)?.is_dir() {
             fs::create_dir(&to).map_err(io)?;
             for entry in from.read_dir().map_err(io)? {
                 let entry = entry.map_err(io)?;
@@ -133,7 +132,7 @@ pub(crate) fn run(
     };
     let exe = if program == "python" {
         let runtime = job.runtime.ok_or(denied.clone())?;
-        if !regular(runtime)?.is_dir() {
+        if !regular(runtime.symlink_metadata().map_err(io)?)?.is_dir() {
             return Err(denied);
         }
         #[cfg(windows)]
@@ -144,7 +143,7 @@ pub(crate) fn run(
             if policy.budget.gpu_bytes == 0 && !job.stage.starts_with("community-") {
                 for dll in ["opengl32.dll", "libgallium_wgl.dll"] {
                     let from = copy.join("software-gl").join(dll);
-                    if !regular(&from)?.is_file() {
+                    if !regular(from.symlink_metadata().map_err(io)?)?.is_file() {
                         return Err(denied);
                     }
                     fs::rename(from, copy.join(dll)).map_err(io)?;
@@ -160,7 +159,7 @@ pub(crate) fn run(
     } else {
         tool(program)?
     };
-    if !regular(&exe)?.is_file() {
+    if !regular(exe.symlink_metadata().map_err(io)?)?.is_file() {
         return Err(denied);
     }
     let media = if program == "python" {
@@ -292,14 +291,36 @@ pub(crate) fn run(
     let mut line = Vec::with_capacity(128);
     let mut tick = || {
         check()?;
-        if stream.metadata().map_err(io)?.len() > 16 << 20
-            || root
-                .join("stdout")
-                .metadata()
-                .is_ok_and(|m| m.len() > job.max_output)
-        {
+        // CC-150/151. FFmpeg and both scene engines can write directly
+        // into work instead of stdout. Monitor the actual result during
+        // execution, including diagnostics in the scratch allowance.
+        let log_bytes = stream.metadata().map_err(io)?.len();
+        let mut total = log_bytes;
+        if !regular(work.symlink_metadata().map_err(io)?)?.is_dir() {
+            return Err(denied.clone());
+        }
+        let stdout = root.join("stdout");
+        for path in std::iter::once(&stdout).chain((output != stdout).then_some(&output)) {
+            match path.symlink_metadata() {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(denied.clone()),
+                Ok(metadata) => {
+                    let metadata = regular(metadata)?;
+                    if !metadata.is_file() {
+                        return Err(denied.clone());
+                    }
+                    total = total.saturating_add(metadata.len());
+                    if metadata.len() > job.max_output {
+                        return Err(Failure::Unavailable(
+                            "The animation exceeded its output budget.",
+                        ));
+                    }
+                }
+            }
+        }
+        if log_bytes > 16 << 20 || total > policy.budget.scratch_bytes {
             return Err(Failure::Unavailable(
-                "The animation exceeded its output budget.",
+                "The animation exceeded its temporary storage budget.",
             ));
         }
         if matches!(job.stage, "render" | "community-render") {
@@ -340,13 +361,13 @@ pub(crate) fn run(
         Ok(())
     };
     confine(policy, job, root, &exe, &media, &args, &env, &mut tick)?;
-    check()?;
+    tick()?;
     // Never copy a worker-selected path or promote a link. All descendants
     // must have exited before reading the single expected result.
-    if !regular(&work)?.is_dir() {
+    if !regular(work.symlink_metadata().map_err(io)?)?.is_dir() {
         return Err(denied);
     }
-    let meta = regular(&output)?;
+    let meta = regular(output.symlink_metadata().map_err(io)?)?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > job.max_output {
         return Err(Failure::Invalid(job.failure));
     }
@@ -432,15 +453,24 @@ pub fn render_pinned_manimgl(
         "The approved ManimGL 1.7.2 runtime is missing or has changed."
     });
     let io = |_| Failure::Unavailable("Cannot stage animation. Check available storage.");
-    if request.pin.version != (if community { "0.22.1" } else { "1.7.2" })
-        || request.source.revision.0 != ctx.revision.unwrap_or_default()
-        || request.source.project_id != ctx.project.unwrap_or_default().to_string()
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("Render stopped."));
+    }
+    if request.pin.pin_id != (if community {"manim-0.22.1"} else {"manimgl-1.7.2"})
+        || request.pin.version != (if community { "0.22.1" } else { "1.7.2" })
+        || Some(request.source.revision.0) != ctx.revision
+        || ctx.project.is_none_or(|id| id.to_string()!=request.source.project_id)
         || sources.scene.as_ref() != Some(&request.scene_id)
         || !sources.files.contains_key(&sources.active)
         || policy.inputs.len() != sources.files.len()
         || !policy.inputs.iter().map(|v| &v.0).eq(sources.files.keys())
     {
         return Err(bad);
+    }
+    if request.target.codec != "qtrle" || request.target.alpha_mode != "straight"
+        || request.target.pixel_aspect.numerator != request.target.pixel_aspect.denominator
+        || request.target.color_space != "bt709" {
+        return Err(Failure::Invalid("Choose square pixels and BT.709 for a transparent animation movie."));
     }
     let fps = request.target.fps;
     let (w, h) = (request.target.width, request.target.height);
@@ -455,6 +485,17 @@ pub fn render_pinned_manimgl(
         return Err(Failure::Invalid(
             "Choose an integer FPS for the scene. Fractional conform requires separate approval.",
         ));
+    }
+    let draft = crate::cc_147::open_animation_authoring(
+        ctx,
+        Selection::WholeVideo,
+        None,
+        None,
+        Some(&sources.files[&sources.active]),
+        Some(&request.pin.engine),
+    )?;
+    if !draft.classes.contains(&request.scene_id) {
+        return Err(bad);
     }
     if !runtime.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         return Err(pin_error);
@@ -566,16 +607,6 @@ pub fn render_pinned_manimgl(
         fs::create_dir_all(path.parent().ok_or(bad.clone())?).map_err(io)?;
         fs::write(path, text).map_err(io)?;
     }
-    let draft = crate::cc_147::open_animation_authoring(
-        ctx,
-        Selection::WholeVideo,
-        None,
-        None,
-        Some(&sources.files[&sources.active]),
-    )?;
-    if !draft.classes.contains(&request.scene_id) {
-        return Err(bad);
-    }
     let raw = staging.join("untrusted.mov");
     {
         let mut route = IsolationPolicy {
@@ -613,16 +644,16 @@ pub fn render_pinned_manimgl(
                 "-IB",
                 "-c",
                 r#"import moderngl, runpy
-    c = moderngl.create_standalone_context(require=330)
-    f = c.simple_framebuffer((2, 2), components=4)
-    f.use()
-    f.clear(1, 0, 0, 1)
-    if f.read(components=4) != bytes([255,0,0,255])*4:
-        raise SystemExit(1)
-    print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
-    f.release()
-    c.release()
-    runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
+c = moderngl.create_standalone_context(require=330)
+f = c.simple_framebuffer((2, 2), components=4)
+f.use()
+f.clear(1, 0, 0, 1)
+if f.read(components=4) != bytes([255,0,0,255])*4:
+    raise SystemExit(1)
+print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
+f.release()
+c.release()
+runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
                 "--help",
             ];
             #[cfg(not(any(windows, target_os = "macos")))]
@@ -1309,7 +1340,11 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     }
                     let key: [u8; 32] = Sha256::digest(
                         serde_json::json!([
-                            "cc-152-segment-v2",
+                            "cc-152-segment-v3",
+                            request.pin.pin_id,
+                            request.pin.version,
+                            request.budget_profile_id,
+                            native,
                             start,
                             request.source.project_id,
                             request.pin.digest,
@@ -1506,6 +1541,9 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     "manimgl-1.7.2-egl-v1"
                 },
                 request.pin.digest,
+                request.pin.pin_id,
+                request.pin.version,
+                request.budget_profile_id,
                 request.source.project_id,
                 request.source.revision.0.to_string(),
                 source_digest,

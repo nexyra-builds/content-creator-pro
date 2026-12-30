@@ -78,9 +78,18 @@ pub fn build_accessible_workspace(
     header
         .children
         .push(node("button", "Recording controls", true, &["record"]));
+    let has_picture = project.is_some_and(|p| {
+        p.settings
+            .intent
+            .splices
+            .as_ref()
+            .map_or(!p.clips.is_empty(), |pieces| {
+                pieces.iter().any(|piece| piece.lanes & 1 != 0)
+            })
+    });
     header
         .children
-        .push(node("button", "Export controls", true, &["export"]));
+        .push(node("button", "Export controls", has_picture, &["export"]));
     let mut tree = vec![header, node("navigation", "Editing tools", true, &[])];
     let mut media = node("list", "Project media", true, &["import"]);
     let mut timeline = node("tree", "Timeline", true, &[]);
@@ -156,15 +165,20 @@ pub fn build_accessible_workspace(
                         .or_insert_with(|| node("group", name, true, &[]));
                     let frozen = locked.contains(&u128::from(piece.id))
                         || (mask == 2 && intent.audio_locked);
-                    let muted = mask == 2 && piece.gain == Some(0);
+                    let muted = mask == 2
+                        && (piece.gain == Some(0) || piece.mix.as_ref().is_some_and(|m| m.muted));
+                    let solo = mask == 2 && piece.mix.as_ref().is_some_and(|m| m.solo);
+                    let missing = !sources.contains_key(&piece.source);
                     let description = format!(
-                        "Clip {} · {} · {:.3} seconds · length {:.3} seconds{}{}",
+                        "Clip {} · {} · {:.3} seconds · length {:.3} seconds{}{}{}{}",
                         piece.id,
                         label(&piece.source),
                         piece.start as f64 / 48000.,
                         piece.len as f64 / 48000.,
                         if frozen { " · Locked" } else { "" },
-                        if muted { " · Muted" } else { "" }
+                        if muted { " · Muted" } else { "" },
+                        if solo { " · Solo" } else { "" },
+                        if missing { " · Missing source" } else { "" }
                     );
                     row.children.push(node(
                         "treeitem",
@@ -249,6 +263,11 @@ pub fn build_accessible_workspace(
         tree.push(node("region", "Inspector", true, &[]));
     }
     tree.push(timeline);
+    // CC-56 / CC-61. Keep contextual help out of the keyboard traversal
+    // and live status channel. It must not interrupt playback announcements.
+    if let Ok(hint) = crate::cc_061::suggest_next_edit(ctx, crate::cc_061::GuideContext::Snapshot(session), None) {
+        tree.push(node("note", &hint.message_key, true, &[]));
+    }
     check()?;
     Ok(tree)
 }

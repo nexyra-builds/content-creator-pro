@@ -77,12 +77,15 @@ pub fn key_presenter_matte(
     use std::sync::atomic::Ordering;
     let [w, h] = frame.size;
     let invalid = Failure::Invalid("CC-193");
+    if ctx.cancelled.load(Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-193"));
+    }
     if w == 0
         || h == 0
         || w > 16384
         || h > 16384
-        || frame.stride != w as usize * 4
-        || frame.pixels.len() != frame.stride * h as usize
+        || frame.stride < w as usize * 4
+        || frame.stride.checked_mul(h as usize) != Some(frame.pixels.len())
         || frame.format != "bgra8"
     {
         return Err(invalid);
@@ -114,7 +117,14 @@ pub fn key_presenter_matte(
             state.detected_at = None;
             state.mirrored = options.mirror;
         }
-        let refresh = reset || state.last.is_none_or(|t| t.elapsed().as_millis() >= 80);
+        // CC-193.06. Allow time for capture between expensive inference
+        // calls. Adapt to measured cost, without changing saved camera
+        // dimensions or reverting to the unmasked room on a slow host.
+        let interval = state.solve_time.saturating_mul(2).clamp(
+            std::time::Duration::from_millis(80),
+            std::time::Duration::from_millis(150),
+        );
+        let refresh = reset || state.last.is_none_or(|t| t.elapsed() >= interval);
 
         // CC-193.03/.06. The screen can sample the same camera frame several
         // times. Advance tracking only on a new camera timestamp. Never feed a
@@ -298,7 +308,10 @@ pub fn key_presenter_matte(
                     state.velocity = None;
                     state.anchor = None;
                     // Limit retries on low-texture or very dark frames.
-                    refresh = state.last.is_none_or(|t| t.elapsed().as_millis() >= 32);
+                    let retry = state.solve_time.clamp(
+                        std::time::Duration::from_millis(32), interval,
+                    );
+                    refresh = state.last.is_none_or(|t| t.elapsed() >= retry);
                 }
             }
         }
@@ -367,7 +380,7 @@ pub fn key_presenter_matte(
                 .try_into()
                 .map_err(|_| error)?;
             let values = result.into_data();
-            if values.len() != N {
+            if values.len() != N || !values.iter().all(|x| x.is_finite()) {
                 return Err(invalid);
             }
             // Hold a good matte briefly through a missed detection. Never show
@@ -404,6 +417,12 @@ pub fn key_presenter_matte(
                     state.velocity = None;
                 }
             }
+            let cost = now.elapsed();
+            state.solve_time = if reset || state.solve_time.is_zero() {
+                cost
+            } else {
+                (state.solve_time * 3 + cost) / 4
+            };
             state.last = Some(now);
         }
         if new_frame {
@@ -441,6 +460,13 @@ pub fn key_presenter_matte(
                     } else {
                         warped.data_bytes()?
                     };
+                    // When the model alone consumes half the refresh
+                    // interval, retain motion alignment and skip guided
+                    // filtering until the measured load recovers.
+                    if state.solve_time > interval / 2 {
+                        matte.as_mut().copy_from_slice(alpha);
+                        return Ok(());
+                    }
                     let luma = gray.data_bytes()?;
                     let kernel = Size::new(9, 9);
                     state.moments.clear();
@@ -624,6 +650,7 @@ pub struct Presenter {
     mask: Option<image::GrayImage>,
     net: Option<rten::Model>,
     last: Option<std::time::Instant>,
+    solve_time: std::time::Duration,
     effect: creator_ipc::capture::Backdrop,
     back: Option<image::RgbaImage>,
     #[cfg(feature = "opencv-pip")]

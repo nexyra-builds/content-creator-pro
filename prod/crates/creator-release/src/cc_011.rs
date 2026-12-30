@@ -234,7 +234,7 @@ pub fn stage_offline_payload(
                 || (dll && !windows)
                 || (dylib && !mac)
                 || (!template && !executable && lower.ends_with(".exe"))
-                || ((stem == Some("creator-mlx") || lower.starts_with("libmlx"))
+                || ((stem == Some("creator-mlx") || lower.starts_with("libmlx") || lower == "mlx.metallib")
                     && !matches!(target, Platform::MacArm64))
                 || [
                     "libcuda.so",
@@ -286,6 +286,10 @@ pub fn stage_offline_payload(
                 helpers.join("runtimes").join(relative)
             } else if executable {
                 bin.join(name)
+            } else if mac && name == "mlx.metallib" {
+                // The app seal covers shader data. Only sign nested Mach-O
+                // code under Frameworks, even for a pre-grouped payload.
+                resources.join(name)
             } else if library && mac {
                 if relative.starts_with("Frameworks") || relative.starts_with("plugins") {
                     root.join("Contents").join(relative)
