@@ -143,14 +143,23 @@ def stage(args):
         if not run("uv", "--version").startswith("uv 0.11.26 "):
             raise RuntimeError("Use the pinned uv 0.11.26 Python catalog for CPython 3.13.14")
         generated = tempfile.TemporaryDirectory(prefix="creator-python-")
-        work = Path(generated.name)
+        # macOS can expose TMPDIR under /var while resolved links use
+        # /private/var. Compare targets and their root in the same namespace.
+        work = Path(generated.name).resolve(strict=True)
         subprocess.run(["uv", "--no-config", "python", "install", "3.13.14", "--no-bin",
                         "--install-dir", str(work / "python")], check=True)
         roots = [p for p in (work / "python").glob("cpython-3.13.14-*")
                  if p.is_dir() and not p.is_symlink()]
         if len(roots) != 1:
             raise RuntimeError("Missing native CPython 3.13.14 distribution")
-        base = roots[0]
+        base = roots[0].resolve(strict=True)
+        # copytree materializes file aliases in each pack. Validate them
+        # before copying either interpreter, including the final link target.
+        for path in base.rglob("*"):
+            if path.is_symlink():
+                target_file = path.resolve(strict=True)
+                if not target_file.is_relative_to(base) or not target_file.is_file():
+                    raise ValueError(f"Unsafe CPython distribution link: {path.relative_to(base)} -> {target_file}")
         packs = work / family
         packs.mkdir()
     engines = ("manimgl-1.7.2", "manim-0.22.1")
@@ -161,15 +170,22 @@ def stage(args):
         sums = folder / "SHA256SUMS"
         lock_path = ROOT / "tools/ci" / f"{engine}.requirements.txt"
         if build_packs:
-            for path in base.rglob("*"):
-                if path.is_symlink() and (path.is_dir() or not path.resolve(strict=True).is_relative_to(base)):
-                    raise ValueError("Unsafe CPython distribution link")
             shutil.copytree(base, folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             python = folder / ("python.exe" if system == "windows" else "bin/python3.13")
             packages = folder / ("Lib/site-packages" if system == "windows" else "lib/python3.13/site-packages")
+            build_env = None
+            if system == "macos" and community and args.native_media:
+                # Keep the Cairo extension independent of the runner's Homebrew
+                # dylibs. vcpkg expands private dependencies for static triplets.
+                prefix = args.native_media.resolve(strict=True)
+                if not (prefix / "lib/libcairo.a").is_file() or not (prefix / "lib/pkgconfig/cairo.pc").is_file():
+                    raise ValueError(f"Missing static Cairo for the Community runtime in {prefix}")
+                search = os.pathsep.join(str(prefix / d) for d in ("lib/pkgconfig", "share/pkgconfig"))
+                build_env = dict(os.environ, PKG_CONFIG_PATH=search, PKG_CONFIG_LIBDIR=search,
+                                 MACOSX_DEPLOYMENT_TARGET="14.0", UV_NO_CACHE="1")
             subprocess.run(["uv", "--no-config", "pip", "install", "--python", str(python),
                             "--target", str(packages), "--require-hashes", "--no-deps", "--link-mode", "copy",
-                            "-r", str(lock_path)], cwd=work, check=True)
+                            "-r", str(lock_path)], cwd=work, env=build_env, check=True)
             subprocess.run(["uv", "--no-config", "pip", "check", "--python", str(python)], cwd=work, check=True)
             if system == "windows":
                 # The isolated interpreter has its own DLL search root. Supply

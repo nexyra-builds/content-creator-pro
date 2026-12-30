@@ -134,3 +134,22 @@ settings (78% CPU, 50% RAM) on the RTX A3000, six Python workers ran
 concurrently. The editor showed verified sections during rendering and
 then played a 20.533-second preview. That duration describes the movie.
 No comparative timing benchmark was run.
+
+### CC-11 · Apple Silicon interpreter staging
+
+[Run 52683377257](https://github.com/nexyra-builds/content-creator-pro/actions/runs/52683377257/job/163042793351)
+stopped in the CPython link check before building either engine. The pinned
+uv 0.11.26 CPython 3.13.14 macOS arm64 distribution has eight internal
+file links. The old comparison rejected valid links when the temporary
+directory used an alias. Staging now resolves the temporary directory and
+interpreter root before checking the resolved files. External targets,
+directories, broken links and nonregular targets remain disallowed.
+
+On Ubuntu 26.04, running the existing native staging command with
+`TMPDIR=/var/run/user/$(id -u)` reproduced the line 166 failure at
+`f1b5534`. After the path correction the same command staged 31,114 files
+and the staged editor passed `--self-check` with `PATH=/nonexistent`.
+This used the local preview executables, bundled CUDA option and x64-ccpro
+media dependencies. The macOS arm64 dependency plan also resolved static
+Cairo 1.18.6 with the pinned vcpkg revision for the Pycairo source build.
+A native macOS run is still needed to verify linking and launch.
