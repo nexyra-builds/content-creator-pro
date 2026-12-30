@@ -21,10 +21,12 @@ pub struct Approval {
     pub(crate) credential: SecretString,
     pub(crate) probe: bool,
     pub(crate) discover: bool,
+    pub(crate) pull: Option<std::sync::Arc<std::sync::Mutex<String>>>,
     pub(crate) save_key: bool,
 }
 
 pub enum Request {
+    Pull(std::sync::Arc<std::sync::Mutex<String>>),
     Discover(Option<SecretString>),
     Test(Option<SecretString>),
     Generate {
@@ -73,22 +75,31 @@ pub fn authorize_provider_context(
     request: Request,
 ) -> Result<Approval, Failure> {
     let denied = Failure::Invalid("Review the connection and approve this request again.");
+    let local = profile.provider == "Ollama";
     let discover = matches!(request, Request::Discover(_));
     let job = ctx.job.ok_or(denied.clone())?;
     if ctx.cancelled.load(Ordering::Acquire)
         || consent.grant_id != job.to_string()
         || consent.expiry <= SystemTime::now()
         || !consent.files.is_empty()
-        || profile.provider != "OpenAI"
-        || profile.endpoint != OPENAI_URL
-        || profile.credential_ref.as_deref() != Some(OPENAI_ACCOUNT)
+        || !local
+            && (profile.provider != "OpenAI"
+                || profile.endpoint != OPENAI_URL
+                || profile.credential_ref.as_deref() != Some(OPENAI_ACCOUNT))
+        || local
+            && (profile.credential_ref.is_some()
+                || !profile
+                    .endpoint
+                    .strip_prefix("http://")
+                    .and_then(|v| v.parse::<std::net::SocketAddr>().ok())
+                    .is_some_and(|a| a.ip().is_loopback() && a.port() > 0))
         || (!discover && profile.model.is_empty())
         || profile.model.len() > 256
         || profile.model.starts_with("sk-")
         || !profile
             .model
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-_.:".contains(&c))
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.:".contains(&c) || local && c == b'/')
         || matches!(profile.model.as_str(), "." | "..")
     {
         return Err(denied);
@@ -96,7 +107,19 @@ pub fn authorize_provider_context(
     let mut prompt = String::new();
     let mut target = None;
     let probe = discover || matches!(request, Request::Test(_));
+    let mut pull = None;
     let supplied = match request {
+        Request::Pull(progress) => {
+            if !local
+                || !crate::cc_159::DOWNLOADS
+                    .iter()
+                    .any(|entry| entry.tag == profile.model)
+            {
+                return Err(denied);
+            }
+            pull = Some(progress);
+            None
+        }
         Request::Test(key) | Request::Discover(key) => key,
         Request::Generate {
             target: video,
@@ -133,6 +156,32 @@ pub fn authorize_provider_context(
     };
     if target.is_none() && !consent.allowed_tools.is_empty() {
         return Err(denied);
+    }
+    if local {
+        if supplied.is_some()
+            || prompt
+                .split_whitespace()
+                .any(|w| w.contains("sk-") && w.len() > 25)
+        {
+            return Err(denied);
+        }
+        return Ok(Approval {
+            shared: SharedContext {
+                destination: profile.endpoint.clone(),
+                grant_id: consent.grant_id.clone(),
+                prompt,
+                approved_files: vec![],
+            },
+            model: profile.model.clone(),
+            owner: (ctx.project, ctx.revision, job),
+            scope: consent,
+            target,
+            credential: SecretString::default(),
+            probe,
+            discover,
+            pull,
+            save_key: false,
+        });
     }
     let unavailable = Failure::Unavailable("Unlock the OS credential store or test a new API key.");
     let save_key = !discover && supplied.is_some();
@@ -177,6 +226,7 @@ pub fn authorize_provider_context(
         credential,
         probe,
         discover,
+        pull: None,
         save_key,
     })
 }

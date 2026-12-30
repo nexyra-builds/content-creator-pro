@@ -8,14 +8,18 @@ grade: devel
 confinement: strict
 architectures: [amd64]
 license: GPL-3.0-or-later
-icon: payload/resources/icon.png
+icon: payload/opt/nexyra/resources/icon.png
 
 apps:
   nexyra:
-    command: creator-desktop
+    # Keep the editor's $ORIGIN/lib out of Snapcraft's global $SNAP/lib.
+    command: opt/nexyra/creator-desktop
     extensions: [gnome]
-    plugs: [audio-playback, audio-record, camera, home, network, opengl]
+    plugs: [audio-playback, audio-record, camera, home, network, network-bind, opengl]
     environment:
+      # GNOME's launcher appends the platform paths after staged Jammy
+      # libraries by default. Its GTK loaders need the matching GIO/GLib.
+      LD_LIBRARY_PATH: $SNAP/gnome-platform/usr/lib/x86_64-linux-gnu:$SNAP/gnome-platform/lib/x86_64-linux-gnu:$SNAP/usr/lib/x86_64-linux-gnu:$SNAP/lib/x86_64-linux-gnu:$SNAP_LIBRARY_PATH
       SPA_PLUGIN_DIR: $SNAP/usr/lib/x86_64-linux-gnu/spa-0.2
       PIPEWIRE_MODULE_DIR: $SNAP/usr/lib/x86_64-linux-gnu/pipewire-0.3
 

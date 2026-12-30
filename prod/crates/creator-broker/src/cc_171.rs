@@ -34,12 +34,16 @@ pub(crate) fn manim_validate_scene(
     ctx: &TaskContext,
     host: &Host<'_>,
     args: &Value,
-    tx: &Transaction<'_>,
+    tx: Option<&Transaction<'_>>,
     call: &ToolInvocation,
+    start: &mut Option<std::sync::mpsc::Sender<()>>,
 ) -> Reply {
     // Recheck the exact immutable snapshot and current file grants even for
     // retries. A previous receipt is never sufficient authority to disclose it.
-    let runtime = args["mode"] == "runtime";
+    let runtime = args["mode"] != "syntax";
+    if args["mode"] == "runtime" && args["scene_id"].as_str().is_none() {
+        return Err(INVALID);
+    }
     let (inventory, doc) = crate::cc_165::manim_inspect_project(ctx, host, args, !runtime)?;
     let granted: std::collections::BTreeSet<_> =
         host.scope.files.iter().map(|f| f.0.as_str()).collect();
@@ -60,7 +64,6 @@ pub(crate) fn manim_validate_scene(
         return Err(MISSING);
     }
     if runtime {
-        let scene = args["scene_id"].as_str().ok_or(INVALID)?;
         if args["resource_budget_profile_id"]
             .as_str()
             .is_none_or(|s| s.trim().is_empty())
@@ -85,35 +88,34 @@ pub(crate) fn manim_validate_scene(
         {
             return Err(CORRUPT);
         }
-        let scan = crate::cc_169::manim_list_scenes(ctx, host, args)?;
-        if scan["snapshot"] != inventory["snapshot"] {
-            return Err(CONFLICT);
-        }
-        if scan["discovery_complete"] == true
-            && !scan["scenes"]
-                .as_array()
-                .ok_or(CORRUPT)?
-                .iter()
-                .any(|s| s["scene_id"] == scene)
-        {
-            return Err(MISSING);
-        }
-        if args
-            .get("parameter_values")
-            .is_some_and(|v| *v != doc["parameters"])
+        let capabilities = &record["capabilities"];
+        if capabilities["isolated_execution_available"] != true
+            || capabilities["isolation_profile_id"].as_str().is_none()
+            || host.session.is_none()
         {
             return Err((
-                "UNSUPPORTED_CAPABILITY",
-                "Validate the saved parameter bindings first.",
+                "ISOLATION_UNAVAILABLE",
+                "No qualified isolated worker is available.",
             ));
         }
-        // No executable budget profiles can be assigned without a qualified
-        // native helper. Never issue a successful runtime receipt for a parse.
-        return Err((
-            "ISOLATION_UNAVAILABLE",
-            "No isolated validation worker is available.",
-        ));
+        if !capabilities["resource_budget_profiles"]
+            .as_array()
+            .is_some_and(|items| items.contains(&args["resource_budget_profile_id"]))
+        {
+            return Err(DENIED);
+        }
+        return crate::cc_172::manim_render(
+            ctx,
+            host,
+            args,
+            call,
+            &inventory,
+            &doc,
+            capabilities,
+            start,
+        );
     }
+    let tx = tx.ok_or(STORAGE)?;
     if args.get("parameter_values").is_some() || args.get("resource_budget_profile_id").is_some() {
         return Err(INVALID);
     }

@@ -64,10 +64,14 @@ pub fn launch_native_session(
             WorkerKind::Analysis | WorkerKind::Mlx => Stage::SceneAnalysis,
             WorkerKind::Animation => Stage::Animate,
         };
-        // Use the installed probe's diagnostic timeout and the local worker
-        // job convention. An empty window has no persisted project revision.
+        // A cold Snap render check must decompress and hash both bundled
+        // media executables before probing them. Only that diagnostic gets
+        // a larger shared deadline. All integrity and codec gates still apply.
+        let cold_snap = cfg!(target_os = "linux")
+            && matches!(worker, WorkerKind::Render)
+            && std::env::var_os("SNAP_NAME").is_some_and(|name| name == "nexyra");
         let deadline = SystemTime::now()
-            .checked_add(Duration::from_secs(8))
+            .checked_add(Duration::from_secs(if cold_snap { 45 } else { 8 }))
             .ok_or(Failure::Unavailable("CC-08"))?;
         let request = WorkerRequest {
             class: WorkClass::Visible,

@@ -345,7 +345,7 @@ are shown only when the provider supplies usage for all turns.
 The broker also accepts scoped `manim_validate_scene` requests for existing
 archived projects. CC-171 checks current revision and module grants before
 replaying a matching syntax receipt. It reuses CC-169 for the whole snapshot.
-The tool-level runtime validation request remains disabled. The desktop
+Runtime validation requires a host-qualified isolated session. The desktop
 uses the local Rust adapter for user-initiated rendering, independent of
 the diagnostic executable. See the [desktop rendering report](MANIM_AUTHORING_2026-12-29.md)
 for Linux prerequisites, native platform limits, verification and placement.
@@ -358,3 +358,191 @@ Credential backends use [Apple Keychain](https://developer.apple.com/documentati
 [Windows credentials](https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew)
 and [Secret Service](https://specifications.freedesktop.org/secret-service/latest/)
 through [keyring](https://docs.rs/keyring/3.6.3/keyring/).
+
+## Local generation and broker execution · 2026-12-30
+
+**CC-159** adds Ollama under Settings → AI. Use a trusted loopback server,
+load the installed models, pick a local chat model and test it. The client
+checks the selected model before sending source and refuses advertised
+remote aliases. It uses [native chat](https://docs.ollama.com/api/chat)
+without OpenAI credentials. An endpoint can misreport where inference runs.
+For offline operation disable cloud access on the server as described in
+the [Ollama FAQ](https://docs.ollama.com/faq). Conversation context stays
+in the session. The range tool still requires opt-in. Neither provider
+receives a worker session or permission to modify the timeline.
+
+**Local model selection.** Open Animation Studio with Ctrl+Shift+G and
+choose **Ollama**. Select a model and click **Download from Hugging Face**
+if needed. A check mark identifies installed models. Describe the scene
+and click **Generate ManimGL & preview**. Use **Refresh** if you installed
+a model outside the editor. **AI settings** opens the same selection with
+thinking, accuracy and connection controls. GGUF uses a
+running local Ollama service if available. If the default loopback address
+refuses the connection, packaged builds verify the bundled CLI against
+the runtime manifest and start it with cloud disabled. Development trees
+can use an installed CLI. Custom ports stay under user control. CPU mode
+requests zero GPU layers.
+The open-source MLX LM worker on Apple Silicon uses pinned MLX conversions,
+including the 8-bit Jackrong 4B checkpoint without a promise of MTP decoding.
+It receives text on stdin and runs generation offline. It has no timeline tools.
+
+**Thinking mode** defaults to Auto. Precise requests thinking on supported
+models, with Ollama preserving room for code on short windows and continuation
+turns. Explicit On or Off overrides Auto where supported. Precise uses zero
+temperature for Coder models and 0.1 otherwise. Balanced uses 0.4 and Creative
+uses 0.8.
+
+In either AI settings tab, expand **System Prompt for Manim** to read or
+copy the instructions. CC-158 and CC-159 use the same embedded Markdown
+on the first animation request and each revision. OpenAI uses the Responses
+instructions field. Ollama starts the message list with the system turn and
+retains it during tool calls and continuations. MLX checks the rendered text
+and includes the instructions with the user request if a template discards
+the system role. No server-wide model configuration changes. Connection
+checks and downloads do not receive the animation brief.
+
+CC-147 shows a bounded, highlighted view of incoming local code. Time to
+first token includes model loading. Speed and time to the current segment
+limit use generated token counts where available. The approximation mark
+indicates a fallback estimate. A model may stop early or require another
+turn. Only the assembled result goes to source inspection.
+
+Ollama uses 92% of the smaller of the model context and the memory-based
+window. The request disables shifting and truncation and estimates an
+earlier handoff using input size and reported prompt usage. On a length
+stop the app keeps complete Python lines and asks for the next lines using
+the original brief, selected range facts, a method outline and recent code.
+Prior revision source is included again if it fits. Stop retires the job.
+A missing result, nonadvancing turn, exhausted context, 64-turn ceiling,
+one-hour deadline or 1 MiB source limit can end the job without replacing
+the working source. ChatGPT and MLX keep their own single-generation limits.
+
+**Host integration.** CC-154 dispatches all 19 contracts. Executable calls
+require the host to supply a shared `cc_172::Session`, a positive parallel
+job allowance and profiles keyed by authorized resource budget ID. A profile
+binds a runtime pin, trusted pack manifest digest, installation directory,
+isolation identity, backend, CPU and memory budgets, deadline and optional
+device. Bind the session to the host grant. The host must refresh revision,
+file, asset and selection grants as work changes. A default session cannot
+launch a worker. The existing CC-149–153 adapters own OS containment.
+
+- CC-170 and CC-171 use the same isolated resolver for dynamic scene
+  discovery and validation. Poll successful discovery before using its
+  scene IDs. The locator is archived at that point. Syntax remains local
+  and does not require a worker. Runtime checks execute a dry scene pass.
+- CC-172–175 keep jobs and their private media alive for the session.
+  Use a qualified straight-alpha BT.709 QTRLE MOV profile or an RGBA
+  sequence profile advertising `decode_verified_rgba`. Poll the job to
+  completion, including after a cancellation request. Only a verified
+  output and matching verification ID permit preview or placement.
+  A PNG reference requires the consumer's vision capability and explicit
+  permission. The host retrieves the PNG under the same principal and grant.
+- CC-177 writes typed controls into the source archive. Reauthorize the
+  new revision and its files, resolve its scenes and validate their values.
+- CC-178 and CC-179 transact against the broker archive. On first use supply
+  the complete timeline with `timeline_id`, decimal string `revision` and a
+  `clips` array. Clip descriptors include `id`, decimal string `revision`,
+  `track_id`, inclusive `start` and exclusive `end` in 48 kHz ticks. The
+  current selection separately restricts permitted tracks and intervals.
+  Archive edits record before and after states with verified media. The
+  desktop editor continues to use its own placement and undo path.
+  See [persistence coverage](../../docs/PROJECT_STATE_PERSISTENCE.md).
+
+### Implementation register and verification
+
+Each row below shows the contribution to the local planner totals. The
+mapped Rust sources live in [creator-broker](../crates/creator-broker/src/).
+No remote Jira change or human acceptance is recorded.
+
+| Ticket and operation | Code complete | Partial | Remaining | Human UAT | Total |
+| --- | --- | --- | --- | --- | --- |
+| CC-159 · Local chat | 54 → 55 | 63 → 63 | 176 → 175 | 0 → 0 | 293 |
+| CC-170 · Discovery | 55 → 56 | 63 → 63 | 175 → 174 | 0 → 0 | 293 |
+| CC-171 · Validation | 56 → 57 | 63 → 62 | 174 → 174 | 0 → 0 | 293 |
+| CC-172 · Render | 57 → 58 | 62 → 62 | 174 → 173 | 0 → 0 | 293 |
+| CC-173 · Status | 58 → 59 | 62 → 62 | 173 → 172 | 0 → 0 | 293 |
+| CC-174 · Cancel | 59 → 60 | 62 → 62 | 172 → 171 | 0 → 0 | 293 |
+| CC-175 · Preview | 60 → 61 | 62 → 62 | 171 → 170 | 0 → 0 | 293 |
+| CC-177 · Bind controls | 61 → 62 | 62 → 62 | 170 → 169 | 0 → 0 | 293 |
+| CC-178 · Insert | 62 → 63 | 62 → 62 | 169 → 168 | 0 → 0 | 293 |
+| CC-179 · Update | 63 → 64 | 62 → 62 | 168 → 167 | 0 → 0 | 293 |
+
+Checks from `prod/` on the Linux development host used the preview profile.
+
+```sh
+cargo check --locked --offline --profile preview -p creator-desktop
+cargo +stable check --locked --offline --profile preview -p creator-desktop --target aarch64-apple-darwin --target x86_64-pc-windows-gnu
+cargo test --locked --offline --profile preview -p creator-broker -p creator-animation-api --lib
+```
+
+All three target checks passed. Cross-checks used the local cross-compiler
+wrappers and macOS deployment target 14.0. Neither cross target ran natively.
+Both library harnesses reported zero tests. The embedded resolver compiled
+with both bundled Linux interpreters. Schema inspection covered all 38
+input and output schemas and the 12 existing transcript pairs. Those pairs
+exercise earlier operations. No new test cases were written. Live Ollama
+and Qwen, the new tools' success and denial scenarios, native sandbox
+execution, media verification and timeline rollback still need functional
+qualification. No benchmark was run for any of the ten operations.
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| CC-159 · Local chat | Unmeasured | Unmeasured | Unknown |
+| CC-170 · Discovery | Unmeasured | Unmeasured | Unknown |
+| CC-171 · Validation | Unmeasured | Unmeasured | Unknown |
+| CC-172 · Render | Unmeasured | Unmeasured | Unknown |
+| CC-173 · Status | Unmeasured | Unmeasured | Unknown |
+| CC-174 · Cancel | Unmeasured | Unmeasured | Unknown |
+| CC-175 · Preview | Unmeasured | Unmeasured | Unknown |
+| CC-177 · Bind controls | Unmeasured | Unmeasured | Unknown |
+| CC-178 · Insert | Unmeasured | Unmeasured | Unknown |
+| CC-179 · Update | Unmeasured | Unmeasured | Unknown |
+
+### Local model dropdown and prompt review · 2026-12-30
+
+CC-157 covers local request authorization in `cc_157.rs`. CC-158 exposes
+the shared OpenAI prompt in `cc_158.rs`. CC-159 handles local inference in
+`cc_159.rs` and `cc_159_mlx.py`. The desktop controls live in
+`apps/creator-desktop/src/ui/settings.rs` and `main.rs`.
+
+The register was unchanged before and after each of these enhancements.
+
+| Status | Previous | Current | Change |
+| --- | ---: | ---: | ---: |
+| **Code completed to JIRA spec/req.** | **64** | **64** | **0** |
+| Partially implemented | 62 | 62 | 0 |
+| Remaining | 167 | 167 | 0 |
+| Human UAT completed | 0 | 0 | 0 |
+| **Total** | **293** | **293** | **0** |
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| CC-157 model selection and downloads | Unmeasured | Unmeasured | Unknown |
+| CC-158 prompt display and copy | Unmeasured | Unmeasured | Unknown |
+| CC-159 local generation | Unmeasured | Unmeasured | Unknown |
+
+Locked preview Cargo checks passed on Linux and cross-target checks passed
+for Windows x64 GNU and Apple Silicon. The Mac dependency dry run resolved
+92 packages including the existing ManimGL dependencies. Local Ollama
+0.40.26 reported cloud disabled and detected the NVIDIA RTX A3000 Laptop
+GPU. No model weights were installed. Model transfers, generation, the
+clipboard interaction and native Windows and Mac execution remain unverified.
+
+
+### Shared prompt and local streaming qualification · 2026-12-30
+
+The status and unmeasured performance tables above also apply to this
+update. CC-11 adds Ollama archive and license pins in
+`tools/ci/media-lock.json` and native staging in `tools/ci/stage_runtime.py`.
+The preview workflow installs zstd on Ubuntu. CI packages the pinned
+inference binaries without executing them, downloading model weights or
+sending generation requests. No runtime or model files are committed. CC-147 displays ephemeral generation progress in `ui.rs`
+and `main.rs`. CC-158 and CC-159 share the full prompt reviewed in Settings.
+The Markdown matched the supplied attachment exactly.
+
+The Linux desktop check and Windows x64 GNU and Apple Silicon cross-target
+checks used the locked preview commands above. The broker library harness
+reported zero tests. Python compilation checked the MLX helper and staging
+script. The local actionlint version required an exception for the Ubuntu
+26.04 runner label. No installer build, native Windows or Mac run, live
+model generation, continuation timing or clipboard UAT was performed.

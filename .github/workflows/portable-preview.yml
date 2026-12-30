@@ -82,7 +82,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang libclang-dev pkg-config patchelf \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev libx11-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev \
-            libxcursor1 libxi6 bubblewrap \
+            libxcursor1 libxi6 bubblewrap zstd \
             libcairo2-dev libpango1.0-dev libgomp1 pipewire-bin ninja-build nasm
           if [[ "${{ matrix.runner }}" == ubuntu-22.04 ]]; then
             # Jammy's bwrap lacks --disable-userns. Build the non-setuid
@@ -437,9 +437,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "./packages/$deb" snapd squashfs-tools
           /usr/bin/content-creator-pro --self-check
-          mkdir -p candidate/snap/gui dist
-          cp -a /usr/lib/content-creator-pro/ubuntu-22.04 candidate/payload
-          cmp candidate/payload/runtime-manifest.json packages/runtime-linux.json
+          mkdir -p candidate/snap/gui candidate/payload/opt dist
+          cp -a /usr/lib/content-creator-pro/ubuntu-22.04 candidate/payload/opt/nexyra
+          cmp candidate/payload/opt/nexyra/runtime-manifest.json packages/runtime-linux.json
           sed "s/@VERSION@/$VERSION/" tools/ci/snapcraft.yaml > candidate/snap/snapcraft.yaml
           cat > candidate/snap/gui/nexyra.desktop <<'EOF'
           [Desktop Entry]
@@ -453,9 +453,25 @@ jobs:
           sudo snap install snapcraft --classic --revision=17614  # 8.14.5, core22
           (cd candidate && sudo /snap/bin/snapcraft pack --destructive-mode --output "$GITHUB_WORKSPACE/dist/$package")
           sudo snap install --dangerous "dist/$package"
-          snap run nexyra --self-check
           snap connections nexyra
-          cmp /snap/nexyra/current/runtime-manifest.json packages/runtime-linux.json
+          runtime=/snap/nexyra/current/opt/nexyra
+          cmp "$runtime/runtime-manifest.json" packages/runtime-linux.json
+          if ! time snap run nexyra --self-check; then
+            echo "::error::Installed Snap failed its worker check. Collecting media diagnostics."
+            snap list
+            # The desktop deliberately hides raw worker output. Capture the
+            # same diagnostic under confinement, without retrying publication.
+            snap run --shell nexyra -c '
+              cd "$SNAP/opt/nexyra" || exit 1
+              time ./creator-render --self-check
+              ./ffmpeg -version
+              ./ffprobe -version
+            ' || true
+            (cd "$runtime" && sha256sum creator-render ffmpeg ffprobe oiiotool) || true
+            jq -r '.files[] | select(.path == "creator-render" or .path == "ffmpeg" or .path == "ffprobe" or .path == "oiiotool") | "\(.sha256)  \(.path)"' packages/runtime-linux.json
+            sudo journalctl -k --no-pager -n 500 | grep 'snap.nexyra' || true
+            exit 1
+          fi
           sudo snap remove --purge nexyra
           sudo apt-get remove -y content-creator-pro
           (cd dist && sha256sum "$package" > "$package.sha256")

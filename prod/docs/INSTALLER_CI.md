@@ -15,6 +15,13 @@ The standalone portable workflow remains available for development builds.
 | `.msi` | Windows 2022, WiX 5.0.2 | Windows 10/11 x64, per machine |
 | `.dmg` and `.pkg` | macOS 26 arm64 | Apple silicon M1 or newer on macOS 14+ |
 
+The Snap keeps the Jammy runtime in `$SNAP/opt/nexyra` so its private
+libraries stay separate from GNOME's GTK loaders. The workflow compares
+the installed inventory with the DEB inventory and runs the desktop
+self-check under confinement. If it fails, the Snap diagnostics artifact
+includes the media worker output, binary hashes and available confinement
+messages. Publication stays blocked. This check does not download or run AI models.
+
 ## Versions and downloads
 
 The first release is **v0.0.1**. Main builds [queue in sequence](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)

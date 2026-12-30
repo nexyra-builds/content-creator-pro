@@ -2,7 +2,10 @@
 //! Assignment: planning/tickets/CC-170.md
 //! Prerequisites: CC-149, CC-150, CC-151, CC-154, CC-169
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use crate::cc_154::*;
+use creator_contracts::TaskContext;
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 
 /// CC-170 · manim_discover_scenes — Discover dynamic scenes in an isolated worker
 ///
@@ -28,14 +31,109 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach versioned request, response and denial fixtures with secrets removed, schema validation results and a host integration test.
-#[allow(unused_variables)]
-pub fn manim_discover_scenes(
+pub(crate) fn manim_discover_scenes(
     ctx: &TaskContext,
-    call: &AuthorizedCall,
-    source: &AnimationRevision,
-    entrypoints: &[SceneFileId],
-    budget_id: &str,
-    key: &IdempotencyKey,
-) -> Result<JobHandle, Failure> {
-    ctx.pending("CC-170")
+    snapshot: &Value,
+    entries: &Value,
+    reported: &Value,
+) -> Reply {
+    let mut scenes = Vec::new();
+    let mut locators = std::collections::BTreeMap::new();
+    for row in reported.as_array().ok_or(CORRUPT)? {
+        if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(CANCELLED);
+        }
+        let index = row["entry"].as_u64().ok_or(CORRUPT)? as usize;
+        let entry = entries.get(index).ok_or(CORRUPT)?;
+        let factory = entry["kind"] == "factory";
+        let key = row["key"].as_str().ok_or(CORRUPT)?;
+        let class = row["class"].as_str().ok_or(CORRUPT)?;
+        if [class, key].iter().any(|s| {
+            s.is_empty()
+                || s.len() > 256
+                || s.contains(['/', '\\', ':'])
+                || s.chars().any(char::is_control)
+        }) || !factory && entry.get("export_name").is_some_and(|n| n != key)
+        {
+            return Err(CORRUPT);
+        }
+        let locator = json!({"snapshot":snapshot,"entry":entry,"key":key,"class":class,
+            "parameters_hash":format!("{:x}",Sha256::digest(entry["parameters"].to_string()))});
+        let id = format!("{:x}", Sha256::digest(locator.to_string()));
+        if locators.insert(id.clone(), locator).is_some() {
+            return Err(INVALID);
+        }
+        scenes.push(json!({"scene_id":id,"module_file_id":entry["file_id"],"class_name":class,
+            "discovery":if factory{"runtime_factory"}else{"runtime_module"},"runtime_resolution_required":true,
+            "source_revision":snapshot["revision"],"replay_locator_id":id}));
+    }
+    Ok(json!({"scenes":scenes,"locators":locators}))
 }
+
+// The fixed entry module and the JSON request are separate read-only files.
+// Both validation and rendering replay the exact same selection inside isolation.
+pub(crate) const RESOLVER: &str = r#"import sys, json, pathlib, importlib.util, functools, contextlib
+root = pathlib.Path(__file__).parent
+sys.path.insert(0,str(root))
+data = json.loads((root / "_nx_request.py").read_text(encoding="utf-8"))
+with contextlib.redirect_stdout(sys.stderr):
+    if data["community"]:
+        from manim import Scene
+    else:
+        if data["mode"] != "render" and sys.platform.startswith("linux"):
+            import moderngl
+            moderngl.create_standalone_context = functools.partial(moderngl.create_standalone_context, backend="egl")
+        from manimlib import Scene
+    rows = []
+    for i, entry in enumerate(data["entries"]):
+        path = root / entry["path"]
+        name = ".".join(path.relative_to(root).with_suffix("").parts)
+        spec = importlib.util.spec_from_file_location(name,path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        factory = entry["kind"] == "factory"
+        if factory:
+            values = getattr(module,entry["callable_name"])(entry["parameters"])
+            if not isinstance(values,dict): raise TypeError()
+        elif "export_name" in entry:
+            values = {entry["export_name"]: getattr(module,entry["export_name"])}
+        else:
+            values = dict(vars(module))
+        if data["key"] is not None:
+            values = {data["key"]:values[data["key"]]}
+        for key, obj in values.items():
+            if factory and not isinstance(obj,type) and callable(obj):
+                obj = obj()
+            if not isinstance(obj,type) or not issubclass(obj,Scene) or obj is Scene:
+                if factory or "export_name" in entry or data["key"] is not None: raise TypeError()
+                continue
+            if not isinstance(key,str) or not key: raise ValueError()
+            rows.append(dict(entry=i,key=key,**{"class":obj.__name__}))
+            if data["key"] is not None:
+                if obj.__name__ != data["class"]: raise LookupError()
+                selected = obj
+    if data["key"] is not None:
+        config = data["scene_configuration"]
+        kwargs = data["constructor_argument"]
+        if data["asset_manifest"]:
+            config["asset_manifest"] = {k:str(root / "_nx_assets" / v) for k,v in data["asset_manifest"].items()}
+        config["__module__"] = __name__
+        if kwargs:
+            config["__init__"] = functools.partialmethod(selected.__init__,**kwargs)
+        Scene = selected
+    else:
+        config = {}
+class NexyraScene(Scene):
+    locals().update(config)
+if data["mode"] == "runtime":
+    with contextlib.redirect_stdout(sys.stderr):
+        if data["community"]:
+            from manim import tempconfig
+            with tempconfig({"dry_run":True, "preview":False}):
+                NexyraScene(skip_animations=True).render()
+        else:
+            NexyraScene(skip_animations=True).run()
+if data["mode"] != "render":
+    print(json.dumps(rows),flush=True)
+"#;

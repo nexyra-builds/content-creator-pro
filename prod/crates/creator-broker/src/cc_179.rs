@@ -2,7 +2,8 @@
 //! Assignment: planning/tickets/CC-179.md
 //! Prerequisites: CC-154, CC-178
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use crate::cc_154::*;
+use serde_json::{Value, json};
 
 /// CC-179 · manim_update_timeline — Update an existing animation clip
 ///
@@ -26,16 +27,51 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach versioned request, response and denial fixtures with secrets removed, schema validation results and a host integration test.
-#[allow(unused_variables)]
-pub fn manim_update_timeline(
-    ctx: &TaskContext,
-    call: &AuthorizedCall,
-    target: &TimelineTarget,
-    clip: ClipId,
-    expected_clip: Revision,
-    output: &VerifiedScene,
-    timing: TimingPolicy,
-    key: &IdempotencyKey,
-) -> Result<CommitReceipt, Failure> {
-    ctx.pending("CC-179")
+pub(crate) fn manim_update_timeline(
+    args: &Value,
+    clip: &mut Value,
+    scope: (i64, i64),
+    requested: Option<(i64, i64)>,
+    duration: i64,
+    media: &Value,
+) -> Reply {
+    if clip["id"] != args["clip_id"]
+        || clip["revision"] != args["expected_clip_revision"]
+        || clip.get("animation").is_none()
+    {
+        return Err(CONFLICT);
+    }
+    let revision = clip["revision"]
+        .as_str()
+        .and_then(|v| v.parse::<u64>().ok())
+        .and_then(|v| v.checked_add(1))
+        .ok_or(CORRUPT)?;
+    let old = (
+        clip["start"].as_i64().ok_or(CORRUPT)?,
+        clip["end"].as_i64().ok_or(CORRUPT)?,
+    );
+    let (start, end) = requested.unwrap_or(old);
+    if start >= end || start < scope.0 || end > scope.1 || old.0 < scope.0 || old.1 > scope.1 {
+        return Err(DENIED);
+    }
+    let len = end - start;
+    let fitting = args["timing"]["fitting"]
+        .as_str()
+        .unwrap_or("require_exact");
+    if !match fitting {
+        "trim_end" => len <= duration,
+        "hold_last_frame" => len >= duration,
+        "require_exact" => len == duration,
+        _ => false,
+    } {
+        return Err(INVALID);
+    }
+    // Update only the media, requested fit and the named occurrence's revision.
+    // Authored transform, attachment, track, bindings and other objects survive.
+    clip["animation"] = media.clone();
+    clip["start"] = json!(start);
+    clip["end"] = json!(end);
+    clip["revision"] = json!(revision.to_string());
+    clip["fitting"] = json!(fitting);
+    Ok(json!([old.0.min(start), old.1.max(end)]))
 }

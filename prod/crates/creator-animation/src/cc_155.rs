@@ -90,7 +90,9 @@ pub fn verify_scene_output(
             if target == 0 || target > (policy.budget.ram_bytes / 64).min(16 << 20) / 64 {
                 return Err(invalid);
             }
-            let mut filter = String::from("null");
+            let mut filter = if request.broker_pass.is_some(){
+                String::from("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+            }else{String::from("null")};
             if target != authored {
                 match request.timing.length {
                     LengthPolicy::RequireExact => {
@@ -161,7 +163,7 @@ pub fn verify_scene_output(
                     "-show_streams",
                     "-show_frames",
                     "-show_entries",
-                    "stream=codec_name,pix_fmt,width,height,time_base,duration_ts,avg_frame_rate,nb_frames:frame=pts,duration",
+                    "stream=codec_name,pix_fmt,color_primaries,color_transfer,color_space,width,height,time_base,duration_ts,avg_frame_rate,nb_frames:frame=pts,duration",
                     "-of",
                     "json",
                     "/src",
@@ -202,6 +204,18 @@ pub fn verify_scene_output(
                 return Err(invalid);
             }
         }
+        if request.broker_pass.is_some() {
+            // Reject a tagged source with conflicting intent instead of relabelling
+            // it. The pinned RGB adapter defines BT.709 for an untagged source.
+            for field in ["color_primaries","color_transfer"] {
+                match s[field].as_str() {
+                    Some("bt709") => {},
+                    None|Some("unknown"|"unspecified") if stage=="inspect"=>{},
+                    _ => return Err(invalid),
+                }
+            }
+            if !matches!(s["color_space"].as_str(),None|Some("unknown"|"unspecified"|"bt709"|"gbr"|"rgb")){return Err(invalid);}
+        }
         if count == 0
             || count != frames.len() as u64
             || !s["avg_frame_rate"].as_str().and_then(|r|r.split_once('/'))
@@ -233,11 +247,20 @@ pub fn verify_scene_output(
         width = 640;
         height = 360;
     }
+    // CC-172/175. Arbitrary zero-based frame access uses disk, not the RAM cache.
+    if request.broker_pass == Some(BrokerPass::Sequence) {
+        width=request.target.width;
+        height=request.target.height;
+    }
     let bytes = u64::from(width) * u64::from(height) * 4;
     if allowance < bytes {
         return Err(Failure::Unavailable("Insufficient memory for animation preview."));
     }
-    let step = count.div_ceil(allowance / bytes);
+    let step = if request.broker_pass.is_some() {
+        let size=count.checked_mul(bytes).ok_or(invalid.clone())?;
+        if size>policy.budget.scratch_bytes {return Err(Failure::Unavailable("Insufficient scratch for decoded frames."));}
+        1
+    } else {count.div_ceil(allowance / bytes)};
     let filter_threads = policy.budget.threads.clamp(1, 4).to_string();
     let filter = format!(
         r"select=not(mod(n\,{step})),scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0"

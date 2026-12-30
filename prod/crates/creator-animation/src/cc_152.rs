@@ -594,6 +594,9 @@ pub fn render_pinned_manimgl(
     }
     let source_dir = staging.join("source");
     fs::create_dir(&source_dir).map_err(io)?;
+    if request.broker_pass.is_some() && staging.join("assets").is_dir() {
+        fs::rename(staging.join("assets"),source_dir.join("_nx_assets")).map_err(io)?;
+    }
     for (name, text) in &sources.files {
         if !name.ends_with(".py")
             || name.contains(['\\', ':'])
@@ -608,7 +611,18 @@ pub fn render_pinned_manimgl(
         fs::write(path, text).map_err(io)?;
     }
     let raw = staging.join("untrusted.mov");
-    {
+    if request.broker_pass == Some(BrokerPass::Inspect) {
+        // CC-170/171. Same authenticated interpreter and OS containment as a render.
+        // Only bounded JSON is consumed by the broker, never a movie or Python objects.
+        let entry = format!("/src/{}",sources.active);
+        run(ctx,policy,&Invocation {
+            stage: if community {"community-probe"} else {"probe"},
+            args:&["/runtime/bin/python3.13","-IB",&entry],
+            runtime:Some(runtime), input:Some(&source_dir), output:&raw,
+            max_output:(policy.budget.ram_bytes/64).min(1<<20),
+            failure:"Isolated scene inspection failed.",
+        })?;
+    } else {
         let mut route = IsolationPolicy {
             budget: policy.budget,
             progress: policy.progress.clone(),

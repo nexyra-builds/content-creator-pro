@@ -1683,6 +1683,8 @@ pub enum LengthPolicy {
 }
 /// CC-172 · Render contract passed to a pinned worker.
 pub struct SceneRequest {
+    /// CC-170–175. Desktop playback keeps its existing sparse preview cache.
+    pub broker_pass: Option<BrokerPass>,
     pub source: AnimationRevision,
     pub pin: RuntimePin,
     pub scene_id: String,
@@ -1692,6 +1694,8 @@ pub struct SceneRequest {
     pub timing: TimingPolicy,
     pub budget_profile_id: String,
 }
+#[derive(Clone,Copy,PartialEq)]
+pub enum BrokerPass { Inspect, Movie, Sequence }
 /// CC-172 · Draft output cannot silently replace final output.
 pub enum SceneQuality {
     Draft,

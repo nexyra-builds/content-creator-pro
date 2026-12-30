@@ -169,11 +169,19 @@ def stage(args):
         pin = packs / (engine + ".sha256")
         sums = folder / "SHA256SUMS"
         lock_path = ROOT / "tools/ci" / f"{engine}.requirements.txt"
+        extra = []
+        if system == "macos" and not community:
+            # CC-159. Use macOS 14 wheels even when staging on newer hosts.
+            mlx_lock = ROOT / "tools/ci/mlx-lm-macos.requirements.txt"
+            shutil.copy2(mlx_lock, notices / mlx_lock.name)
+            extra = ["-r", str(mlx_lock)]
+            build_env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0")
+        else:
+            build_env = None
         if build_packs:
             shutil.copytree(base, folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
             python = folder / ("python.exe" if system == "windows" else "bin/python3.13")
             packages = folder / ("Lib/site-packages" if system == "windows" else "lib/python3.13/site-packages")
-            build_env = None
             if system == "macos" and community and args.native_media:
                 # Keep the Cairo extension independent of the runner's Homebrew
                 # dylibs. vcpkg expands private dependencies for static triplets.
@@ -185,7 +193,7 @@ def stage(args):
                                  MACOSX_DEPLOYMENT_TARGET="14.0", UV_NO_CACHE="1")
             subprocess.run(["uv", "--no-config", "pip", "install", "--python", str(python),
                             "--target", str(packages), "--require-hashes", "--no-deps", "--link-mode", "copy",
-                            "-r", str(lock_path)], cwd=work, env=build_env, check=True)
+                            "-r", str(lock_path), *extra], cwd=work, env=build_env, check=True)
             subprocess.run(["uv", "--no-config", "pip", "check", "--python", str(python)], cwd=work, check=True)
             if system == "windows":
                 # The isolated interpreter has its own DLL search root. Supply
@@ -838,6 +846,10 @@ def stage(args):
                 clean.update(SystemRoot=os.environ["SystemRoot"], TEMP=home, TMP=home, USERPROFILE=home)
             elif system == "linux":
                 clean["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, (destination / "lib", private)))
+            if system == "macos" and not community:
+                media["mlx_lm"] = {"lock_sha256": digest(mlx_lock)}
+                if not (destination / "lib/python3.13/site-packages/mlx_lm/generate.py").is_file():
+                    raise ValueError("The Apple Silicon runtime is missing MLX LM")
             cli = ["manim", "render"] if community else ["manimlib"]
             help_text = subprocess.check_output(
                 [destination / interpreter, "-IB", "-m", *cli, "--help"],
@@ -848,6 +860,107 @@ def stage(args):
                 raise RuntimeError(f"The staged {engine} CLI lacks required render options")
             media["manim" if community else "manimgl"] = {
                 "pin": digest(destination / "SHA256SUMS"), "lock_sha256": digest(lock_path)}
+    # CC-11 / CC-159. Ship the local inference engine. Weights are separate
+    # user-initiated downloads. Keep its libraries private to the child.
+    distribution = lock["ollama"]
+    version = distribution["version"]
+    package = distribution[system]
+    args.cache.mkdir(parents=True, exist_ok=True)
+    archive = args.cache / (version + "-" + package["file"])
+    url = f"https://github.com/ollama/ollama/releases/download/v{version}/{package['file']}"
+    fetch(url, archive, package["sha256"])
+    fetch(f"https://raw.githubusercontent.com/ollama/ollama/v{version}/LICENSE",
+          notices / "OLLAMA-LICENSE", distribution["license_sha256"])
+    engine_root = output / "runtimes" / family / "ollama"
+    cli = engine_root / {"linux": "bin/ollama", "windows": "ollama.exe", "macos": "ollama"}[system]
+    libraries = engine_root if system == "macos" else engine_root / "lib/ollama"
+    runner = libraries / ("llama-server" + suffix)
+    aliases = {}
+    # Stream the Linux archive so unused GPU distributions never consume
+    # extra workspace disk. Only materialize regular files and sibling aliases.
+    process = None
+    try:
+        if system == "linux":
+            process = subprocess.Popen(["zstd", "-dc", str(archive)], stdout=subprocess.PIPE)
+            bundle = tarfile.open(fileobj=process.stdout, mode="r|")
+        elif system == "macos":
+            bundle = tarfile.open(archive, "r:gz")
+        else:
+            bundle = zipfile.ZipFile(archive)
+        with bundle:
+            for member in (bundle.infolist() if system == "windows" else bundle):
+                name = member.filename if system == "windows" else member.name
+                relative = PurePosixPath(name)
+                if relative.is_absolute() or ".." in relative.parts or "\\" in name or ":" in name:
+                    raise ValueError("Unsafe Ollama archive path")
+                path = engine_root.joinpath(*relative.parts)
+                notice = path.name.endswith(("_LICENSE", "_NOTICE"))
+                if path != cli and path != runner and not notice:
+                    if system == "macos":
+                        # The two universal GGUF executables include Metal on
+                        # arm64. The sibling CPU dylibs are Intel-only.
+                        continue
+                    if path.parent == libraries / "cuda_v12":
+                        if media.get("cuda_blas_major") == 12 and "cublas" in path.name.lower():
+                            continue
+                    elif path.parent != libraries:
+                        continue
+                    if path.suffix.lower() != ".dll" and ".so" not in path.name:
+                        continue
+                if notice:
+                    path = notices / ("OLLAMA-" + path.name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if system == "windows":
+                    if member.is_dir() or stat.S_ISLNK(member.external_attr >> 16):
+                        raise ValueError("Unexpected Ollama Windows archive entry")
+                    stream = bundle.open(member)
+                elif member.issym():
+                    if (not re.fullmatch(r"[a-zA-Z0-9_.+-]+", member.linkname)
+                            or member.linkname in (".", "..") or path in aliases or notice):
+                        raise ValueError("Invalid Ollama library alias")
+                    aliases[path] = path.with_name(member.linkname)
+                    continue
+                elif member.isfile():
+                    stream = bundle.extractfile(member)
+                else:
+                    raise ValueError("Unexpected Ollama archive entry")
+                with stream, path.open("xb") as destination:
+                    shutil.copyfileobj(stream, destination, 1024 * 1024)
+                path.chmod(0o644 if notice else 0o755)
+        if process:
+            # Consume any trailing tar padding before checking zstd's exit.
+            while process.stdout.read(1024 * 1024):
+                pass
+            if process.wait():
+                raise ValueError("Ollama decompression failed")
+    finally:
+        if process:
+            process.stdout.close()
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+    for alias, source in aliases.items():
+        seen = {alias}
+        while source in aliases and source not in seen:
+            seen.add(source)
+            source = aliases[source]
+        if source in seen or alias.exists() or not source.is_file():
+            raise ValueError("Unresolved Ollama runtime link")
+        shutil.copy2(source, alias)
+    if system != "macos":
+        accelerator = "ggml-cuda.dll" if system == "windows" else "libggml-cuda.so"
+        if not (libraries / "cuda_v12" / accelerator).is_file() or not list(libraries.glob("*ggml-cpu-x64.*")):
+            raise ValueError("Missing Ollama CPU or NVIDIA backend")
+    # Package only. Never launch inference binaries or provision weights in CI.
+    for program in (cli, runner):
+        if not program.is_file() or not program.stat().st_size:
+            raise ValueError(f"Missing Ollama runtime executable: {program.name}")
+        if system == "macos":
+            run("/usr/bin/lipo", str(program), "-verify_arch", machine)
+            run("/usr/bin/lipo", str(program), "-thin", machine, "-output", str(program))
+            run("/usr/bin/codesign", "--force", "--sign", "-", str(program))
+    media["ollama"] = {"version": version, "url": url, "sha256": package["sha256"],
+                       "path": cli.relative_to(output).as_posix()}
     (notices / "media-provenance.json").write_text(json.dumps(media, indent=2) + "\n")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=WORKSPACE))
     # CC-43 / CC-84. Preserve notices for statically linked native codecs.
@@ -942,6 +1055,8 @@ def stage(args):
             signing.append("--timestamp=none")
         else:
             signing.extend(["--timestamp", "--options", "runtime"])
+        for name in ("ollama", "llama-server"):
+            bundle.run("/usr/bin/codesign", *signing, bundle.resources / "runtimes" / family / "ollama" / name)
         for binary in sorted(bundle.nodes.values()):
             if binary != bundle.binaries / "creator-desktop":
                 extra = capture if binary == bundle.binaries / "creator-capture" else []
@@ -989,13 +1104,13 @@ exec "$root/Content Creator Pro.app/Contents/MacOS/creator-desktop" "$@"
         new.mkdir()
         known = {entry["path"]: entry["sha256"] for entry in manifest["files"]}
         remaining = {name for name in known if "/" not in name or name.endswith(".sha256")}
-        remaining.update(name for name in known if name.startswith("cuda/"))
+        remaining.update(name for name in known if name.startswith(("cuda/", f"runtimes/{family}/ollama/")))
         remaining.add("bwrap")
         remaining.update("lib/" + name for name in dynamic)
         for entry in candidate["files"]:
             rel = entry["path"]
             src = peer / rel
-            if (rel.startswith("runtimes/") and not any(
+            if (rel.startswith("runtimes/") and not rel.startswith(f"runtimes/{family}/ollama/") and not any(
                     rel.startswith(f"runtimes/{family}/{engine}/") or
                     rel == f"runtimes/{family}/{engine}.sha256" for engine in engines)):
                 raise ValueError(f"Unexpected runtime in Ubuntu 26.04 payload: {rel}")

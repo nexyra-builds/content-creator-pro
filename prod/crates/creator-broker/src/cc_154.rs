@@ -19,6 +19,8 @@ use std::{
 /// CC-154. All handles are injected by the local host. Use one archive
 /// connection per worker. No path, grant or principal is deserialized from arguments.
 pub struct Host<'a> {
+    /// CC-170–179. Omitted on restricted provider connections.
+    pub session: Option<&'a crate::cc_172::Session>,
     pub principal: &'a str,
     pub project: u128,
     pub revision: u64,
@@ -69,7 +71,15 @@ struct Contract {
     output: jsonschema::Validator,
     definition: Value,
 }
-const IMPLEMENTED: [&str; 11] = [
+const IMPLEMENTED: [&str; 19] = [
+    "manim_discover_scenes",
+    "manim_render",
+    "manim_job_status",
+    "manim_cancel_job",
+    "manim_preview_frames",
+    "manim_expose_controls",
+    "manim_insert_timeline",
+    "manim_update_timeline",
     "manim_get_runtime",
     "manim_search_reference",
     "manim_read_selection",
@@ -244,6 +254,7 @@ pub fn authorize_animation_call(
             return Err(DENIED);
         }
         let mut write = None;
+        let mut start = None;
         let data = match call.name.as_str() {
             "manim_get_runtime" => crate::cc_162::manim_get_runtime(host, args)?,
             "manim_search_reference" => crate::cc_163::manim_search_reference(ctx, host, args)?,
@@ -253,10 +264,47 @@ pub fn authorize_animation_call(
             }
             "manim_read_files" => crate::cc_166::manim_read_files(ctx, host, args, None)?,
             "manim_list_scenes" => crate::cc_169::manim_list_scenes(ctx, host, args)?,
+            "manim_discover_scenes" | "manim_render" | "manim_validate_scene"
+                if args["mode"] != "syntax" =>
+            {
+                crate::cc_171::manim_validate_scene(ctx, host, args, None, call, &mut start)?
+            }
+            "manim_job_status"
+            | "manim_preview_frames"
+            | "manim_cancel_job"
+            | "manim_insert_timeline"
+            | "manim_update_timeline" => {
+                let behavior = if matches!(
+                    call.name.as_str(),
+                    "manim_insert_timeline" | "manim_update_timeline"
+                ) {
+                    TransactionBehavior::Immediate
+                } else {
+                    TransactionBehavior::Deferred
+                };
+                let tx = Transaction::new_unchecked(host.archive, behavior).map_err(|_| STORAGE)?;
+                let data = crate::cc_173::manim_job_status(ctx, host, args, &tx, call)?;
+                write = Some(tx);
+                data
+            }
+            "manim_expose_controls" => {
+                let tx = Transaction::new_unchecked(host.archive, TransactionBehavior::Immediate)
+                    .map_err(|_| STORAGE)?;
+                let data = crate::cc_177::manim_expose_controls(ctx, host, args, &tx, call)?;
+                write = Some(tx);
+                data
+            }
             "manim_validate_scene" => {
                 let tx = Transaction::new_unchecked(host.registry, TransactionBehavior::Immediate)
                     .map_err(|_| STORAGE)?;
-                let data = crate::cc_171::manim_validate_scene(ctx, host, args, &tx, call)?;
+                let data = crate::cc_171::manim_validate_scene(
+                    ctx,
+                    host,
+                    args,
+                    Some(&tx),
+                    call,
+                    &mut start,
+                )?;
                 write = Some(tx);
                 data
             }
@@ -291,6 +339,9 @@ pub fn authorize_animation_call(
         live()?;
         if let Some(tx) = write {
             tx.commit().map_err(|_| STORAGE)?;
+        }
+        if let Some(sender) = start {
+            sender.send(()).map_err(|_| STORAGE)?;
         }
         Ok(reply)
     };

@@ -2,7 +2,9 @@
 //! Assignment: planning/tickets/CC-174.md
 //! Prerequisites: CC-154, CC-173
 
-use creator_contracts::{Failure, TaskContext, domain::*};
+use crate::cc_154::*;
+use creator_contracts::domain::*;
+use serde_json::{Value, json};
 
 /// CC-174 · manim_cancel_job — Cancel an isolated job
 ///
@@ -24,12 +26,44 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach versioned request, response and denial fixtures with secrets removed, schema validation results and a host integration test.
-#[allow(unused_variables)]
-pub fn manim_cancel_job(
-    ctx: &TaskContext,
-    call: &AuthorizedCall,
-    job: &JobHandle,
-    key: &IdempotencyKey,
-) -> Result<JobProgress, Failure> {
-    ctx.pending("CC-174")
+pub(crate) fn manim_cancel_job(
+    job: &mut crate::cc_172::Job,
+    args: &Value,
+    call: &ToolInvocation,
+) -> Reply {
+    let key = args["idempotency_key"].as_str().ok_or(INVALID)?;
+    if args["reason"]
+        .as_str()
+        .is_some_and(|s| s.trim().is_empty() || s.len() > 1024 || s.chars().any(char::is_control))
+    {
+        return Err(INVALID);
+    }
+    if let Some((digest, receipt)) = job.cancels.get(key) {
+        if *digest != call.request_digest {
+            return Err(CONFLICT);
+        }
+        let mut replay = receipt.clone();
+        replay["replayed_idempotent_result"] = json!(true);
+        return Ok(replay);
+    }
+    // The worker owns the process tree until the isolation adapter returns.
+    // Serialize the cancellation decision with publication of its result.
+    let mut report = job.result.lock().map_err(|_| STORAGE)?;
+    let state = match report["job"]["state"].as_str() {
+        Some("queued" | "running" | "cancelling") => {
+            job.task
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::Release);
+            report["job"]["state"] = json!("cancelling");
+            "cancelling"
+        }
+        Some("cancelled") => "cancelled",
+        Some("succeeded" | "failed") => "already_finished",
+        _ => return Err(CORRUPT),
+    };
+    let receipt = json!({"job_id":args["job_id"],"state":state,"worker_cleanup":if state=="cancelling"{"pending"}else{"completed"},
+        "partial_output_ids":[],"replayed_idempotent_result":false});
+    job.cancels
+        .insert(key.into(), (call.request_digest, receipt.clone()));
+    Ok(receipt)
 }

@@ -256,7 +256,11 @@ pub(crate) fn manim_apply_files(
         dependency_lock: doc["lock"].as_str().ok_or(CORRUPT)?,
         entry_id: doc["entry_id"].as_str(),
         seed: doc["seed"].as_u64().ok_or(CORRUPT)?,
-        parameters: &doc["parameters"],
+        parameters: if call.name == "manim_expose_controls" {
+            &args["current"]
+        } else {
+            &doc["parameters"]
+        },
         files,
         resources: BoundResources::Inherited(doc),
     };

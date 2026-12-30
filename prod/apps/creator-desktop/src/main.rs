@@ -461,6 +461,20 @@ struct AcousticPanel {
     done:bool,
     error:Option<String>,
 }
+// CC-159. A job owns its own disposable display buffer. The editor only
+// accepts source from a completed, inspected turn with a matching job ID.
+struct LiveDraft {
+    phase: &'static str,
+    started: Instant,
+    first: Option<Instant>,
+    ttft: Option<Duration>,
+    tokens: f64,
+    estimated: bool,
+    limit: u64,
+    code: String,
+    line: usize,
+}
+
 // CC-147 / CC-157 / CC-158. Chat previews save an inspected revision.
 // Only a matching generation from this chat is eligible for a follow-up.
 #[derive(Default)]
@@ -500,6 +514,14 @@ struct SceneEditor {
     conform: Option<creator_contracts::domain::Rate>,
     settings: bool,
     cloud: bool,
+    manim_prompt: Option<Vec<iced::widget::markdown::Item>>,
+    prompt_copied: bool,
+    writing: Option<std::sync::Arc<std::sync::Mutex<LiveDraft>>>,
+    pull_progress: Option<std::sync::Arc<std::sync::Mutex<String>>>,
+    ollama: bool,
+    alternate_model: String,
+    local_endpoint: String,
+    local_options: creator_broker::cc_159::LocalOptions,
     model: String,
     models: Option<iced::widget::combo_box::State<String>>,
     // CC-157. UI-only session counters. Never store credentials, usage or
@@ -547,6 +569,7 @@ struct AiUsage {
 enum SceneJob {
     Render,
     Discover,
+    Pull(&'static str),
     Test,
     Write,
     Folder,
@@ -587,6 +610,12 @@ enum SceneAction {
     EstimateSaved(bool),
     Settings,
     Cloud(bool),
+    ToggleManimPrompt,
+    CopyManimPrompt,
+    Ollama(bool),
+    LocalEndpoint(String),
+    Thinking(Option<bool>),
+    Accuracy(usize),
     Model(String),
     SessionBudget(String),
     BlendedRate(String),
@@ -989,6 +1018,10 @@ impl Editor {
         self.scene = SceneEditor {
             file: "scene.py".into(),
             model: std::mem::take(&mut self.scene.model),
+            alternate_model: std::mem::take(&mut self.scene.alternate_model),
+            ollama: self.scene.ollama,
+            local_endpoint: std::mem::take(&mut self.scene.local_endpoint),
+            local_options: std::mem::take(&mut self.scene.local_options),
             saved_account: self.scene.saved_account,
             usage: std::mem::take(&mut self.scene.usage),
             expanded: false,
@@ -1936,6 +1969,7 @@ impl Editor {
             self.scene.settings = false;
         }
         if !self.scene.settings {
+            self.scene.manim_prompt = None;
             // CC-157. Drop untested credentials and their associated model
             // options together, including on a tab change after discovery.
             use secrecy::ExposeSecret;
@@ -2311,7 +2345,7 @@ impl Editor {
                     state.target=*target;
                     return Task::none();
                 }
-                if !matches!(action,A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
+                if !matches!(action,A::ToggleManimPrompt | A::CopyManimPrompt | A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
                     && (matches!(self.file_operation,Some("scene-revision"|"scene-clip")) || state.owner.is_some()) {
                     return Task::none();
                 }
@@ -2469,6 +2503,13 @@ impl Editor {
                         } else {request};
                     }
                     A::RenderPulse => {
+                        if state.writing.is_some() { return Task::none(); }
+                        if let Some(progress) = &state.pull_progress {
+                            if let Ok(note) = progress.try_lock() && !note.is_empty() {
+                                state.note.clone_from(&note);
+                            }
+                            return Task::none();
+                        }
                         // CC-147. Borrow the existing decoder only for a contiguous
                         // verified draft prefix. No partial clip has placement authority.
                         if state.studio && state.movie.is_none() && state.deploy.is_none()
@@ -2762,7 +2803,8 @@ impl Editor {
                         }
                         if !value.is_empty() {
                             state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
-                            if state.model.is_empty() { state.model = value; }
+                            let model=if state.ollama {&mut state.alternate_model}else{&mut state.model};
+                            if model.is_empty() { *model = value; }
                         }
                     }
                     A::Settings => {
@@ -2782,6 +2824,75 @@ impl Editor {
                             iced::widget::scrollable::RelativeOffset::START,
                         );
                     }
+                    A::ToggleManimPrompt => {
+                        if !state.settings { return Task::none(); }
+                        state.prompt_copied = false;
+                        let expanded = state.manim_prompt.take().is_none();
+                        if expanded {
+                            state.manim_prompt = Some(iced::widget::markdown::parse(
+                                creator_broker::cc_158::MANIM_SYSTEM_PROMPT
+                            ).collect());
+                        }
+                        return iced::widget::scrollable::snap_to(
+                            iced::widget::scrollable::Id::new("settings-content"),
+                            if expanded {iced::widget::scrollable::RelativeOffset::END}
+                            else {iced::widget::scrollable::RelativeOffset::START},
+                        );
+                    }
+                    A::CopyManimPrompt => {
+                        if state.settings && state.manim_prompt.is_some() {
+                            state.prompt_copied = true;
+                            return iced::clipboard::write(creator_broker::cc_158::MANIM_SYSTEM_PROMPT.to_owned());
+                        }
+                    }
+                    A::Ollama(local) => {
+                        if state.owner.is_some() || (state.shelf && state.library_job.is_some()) {return Task::none();}
+                        let studio=state.studio && !state.settings;
+                        if studio {
+                            state.shelf=false;
+                            state.manual=false;
+                            state.expanded=false;
+                            state.share_range=false;
+                            state.share_source=false;
+                        }
+                        let changed=state.ollama!=local;
+                        if changed {
+                            std::mem::swap(&mut state.model,&mut state.alternate_model);
+                            state.ollama=local;
+                            state.manim_prompt=None;
+                            state.conversation.clear();
+                            state.chat_source=None;
+                            if local && state.local_endpoint.is_empty(){state.local_endpoint=creator_broker::cc_159::DEFAULT_ENDPOINT.into();}
+                        }
+                        // Provider changes never opt the user into sending data to OpenAI.
+                        let enable=changed || (local && !state.cloud);
+                        let select=if enable {self.dispatch(Scene(A::Cloud(local)))} else {Task::none()};
+                        if studio {
+                            return Task::batch([select, iced::widget::scrollable::snap_to(
+                                iced::widget::scrollable::Id::new("animation-authoring"),
+                                iced::widget::scrollable::RelativeOffset::START,
+                            )]);
+                        }
+                        return select;
+                    }
+                    A::Thinking(_) | A::Accuracy(_) => {
+                        if !state.ollama || !state.cloud || state.owner.is_some() {return Task::none();}
+                        match action {
+                            A::Thinking(mode) => state.local_options.thinking=mode,
+                            A::Accuracy(index) => state.local_options.accuracy=index,
+                            _ => unreachable!(),
+                        }
+                        state.note.clear();
+                    }
+                    A::LocalEndpoint(endpoint) => {
+                        if !state.ollama||state.owner.is_some(){return Task::none();}
+                        state.local_endpoint=endpoint;
+                        state.conversation.clear();
+                        state.chat_source=None;
+                        state.verified_model=None;
+                        state.models=None;
+                        state.note.clear();
+                    }
                     A::Cloud(on) => {
                         state.cloud = on;
                         state.models = None;
@@ -2791,6 +2902,9 @@ impl Editor {
                         state.share_source = false;
                         state.key = Default::default();
                         state.note.clear();
+                        if on && state.ollama {
+                            return self.dispatch(Scene(A::Start(J::Discover)));
+                        }
                     }
                     A::SessionBudget(value) | A::BlendedRate(value)
                         if value.len() > 14 || value.matches('.').count() > 1
@@ -2838,9 +2952,19 @@ impl Editor {
                         }, |ok| Scene(A::EstimateSaved(ok)));
                     }
                     A::Model(value) => {
+                        if state.ollama && state.owner.is_some() {return Task::none();}
+                        if state.ollama && state.model != value {
+                            state.verified_model=None;
+                            state.share_range=false;
+                            state.conversation.clear();
+                            state.chat_source=None;
+                        }
+                        let changed_backend=state.ollama && state.cloud &&
+                            state.model.starts_with("mlx-community/")!=value.starts_with("mlx-community/");
                         state.connection_error = false;
                         state.model = value;
                         state.note.clear();
+                        if changed_backend {return self.dispatch(Scene(A::Start(J::Discover)));}
                     }
                     A::Key(value) => {
                         state.key = value;
@@ -2914,6 +3038,8 @@ impl Editor {
                         }
                     }
                     A::Stop => {
+                        state.writing = None;
+                        state.pull_progress = None;
                         if let Some((ctx, handle)) = state.owner.take() {
                             ctx.cancelled.store(true, Ordering::Release);
                             handle.abort();
@@ -3054,6 +3180,8 @@ impl Editor {
                             return Task::none();
                         }
                         state.owner = None;
+                        state.writing = None;
+                        state.pull_progress = None;
                         let deploy = state.deploy.take();
                         state.placement_failed=deploy.is_some();
                         let progress=state.progress.take();
@@ -3121,7 +3249,16 @@ impl Editor {
                                     state.note="Project changed. Render the current revision again.".into();
                                 }
                             }
-                            Ok(SceneResult::Models(models, note)) => {
+                            Ok(SceneResult::Models(mut models, note)) => {
+                                if state.ollama && let Some(previous) = &state.models {
+                                    let mlx = state.model.starts_with("mlx-community/");
+                                    models.extend(previous.options().iter()
+                                        .filter(|tag| tag.starts_with("mlx-community/") != mlx).cloned());
+                                }
+                                if let J::Pull(tag) = operation {
+                                    state.model = tag.to_owned();
+                                    state.verified_model = None;
+                                }
                                 state.models = (!models.is_empty()).then(|| iced::widget::combo_box::State::new(models));
                                 state.note = note;
                             }
@@ -3149,7 +3286,7 @@ impl Editor {
                                 }
                             }
                             Ok(SceneResult::Connected(note)) => {
-                                state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
+                                if !state.ollama {state.saved_account=Some(cc_157::OPENAI_ACCOUNT);}
                                 state.verified_model = Some(state.model.trim().to_owned());
                                 state.note = note;
                             }
@@ -3157,11 +3294,13 @@ impl Editor {
                                 if state.conversation.len()>=8 {state.conversation.remove(0);}
                                 state.conversation.push((state.prompt.text(),note.clone()));
                                 state.prompt=Default::default();
-                                state.usage.drafts += 1;
-                                if let Some(n) = tokens {
-                                    state.usage.tokens = state.usage.tokens.saturating_add(n);
-                                } else {
-                                    state.usage.missing += 1;
+                                if !state.ollama {
+                                    state.usage.drafts += 1;
+                                    if let Some(n) = tokens {
+                                        state.usage.tokens = state.usage.tokens.saturating_add(n);
+                                    } else {
+                                        state.usage.missing += 1;
+                                    }
                                 }
                                 if state.expanded {
                                     state.chat_source=None;
@@ -3244,11 +3383,14 @@ impl Editor {
                             return Task::none();
                         }
                         if !state.studio
-                            && !(matches!(job, J::Test | J::Discover) && state.settings)
+                            && !(matches!(job, J::Test | J::Discover | J::Pull(_)) && state.settings)
                         {
                             return Task::none();
                         }
-                        if matches!(job, J::Test | J::Discover | J::Write) && !state.cloud {
+                        if matches!(job, J::Pull(_)) && !state.ollama {
+                            return Task::none();
+                        }
+                        if matches!(job, J::Test | J::Discover | J::Pull(_) | J::Write) && !state.cloud {
                             return Task::none();
                         }
                         if matches!(job, J::Folder | J::Import | J::Inspect) && state.candidate.is_some() {
@@ -3256,7 +3398,7 @@ impl Editor {
                             return Task::none();
                         }
                         if job == J::Write && state.model.trim().is_empty() {
-                            state.note="Choose a model and verify your key in AI settings first.".into();
+                            state.note="Select a model in AI settings first.".into();
                             return Task::none();
                         }
                         let follow_up = job == J::Write && !state.expanded && state.chat_source.as_ref().is_some_and(|(file,code)| {
@@ -3334,6 +3476,10 @@ impl Editor {
                         };
                         let prompt = if job == J::Write {
                             let mut prompt = state.prompt.text();
+                            if state.ollama && follow_up && !state.conversation.is_empty() && !prompt.trim().is_empty() {
+                                let earlier=state.conversation.iter().map(|(text,_)|text.as_str()).collect::<Vec<_>>().join("\n");
+                                prompt=format!("Previous requests in this local conversation\n{earlier}\nCurrent revision request\n{prompt}");
+                            }
                             if follow_up && !prompt.trim().is_empty() && let Some(issue)=&state.diagnostic {
                                 prompt.push_str("\nRepair this local animation error as well: ");
                                 prompt.push_str(issue);
@@ -3346,7 +3492,57 @@ impl Editor {
                         } else {
                             String::new()
                         };
-                        let model = state.model.trim().to_owned();
+                        let model = match job {
+                            J::Pull(tag) => tag.to_owned(),
+                            _ => state.model.trim().to_owned(),
+                        };
+                        let pull = matches!(job, J::Pull(_)).then(|| Arc::new(std::sync::Mutex::new(String::new())));
+                        state.pull_progress = pull.clone();
+                        let local=state.ollama;
+                        state.writing=(local && job==J::Write).then(|| Arc::new(std::sync::Mutex::new(LiveDraft {
+                            phase:"Preparing local model", started:Instant::now(), first:None, ttft:None,
+                            tokens:0., estimated:false, limit:0, code:String::new(), line:1,
+                        })));
+                        let mut local_options=state.local_options.clone();
+                        if let Some(live)=state.writing.clone() {
+                            local_options.feed=Some(Arc::new(move |event| {
+                                use creator_broker::cc_159::Generation;
+                                let Ok(mut draft)=live.lock() else {return;};
+                                let delta=match event {
+                                    Generation::Phase(phase)=>{ draft.phase=phase; return; }
+                                    Generation::Segment{phase,prefix,limit}=>{
+                                        draft.phase=phase;
+                                        draft.limit=limit;
+                                        draft.first=None;
+                                        draft.tokens=0.;
+                                        draft.estimated=false;
+                                        draft.code.clear();
+                                        draft.line=1;
+                                        prefix
+                                    }
+                                    Generation::Tokens{thinking,code,count}=>{
+                                        draft.phase=if thinking {"Thinking"} else {"Writing Python"};
+                                        let elapsed=draft.started.elapsed();
+                                        draft.ttft.get_or_insert(elapsed);
+                                        draft.first.get_or_insert_with(Instant::now);
+                                        draft.estimated |= count.is_none();
+                                        draft.tokens+=count.map_or_else(|| (code.len() as f64/3.5).max(1.), |n|n as f64);
+                                        code
+                                    }
+                                };
+                                // Bound UI memory independently of script length.
+                                draft.code.push_str(delta);
+                                if draft.code.len()>12288 {
+                                    let mut cut=draft.code.ceil_char_boundary(draft.code.len()-8192);
+                                    if let Some(end)=draft.code[cut..].find('\n') {cut+=end+1;}
+                                    draft.line+=draft.code[..cut].matches('\n').count();
+                                    draft.code.drain(..cut);
+                                }
+                            }));
+                        }
+                        let endpoint=if local && model.starts_with("mlx-community/") {
+                            creator_broker::cc_159::DEFAULT_ENDPOINT.to_owned()
+                        } else if local { state.local_endpoint.trim().trim_end_matches('/').to_owned() } else {cc_157::OPENAI_URL.to_owned()};
                         state.connection_error = false;
                         if job == J::Test { state.verified_model = None; }
                         let tested_model = (job == J::Test).then(|| model.clone());
@@ -3365,6 +3561,7 @@ impl Editor {
                             J::Write => "Creating your animation…",
                             J::Test => "Testing connection…",
                             J::Discover => "Fetching available models…",
+                            J::Pull(_) => "Preparing the Hugging Face download…",
                             J::Inspect => "Checking syntax…",
                             J::Folder => "Choose a Python source folder…",
                             J::Import => "Choose Python files…",
@@ -3489,6 +3686,7 @@ impl Editor {
                                         let digest=Sha256::digest(manifest);
                                         if format!("{digest:x}")!=pin.trim(){return Err("Scene runtime verification failed.".into());}
                                         let request=SceneRequest {
+                                            broker_pass:None,
                                             source:AnimationRevision{project_id:project.to_string(),revision:Revision(revision)},
                                             pin:RuntimePin{pin_id:pack.into(),engine,version:version.into(),digest:digest.into()},
                                             scene_id:tree.scene.clone().ok_or("Choose a scene.")?,
@@ -3727,20 +3925,21 @@ impl Editor {
                                             Vec::new()
                                         },
                                         expiry: std::time::SystemTime::now()
-                                            + Duration::from_secs(250),
+                                            + Duration::from_secs(if pull.is_some() { 7200 } else if local && job==J::Write { 3600 } else { 250 }),
                                     };
                                     let profile = ConnectionProfile {
-                                        provider: "OpenAI".into(),
-                                        endpoint: cc_157::OPENAI_URL.into(),
-                                        model,
-                                        credential_ref: Some(account.into()),
+                                        provider: if local {"Ollama"}else{"OpenAI"}.into(),
+                                        endpoint, model,
+                                        credential_ref: (!local).then(||account.into()),
                                     };
                                     cc_157::authorize_provider_context(
                                         &context,
                                         &profile,
                                         scope,
                                         &draft,
-                                        if job == J::Discover {
+                                        if let Some(progress) = pull {
+                                            Request::Pull(progress)
+                                        } else if job == J::Discover {
                                             Request::Discover(key)
                                         } else if job == J::Test {
                                             Request::Test(key)
@@ -3752,18 +3951,26 @@ impl Editor {
                                 .await
                                 .map_err(|_| "Connection interrupted.")?
                                 .map_err(fail)?;
-                                let result = creator_broker::cc_158::request_openai_scene_turn(
-                                    &owner, approval,
-                                )
-                                .await
-                                .map_err(fail)?;
-                                if job == J::Discover {
+                                let result = if local {
+                                    let settings = resources.unwrap_or_default();
+                                    local_options.cpu_only = settings.mode == creator_resources::Mode::Cpu;
+                                    let budget = tokio::task::spawn_blocking(move ||
+                                        creator_resources::Hardware::detect().budget(&settings)
+                                    ).await.map_err(|_| "Could not read the CPU budget.")?;
+                                    local_options.memory = budget.memory_bytes;
+                                    local_options.threads = if interactive_load { (budget.threads / 2).max(1) } else { budget.threads };
+                                    creator_broker::cc_159::request_ollama_scene_turn(&owner,approval,local_options).await
+                                }else{
+                                    creator_broker::cc_158::request_openai_scene_turn(&owner,approval).await
+                                }.map_err(fail)?;
+                                if matches!(job, J::Discover | J::Pull(_)) {
                                     return Ok(SceneResult::Models(
                                         result.available_models,
                                         result.message,
                                     ));
                                 }
                                 if let Some(id) = tested_model {
+                                    if local {return Ok(SceneResult::Connected(result.message));}
                                     // CC-157. Never pass the secret into SQLite. The broker has
                                     // verified this model and stored any replacement in the OS vault.
                                     let written = tokio::task::spawn_blocking(move || -> Option<()> {
@@ -8155,7 +8362,9 @@ impl Editor {
             || self.viewer.controls_fade.is_some() || self.pulse.is_some() || self.track_motion.is_some() {
             streams.push(iced::time::every(Duration::from_millis(16)).map(|_| Message::Pulse));
         }
-        if self.scene.progress.is_some() {
+        if self.scene.writing.is_some() {
+            streams.push(iced::time::every(Duration::from_millis(100)).map(|_|Message::Scene(SceneAction::RenderPulse)));
+        } else if self.scene.progress.is_some() || self.scene.pull_progress.is_some() {
             streams.push(iced::time::every(Duration::from_millis(250)).map(|_|Message::Scene(SceneAction::RenderPulse)));
         }
         if self.modal.animating() {

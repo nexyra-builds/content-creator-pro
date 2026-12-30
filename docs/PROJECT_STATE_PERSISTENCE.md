@@ -761,6 +761,40 @@ and derivative handling have separate tickets. Grants, current selection,
 MCP sessions and connection handles are transient and require fresh host
 authorization on every call.
 
+### CC-159, CC-170–175 and CC-177–179 · Broker jobs and timeline media
+
+The broker adds the following SQLite tables on demand. Existing archives
+need no rewrite. An absent table means no entries of that kind. Copy the
+archive consistently with its committed WAL data.
+
+- On a successful discovery poll, `scene_locator_v1` stores the principal,
+  locator digest and JSON with the source snapshot, logical module, export
+  or factory, parameters and hash, scene key and class. A different source
+  revision or runtime requires fresh discovery.
+- CC-177 adds a version-one `parameter_manifest` file to the existing revision
+  and resource tables. Its JSON holds scene identity, module and binding
+  digests, parameter schema, defaults, binding targets and widget hints.
+  The document carries the current values. The existing mutation and source
+  revision paths preserve previous values and manifests.
+- `scene_timeline_v1` stores the broker timeline ID, revision and JSON clip
+  array. Each animation occurrence references its verification receipt and
+  content digest. Times are 48 kHz ticks. Copy all `scene_resource_v1`
+  chunks for the placed movie or raw RGBA sequence, including superseded
+  outputs. `scene_undo_v1` stores the operation ID, timeline ID, request
+  digest, before and after clip arrays and commit receipt in the same
+  transaction. Retaining the prior array and media allows a host to reverse
+  the edit. Restoring a source revision does not rewind the timeline.
+- The machine registry holds syntax receipts in `scene_syntax_v1` and
+  grant-scoped PNG data and digests in `scene_preview_v1`. Exclude these
+  caches from portable archives. Job handles, unplaced output, runtime
+  profiles, review permissions, Ollama endpoint, model and conversation are
+  session data. A saved generated script follows the ordinary source path.
+
+The broker commits directly to its archive. Desktop Save, Save As, Auto Save,
+historical snapshots, restore and desktop Undo do not import or replay these
+broker tables. No desktop project format changed. Desktop animation placement
+continues through its existing editor path.
+
 ### CC-118 · Individual bursts and frequency-dependent speech edits
 
 The optional `bands` field on an `acoustic_v1` interval is an array of
@@ -993,6 +1027,22 @@ project restore exclude this database and OS credentials. Reopening a project
 on another device requires a separate local connection there. Losing the
 database loses the local settings. It does not revoke the API key.
 
+
+### CC-157–159 · Local animation models
+
+The model selection, local server address, Thinking mode, Accuracy preset and
+prompt disclosure are session settings. The shared Manim instructions ship
+with the application. Live code, token counts, timing and partial continuation
+buffers belong to the active job. They are excluded from Save, Auto-save,
+snapshots and restore. Only accepted source enters the existing scene revision
+workflow. Ollama manages GGUF files in its own
+store. Apple Silicon MLX snapshots live under
+`~/Library/Application Support/Nexyra/MLX/<revision>/`. Each directory contains
+the pinned Hugging Face model, tokenizer and configuration files. The ASCII
+`verified` marker records the SHA-256 of the downloaded safetensors file.
+A changed revision uses a separate directory. Downloading a model requires
+an explicit choice on each device. Project Save, Auto-save, snapshots and
+restore exclude these caches and settings. No project migration is needed.
 
 ### CC-147, CC-152, CC-153, CC-155 and CC-156 · Local scripts and preview
 

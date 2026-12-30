@@ -2758,6 +2758,51 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if !s.library_status.is_empty() && (s.manual || s.expanded || s.shelf) {
                 list=list.push(hint(s.library_status.clone()));
             }
+            // CC-147/159. Show the catalog in Studio even on a fresh machine
+            // with no models installed. Only an explicit click can start a pull.
+            let mut local_ready=false;
+            if s.ollama && s.cloud && !s.manual && !s.shelf {
+                use creator_broker::cc_159::DOWNLOADS;
+                let installed=|tag:&str| s.models.as_ref().is_some_and(|models|
+                    models.options().iter().any(|name|name.eq_ignore_ascii_case(tag)));
+                let selected=DOWNLOADS.iter().find(|item|item.tag.eq_ignore_ascii_case(&s.model));
+                local_ready=installed(&s.model) || s.verified_model.as_deref()==Some(s.model.as_str());
+                let mut choices=DOWNLOADS.iter().map(|item| {
+                    let status=if installed(item.tag) {"  ✓"}else{""};
+                    (format!("{}{status}",item.label),item.tag.to_owned())
+                }).collect::<Vec<_>>();
+                if let Some(models)=&s.models {
+                    for tag in models.options() {
+                        if !DOWNLOADS.iter().any(|item|item.tag.eq_ignore_ascii_case(tag)) {
+                            choices.push((format!("{tag}  ✓"),tag.clone()));
+                        }
+                    }
+                }
+                let current=choices.iter().find(|(_,tag)|tag.eq_ignore_ascii_case(&s.model))
+                    .map(|(label,_)|label.clone());
+                let labels=choices.iter().map(|(label,_)|label.clone()).collect::<Vec<_>>();
+                let picker:El=if busy {
+                    hint(current.unwrap_or_else(||"Checking installed models…".into())).into()
+                } else {
+                    w::pick_list(labels,current,move|name:String|{
+                        let tag=choices.iter().find(|(label,_)|*label==name).map(|(_,tag)|tag.clone()).unwrap_or_default();
+                        M::Scene(A::Model(tag))
+                    }).placeholder("Choose a model").text_size(13).padding(10).width(Fill).into()
+                };
+                let mut models=column![
+                    row![title(if cfg!(target_os="macos") {"Local model"}else{"Ollama model"}).width(Fill),
+                        control("Refresh",A::Start(J::Discover),1).width(85)].align_y(Center),
+                    picker
+                ].spacing(8);
+                if local_ready {
+                    models=models.push(hint("Installed  ·  Ready for ManimGL"));
+                } else if let Some(item)=selected {
+                    models=models.push(control("Download from Hugging Face",A::Start(J::Pull(item.tag)),2));
+                } else if !busy {
+                    models=models.push(hint("Select a model to download it. A check mark means it’s installed."));
+                }
+                list=list.push(container(models).width(Fill).padding(12).style(quiet));
+            }
             if !s.shelf && !s.expanded {
                 list=list.push(title(if updating {"What would you like to change?"}else{"What would you like to show?"}));
             }
@@ -2770,7 +2815,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if s.shelf {
                 let ready=!busy && s.library_job.is_none() && s.candidate.is_none();
                 if s.candidate.is_some() {
-                    list=list.push(hint("Accept or discard the pending ChatGPT draft before opening a script."));
+                    list=list.push(hint("Accept or discard the pending AI draft before opening a script."));
                 } else if s.editor.lines().any(|line|!line.trim().is_empty()) {
                     list=list.push(title("Save current script"))
                         .push(hint("Title"))
@@ -2798,14 +2843,15 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if existing {
                     list=list.push(control("Use current animation",A::UseAnimation,1));
                 } else if s.cloud {
-                    list=list.push(control(if updating {"Update & preview"}else{"Create & preview"}, A::Start(J::Write),2))
-                        .push(hint(if updating {
+                    list=list.push(control(if updating {"Update & preview"}else if s.ollama {"Generate ManimGL & preview"}else{"Create & preview"}, A::Start(J::Write),2)
+                        .on_press_maybe((!busy && (!s.ollama || local_ready)).then_some(M::Scene(A::Start(J::Write)))))
+                        .push(hint(if s.ollama && s.model.starts_with("mlx-community/") {"Your description and approved source stay on this Mac with MLX."}else if s.ollama {"Your description and any approved scene context go to local Ollama."}else if updating {
                             "Sends your changes and this animation’s source to OpenAI, including any error details. API charges apply."
                         } else {
                             "Only your description goes to OpenAI. API charges apply separately from ChatGPT."
                         }));
                 } else {
-                    list=list.push(w::checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    list=list.push(w::checkbox(if s.ollama {"Use local AI"}else{"Use OpenAI for this session"},false).on_toggle(|v|M::Scene(A::Cloud(v))));
                 }
                 if (existing || updating) && s.candidate.is_none() {
                     list=list.push(control("New animation",A::NewAnimation,1));
@@ -2829,7 +2875,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .align_y(Center).spacing(8))
                     .push(hint("Paste Python only. Preview locally, then deploy at project quality."));
                 if s.candidate.is_some() {
-                    list=list.push(hint("Review or discard the pending suggestion in ChatGPT → Advanced first."));
+                    list=list.push(hint("Review or discard the pending suggestion in chat → Advanced first."));
                 } else {
                     list=list.push(w::text_editor(&s.editor)
                         .placeholder("Paste a scene here…")
@@ -2850,13 +2896,16 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             } else {
                 list=list.push(control("Back to chat",A::Expand,1))
                     .push(control("AI settings", A::OpenSettings, 1))
-                    .push(w::checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    .push(w::checkbox(if s.ollama {"Use local AI"}else{"Use OpenAI in the cloud"},s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
                 if s.cloud {
                     list = list
-                        .push(hint("OpenAI API billing is separate from ChatGPT."))
-                        .push(hint(creator_broker::cc_157::OPENAI_URL))
-                        .push(text_input("Model ID", &s.model).on_input(|v| M::Scene(A::Model(v))))
-                        .push(hint(
+                        .push(hint(if s.ollama {"Local model"}else{"OpenAI API billing is separate from ChatGPT."}))
+                        .push(hint(if s.ollama && s.model.starts_with("mlx-community/") {"Apple MLX · On this Mac"}else if s.ollama {s.local_endpoint.as_str()}else{creator_broker::cc_157::OPENAI_URL}))
+                        ;
+                    if !s.ollama {
+                        list=list.push(text_input("Model ID", &s.model).on_input(|v| M::Scene(A::Model(v))));
+                    }
+                    list=list.push(hint(
                             "Send the prompt and checked items only. Images and recordings stay local.",
                         ));
                     if s.parked.as_deref().unwrap_or(v).sequence && v.range.is_some() && !e.session.transcript.is_empty() {
@@ -2873,7 +2922,9 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     if s.share_source && let Some(name) = &s.entry {
                         list = list.push(hint(format!("Include selected scene class · {name}")));
                     }
-                    if let Some((a, b, _)) = v.range
+                    if s.ollama && s.model.starts_with("mlx-community/") {
+                        list = list.push(hint("MLX handles text and approved code. Timeline tools require a compatible chat model."));
+                    } else if let Some((a, b, _)) = v.range
                         && let Some(video) = e.export.configuration().ok().and_then(|(p, _)| p.video)
                         && let Some((_, rev)) = e.session.project
                     {
@@ -2897,10 +2948,12 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     if let Some(issue) = &s.diagnostic {
                         list = list.push(hint(issue.clone())).push(control("Add diagnostic to Describe", A::Repair, 1));
                     }
-                    if s.candidate.is_none() {
-                        list = list.push(control("Send to OpenAI", A::Start(J::Write), 2));
+                    if s.ollama && !local_ready {
+                        list=list.push(hint("Select an installed model above to generate Python."));
+                    } else if s.candidate.is_none() {
+                        list = list.push(control(if s.ollama && s.model.starts_with("mlx-community/"){"Send to MLX"}else if s.ollama{"Send to Ollama"}else{"Send to OpenAI"}, A::Start(J::Write), 2));
                     } else if s.share_source {
-                        list = list.push(control("Ask OpenAI to revise", A::Start(J::Write), 2));
+                        list = list.push(control(if s.ollama && s.model.starts_with("mlx-community/"){"Ask MLX to revise"}else if s.ollama{"Ask Ollama to revise"}else{"Ask OpenAI to revise"}, A::Start(J::Write), 2));
                     }
                 }
                 if let Some(candidate) = &s.candidate {
@@ -3029,7 +3082,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 horizontal_space(),hint(format!("Timeline   {}",time(anchor))),
                 tool("Close",M::Scene(A::CloseStudio),false,32.)].align_y(Center).spacing(12);
             let mut stage=column![].spacing(12);
-            if preview.is_some() {
+            if preview.is_some() && s.writing.is_none() {
                 stage=stage.push(row![title("Preview"),horizontal_space(),container(target).width((width*0.30).min(350.))]
                     .spacing(12).align_y(Center));
             }
@@ -3119,7 +3172,66 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let time=format!("{} elapsed",clock(elapsed));
                 pane.push(hint([detail,eta,time].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("  ·  ")).align_x(Center))
             };
-            if let Some(intent)=s.deploy {
+            if let Some(live)=&s.writing {
+                let draft=live.lock().unwrap_or_else(|e|e.into_inner());
+                let phase=draft.phase;
+                let elapsed=draft.started.elapsed();
+                let seconds=draft.first.map_or(0.,|t|t.elapsed().as_secs_f64());
+                let rate=(draft.tokens-1.).max(0.)/seconds.max(0.001);
+                let measured=seconds>=1. && rate>0. && draft.limit>0;
+                let fraction=(draft.tokens/draft.limit.max(1) as f64).min(1.) as f32;
+                let clock=|secs:u64|format!("{}:{:02}",secs/60,secs%60);
+                let stats=if measured {
+                    let left=((draft.limit as f64-draft.tokens).max(0.)/rate).ceil() as u64;
+                    format!("{}{} tokens  ·  {rate:.1} tokens/s  ·  ~{} to segment limit",
+                        if draft.estimated {"≈"}else{""}, draft.tokens.round() as u64, clock(left))
+                } else if draft.first.is_some() {"Measuring token speed…".into()}
+                  else {"Waiting for the first token…".into()};
+                let stats=if let Some(ttft)=draft.ttft {
+                    format!("{stats}  ·  First token in {:.1}s",ttft.as_secs_f64())
+                }else{stats};
+                let line=draft.line;
+                let source=draft.code.clone();
+                drop(draft);
+                let mut heading=row![title(phase),horizontal_space(),hint(format!("{} elapsed",clock(elapsed.as_secs())))]
+                    .align_y(Center).spacing(10);
+                if let Some(image)=preview {
+                    heading=heading.push(hint("Previous preview")).push(w::image(image).width(75).height(42));
+                }
+                stage=stage.push(heading);
+                if measured {
+                    stage=stage.push(w::progress_bar(0.0..=1.,fraction).height(7));
+                } else {
+                    use iced::Length::FillPortion;
+                    let x=((elapsed.as_millis()/100%32) as u16).abs_diff(16);
+                    stage=stage.push(stack![w::progress_bar(0.0..=1.,0.).height(7),
+                        row![horizontal_space().width(FillPortion(x+1)),
+                            w::progress_bar(0.0..=1.,1.).height(7).width(FillPortion(3)),
+                            horizontal_space().width(FillPortion(17-x))].width(Fill)].height(7));
+                }
+                stage=stage.push(hint(stats));
+                static PYTHON:std::sync::LazyLock<regex::Regex>=std::sync::LazyLock::new(||regex::Regex::new(
+                    r##"(?x)(\#.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b(?:def|class|import|from|as|if|else|elif|for|in|while|return|with|pass|try|except|raise|and|or|not|is|lambda|None|True|False|break|continue)\b)|(\bself\b)|(\b\d+(?:\.\d+)?)|(\b[A-Za-z_]\w*\()"##
+                ).unwrap());
+                let mut spans=Vec::new();
+                for (index,body) in source.split('\n').enumerate() {
+                    spans.push(w::span(format!("{:>4}   ",line+index)).color(iced::color!(0x808792)));
+                    let mut last=0;
+                    for hit in PYTHON.captures_iter(body) {
+                        let token=hit.get(0).unwrap();
+                        if last<token.start(){spans.push(w::span(body[last..token.start()].to_owned()));}
+                        let color=if hit.get(1).is_some(){0x8c959f}else if hit.get(2).is_some(){0x98c379}
+                            else if hit.get(3).is_some(){0xff995f}else if hit.get(4).is_some(){0xc792ea}
+                            else if hit.get(5).is_some(){0x68b7df}else{0xffd580};
+                        spans.push(w::span(token.as_str().to_owned()).color(Color::from_rgb8((color>>16) as u8,(color>>8) as u8,color as u8)));
+                        last=token.end();
+                    }
+                    spans.push(w::span(format!("{}\n",&body[last..])));
+                }
+                let code=w::rich_text::<M,Theme,Renderer>(spans).size(14).font(iced::Font::MONOSPACE).width(Fill);
+                stage=stage.push(container(scroll_area(code).anchor_bottom().height(Fill)).padding(12)
+                    .height(Fill).width(Fill).style(quiet));
+            } else if let Some(intent)=s.deploy {
                 let destination=match intent {
                     None=>"Replace selected clip".to_owned(),
                     Some(false)=>"New Video layer".to_owned(),
@@ -3210,12 +3322,16 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     title(heading),hint(detail).align_x(Center),meter()]
                     .spacing(12).align_x(Center)).max_width(390)).center_x(Fill).center_y(Fill).style(quiet));
             }
+            let can_switch=!busy && (!s.shelf || s.library_job.is_none());
+            let ai_tab=!s.shelf && !s.manual;
             let modes = row![
-                pill("ChatGPT", M::Scene(A::Manual(false)), if !s.shelf && !s.manual {2} else {1}).width(Fill)
-                    .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(false)))),
+                pill("ChatGPT",M::Scene(A::Ollama(false)),if ai_tab && !s.ollama {2}else{1}).width(Fill)
+                    .on_press_maybe(can_switch.then_some(M::Scene(A::Ollama(false)))),
+                pill("Ollama",M::Scene(A::Ollama(true)),if ai_tab && s.ollama {2}else{1}).width(Fill)
+                    .on_press_maybe(can_switch.then_some(M::Scene(A::Ollama(true)))),
                 pill("Manual", M::Scene(A::Manual(true)), if !s.shelf && s.manual {2} else {1}).width(Fill)
                     .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(true)))),
-                pill("Script library", M::Scene(A::Shelf), if s.shelf {2} else {1}).width(Fill)
+                pill(if width<1360. {"Library"}else{"Script library"}, M::Scene(A::Shelf), if s.shelf {2} else {1}).width(Fill)
                     .on_press_maybe(s.library_job.is_none().then_some(M::Scene(A::Shelf)))
             ].spacing(8);
             let chat=column![modes,scroll_area(list.padding(iced::Padding::new(0.).right(10)))

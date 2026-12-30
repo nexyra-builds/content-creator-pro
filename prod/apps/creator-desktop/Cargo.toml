@@ -22,7 +22,7 @@ rten-tensor = "=0.28.0"
 rayon = "1.12"
 regex = "=1.13.2"
 getrandom = "=0.4.4"
-iced = {version="=0.13.1", default-features=false, features=["tiny-skia","tokio","svg","image-without-codecs","canvas","advanced","lazy"]}
+iced = {version="=0.13.1", default-features=false, features=["tiny-skia","tokio","svg","image-without-codecs","canvas","advanced","lazy","markdown"]}
 # CC-08 / CC-47. Enable the local pinned shell's first-window startup mode.
 iced_winit = { version = "=0.13.0", default-features = false, features = ["initial-fullscreen", "document-activation"] }
 # CC-48. Use Iced's locked SVG renderer for the header's embedded, transparent artwork.
