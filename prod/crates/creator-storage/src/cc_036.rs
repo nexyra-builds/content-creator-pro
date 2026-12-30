@@ -1012,6 +1012,14 @@ pub fn consolidate_portable_project(
                 let prior = TaskContext { project: Some(owner), revision: Some(model.revision.0),
                     ..TaskContext::default() };
                 let i = &mut model.settings.intent;
+                if let Some((book,layout,style,placements))=&previous.composition {
+                    i.layouts_v1=book.clone();
+                    i.frame_recipe=layout.frame.clone();
+                    i.poses=layout.poses.clone();
+                    i.focus=layout.focus.clone();
+                    i.caption_style=style.clone();
+                    i.scene_placements=placements.clone();
+                }
                 i.splices = previous.splices.clone();
                 i.captions = previous.captions.clone();
                 i.effects = previous.effects.clone();

@@ -69,6 +69,7 @@ pub fn review_native_window_support(
         }
         let record = &proof.record;
         if record.bytes == 0
+            || record.bytes > 4 * 1024 * 1024
             || !record
                 .path
                 .symlink_metadata()
@@ -82,6 +83,8 @@ pub fn review_native_window_support(
             continue;
         };
         let mut digest = Sha256::new();
+        // The digest and the decision must cover exactly the same bytes.
+        let mut report = Vec::new();
         let mut remaining = record.bytes;
         while remaining > 0 {
             check()?;
@@ -90,6 +93,7 @@ pub fn review_native_window_support(
                 break;
             }
             digest.update(&buffer[..n]);
+            report.extend_from_slice(&buffer[..n]);
             remaining -= n as u64;
         }
         if remaining != 0
@@ -101,32 +105,98 @@ pub fn review_native_window_support(
             ));
             continue;
         }
-        seen.insert((host, proof.build, record.sha256));
+        let Ok(data) = serde_json::from_slice::<serde_json::Value>(&report) else {
+            pending.push(format!(
+                "{host} needs structured native observations, not an attachment alone."
+            ));
+            continue;
+        };
+        let build = proof
+            .build
+            .iter()
+            .map(|n| format!("{n:02x}"))
+            .collect::<String>();
+        if data["platform"] != host
+            || data["build"] != build
+            || data["reviewer"] != proof.reviewer
+            || data["toolkit"] != "iced-0.13.1"
+        {
+            blocked.push(format!(
+                "{host} · mismatched native build or toolkit report"
+            ));
+            continue;
+        }
+        for renderer in ["wgpu", "tiny-skia"] {
+            let run = &data[renderer];
+            for feature in [
+                "native_window",
+                "live_media",
+                "virtual_timeline",
+                "file_drop",
+                "keyboard",
+                "ime",
+                "screen_reader",
+                "sustained_presentation",
+                "responsive_input",
+                "worker_supervision",
+            ] {
+                match run[feature].as_bool() {
+                    Some(true)=>{},
+                    Some(false)=>blocked.push(format!("{host} · {renderer} · {feature} failed. Compare a bridge or alternative against this same contract.")),
+                    None=>pending.push(format!("{host} · {renderer} · {feature} unobserved")),
+                }
+            }
+            for metric in ["duration_seconds", "frames_presented", "input_p95_ms"] {
+                if !run[metric]
+                    .as_f64()
+                    .is_some_and(|n| n.is_finite() && n > 0.)
+                {
+                    pending.push(format!("{host} · {renderer} lacks {metric}"));
+                }
+            }
+        }
+        if data["decision"] != "retain"
+            || !data["rationale"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty())
+        {
+            pending.push(format!(
+                "{host} · record the toolkit decision and rationale"
+            ));
+        }
+        if !seen.insert(host) {
+            blocked.push(format!("{host} · select one reviewed build"));
+        }
     }
     check()?;
     if !blocked.is_empty() {
+        blocked.extend(pending);
         return Ok(Review::Blocked(blocked));
     }
-    // A subset run must never silently qualify the remaining targets.
-    for platform in [
-        Platform::LinuxX64,
-        Platform::WindowsX64,
-        Platform::MacArm64,
-        Platform::MacX64,
-    ] {
-        let host = name(&platform);
-        let count = seen.iter().filter(|(p, _, _)| *p == host).count();
-        if !requested.contains(host) {
-            pending.push(format!("{host} outside this review."));
-        } else if count == 0 {
-            pending.push(format!(
-                "{host} has no verified native window observations."
-            ));
-        } else {
-            pending.push(format!("{host} has {count} verified attachments. Review wgpu and forced software presentation, virtual timeline, file drop, keyboard, IME and screen-reader behavior."));
+    for host in ["Linux x64", "Windows x64", "macOS arm64"] {
+        if !seen.contains(host) {
+            pending.push(format!("{host} needs a reviewed native build."));
         }
     }
-    // Proof contains only an artifact identity. There is no typed outcome
-    // for the native toolkit decision or a failed input/accessibility trial.
-    Ok(Review::Pending(pending))
+    if !pending.is_empty() {
+        return Ok(Review::Pending(pending));
+    }
+    Ok(Review::Accepted(
+        observations
+            .iter()
+            .filter(|p| p.ticket == "CC-47" && seen.contains(name(&p.platform)))
+            .map(|p| Proof {
+                ticket: p.ticket.clone(),
+                build: p.build,
+                reviewer: p.reviewer.clone(),
+                record: p.record.clone(),
+                platform: match p.platform {
+                    Platform::LinuxX64 => Platform::LinuxX64,
+                    Platform::WindowsX64 => Platform::WindowsX64,
+                    Platform::MacArm64 => Platform::MacArm64,
+                    Platform::MacX64 => Platform::MacX64,
+                },
+            })
+            .collect(),
+    ))
 }

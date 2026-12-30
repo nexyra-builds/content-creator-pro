@@ -81,6 +81,15 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         }
         return page.push(pill("Cancel export", action(Msg::Cancel), 1)).into();
     }
+    let book=&e.session.layouts_v1;
+    if !book.saved.is_empty(){
+        page=page.push(text("Saved layouts").size(15));
+        for (i,item) in book.saved.iter().enumerate(){
+            let name=item.delivery.as_ref().and_then(|d|d.fields.get("preset")).map(String::as_str).unwrap_or("Project layout");
+            page=page.push(button(text(format!("{} · {} × {} · #{}",name,item.size[0],item.size[1],i+1)).size(13))
+                .on_press_maybe((!e.busy).then_some(M::Layout(item.size,Some(i),false,None))).width(Fill));
+        }
+    }
     let recording=s.preset==PRESETS[1] && e.session.sequence_seconds.is_none()
         && e.session.selected.and_then(|i|e.session.items.get(i)).is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
     page=page.push(column![text("Editable preset").size(13),pick_list(PRESETS.to_vec(),Some(s.preset),move|v|M::Export(Msg::Preset(v))).width(Fill).padding(9)].spacing(4))
@@ -88,11 +97,57 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         .push(select("Video codec","codec",if s.container=="WebM"{vec!["VP9"]}else{vec!["H.264","HEVC"]},s.codec))
         .push(select("Resolution","resolution",vec!["4K UHD","1440p","1080p","720p","Custom"],match(s.width.as_str(),s.height.as_str()){("3840","2160")=>"4K UHD",("2560","1440")=>"1440p",("1920","1080")=>"1080p",("1280","720")=>"720p",_=>"Custom"}))
         .push(row![input("Width (pixels)","width",&s.width),input("Height (pixels)","height",&s.height)].spacing(10))
-        .push(select("Aspect ratio","aspect",vec!["16:9","9:16","1:1","4:3","Custom"],s.aspect))
+        .push(select("Aspect ratio","aspect",vec!["16:9","9:16","1:1","4:5","4:3","Custom"],s.aspect))
         .push_maybe(recording.then(||iced::widget::checkbox("Keep recording rate (30 or 60 fps)",s.match_recording).on_toggle(|v|M::Export(Msg::MatchRecording(v)))))
         .push_maybe((!recording||!s.match_recording).then(||input("Frames per second (number or numerator/denominator)","fps",&s.fps)))
         .push(hint("Frame timing uses the original presentation timestamps. Higher frame rates repeat frames; interpolation is not available. Upscaling does not add source detail."))
         .push(select("Rate control","rate",vec!["Quality","Advanced CRF","Bitrate","Target size"],s.rate_control));
+    let source=e.session.splices.iter().flat_map(|v|v.iter()).filter(|p|p.lanes&1!=0)
+        .find_map(|p|e.session.source_index.get(&p.source).and_then(|&i|e.session.items.get(i)))
+        .or_else(||e.session.selected.and_then(|i|e.session.items.get(i)));
+    if let Some(seconds)=s.duration {
+        page=page.push(hint(format!("Duration · {:.3} seconds",seconds)));
+        if s.preset=="Shorts / Reels · Vertical" && seconds>180. {
+            page=page.push(hint("Longer than three minutes. Review the destination’s current duration limit."));
+        }
+    }
+    let config=s.configuration();
+    if let Ok((profile,_))=&config && let Some(v)=&profile.video {
+        let frame=e.session.frame_recipe.as_ref();
+        let [left,top,right,bottom]=frame.map_or([0;4],|f|f.crop);
+        let fill=frame.is_some_and(|f|f.fill);
+        let fit=if fill{"Fill · center crop"}else{"Fit · preserve aspect"};
+        page=page.push(hint(format!("{fit} · crop L{left}% T{top}% R{right}% B{bottom}%")));
+        if let Some(asset)=source.filter(|a|a.width>0 && a.height>0) {
+            let (w,h)=(asset.width as f64*(100-left-right) as f64/100.,asset.height as f64*(100-top-bottom) as f64/100.);
+            let (x,y)=(v.width as f64/w,v.height as f64/h);
+            let scale=if fill{x.max(y)}else{x.min(y)};
+            let out=v.fps.numerator.get() as f64/v.fps.denominator.get() as f64;
+            let fps=asset.streams.iter().find(|s|s.kind=="video" && s.frame_rate_den>0 && s.frame_rate_num>0)
+                .map(|s|s.frame_rate_num as f64/s.frame_rate_den as f64);
+            let rate=if let Some(n)=fps{
+                let out=if recording && s.match_recording && matches!(n,30.|60.){n}else{out};
+                let change=if (n-out).abs()<0.00001{"same cadence"}else if n<out{"repeat frames"}else{"drop frames"};
+                format!("{n:.3} → {out:.3} fps · {change}")
+            }else{format!("{out:.3} fps output")};
+            let scale=if scale>1.00001{format!(" · {:.2}× upscale",scale)}else{String::new()};
+            page=page.push(hint(format!("First picture · {} × {} → {} × {}{scale}\n{rate}",asset.width,asset.height,v.width,v.height)));
+        }
+        if let Some(f)=frame && (f.fill || f.crop!=[0;4]) {
+            page=page.push(hint("Review camera moves and text near cropped edges."));
+        }
+        page=page.push(hint("Save a copy to adjust its crop in Background without changing the original. Switching layouts discards unsaved export options."))
+            .push(button("Save as new destination").on_press_maybe((!e.busy).then_some(M::SaveDestination(true))));
+        if book.delivery.is_some(){
+            page=page.push(button("Update this destination").on_press_maybe((!e.busy).then_some(M::SaveDestination(false))));
+            if [v.width,v.height]==book.size {
+                let mut f=frame.cloned().unwrap_or(creator_contracts::domain::FrameRecipe{opacity:100,..Default::default()});
+                f.fill=!fill;
+                page=page.push(button(if fill{"Fit in this layout"}else{"Fill this layout"}).on_press_maybe((!e.busy).then_some(M::FrameRecipe(Some(f)))));
+            }
+        }
+    }
+    page=page.push(hint("Creates a local file. Check the platform’s current upload guidance before sharing."));
     if s.rate_control=="Quality" {
         let level = (36 - s.quality.parse::<i32>().unwrap_or(16)).clamp(2,20) / 2;
         page=page.push(text(format!("Video quality   {level} / 10")))
@@ -123,8 +178,10 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         if s.audio=="Opus"{page=page.push(input("Audio encoding complexity (0–10)","audio_quality",&s.audio_quality));}
     }
     page=page.push(input("Still-image duration (seconds)","still",&s.still_duration))
-        .push(hint(s.size_estimate()))
-        .push_maybe(e.session.splices.is_some().then(||container(hint(s.preparation.clone())).height(36)))
+        .push(hint(s.size_estimate(&config)))
+        .push_maybe((!s.preparation.is_empty()).then(||hint(s.preparation.clone())))
+        .push_maybe((!s.route.is_empty()).then(||hint(format!("Processing · {}",s.route))))
+        .push_maybe((s.preview_file.is_some() && s.preparing.is_some()).then(||button("Play encoded preview").on_press(action(Msg::PlayConversion))))
         .push(hint(if s.rate_control=="Advanced CRF" || s.codec=="VP9" {
             "CPU encoder · Uses the selected codec and compression settings."
         } else { match e.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default(){
@@ -132,7 +189,7 @@ pub(super) fn view(e: &Editor) -> El<'static> {
             creator_resources::Mode::Auto=>"Automatic · Chooses an available encoder for this video.",
             creator_resources::Mode::Accelerated=>"Prefer device · Uses hardware encoding when available, with CPU fallback.",
         }}));
-    let error=s.configuration().err();
+    let error=config.err();
     if let Some(error)=&error{page=page.push(text(error.clone()));}
     if !s.error.is_empty(){page=page.push(text(s.error.clone()));}
     if !s.status.is_empty() {
@@ -142,7 +199,7 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         || e.session.selected.and_then(|i| e.session.items.get(i))
             .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()
                 && asset.identity.is_some_and(|(_, bytes)| bytes > 0));
-    page=page.push(button("Export…").on_press_maybe((ready && error.is_none()
+    page=page.push(button("Export…").on_press_maybe((ready && !e.busy && error.is_none()
         && !e.closing && e.recorder.check.is_none()).then_some(action(Msg::Start))).padding(12));
     if let Some(path)=&s.output{
         page=page.push(hint(path.to_string_lossy().into_owned())).push(row![button("Play output").on_press(action(Msg::OpenOutput(false))),button("Open folder").on_press(action(Msg::OpenOutput(true)))].spacing(8));

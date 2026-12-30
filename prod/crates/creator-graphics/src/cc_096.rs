@@ -23,12 +23,34 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn reanchor_overlay(
     ctx: &TaskContext,
-    layer: &Overlay,
-    anchor: &Attachment,
+    pose: &CanvasPose,
+    anchor: Option<(u64, [f32; 3])>,
     z_order: i32,
-) -> Result<Overlay, Failure> {
-    ctx.pending("CC-96")
+    current: [f32; 3],
+) -> Result<CanvasPose, Failure> {
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-96"));
+    }
+    if pose.locked || !current.iter().all(|v| v.is_finite()) || current[2] <= 0. {
+        return Err(Failure::Invalid(
+            "Unlock the overlay and select a valid camera.",
+        ));
+    }
+    let mut next = pose.clone();
+    if pose.recording != anchor {
+        // Transform from the camera at attachment through the current
+        // camera before dropping a link. New links start at identity.
+        if let Some((_, [x, y, scale])) = pose.recording {
+            let [u, v, w] = current;
+            next.rect[0] = (x + pose.rect[0] * scale - u) / w;
+            next.rect[1] = (y + pose.rect[1] * scale - v) / w;
+            next.rect[2] *= scale / w;
+            next.rect[3] *= scale / w;
+        }
+        next.recording = anchor;
+    }
+    next.z = z_order;
+    Ok(next)
 }

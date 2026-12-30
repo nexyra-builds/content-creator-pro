@@ -37,6 +37,14 @@ pub fn plan_magnetic_trim(
     // from picture when an edit affects just one side of the pair.
     // CC-82.04. A split on paired rows produces two different audio IDs.
     // Keep their lineage until both rows have been partitioned.
+    // Never emit part of a magnetic edit when its translated right
+    // boundary or a source handle would wrap on the 48 kHz clock.
+    if from<0 || to<from || pieces.iter().any(|p|
+        p.start<0 || p.len<=0 || p.start.checked_add(p.len).is_none_or(|end|
+        end>to && end.checked_add(shift).is_none()) ||
+        p.offset<0 || p.offset.checked_add(p.source_len.unwrap_or(p.len)).is_none()) {
+        return pieces.to_vec();
+    }
     let paired = pieces.iter().any(|p| p.paired_audio.is_some());
     let mut lineage = std::collections::BTreeMap::new();
     let mut kept = Vec::new();

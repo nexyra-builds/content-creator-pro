@@ -567,10 +567,34 @@ pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,ti
         Ok(bytes)
     })
 }
-pub fn available_encoders(ctx:&TaskContext)->Result<std::collections::BTreeSet<String>,String>{
-    let mut command=std::process::Command::new(tool("ffmpeg")?);command.args(["-hide_banner","-encoders"]).stdin(std::process::Stdio::null());
+pub fn available_encoders(ctx:&TaskContext)->Result<std::sync::Arc<std::collections::BTreeSet<String>>,String>{
+    // CC-213. Container preflight and delivery query the same binary.
+    // Cache its compiled encoders only. Device and driver readiness must
+    // still be established for each job by the actual render attempt.
+    use std::sync::{Arc, Mutex, atomic::Ordering};
+    type Inventory = (std::path::PathBuf, u64, std::time::SystemTime, Arc<std::collections::BTreeSet<String>>);
+    static LAST: Mutex<Option<Inventory>> = Mutex::new(None);
+    if ctx.cancelled.load(Ordering::Acquire) { return Err("Export cancelled.".into()); }
+    let executable=tool("ffmpeg")?;
+    let identity=executable.metadata().ok().and_then(|m|Some((m.len(),m.modified().ok()?)));
+    if let Ok(last)=LAST.lock()
+        && let Some((path,len,stamp,names))=&*last
+        && *path==executable && identity==Some((*len,*stamp)) {
+        return Ok(names.clone());
+    }
+    let mut command=std::process::Command::new(&executable);
+    command.args(["-hide_banner","-encoders"]).stdin(std::process::Stdio::null());
     let bytes=capture(ctx,command,1024*1024,Duration::from_secs(15), None)?;
-    Ok(String::from_utf8_lossy(&bytes).lines().filter_map(|line|{let mut fields=line.split_ascii_whitespace();let flags=fields.next()?;let name=fields.next()?;(flags.len()==6&&(flags.starts_with('V')||flags.starts_with('A'))).then(||name.to_owned())}).collect())
+    let names=Arc::new(String::from_utf8_lossy(&bytes).lines().filter_map(|line|{
+        let mut fields=line.split_ascii_whitespace();
+        let flags=fields.next()?;
+        let name=fields.next()?;
+        (flags.len()==6 && (flags.starts_with('V')||flags.starts_with('A')) && name!="=").then(||name.to_owned())
+    }).collect::<std::collections::BTreeSet<_>>());
+    if !names.is_empty() && let Some((len,stamp))=identity && let Ok(mut last)=LAST.lock() {
+        *last=Some((executable,len,stamp,names.clone()));
+    }
+    Ok(names)
 }
 // CC-84 / CC-214. Bounded, process-local constant-rate packet indexes.
 // Identity, native time base, ticks/frame, frame count and sync frames.

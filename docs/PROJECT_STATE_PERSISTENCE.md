@@ -208,7 +208,7 @@ Previous-session undo stacks and job queues are not embedded in `.ccpro`.
 | State | Current location | Restore coverage / owner |
 | --- | --- | --- |
 | Full rich probe metadata | `Asset.streams` / `creator_probe::StreamInfo` | Actual FPS, channel count, sample rate, rotation and alpha observations are not all represented by `StreamDescriptor` in the project model. Base index/codec/time-base/geometry persist. Expanded metadata serialization and compatibility handling remain needed under the owning import/model work (CC-27/CC-30/CC-32/CC-84). |
-| Export optimization panel draft | Desktop `export::State` and `EncodingOptions` | Preset selection, rate-control mode, quality/compression, audio bitrate/channels/complexity, target size and still-duration draft are session-only. `ProjectIntent.delivery` already supports a durable delivery profile, but the new panel draft is not automatically persisted into it. Owning work: CC-213/CC-214 and project settings integration. |
+| Export options (CC-213) | Desktop export form and project layout | Save as new destination or Update this destination commits the encoder and audio options under `variants_v1.delivery`. Each saved layout retains its own copy. Unapplied edits remain session-only. |
 | UI navigation and viewing position | Desktop view state | Page, selected asset/clip, playhead, viewer zoom/pan, panel state, focus, open menus/dialogs and transient form contents do not round-trip as project state. Persistent workspace/view-state requirements need explicit owning serialization before claiming coverage. |
 | In-flight work | Task handles, cancellation tokens, progress and temporary output | Not a completed authored state. Historical scheduling defers until operations finish; exports remain separate output artifacts. Job recovery in the live store is not an embedded portable-job guarantee. |
 | Playback/analysis/proxy caches | Cache files and in-memory state | Intentionally regenerated rather than bundled. Cache presence is not required to reopen authored work. |
@@ -1135,3 +1135,123 @@ Save, Auto-save, historical snapshots and restore exclude device preferences,
 local take journals, scheduling intent, private preparation, uncommitted
 plans and qualification reports. Copying the project alone cannot restore
 these items. No project version change is required.
+
+### CC-51 · Titles and focus markers
+
+The rail text field and inspection zoom are session-only. Opening a title or
+marker creates a separate local Python draft. Save revision and Deploy use the
+existing CC-147 source and CC-156 placement records described above. Project
+Save, Auto-save and historical restore follow the same committed revision and
+media rules. Unsaved fields and drafts are excluded. No schema change or
+migration is required.
+
+### CC-53 · Inspector controls
+
+Graphic alignment and stroke are session defaults. Their values become Python
+source in the generated draft, using the same save and restoration path as
+CC-51. The aspect buttons use the existing export settings. They introduce no
+new saved field, historical record type or migration.
+
+### CC-92 · Focus here
+
+The existing project settings record stores optional focus_v1, keyed by video
+occurrence. Each value contains start and exclusive end in 48 kHz source
+ticks, four normalized target edges in basis points, maximum zoom in percent
+and a smoothstep flag. One move per occurrence is editable. Missing entries
+mean no movement. Applying or removing a move uses the splice transaction
+and its existing Save, Auto-save, undo, snapshot and restore path. Split
+children retain only intersecting moves. Inspection zoom, the dragged outline
+and uncommitted controls are transient. No separate media is generated.
+
+### CC-95 · Overlay placement
+
+The project intent field canvas_v1 maps each graphics occurrence to a
+normalized rest rectangle [x, y, width, height]. A missing entry uses the
+original animation transform or fitted still. Splice transactions carry
+the pose through Save, Auto-save, snapshots, undo and reopen. Split and
+duplicate children inherit placement and removed clips lose it. The
+provisional drag and its guides stay in the viewer and are never exported.
+
+### CC-96 · Overlay layers
+
+Each canvas_v1 entry also stores the crop percentages, angle, layer order,
+move group, lock and snapping choices. Recording attachment stores the
+parent occurrence ID and reference camera rectangle. Without a live parent
+the overlay uses its screen pose. Older rectangles default to unlocked,
+uncropped, screen-relative poses. The same project intent transaction
+covers Save, Auto-save, snapshots and restore. Selection is transient.
+
+### CC-97 · Overlay motion
+
+Optional motion on canvas_v1 stores enter, during and exit preset indices,
+enter and exit milliseconds, X/Y displacement percentages, intensity,
+speed and curve. A missing value is static. The pose transaction persists
+all values through Save, Auto-save, snapshot restore and reopen. Ghost
+guides and endpoint editing mode are temporary.
+
+### CC-82 · Connected timeline edits
+
+Connected projects retain native occurrences, links, graphics, audio and
+time maps in the existing edit journal. Their desktop root indices last for
+one revision only and are regenerated after Save, Auto-save recovery,
+snapshot restore and reopen. The editor translates changed boundaries back
+into native rates before committing. Splice documents keep their existing
+schema and match split camera links by occurrence and overlap.
+
+### CC-98 · Animation timing
+
+canvas_v1 carries two phase locks (default off) and an optional entrance
+sound occurrence with signed 48 kHz delay. The stored durations are the
+requested values. Effective times are derived from clip length. The same
+Save, Auto-save and snapshot transaction restores these links and moves.
+A split or duplicate never takes ownership of the original sound twice.
+Unreleased handles stay in the viewer.
+
+### CC-99 · My graphics
+
+The project library is the collection of native groups on its timeline.
+Each optional canvas_v1 card contains a template, text children, accent,
+padding, stroke, divider, crop mode and optional thumbnail source digest.
+The verified PNG rendition is an ordinary media original included by
+the existing packet and history paths. Editing makes a new immutable PNG.
+Save, Auto-save and snapshot restoration retain source references and
+committed children. Missing originals must be reconnected for edits.
+Unapplied inspector text stays in memory. Older entries have no card.
+
+### CC-101 · Frame and background
+
+Optional frame_v1 stores background kind, media digest, fit mode, crop,
+palette, opacity, blur, padding, corner, shadow and border settings.
+Absence means the original undecorated composition. Custom media uses the
+project inventory, grants and relink paths. Animated backgrounds use
+sequence time modulo source duration. Save, Auto-save, history and restore
+carry the recipe. Preview-only black and gray remain viewer preferences.
+
+### CC-102 · Layouts
+
+Optional variants_v1 stores the active pixel size, caption anchor and
+alternate layouts. Each alternate contains its size, caption anchor,
+frame recipe, camera focus map and canvas poses (including manual pins).
+Active values continue to live in frame_v1, canvas_v1 and the focus map.
+A switch exchanges those values in one journal entry, sharing media and
+timing. Missing variants imply the legacy 16:9 preview. Save, Auto-save
+and snapshot restore retain copies, switches and pinned positions. Viewer
+proxy resolution and transient safe guides remain independent.
+
+The optional composition record inside timeline_inverse_v1 captures the
+preceding layout book, live frame, focus, poses, caption style and scene
+placements when changed. Portable reopen uses these values to seed the
+prior revision before replay. Packets without the field retain the old
+timeline-only inverse.
+
+### CC-213 · Destination options
+
+Save as new destination creates a separate layout. Update this destination
+writes the active copy. The optional delivery record in variants_v1
+stores preset, size, aspect, FPS, recording-rate preference, container,
+video and audio codec, quality and rate control, target size, effort,
+audio rate, channels, bitrate and still duration. Older layouts use
+the existing editor defaults. Saved options share the layout transaction
+for Save, Auto-save, historical snapshots, portable reopen and undo.
+Unapplied form changes are transient. Output paths, private conversion
+files, measured times, progress and the device route are never restored.

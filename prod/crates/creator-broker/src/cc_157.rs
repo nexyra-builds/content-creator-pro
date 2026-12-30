@@ -13,6 +13,8 @@ pub const OPENAI_ACCOUNT: &str = "animation-openai";
 // A one-use, in-memory authorization. Only this module can construct it.
 // No project history, credentials or media paths are part of the wire context.
 pub struct Approval {
+    pub(crate) image: Option<String>,
+    pub(crate) challenge: Option<(String, String)>,
     pub(crate) shared: SharedContext,
     pub(crate) model: String,
     pub(crate) owner: (Option<u128>, Option<u64>, u128),
@@ -25,6 +27,12 @@ pub struct Approval {
 }
 
 pub enum Request {
+    Vision(Option<SecretString>, (String, String)),
+    WithFrame {
+        model: String,
+        jpeg: String,
+        request: Box<Request>,
+    },
     Discover(Option<SecretString>),
     Test(Option<SecretString>),
     Generate {
@@ -73,6 +81,28 @@ pub fn authorize_provider_context(
     request: Request,
 ) -> Result<Approval, Failure> {
     let denied = Failure::Invalid("Review the connection and approve this request again.");
+    let (request, image) = if let Request::WithFrame {
+        model,
+        jpeg,
+        request,
+    } = request
+    {
+        if !matches!(*request, Request::Generate { .. })
+            || profile.model != model
+            || ctx.project.is_none()
+            || ctx.revision.is_none()
+            || jpeg.len() > 4 * 1024 * 1024
+            || !jpeg.starts_with("/9j/")
+            || !jpeg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+        {
+            return Err(denied);
+        }
+        (*request, Some(format!("data:image/jpeg;base64,{jpeg}")))
+    } else {
+        (request, None)
+    };
     let discover = matches!(request, Request::Discover(_));
     let job = ctx.job.ok_or(denied.clone())?;
     if ctx.cancelled.load(Ordering::Acquire)
@@ -95,8 +125,14 @@ pub fn authorize_provider_context(
     }
     let mut prompt = String::new();
     let mut target = None;
-    let probe = discover || matches!(request, Request::Test(_));
+    let probe = discover || matches!(request, Request::Test(_) | Request::Vision(..));
+    let mut challenge = None;
     let supplied = match request {
+        Request::WithFrame { .. } => return Err(denied),
+        Request::Vision(key, check) => {
+            challenge = Some(check);
+            key
+        }
         Request::Test(key) | Request::Discover(key) => key,
         Request::Generate {
             target: video,
@@ -164,6 +200,8 @@ pub fn authorize_provider_context(
         ));
     }
     Ok(Approval {
+        challenge,
+        image,
         shared: SharedContext {
             destination: profile.endpoint.clone(),
             grant_id: consent.grant_id.clone(),

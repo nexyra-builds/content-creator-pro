@@ -414,6 +414,9 @@ pub struct AcousticEdit {
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineInverse {
+    /// CC-82/102. Reconstruct the previous timeline and composition together.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub composition:Option<(LayoutBook,CompositionLayout,Option<CaptionStyle>,std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub acoustic: Vec<AcousticEdit>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -461,6 +464,66 @@ pub struct SceneBinding {
 }
 
 
+/// CC-213. Output options are data only, never file paths or commands.
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+pub struct DeliveryDraft {
+    pub fields:std::collections::BTreeMap<String,String>,
+    pub match_recording:bool,
+}
+/// CC-102. Alternative layouts share media and the current splice timeline.
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+pub struct CompositionLayout {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub delivery:Option<DeliveryDraft>,
+    pub size:[u32;2],
+    pub caption:[u8;2],
+    pub frame:Option<FrameRecipe>,
+    pub poses:std::collections::BTreeMap<u64,CanvasPose>,
+    pub focus:std::collections::BTreeMap<u64,(i64,i64,[u16;4],u16,bool)>,
+}
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+pub struct LayoutBook {
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub delivery:Option<DeliveryDraft>,
+    pub size:[u32;2],
+    pub caption:[u8;2],
+    pub saved:Vec<CompositionLayout>,
+}
+/// CC-101. Percentages are relative to the short edge of the delivery frame.
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+pub struct FrameRecipe {
+    pub kind:u8,pub media:Option<Digest>,pub fill:bool,
+    pub tint:u8,pub edge:u8,pub inset:u8,pub radius:u8,pub stroke:u8,
+    pub shadow:u8,pub blur:u8,pub opacity:u8,pub crop:[u8;4],
+}
+/// CC-99. Native group children. All dimensions refer to the design canvas.
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+pub struct GraphicCard {
+    pub kind:String, pub title:String,pub detail:String,pub accent:u8,
+    pub padding:u8,pub border:u8,pub divider:u8,pub fill:bool,
+    pub thumbnail:Option<Digest>,
+}
+/// CC-95. Rest pose in normalized composition coordinates.
+#[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
+#[serde(default,deny_unknown_fields)]
+pub struct CanvasPose {
+    pub rect:[f32;4],
+    pub locked:bool,
+    pub group:u64,
+    pub z:i32,
+    pub crop:[u8;4],
+    pub degrees:i16,
+    pub snap:bool,
+    pub card:Option<GraphicCard>,
+    pub pinned:bool,
+    /// Presets, enter/exit milliseconds, endpoint offsets (percent),
+    /// intensity, speed and interpolation. None uses the static pose.
+    pub motion:Option<[i64;10]>,
+    pub phase_locks:[bool;2],
+    pub entrance_sound:Option<(u64,i64)>,
+    /// Occurrence and the source camera at the moment of attachment.
+    pub recording:Option<(u64,[f32;3])>,
+}
 /// CC-30.02–05 / CC-185.05. Empty fields describe an earlier v2
 /// document with no explicit choice. Device probes, UI preferences and
 /// provider account data have no representation in this contract.
@@ -470,6 +533,12 @@ pub struct ProjectIntent {
     pub legacy_import: Option<LegacyImport>,
     pub animation: Option<std::sync::Arc<SceneSources>>,
     /// CC-147/156. Occurrence to verification ID and percent-of-canvas translation.
+    /// CC-92. Source ticks and normalized target (left, top, right, bottom
+    /// in basis points), strength in percent and smoothstep selection.
+    pub layouts_v1:LayoutBook,
+    pub frame_recipe:Option<FrameRecipe>,
+    pub poses: std::collections::BTreeMap<u64,CanvasPose>,
+    pub focus: std::collections::BTreeMap<u64,(i64,i64,[u16;4],u16,bool)>,
     pub scene_placements: std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>,
     pub animation_media: std::collections::BTreeMap<String, SceneBinding>,
     /// CC-84.02. Older documents have only the basic StreamDescriptor fields.
@@ -1848,6 +1917,8 @@ pub struct DeliveryProfile {
 }
 /// CC-213 · Unknown estimates stay unknown.
 pub struct DeliveryEstimate {
+    /// CC-213. Composition checks accompany the exact encoded preview.
+    pub review: Vec<String>,
     pub profile: DeliveryProfile,
     pub bytes: Option<u64>,
     pub duration: Option<Duration>,

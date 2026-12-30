@@ -149,7 +149,12 @@ pub async fn request_openai_scene_turn(
             call,
         )
     };
-    let mut input = vec![json!({"role":"user","content":approval.shared.prompt})];
+    let content=if let Some(url)=&approval.image {
+        json!([{"type":"input_text","text":approval.shared.prompt},{"type":"input_image","image_url":url}])
+    } else {json!(approval.shared.prompt)};
+    let mut input = vec![json!({"role":"user","content":content})];
+    let mut context_limit = None;
+    let mut checking_image = false;
     let mut requested = Vec::new();
     let mut usage_tokens = Some(0_u64);
     loop {
@@ -159,6 +164,15 @@ pub async fn request_openai_scene_turn(
         let read = approval.target.is_some() && requested.is_empty();
         let request = if approval.discover {
             client.get(format!("{base}/models"))
+        } else if checking_image {
+            let (url, _) = approval.challenge.as_ref().ok_or(invalid.clone())?;
+            client.post(format!("{base}/responses")).json(&json!({
+                "model":approval.model,"store":false,
+                "input":[{"role":"user","content":[
+                    {"type":"input_text","text":"Name the three solid stripes from left to right using only the words red, green, blue, yellow, white, black separated by spaces."},
+                    {"type":"input_image","image_url":url}
+                ]}]
+            }))
         } else if approval.probe {
             client.get(format!("{base}/models/{}", approval.model))
         } else {
@@ -404,9 +418,27 @@ pub async fn request_openai_scene_turn(
                     requested,
                 });
             }
-            if model["id"] != approval.model || model["object"] != "model" {
-                return Err(invalid);
+            if checking_image {
+                let (_, answer) = approval.challenge.as_ref().ok_or(invalid.clone())?;
+                if model["status"] != "completed" || !model["output"].as_array()
+                    .into_iter().flatten()
+                    .flat_map(|item| item["content"].as_array().into_iter().flatten())
+                    .any(|part| part["type"] == "output_text" && part["text"].as_str()
+                        .is_some_and(|text| text.trim().eq_ignore_ascii_case(answer)))
+                {
+                    return Err(Failure::Invalid("Vision unconfirmed. Retry without the image check for text access."));
+                }
+            } else {
+                if model["id"] != approval.model || model["object"] != "model" {
+                    return Err(invalid);
+                }
+                context_limit = model["context_window"].as_u64().filter(|v| *v > 0);
+                if approval.challenge.is_some() {
+                    checking_image = true;
+                    continue;
+                }
             }
+            if !live() { return Err(cancelled); }
             if approval.save_key {
                 let secret = approval.credential.clone();
                 let owner = std::sync::Arc::clone(ctx);
@@ -427,12 +459,12 @@ pub async fn request_openai_scene_turn(
             }
             return Ok(ProviderTurn {
                 available_models: vec![],
-                usage_tokens: None,
-                message: if approval.save_key {
-                    "Key saved in the OS credential store. Model access confirmed.".into()
-                } else {
-                    "Model access confirmed with the saved key.".into()
-                },
+                usage_tokens: model["usage"]["total_tokens"].as_u64(),
+                message: format!("{} Model access confirmed. {} · {} · {}",
+                    if approval.save_key { "Key saved." } else { "Using saved key." },
+                    context_limit.map_or_else(|| "Context limit unreported".into(), |n|format!("{n} context tokens")),
+                    if checking_image { "Vision verified" } else { "Vision unchecked" },
+                    model["usage"]["total_tokens"].as_u64().map_or_else(|| "Usage unreported".into(), |n|format!("{n} tokens for image check"))),
                 requested,
             });
         }

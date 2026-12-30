@@ -13,7 +13,6 @@ mod launch;
 mod modal;
 mod performance;
 mod recording;
-#[cfg(not(feature = "gpu-ui"))]
 mod preview;
 mod session;
 mod ui;
@@ -282,6 +281,17 @@ enum Message {
     ViewerMode(window::Id, window::Mode),
     Zoom(f32),
     TargetCursor(Option<(iced::Point, iced::Size, iced::Size)>),
+    SaveDestination(bool),
+    Layout([u32;2],Option<usize>,bool,Option<[u8;2]>),
+    FrameRecipe(Option<creator_contracts::domain::FrameRecipe>),
+    Card(Option<u64>,creator_contracts::domain::GraphicCard,bool),
+    PhaseDrag(u64,usize,i64),
+    SoundLink(u64,Option<u64>),
+    CanvasEdit(u64,&'static str,i32),
+    CanvasCancel,
+    CanvasMove(u64, u64, [f32;4], bool),
+    FocusEdit(u8,u16),
+    FocusDrag(bool),
     PickTarget,
     Hand(bool),
     Pointer(iced::Point),
@@ -353,6 +363,13 @@ struct Viewer {
     zoom: f32,
     pan: iced::Vector,
     drag: Option<iced::Point>,
+    phase_drag:Option<(u64,u64,usize,i64)>,
+    canvas_move: Option<(u64,[f32;4])>,
+    focus_start: Option<[u16;2]>,
+    focus_bounds: Option<[u16;4]>,
+    focus_strength: Option<u16>,
+    focus_union: bool,
+    focus_linear: bool,
     target_cursor: Option<(iced::Point, iced::Size, iced::Size)>,
     owner: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     grant: std::sync::Arc<std::sync::Mutex<Option<creator_ui::cc_052::ViewerGrant>>>,
@@ -475,6 +492,10 @@ struct SceneEditor {
     library: Vec<(i64,String,String)>,
     library_job: Option<Instant>,
     library_status: String,
+    rail_title: String,
+    graphic_align: i8,
+    graphic_stroke: Option<u8>,
+    card:Option<(Option<u64>,creator_contracts::domain::GraphicCard)>,
     script_title: String,
     use_case: String,
     progress: Option<std::sync::Arc<std::sync::Mutex<creator_contracts::domain::SceneProgress>>>,
@@ -508,6 +529,9 @@ struct SceneEditor {
     // CC-157. UI-only session counters. Never store credentials, usage or
     // budget estimates in the project or send them with a generation.
     usage: AiUsage,
+    probe_vision: bool,
+    vision: bool,
+    shared_frame: Option<iced::widget::image::Handle>,
     verified_model: Option<String>,
     // A saved account is distinct from consent and live access verification.
     saved_account: Option<&'static str>,
@@ -573,6 +597,10 @@ enum SceneAction {
     Manual(bool),
     Community(bool),
     NewAnimation,
+    RailText(String),
+    AlignGraphic(i8),
+    Outline(u8),
+    RailGraphic(&'static str),
     UseAnimation,
     SavePreview,
     CloseStudio,
@@ -591,6 +619,8 @@ enum SceneAction {
     EstimateSaved(bool),
     Settings,
     Cloud(bool),
+    ProbeVision(bool),
+    ShareFrame(bool),
     ToggleManimPrompt,
     CopyManimPrompt,
     Model(String),
@@ -623,7 +653,7 @@ enum SceneResult {
     Note(String),
     Files(Vec<(String, String)>, std::collections::BTreeMap<String,String>),
     Inspected(Vec<String>, Option<String>),
-    Connected(String),
+    Connected(String,bool),
     Draft(String, String, Vec<String>, Option<String>, Option<u64>),
 }
 #[derive(Debug)]
@@ -725,6 +755,7 @@ struct Editor {
     closing: bool,
     // CC-51 / CC-55. Transient desktop menu state is never project data.
     menu: Option<&'static str>,
+    command_index: usize,
     shortcuts: std::sync::Arc<std::collections::BTreeMap<String, String>>,
     command_query: String,
     tools_query: String,
@@ -842,6 +873,7 @@ impl Default for Editor {
             file_operation: None,
             closing: false,
             menu: None,
+            command_index: 0,
             shortcuts: std::sync::Arc::new(shortcuts.clone()),
             command_query: String::new(),
             tools_query: String::new(),
@@ -934,7 +966,16 @@ impl Editor {
             return RED_LIGHT.clone();
         }
         if !prefs.ultra_dark {
-            return Theme::Dark;
+            static STANDARD: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+                let Ok(tokens) = creator_ui::cc_048::resolve_nexyra_theme(
+                    &creator_contracts::TaskContext::default(), 1., false) else { return Theme::Dark; };
+                let rgba = |[r,g,b,a]: [u8;4]| iced::Color::from_rgba8(r,g,b,f32::from(a)/255.);
+                Theme::custom("Nexyra".into(), iced::theme::Palette {
+                    background:rgba(tokens.surface), text:rgba(tokens.text), primary:rgba(tokens.focus),
+                    success:iced::color!(0x5be6ab), danger:iced::color!(0xff887c),
+                })
+            });
+            return STANDARD.clone();
         }
         let ink = prefs.ink.color();
         Theme::custom(
@@ -1095,7 +1136,7 @@ impl Editor {
                 p.lanes==1 && p.track==s.audio_rows.checked_add(1) && s.scene_placements.contains_key(&p.id)) => Some("animation-video"),
             Job::Splices(s,..) if s.acoustic != self.session.acoustic => Some("acoustic-edit"),
             Job::Splices(s,..) if s.transitions != self.session.transitions => Some("transition-edit"),
-            Job::Layer(..) | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
+            Job::Layer(..) | Job::Layout { .. } | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
             Job::Undo(_) => Some("undo-edit"),
             Job::Redo(_) => Some("redo-edit"),
             Job::ApplyRelink(..) => Some("media-relink"),
@@ -1579,7 +1620,12 @@ impl Editor {
                 } else { (mix_applied || operation == Some("transition-edit")
                     || transition_changed && self.panel == Panel::Action("Transitions","CC-89"))
                     .then_some(transition_range) };
-                let show_sequence = self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
+                if self.session.layouts_v1.size!=session.layouts_v1.size && session.layouts_v1.size[1]>0{
+                    self.export.width=session.layouts_v1.size[0].to_string();
+                    self.export.height=session.layouts_v1.size[1].to_string();
+                    self.export.aspect="Custom";
+                }
+                let show_sequence = self.session.layouts_v1!=session.layouts_v1 || self.session.frame_recipe!=session.frame_recipe || self.session.poses != session.poses || self.session.focus != session.focus || self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
                     (self.viewer.sequence && self.session.trade_show != session.trade_show);
                 let refresh = previous != selected
                     || (self.perf.active.is_some()
@@ -1600,6 +1646,10 @@ impl Editor {
                 }
                 // CC-55.05. Keep a moved clip targeted for repeated nudges.
                 // A replacement, split or deleted clip must not inherit focus.
+                if let Some((target,card))=&mut self.scene.card && target.is_none()
+                    && let Some((&id,_))=session.poses.iter().find(|(id,v)|!self.session.poses.contains_key(id) && v.card.as_ref()==Some(card)) {
+                    *target=Some(id);
+                }
                 let moved = self.viewer.piece.filter(|&id|
                     operation == Some("timeline-edit") && self.viewer.sequence
                     && self.session.splices.iter().flat_map(|s| s.iter()).find(|p| p.id == id)
@@ -1813,6 +1863,13 @@ impl Editor {
                 desired.join("+") == current
             })
             .map(|(name, _)| name.as_str());
+        self.command_by_id(command.or(save_as.then_some("save-as"))?)
+    }
+
+    // CC-55.01. One command registry for editable chords and the native
+    // keyboard chooser. Resolve again on activation after background changes.
+    fn command_by_id(&self, id: &str) -> Option<Message> {
+        let command = Some(id);
         match command {
             Some("new") => Some(Message::Intent(Intent::New)),
             Some("open") => Some(Message::Intent(Intent::Open)),
@@ -1822,7 +1879,7 @@ impl Editor {
             Some("redo") => Some(Message::Redo),
             Some("settings") => Some(Message::Performance(performance::Msg::Open)),
             Some("quit") => Some(Message::Intent(Intent::Quit)),
-            Some(_) if self.file || self.menu.is_some() || self.perf.open || self.modal.open
+            Some(_) if self.file || self.menu.is_some_and(|menu| menu != "Commands") || self.perf.open || self.modal.open
                 || self.modal.waiting || self.confirm.is_some() || self.closing => None,
             Some("animation") => Some(Message::Scene(SceneAction::OpenStudio)),
             Some("record") => Some(Message::Show(Panel::Record)),
@@ -1854,8 +1911,25 @@ impl Editor {
             Some("stop") => Some(Message::StopViewer),
             Some("in") => Some(Message::SetIn),
             Some("out") => Some(Message::SetOut),
-            None if save_as => Some(Message::SaveAs),
+            Some("save-as") => Some(Message::SaveAs),
             _ => None,
+        }
+    }
+    fn command_enabled(&self, command: &Message) -> bool {
+        use Message::*;
+        match command {
+            ReportOpen(_) => !matches!(self.after_save, Some(crate::Intent::Quit)),
+            Documentation => option_env!("NEXYRA_DOCS_URL").is_some_and(|url|
+                url.starts_with("https://") && url.len() <= 2048 && !url.chars().any(char::is_whitespace)),
+            Performance(performance::Msg::Open) => !self.perf.saving,
+            Record(recording::Action::Command(_)) => self.recorder.pending.is_none() && self.recorder.check.is_none(),
+            FirstEditHelp => !self.auto_save_pending,
+            Undo | Redo | Portable => !self.busy && self.session.project.is_some(),
+            PasteRange => !self.busy && !self.clipboard.is_empty(),
+            SetIn | SetOut | ClearRange | ViewerFullscreen | CopyRange | CutSide(_)
+            | Precision(..) | Show(Panel::Action("Split", _)) | PlayPause | StopViewer =>
+                !self.busy && self.session.selected.is_some(),
+            _ => !self.busy,
         }
     }
     /// CC-54 / CC-58. Reconcile the shared modal after every action, including
@@ -1891,6 +1965,9 @@ impl Editor {
             | Message::Appearance(accessibility::Action::Loaded(_)));
         let original_range = self.viewer.range;
         let before = self.session.project;
+        let source_before = self.session.selected;
+        let surfaces = (self.media_drawer,self.tools_drawer,self.panel,self.file,self.menu,self.perf.open);
+
         let modal_waiting = self.modal.waiting;
         let changed = matches!(
             &message,
@@ -1978,6 +2055,7 @@ impl Editor {
             if self.scene.owner.is_some() {
                 let _ = self.dispatch(Message::Scene(SceneAction::Stop));
             }
+            self.scene.shared_frame=None;
             self.scene.share_range = false;
             self.scene.share_source = false;
             // Keep the session switch independent of one-use context grants.
@@ -2151,23 +2229,28 @@ impl Editor {
             self.menu = None;
             task = Task::batch([task, self.dispatch(Message::Intent(Intent::OpenPath(path)))]);
         }
+        let source_changed=self.session.splices.is_none() && source_before!=self.session.selected;
         if let Some((owner, _)) = &self.export.preparing
             && (self.panel != Panel::Export
                 || self.closing
                 || self.viewer.playing
                 || self.perf.open
                 || self.recorder.commands.is_some()
-                || self.session.project != owner.project.zip(owner.revision))
+                || self.session.project.is_some() && self.session.project != owner.project.zip(owner.revision)
+                || source_changed
+                || self.session.project.is_none() && before.is_some())
         {
             owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
-            self.export.preparing = None;
+            let pending = self.export.preparing.take();
+            tokio::task::spawn_blocking(move || drop(pending));
+            self.export.preview_file=None;
             self.export.preparation.clear();
         }
-        if before != self.session.project
+        if (before != self.session.project || source_changed)
             && self.panel == Panel::Export
             && !self.export.busy
             && !self.closing
-            && self.session.splices.is_some()
+            && (self.session.splices.is_some() || self.session.selected.is_some())
         {
             task = Task::batch([task, self.export_action(export::Msg::Open)]);
         }
@@ -2250,6 +2333,31 @@ impl Editor {
         let open = self.scene.studio && !self.perf.open || self.recorder.challenge.is_some() || self.report_open || self.confirm.is_some() || self.relink.is_some()
             || self.portable || self.portable_review.is_some() || self.dependency_issues.is_some()
             || self.menu == Some("Shortcuts");
+        // CC-58. Redirect the same spring on rapid panel changes. Only
+        // decoration survives dismissal. Never retain text or stale inputs.
+        let next = (self.media_drawer,self.tools_drawer,self.panel,self.file,self.menu,self.perf.open);
+        if surfaces != next || self.modal.open != open {
+            use creator_contracts::domain::{MotionCurve,MotionSample,Point};
+            let active = next.0 || next.1 || next.3 || next.4.is_some() || next.5;
+            let closing = self.modal.open && !open || surfaces.0 && !next.0 || surfaces.1 && !next.1
+                || surfaces.3 && !next.3 || surfaces.4.is_some() && next.4.is_none() || surfaces.5 && !next.5;
+            let now=Instant::now();
+            let key=|x,y| MotionSample{offset:Point{x,y},opacity:1.,scale:1.};
+            let from=self.modal.drawer;
+            let (start,curve)=self.modal.decoration.get_or_insert_with(||(now,MotionCurve{
+                keys:vec![(Duration::ZERO,key(if active {0.} else {from},0.))]
+            }));
+            let at=now.saturating_duration_since(*start);
+            if curve.keys.len()>60 || at>Duration::from_secs(5) {
+                *start=now;
+                curve.keys=vec![(Duration::ZERO,key(from,self.modal.dismissal))];
+            }
+            let at=now.saturating_duration_since(*start);
+            curve.keys.retain(|(t,_)|*t<=at);
+            curve.keys.push((at,key(if active {1.} else {0.},if closing {1.} else {0.})));
+            if closing {curve.keys.push((at+Duration::from_millis(52),key(if active {1.} else {0.},0.)));}
+            self.modal.tick(now);
+        }
         Task::batch([task, self.modal.sync(open)])
     }
 
@@ -2549,6 +2657,10 @@ impl Editor {
                         state.studio=true;
                         state.expanded=state.manual;
                         state.anchor=if self.viewer.sequence {self.viewer.position.max(0)} else {self.sequence_cursor.max(0)};
+                        if let Some((a,_,_))=self.viewer.range.filter(|(a,b,_)|*a>=0 && b>a)
+                            && self.viewer.selection_revision==Some(self.media_revision) {
+                            state.anchor=a;
+                        }
                         let target=state.target;
                         let pause=if self.viewer.playing {self.dispatch(PlayPause)} else {Task::none()};
                         return Task::batch([pause,self.dispatch(Scene(A::Target(target)))]);
@@ -2561,17 +2673,30 @@ impl Editor {
                         }
                     }
                     A::UseAnimation => (),
-                    A::NewAnimation => {
+                    // CC-53. Settings apply to the next draft, never a committed clip.
+                    A::AlignGraphic(x) => state.graphic_align=x.clamp(-1,1),
+                    A::Outline(width) => state.graphic_stroke=Some(width.clamp(1,24)),
+                    A::RailText(value) => state.rail_title=value,
+                    A::NewAnimation | A::RailGraphic(_) => {
+                        // CC-51. An authored title or focus marker gets its own
+                        // file and the normal inspection, revision and overlay workflow.
+                        if matches!(action,A::RailGraphic(_)) && (self.busy || self.recorder.commands.is_some()
+                            || self.modal.open || self.perf.open || self.closing || state.library_job.is_some()) {
+                            self.info="Finish the active operation before creating a graphic.".into();
+                            return Task::none();
+                        }
                         // Keep the working tree intact. Allocate a separate logical
                         // name without sharing or overwriting any open scene.
                         if state.candidate.is_some() {
                             state.note="Save or discard the pending draft in Advanced first.".into();
+                            self.info=state.note.clone();
                             return Task::none();
                         }
                         let Some(name)=(1..=1024).map(|n|format!("animation_{n}.py")).find(|name|
                             !name.eq_ignore_ascii_case(&state.file)
                             && !state.files.keys().any(|file|name.eq_ignore_ascii_case(file))) else {
                             state.note="This project has reached its animation file limit.".into();
+                            self.info=state.note.clone();
                             return Task::none();
                         };
                         state.files.insert(state.file.clone(),state.editor.text());
@@ -2593,6 +2718,43 @@ impl Editor {
                         state.scale=None;
                         clear_preview(state,&mut self.viewer);
                         state.note.clear();
+                        if let A::RailGraphic(kind)=action {
+                            let content=match kind {
+                                "Title" => {
+                                    // JSON string escaping keeps pasted text out of Python syntax.
+                                    let literal=serde_json::Value::String(state.rail_title.trim().to_owned());
+                                    format!("item = Text({literal}, font_size=64)\n        if item.get_width() > 12: item.set_width(12)")
+                                }
+                                "Pointer" => "item = Arrow(LEFT+UP, RIGHT+DOWN, color=YELLOW)".to_owned(),
+                                "Impact" => "item = Circle(radius=0.65, color=YELLOW)".to_owned(),
+                                "Cover" => "item = Rectangle(width=4, height=1, fill_color=BLACK, fill_opacity=1, stroke_color=BLACK)".to_owned(),
+                                _ => "item = RoundedRectangle(width=5, height=2.8, corner_radius=0.16, stroke_color=YELLOW)".to_owned(),
+                            };
+                            let stroke=if kind=="Title" { String::new() } else {
+                                format!("\n        item.set_stroke(width={})",state.graphic_stroke.unwrap_or(6))
+                            };
+                            let align=match state.graphic_align {
+                                -1 => "\n        item.to_edge(LEFT)", 1 => "\n        item.to_edge(RIGHT)", _ => "",
+                            };
+                            let motion=match kind {
+                                "Impact"=>"self.play(item.animate.scale(2.5).set_opacity(0), run_time=0.6)",
+                                "PanMarker"=>"item.to_edge(LEFT)\n        self.play(item.animate.to_edge(RIGHT), run_time=3)",
+                                _=>"self.play(FadeIn(item), run_time=0.25)\n        self.wait(2.5)\n        self.play(FadeOut(item), run_time=0.25)",
+                            };
+                            let source=format!("from manimlib import *\n\nclass {kind}(Scene):\n    def construct(self):\n        {content}{stroke}{align}\n        self.add(item)\n        {motion}\n");
+                            state.editor=iced::widget::text_editor::Content::with_text(&source);
+                            state.script_title=if kind=="Title" {state.rail_title.chars().take(100).collect()} else {kind.into()};
+                            state.manual=true;
+                            state.shelf=false;
+                            state.fit=None;
+                            state.prior_inspection=None;
+                            let at=if self.viewer.sequence {self.viewer.position} else {self.sequence_cursor};
+                            state.target=self.session.splices.iter().flat_map(|p|p.iter())
+                                .find(|p|p.lanes&1!=0 && p.start<=at && at<p.start+p.len)
+                                .map(|p|p.track.unwrap_or_default());
+                            let open=self.dispatch(Scene(A::OpenStudio));
+                            return open.chain(Task::done(Scene(A::Start(J::Inspect))));
+                        }
                         if state.target.is_some() && self.viewer.playing {
                             return self.dispatch(PlayPause);
                         }
@@ -2684,6 +2846,7 @@ impl Editor {
                         *y=state.position[1];
                         *scale=state.scale.unwrap_or(100);
                         *target=state.target;
+                        std::sync::Arc::make_mut(&mut session.poses).remove(&id);
                         return self.begin(Job::Splices(session,cuts,None,Vec::new()));
                     }
                     A::ReopenSource => {
@@ -2832,11 +2995,21 @@ impl Editor {
                             return iced::clipboard::write(creator_broker::cc_158::MANIM_SYSTEM_PROMPT.to_owned());
                         }
                     }
+                    A::ShareFrame(on) => {
+                        state.shared_frame=if on && state.vision && state.cloud && state.expanded &&
+                            state.verified_model.as_deref()==Some(state.model.trim()) {
+                            state.parked.as_deref().unwrap_or(&self.viewer).picture.clone()
+                        } else {None};
+                    }
+                    A::ProbeVision(value)=>state.probe_vision=value,
                     A::Cloud(on) => {
+                        state.chat_source=None;
+                        state.vision=false;
                         state.cloud = on;
                         state.models = None;
                         state.connection_error = false;
                         state.verified_model = None;
+                        state.shared_frame=None;
                         state.share_range = false;
                         state.share_source = false;
                         state.key = Default::default();
@@ -2888,11 +3061,16 @@ impl Editor {
                         }, |ok| Scene(A::EstimateSaved(ok)));
                     }
                     A::Model(value) => {
+                        state.vision=false;
+                        state.shared_frame=None;
+                        state.verified_model=None;
                         state.connection_error = false;
                         state.model = value;
                         state.note.clear();
                     }
                     A::Key(value) => {
+                        state.vision=false;
+                        state.shared_frame=None;
                         state.key = value;
                         state.models = None;
                         state.verified_model = None;
@@ -2921,6 +3099,7 @@ impl Editor {
                             state.manual = manual;
                             state.expanded = manual;
                             state.share_source = false;
+                            state.shared_frame=None;
                             state.share_range = false;
                             state.chat_source = None;
                             state.note.clear();
@@ -2933,6 +3112,7 @@ impl Editor {
                     A::Expand => {
                         state.expanded = !state.expanded;
                         state.share_source = false;
+                        state.shared_frame=None;
                         state.share_range = false;
                         if !state.expanded && state.candidate.is_some() {
                             state.chat_source=None;
@@ -3044,6 +3224,7 @@ impl Editor {
                             state.diagnostic = issue;
                         }
                         state.share_source = false;
+                        state.shared_frame=None;
                         state.share_range = false;
                         state.candidate = None;
                         state.note.clear();
@@ -3198,7 +3379,8 @@ impl Editor {
                                     state.note = "Choose a scene, then select Render preview.".into();
                                 }
                             }
-                            Ok(SceneResult::Connected(note)) => {
+                            Ok(SceneResult::Connected(note,vision)) => {
+                                state.vision=vision;
                                 state.saved_account=Some(cc_157::OPENAI_ACCOUNT);
                                 state.verified_model = Some(state.model.trim().to_owned());
                                 state.note = note;
@@ -3405,8 +3587,11 @@ impl Editor {
                         };
                         let model = state.model.trim().to_owned();
                         state.connection_error = false;
-                        if job == J::Test { state.verified_model = None; }
+                        if job == J::Test { state.verified_model = None; state.vision=false; state.shared_frame=None; }
                         let tested_model = (job == J::Test).then(|| model.clone());
+                        let probe_vision=state.probe_vision && job==J::Test;
+                        let frame=if job==J::Write && state.expanded && state.vision &&
+                            state.verified_model.as_deref()==Some(model.as_str()) {state.shared_frame.take()} else {None};
                         let account = state.saved_account.unwrap_or(cc_157::OPENAI_ACCOUNT);
                         let key = if job == J::Discover && !state.key.expose_secret().is_empty() {
                             Some(state.key.clone())
@@ -3415,6 +3600,7 @@ impl Editor {
                                 .then(|| std::mem::take(&mut state.key))
                         };
                         state.share_source = false;
+                        state.shared_frame=None;
                         state.share_range = false;
                         state.note = match job {
                             J::Render if community => "Rendering with Manim Community · Cairo…",
@@ -3769,6 +3955,24 @@ impl Editor {
                                 }
                                 let context = Arc::clone(&owner);
                                 let approval = tokio::task::spawn_blocking(move || {
+                                    use base64::Engine as _;
+                                    let mut challenge=None;
+                                    if probe_vision {
+                                        let colors=[("red",[255u8,0,0]),("green",[0,255,0]),("blue",[0,0,255]),
+                                            ("yellow",[255,255,0]),("white",[255;3]),("black",[0;3])];
+                                        let choices=seed.to_le_bytes();
+                                        let mut pool=colors;
+                                        for i in 0..3 {
+                                            pool.swap(i,i+usize::from(choices[i])%(6-i));
+                                        }
+                                        let stripes=&pool[..3];
+                                        let img=image::RgbImage::from_fn(384,128,|x,_|image::Rgb(stripes[x as usize/128].1));
+                                        let mut file=std::io::Cursor::new(Vec::new());
+                                        img.write_to(&mut file,image::ImageOutputFormat::Png)
+                                            .map_err(|_|Failure::Unavailable("Image probe unavailable."))?;
+                                        let data=base64::engine::general_purpose::STANDARD.encode(file.into_inner());
+                                        challenge=Some((format!("data:image/png;base64,{data}"),stripes.iter().map(|v|v.0).collect::<Vec<_>>().join(" ")));
+                                    }
                                     let rate = Rate {
                                         numerator: NonZeroU32::new(48000).unwrap(),
                                         denominator: NonZeroU32::MIN,
@@ -3803,22 +4007,26 @@ impl Editor {
                                     let profile = ConnectionProfile {
                                         provider: "OpenAI".into(),
                                         endpoint: cc_157::OPENAI_URL.into(),
-                                        model,
+                                        model:model.clone(),
                                         credential_ref: Some(account.into()),
                                     };
-                                    cc_157::authorize_provider_context(
-                                        &context,
-                                        &profile,
-                                        scope,
-                                        &draft,
-                                        if job == J::Discover {
-                                            Request::Discover(key)
-                                        } else if job == J::Test {
-                                            Request::Test(key)
-                                        } else {
-                                            Request::Generate { target, code }
-                                        },
-                                    )
+                                    let mut request=if job==J::Discover {Request::Discover(key)}
+                                        else if job==J::Test {
+                                            if let Some(check)=challenge {Request::Vision(key,check)} else {Request::Test(key)}
+                                        }
+                                        else {Request::Generate{target,code}};
+                                    if let Some(frame)=frame {
+                                        use iced::widget::image::Handle;
+                                        let error=Failure::Invalid("Choose an available preview frame again.");
+                                        let Handle::Rgba{width,height,pixels,..}=frame else {return Err(error)};
+                                        let raw=image::RgbaImage::from_raw(width,height,pixels.to_vec()).ok_or(error.clone())?;
+                                        let mut data=std::io::Cursor::new(Vec::new());
+                                        image::DynamicImage::ImageRgba8(raw).thumbnail(1280,720)
+                                            .write_to(&mut data,image::ImageOutputFormat::Jpeg(85)).map_err(|_|error)?;
+                                        request=Request::WithFrame{model,jpeg:base64::engine::general_purpose::STANDARD.encode(data.into_inner()),
+                                            request:Box::new(request)};
+                                    }
+                                    cc_157::authorize_provider_context(&context,&profile,scope,&draft,request)
                                 })
                                 .await
                                 .map_err(|_| "Connection interrupted.")?
@@ -3853,7 +4061,7 @@ impl Editor {
                                     }).await.ok().flatten().is_some();
                                     return Ok(SceneResult::Connected(if written {result.message} else {
                                         format!("{} Could not save the local connection profile.",result.message)
-                                    }));
+                                    },probe_vision));
                                 }
                                 let (source, classes, diagnostic) = inspect(result.message).await
                                     .map_err(|_| "Inspection interrupted.")??;
@@ -3862,13 +4070,13 @@ impl Editor {
                                     |n| format!("{n} tokens"),
                                 );
                                 let tools = if result.requested.is_empty() {
-                                    ""
+                                    "Response complete"
                                 } else {
-                                    " · Range read"
+                                    "Streamed range read confirmed"
                                 };
                                 Ok(SceneResult::Draft(
                                     source,
-                                    format!("Stream complete · {usage}{tools}."),
+                                    format!("{tools} · {usage}."),
                                     classes, diagnostic, result.usage_tokens,
                                 ))
                             },
@@ -4028,6 +4236,34 @@ impl Editor {
             KeyPressed(..) if self.rename_layer.is_some() => (),
             KeyPressed(ref key,_) if (self.scene.studio || self.scene.settings)
                 && !matches!(key.as_ref(),keyboard::Key::Named(keyboard::key::Named::Escape|keyboard::key::Named::Tab)) => (),
+            KeyPressed(keyboard::Key::Named(keyboard::key::Named::Escape),_) if self.viewer.canvas_move.is_some()=>{
+                self.viewer.canvas_move=None;
+            }
+            KeyPressed(keyboard::Key::Named(keyboard::key::Named::F8), mods)
+                if mods.is_empty() && !self.modal.open && !self.modal.waiting && !self.perf.open
+                    && self.menu.is_none() && !self.file && !self.closing && self.confirm.is_none() => {
+                self.command_index = 0;
+                self.menu = Some("Commands");
+            }
+            KeyPressed(key, mods) if self.menu == Some("Commands") => {
+                use keyboard::key::Named;
+                if !mods.is_empty() { return Task::none(); }
+                let commands = ui::SHORTCUTS.iter().flat_map(|(_,rows)| rows.iter())
+                    .filter(|row| self.shortcuts.contains_key(row.0) || row.0 == "save-as");
+                let len = commands.clone().count().max(1);
+                match key.as_ref() {
+                    keyboard::Key::Named(Named::ArrowDown) => self.command_index = (self.command_index+1)%len,
+                    keyboard::Key::Named(Named::ArrowUp) => self.command_index = (self.command_index+len-1)%len,
+                    keyboard::Key::Named(Named::Escape | Named::F8) => self.menu = None,
+                    keyboard::Key::Named(Named::Enter) => {
+                        if let Some(action) = commands.clone().nth(self.command_index)
+                            .and_then(|row| self.command_by_id(row.0)) {
+                            return self.update(MenuCommand(Box::new(action)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
             KeyPressed(keyboard::Key::Named(keyboard::key::Named::Tab), mods)
                 if !self.file && !self.modal.waiting && (mods.is_empty() || mods == keyboard::Modifiers::SHIFT) => {
                 return if mods.shift() { iced::widget::focus_previous() } else { iced::widget::focus_next() };
@@ -5247,6 +5483,7 @@ impl Editor {
                 }
             }
             MenuCommand(command) => {
+                if !self.command_enabled(&command) { return Task::none(); }
                 self.menu = None;
                 self.file = false;
                 // CC-51 / CC-54 / CC-55. Keep reporting available over
@@ -6953,6 +7190,7 @@ impl Editor {
             }
             MediaScroll(row) => self.media_row = row,
             Rail(i) => {
+                if i>=ui::RAIL.len() {return Task::none();}
                 self.media_row = 0;
                 self.media_drawer =
                     i == 0 && !ui::media_docked(self) && (!self.media_drawer || self.rail != 0);
@@ -7640,7 +7878,345 @@ impl Editor {
                         .then_some((index, started, pressure));
                 }
             }
-            TargetCursor(cursor) => self.viewer.target_cursor = cursor,
+            // CC-92. Source positions use the same fitted logical rectangle
+            // and clamped inspection pan as the image, independent of DPI.
+            TargetCursor(_) | FocusDrag(_) => {
+                let v=&mut self.viewer;
+                if let TargetCursor(cursor)=message {v.target_cursor=cursor;}
+                let Some((point,size,fit))=v.target_cursor else {v.focus_start=None;return Task::none()};
+                let axis=|p:f32,extent:f32,fitted:f32,pan:f32|{
+                    let shown=fitted*v.zoom.max(1.);
+                    let max=((shown-extent)*0.5).max(0.);
+                    (((p-extent*0.5-pan.clamp(-max,max))/shown+0.5).clamp(0.,1.)*10000.).round() as u16
+                };
+                let x=axis(point.x,size.width,fit.width,v.pan.x);
+                let y=axis(point.y,size.height,fit.height,v.pan.y);
+                if matches!(message,FocusDrag(true)){v.focus_start=Some([x,y]);}
+                if let Some([a,b])=v.focus_start && x.abs_diff(a)>20 && y.abs_diff(b)>20 {
+                    let mut rect=[x.min(a),y.min(b),x.max(a),y.max(b)];
+                    if v.focus_union && let Some(old)=v.focus_bounds {
+                        rect=[rect[0].min(old[0]),rect[1].min(old[1]),rect[2].max(old[2]),rect[3].max(old[3])];
+                    }
+                    v.focus_bounds=Some(rect);
+                }
+                if matches!(message,FocusDrag(false)) {
+                    let tap=v.focus_start.take().is_some_and(|[a,b]|x.abs_diff(a)<=20 && y.abs_diff(b)<=20);
+                    if tap {return self.dispatch(PickTarget);}
+                }
+            }
+            FrameRecipe(_) | Layout(..) | SaveDestination(_)=>{
+                let save=if let SaveDestination(copy)=message {Some(copy)}else{None};
+                use creator_contracts::domain::Splice;
+                if self.busy || self.export.busy || self.recorder.commands.is_some(){return Task::none();}
+                let mut session=self.session.clone();
+                let asset = self.session.selected.and_then(|i| self.session.items.get(i))
+                    .or_else(|| (self.session.items.len() == 1).then(|| &self.session.items[0]));
+                let raw = asset.and_then(|a| {
+                    let lanes =
+                        u8::from(a.width > 0) | (u8::from(a.streams.iter().any(|s| s.kind == "audio")) << 1);
+                    if !a.inspected || lanes == 0 {
+                        return None;
+                    }
+                    Some(Splice {
+                        id: 1,
+                        source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
+                        start: 0,
+                        offset: 0,
+                        len: if a.duration_ms==0{(self.export.still_duration.parse::<f64>().ok()?*48000.).round() as i64}else{i64::try_from(a.duration_ms).ok()?.checked_mul(48)?},
+                        source_len: None,
+                        paired_audio: None,
+                        lanes:if a.duration_ms==0{4}else{lanes},
+                        track: None,
+                        gain: None, mix: None,
+                    })
+                });
+                let action=if save.is_some(){
+                    let (profile,_)=match self.export.configuration(){Ok(c)=>c,Err(e)=>{self.export.error=e;return Task::none();}};
+                    let Some(video)=profile.video else{return Task::none()};
+                    Layout([video.width,video.height],None,session.layouts_v1.size!=[video.width,video.height],None)
+                }else{message};
+                let (size,select,reflow,caption)=match action {
+                    FrameRecipe(value)=>{
+                        session.frame_recipe=value;
+                        (None,None,false,None)
+                    }
+                    Layout(size,select,reflow,caption)=>(Some(size),select,reflow,caption),
+                    _=>unreachable!(),
+                };
+                let destination = save.map(|copy| {
+                    let values=&self.export;
+                    (copy, creator_contracts::domain::DeliveryDraft{
+                        fields:[
+                            ("preset".into(),values.preset.to_string()),
+                            ("container".into(),values.container.to_string()),
+                            ("codec".into(),values.codec.to_string()),
+                            ("width".into(),values.width.to_string()),
+                            ("height".into(),values.height.to_string()),
+                            ("fps".into(),values.fps.to_string()),
+                            ("aspect".into(),values.aspect.to_string()),
+                            ("rate_control".into(),values.rate_control.to_string()),
+                            ("bitrate".into(),values.bitrate.to_string()),
+                            ("quality".into(),values.quality.to_string()),
+                            ("compression".into(),values.compression.to_string()),
+                            ("audio".into(),values.audio.to_string()),
+                            ("audio_rate".into(),values.audio_rate.to_string()),
+                            ("audio_bitrate".into(),values.audio_bitrate.to_string()),
+                            ("channels".into(),values.channels.to_string()),
+                            ("audio_quality".into(),values.audio_quality.to_string()),
+                            ("target_size".into(),values.target_size.to_string()),
+                            ("still_duration".into(),values.still_duration.to_string())
+                        ].into_iter().collect(),
+                        match_recording:values.match_recording,
+                    })
+                });
+                self.sequence_cursor=self.viewer.position;
+                return self.begin(Job::Layout{session,raw,size,select,reflow,caption,destination});
+            }
+            Card(id,card,save)=>{
+                if !save {self.scene.card=Some((id,card));return Task::none();}
+                if self.busy || self.export.busy || self.recorder.commands.is_some(){return Task::none();}
+                let mut session=self.session.clone();
+                session.new_card=Some((id,card.clone()));
+                self.scene.card=Some((id,card));
+                let (at,end)=self.viewer.range.map_or((self.viewer.position,None),|(a,b,_)|(a,Some(b)));
+                let row=if let Some(id)=id {
+                    let Some(p)=session.splices.iter().flat_map(|s|s.iter()).find(|p|p.id==id && p.lanes==4 && session.poses.get(&id).is_some_and(|v|v.card.is_some()))else{return Task::none()};
+                    p.track.unwrap_or_default()
+                }else{
+                    let used=session.splices.iter().flat_map(|s|s.iter()).filter(|p|p.lanes==4 && p.start<end.unwrap_or(at+240000) && p.start+p.len>at).map(|p|p.track.unwrap_or_default()).collect::<std::collections::BTreeSet<_>>();
+                    if !used.contains(&0){0}else{
+                        let row=session.audio_rows+2;
+                        session.audio_rows+=1;
+                        std::sync::Arc::make_mut(&mut session.track_types).insert(row,"Graphics".into());
+                        row
+                    }
+                };
+                return self.begin(Job::Layer(session,4,row,at,end,None));
+            }
+            PhaseDrag(id,i,ms)=>self.viewer.phase_drag=Some((id,self.media_revision,i,ms)),
+            SoundLink(id,target)=>{
+                if self.busy || self.export.busy || self.closing || self.recorder.commands.is_some(){return Task::none();}
+                let mut session=self.session.clone();
+                let Some(cuts)=session.splices.as_deref().cloned() else{return Task::none()};
+                if !cuts.iter().any(|p|p.id==id && p.lanes==4){return Task::none();}
+                let poses=std::sync::Arc::make_mut(&mut session.poses);
+                if target.is_some() && poses.iter().any(|(&other,p)|other!=id && p.entrance_sound.map(|s|s.0)==target) {
+                    self.info="This sound is already linked to another entrance.".into();return Task::none();
+                }
+                let Some(pose)=poses.get_mut(&id).filter(|p|!p.locked) else{return Task::none()};
+                pose.entrance_sound=target.map(|id|(id,0));
+                return self.begin(Job::Splices(session,cuts,None,Vec::new()));
+            }
+            CanvasEdit(id,key,n) => {
+                if self.busy || self.export.busy || self.closing || self.recorder.commands.is_some(){return Task::none();}
+                let mut session=self.session.clone();
+                let Some(cuts)=session.splices.as_deref().cloned() else{return Task::none()};
+                let Some(p)=cuts.iter().find(|p|p.id==id && p.lanes==4) else{return Task::none()};
+                let (x,y,z)=session.scene_placements.get(&id).map_or((0.,0.,1.),|(_,x,y,z,_)|(*x as f32/100.,*y as f32/100.,*z as f32/100.));
+                let aspect=session.items.iter().find(|a|a.source_id==Some(p.source)&&a.height>0).map_or(1.,|a|a.width as f32/a.height as f32*if session.layouts_v1.size[1]>0{session.layouts_v1.size[1] as f32/session.layouts_v1.size[0] as f32}else{9./16.});
+                let (w,h)=(z*aspect.min(1.),z*aspect.recip().min(1.));
+                let poses=std::sync::Arc::make_mut(&mut session.poses);
+                let old=poses.get(&id).cloned().unwrap_or(creator_contracts::domain::CanvasPose{
+                    rect:[0.5+x-w/2.,0.5+y-h/2.,w,h],z:p.track.unwrap_or_default() as i32,..Default::default()});
+                if old.locked && key!="lock"{self.info="Unlock this overlay first.".into();return Task::none();}
+                let mut pose=old.clone();
+                let mut rect=old.rect;
+                match key {
+                    "motion"=>{pose.motion=None;pose.phase_locks=[false;2];pose.entrance_sound=None;}
+                    "handle"=>{
+                        let Some((target,rev,i,ms))=self.viewer.phase_drag.take() else{return Task::none()};
+                        if target!=id || rev!=self.media_revision || pose.phase_locks[i]{return Task::none();}
+                        if let Some(m)=pose.motion.as_mut(){m[3+i]=ms;}
+                    }
+                    "sound ms"=>if let Some((_,delay))=&mut pose.entrance_sound{*delay=delay.saturating_add(i64::from(n)*48);},
+                    "phase lock"=>pose.phase_locks[n as usize]=!pose.phase_locks[n as usize],
+                    "in ms" if pose.phase_locks[0]=>return Task::none(),
+                    "out ms" if pose.phase_locks[1]=>return Task::none(),
+                    "enter"|"during"|"exit"|"in ms"|"out ms"|"dx"|"dy"|"strength"|"speed"|"curve"=>{
+                        let m=pose.motion.get_or_insert([0,0,0,400,400,-25,0,100,100,1]);
+                        let (i,min,max)=match key {
+                            "enter"=> (0,0,8),"during"=>(1,0,3),"exit"=>(2,0,4),
+                            "in ms"=>(3,1,i64::MAX/48),"out ms"=>(4,1,i64::MAX/48),
+                            "dx"=>(5,-300,300),"dy"=>(6,-300,300),"strength"=>(7,1,300),
+                            "speed"=>(8,1,500),_=>(9,0,2)
+                        };
+                        let value=if i<3 || i==9 {i64::from(n)}else{m[i].saturating_add(n.into())};
+                        m[i]=value.clamp(min,max);
+                    }
+                    "lock"=>pose.locked=!pose.locked,
+                    "pin"=>pose.pinned=!pose.pinned,
+                    "snap"=>pose.snap=!pose.snap,
+                    "group"=>pose.group=if old.group==0 {1}else{0},
+                    "x"=>rect[0]+=n as f32/100.,
+                    "y"=>rect[1]+=n as f32/100.,
+                    "zoom"=>{let s=(1.+n as f32/100.).clamp(0.05/rect[2].max(rect[3]),3./rect[2].max(rect[3]));
+                        for i in 0..2 {rect[i]+=rect[i+2]*(1.-s)*0.5;rect[i+2]*=s;}},
+                    "align"=>rect[0]=0.05+(0.9-rect[2])*(n+1) as f32/2.,
+                    "center"=>rect[1]=(1.-rect[3])*0.5,
+                    "angle"=>pose.degrees=(i32::from(pose.degrees)+n).clamp(-180,180) as i16,
+                    "crop"=>{let i=(n.unsigned_abs()-1) as usize;if let Some(v)=pose.crop.get_mut(i){*v=(i32::from(*v)+5*n.signum()).clamp(0,45) as u8;}},
+                    "reset"=>{rect=[(1.-w)/2.,(1.-h)/2.,w,h];pose.crop=[0;4];pose.degrees=0;pose.recording=None;}
+                    "recover"=>{pose.recording=None;for i in 0..2 {rect[i]=(1.-rect[i+2])/2.;}}
+                    "front"|"back"=>{
+                        let limits=cuts.iter().filter(|p|p.lanes==4).map(|p|poses.get(&p.id).map_or(p.track.unwrap_or_default() as i32,|v|v.z));
+                        pose.z=if key=="front" {limits.max().unwrap_or(0).saturating_add(1)} else {limits.min().unwrap_or(0).saturating_sub(1)};
+                    }
+                    "attach"=>{
+                        let at=self.viewer.position;
+                        let parent=cuts.iter().filter(|p|p.lanes&1!=0 && p.start<=at && p.start+p.len>at &&
+                            old.recording.is_none_or(|v|v.0==p.id)).max_by_key(|p|p.track);
+                        let Some(parent)=parent else {self.info="Move the playhead onto the recording.".into();return Task::none()};
+                        let mut current=[0.,0.,1.];
+                        if let Some(&(lo,hi,[l,t,r,b],zoom,smooth))=session.focus.get(&parent.id) {
+                            let tick=parent.offset+((at-parent.start) as i128*parent.source_len.unwrap_or(parent.len) as i128/parent.len as i128) as i64;
+                            let d=(((hi-lo)/20).clamp(1,16800)) as f32;
+                            let mut phase=((tick-lo).min(hi-tick) as f32/d).clamp(0.,1.);
+                            if smooth {phase=phase*phase*(3.-2.*phase);}
+                            let ratio=session.items.iter().find(|a|a.source_id==Some(parent.source)&&a.height>0).map_or(1.,|a|a.width as f32/a.height as f32*if session.layouts_v1.size[1]>0{session.layouts_v1.size[1] as f32/session.layouts_v1.size[0] as f32}else{9./16.});
+                            let (sx,sy)=(ratio.min(1.),ratio.recip().min(1.));
+                            let size=(100./zoom as f32).max((sx*(r-l) as f32).max(sy*(b-t) as f32)/8000.).min(1.);
+                            let origin=|v:u16,s:f32| ((1.-s)*0.5+s*v as f32/20000.-size/2.).clamp(0.,1.-size)*phase;
+                            current=[origin(l+r,sx),origin(t+b,sy),1.-phase*(1.-size)];
+                        }
+                        let anchor=old.recording.is_none().then_some((parent.id,current));
+                        match creator_graphics::cc_096::reanchor_overlay(&Default::default(),&old,anchor,old.z,current) {
+                            Ok(next)=>{rect=next.rect;pose=next;}
+                            Err(_)=>return Task::none()
+                        }
+                    }
+                    _=>return Task::none()
+                }
+                pose.rect=rect;
+                if pose==old{return Task::none();}
+                poses.insert(id,pose);
+                self.sequence_cursor=self.viewer.position;
+                return self.begin(Job::Splices(session,cuts,None,Vec::new()));
+            }
+            CanvasCancel=>self.viewer.canvas_move=None,
+            CanvasMove(id,revision,rect,commit) => {
+                if revision!=self.media_revision || self.busy || self.export.busy || self.closing ||
+                    self.viewer.playing || self.pan || self.recorder.commands.is_some() {
+                    self.viewer.canvas_move=None; return Task::none();
+                }
+                if !commit {
+                    if self.viewer.piece!=Some(id) {
+                        let _=self.dispatch(PickPiece(id,0,Some(Instant::now()),false));
+                        self.piece_press=None;
+                    }
+                    self.viewer.canvas_move=Some((id,rect));
+                } else if self.viewer.canvas_move.take().is_some_and(|v|v.0==id) {
+                    let mut session=self.session.clone();
+                    let Some(cuts)=session.splices.as_deref().cloned() else{return Task::none()};
+                    if !cuts.iter().any(|p|p.id==id && p.lanes==4) {return Task::none();}
+                    let poses=std::sync::Arc::make_mut(&mut session.poses);
+                    let pose=poses.entry(id).or_default();
+                    if pose.locked {return Task::none();}
+                    let mut rect=rect;
+                    if pose.snap {
+                        for i in 0..2 {
+                            for guide in [0.05,(1.-rect[i+2])*0.5,0.95-rect[i+2]] {
+                                if (guide-rect[i]).abs()<0.015 {rect[i]=guide;break;}
+                            }
+                        }
+                    }
+                    if let Some((id,[x,y,k]))=pose.recording {
+                        let at=self.viewer.position;
+                        if let Some(parent)=cuts.iter().find(|q|q.id==id && q.start<=at && at<q.start+q.len) {
+                            let mut current=[0.,0.,1.];
+                        if let Some(&(lo,hi,[l,t,r,b],zoom,smooth))=session.focus.get(&parent.id) {
+                            let tick=parent.offset+((at-parent.start) as i128*parent.source_len.unwrap_or(parent.len) as i128/parent.len as i128) as i64;
+                            let d=(((hi-lo)/20).clamp(1,16800)) as f32;
+                            let mut phase=((tick-lo).min(hi-tick) as f32/d).clamp(0.,1.);
+                            if smooth {phase=phase*phase*(3.-2.*phase);}
+                            let ratio=session.items.iter().find(|a|a.source_id==Some(parent.source)&&a.height>0).map_or(1.,|a|a.width as f32/a.height as f32*if session.layouts_v1.size[1]>0{session.layouts_v1.size[1] as f32/session.layouts_v1.size[0] as f32}else{9./16.});
+                            let (sx,sy)=(ratio.min(1.),ratio.recip().min(1.));
+                            let size=(100./zoom as f32).max((sx*(r-l) as f32).max(sy*(b-t) as f32)/8000.).min(1.);
+                            let origin=|v:u16,s:f32| ((1.-s)*0.5+s*v as f32/20000.-size/2.).clamp(0.,1.-size)*phase;
+                            current=[origin(l+r,sx),origin(t+b,sy),1.-phase*(1.-size)];
+                        }
+                        let [u,v,s]=current;
+                            rect=[(u+s*rect[0]-x)/k,(v+s*rect[1]-y)/k,rect[2]*s/k,rect[3]*s/k];
+                        }
+                    }
+                    let old=pose.rect;
+                    if matches!(self.panel,Panel::Action("Endpoint","CC-97")) && self.viewer.piece==Some(id) {
+                        let m=pose.motion.get_or_insert([0,3,0,400,400,-25,0,100,100,1]);
+                        for i in 0..2 {m[5+i]=(((rect[i]-old[i])*10000./m[7].max(1) as f32).round() as i64).clamp(-300,300);}
+                        rect=old;
+                    }
+                    pose.rect=rect;
+                    let group=pose.group;
+                    if group!=0 {
+                        for (&other,item) in poses.iter_mut() {
+                            if other!=id && item.group==group && !item.locked {
+                                item.rect[0]+=rect[0]-old[0];
+                                item.rect[1]+=rect[1]-old[1];
+                            }
+                        }
+                    }
+                    self.sequence_cursor=self.viewer.position;
+                    return self.begin(Job::Splices(session,cuts,None,Vec::new()));
+                }
+            }
+            FocusEdit(field,value) => {
+                let v=&mut self.viewer;
+                match field {
+                    0..=3=>if let Some(rect)=&mut v.focus_bounds {
+                        let i=field as usize;
+                        rect[i]=if i<2 {value.min(rect[i+2]-1)} else {value.max(rect[i-2]+1).min(10000)};
+                    },
+                    4=>v.focus_strength=Some(value.clamp(100,800)),
+                    5=>v.focus_linear=value!=0,
+                    6=>v.focus_union=value!=0,
+                    _=>{
+                        if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none();}
+                        let mut session=self.session.clone();
+                        let Some(cuts)=session.splices.as_ref() else {self.info="Select a timeline video first.".into();return Task::none()};
+                        let at=v.range.map_or(v.position,|s|s.0);
+                        let Some(p)=cuts.iter().filter(|p|p.lanes&1!=0 && p.start<=at && p.start+p.len>at)
+                            .max_by_key(|p|(Some(p.id)==v.piece,p.track)) else {
+                            self.info="Choose a video at the start of the focus range.".into();return Task::none()};
+                        let Some(asset)=session.items.iter().find(|a| a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source) && a.width>0 && a.height>0) else {
+                            self.info="Reconnect the selected video before focusing.".into();return Task::none()
+                        };
+                        // Remove the timeline preview's letterbox before saving.
+                        let aspect=asset.width as f32/asset.height as f32;
+                        let ratio=if v.sequence {let [w,h]=self.session.layouts_v1.size;aspect*if h>0{h as f32/w as f32}else{9./16.}} else {1.};
+                        let convert=|mut points:[u16;4],inverse:bool|{
+                            for (i,c) in points.iter_mut().enumerate() {
+                                let extent=if i%2==0 {ratio.min(1.)} else {ratio.recip().min(1.)};
+                                *c=(5000.+(*c as f32-5000.)*if inverse {extent.recip()}else{extent}).round().clamp(0.,10000.) as u16;
+                            }
+                            points
+                        };
+                        let focus=std::sync::Arc::make_mut(&mut session.focus);
+                        if field==7 {
+                            if let Some(&(lo,hi,rect,z,smooth))=focus.get(&p.id) {
+                                let tick=|x:i64|p.start+((x-p.offset).clamp(0,p.source_len.unwrap_or(p.len)) as i128*p.len as i128/p.source_len.unwrap_or(p.len) as i128) as i64;
+                                v.range=Some((tick(lo),tick(hi),1));
+                                v.focus_bounds=Some(convert(rect,false));
+                                v.focus_strength=Some(z);
+                                v.focus_linear=!smooth;
+                            } else {self.info="This video has no saved focus move.".into();}
+                            return Task::none();
+                        }
+                        if field==8 {
+                            if focus.remove(&p.id).is_none(){return Task::none();}
+                        } else {
+                            let Some(bounds)=v.focus_bounds else {self.info="Drag across the area to keep visible.".into();return Task::none()};
+                            let end=v.range.map_or(p.start+p.len,|s|s.1);
+                            if end>p.start+p.len || end<=at {self.info="Choose an interval within one video clip.".into();return Task::none();}
+                            let source=|x:i64|p.offset+((x-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
+                            if source(end)-source(at)<3 {self.info="Choose a longer focus range.".into();return Task::none();}
+                            let bounds=convert(bounds,true);
+                            if bounds[0]>=bounds[2] || bounds[1]>=bounds[3] {self.info="Choose an area inside the video.".into();return Task::none();}
+                            focus.insert(p.id,(source(at),source(end),bounds,v.focus_strength.unwrap_or(200),!v.focus_linear));
+                        }
+                        let pieces=(**cuts).clone();
+                        return self.begin(Job::Splices(session,pieces,None,Vec::new()));
+                    }
+                }
+            }
             Hand(down) => {
                 self.viewer.drag = (down && self.pan).then_some(iced::Point::new(-1., -1.));
             }
@@ -8143,8 +8719,11 @@ impl Editor {
                                 .any(|p| p.lanes & 2 != 0 && p.start < hi && p.start + p.len > target)
                         });
                         let height = quality.unwrap_or(720);
-                        if timeline.is_some() {
-                            metadata.width = height * 16 / 9 / 2 * 2;
+                        if let Some((session,_))=&timeline {
+                            let [a,b]=session.layouts_v1.size;
+                            let (a,b)=if b==0{(16,9)}else{(a,b)};
+                            let height=height.min((3840*b/a/2*2).max(2));
+                            metadata.width=(height*a/b/2*2).max(2);
                             metadata.height = height;
                             metadata.duration_ms = (total as u64).div_ceil(48);
                         }
@@ -8913,7 +9492,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // CC-08 / CC-50 / CC-55. File-manager paths and optional launch policy
     // reach the native editor; diagnostic paths retain their original meaning.
     let native_launch = !matches!(mode, Some("--self-check" | "--probe" | "--performance"
-        | "--analyze" | "--help" | "--startup-frames" | "--performance-frame" | "--media-frame"));
+        | "--analyze" | "--help" | "--startup-frames" | "--performance-frame" | "--media-frame" | "--upright-frame"));
     let mut opening_document = None;
     if native_launch {
         let mut remaining = args.iter();
@@ -8947,8 +9526,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             return Ok(());
         }
-        #[cfg(not(feature = "gpu-ui"))]
-        Some("--startup-frames" | "--performance-frame" | "--media-frame") => (),
+        Some("--startup-frames" | "--performance-frame" | "--media-frame" | "--upright-frame") => (),
         Some("--performance") => return performance::cli(None, &args[1..]),
         Some("--analyze") => {
             return performance::cli(
@@ -8958,7 +9536,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("--help") => {
             println!(
-                "{PRODUCT}\nOpen project   [--open] PATH.ccpro\nRegister double-click opening for this build   --register-document-type\nLaunch options   --reduced-motion   --dev-unlimited-reports\n--dev-unlimited-reports bypasses the app's two-per-hour report quota for human UAT; GitHub limits still apply.\n--self-check | --probe PATH\n--performance [--save] | --analyze PATH [--also PATH ...]\nPolicy options   --cpu | --prefer-device | --auto   --cpu-percent N   --ram-percent N\nSoftware frames   --startup-frames [ms] | --performance-frame | --media-frame PATH\nRaw BGRA 1440x900 on stdout. Startup sequence runs at 30 fps."
+                "{PRODUCT}\nOpen project   [--open] PATH.ccpro\nRegister double-click opening for this build   --register-document-type\nLaunch options   --reduced-motion   --dev-unlimited-reports\n--dev-unlimited-reports bypasses the app's two-per-hour report quota for human UAT; GitHub limits still apply.\n--self-check | --probe PATH\n--performance [--save] | --analyze PATH [--also PATH ...]\nPolicy options   --cpu | --prefer-device | --auto   --cpu-percent N   --ram-percent N\nSoftware frames   --startup-frames [ms] | --performance-frame | --media-frame PATH\nRaw BGRA 1440x900 on stdout. Startup sequence runs at 30 fps.\nUpright editor PNG   --upright-frame NEW.png SIZE SCALE [OWNED_VIDEO]\nSIZE   800x720 (Tools drawer) | 1024x768 | 1440x900 | 1920x1080   SCALE   1 | 2\nUse baseline.png first, then capture.png in the same folder. Review both before approving the JSON report."
             );
             return Ok(());
         }
@@ -8993,7 +9571,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    #[cfg(not(feature = "gpu-ui"))]
     if !native_launch {
         return preview::frames();
     }
@@ -9055,6 +9632,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             else if editor.report_open { "Report an issue" }
             else if editor.confirm.is_some() { "Confirmation required" }
             else if editor.menu == Some("Shortcuts") { "Keyboard shortcuts" }
+            else if editor.menu == Some("Commands") {
+                if let Some(row) = ui::SHORTCUTS.iter().flat_map(|(_, rows)| rows.iter())
+                    .filter(|row| editor.shortcuts.contains_key(row.0) || row.0 == "save-as").nth(editor.command_index) {
+                    let enabled = editor.command_by_id(row.0).is_some_and(|cmd| editor.command_enabled(&cmd));
+                    return format!("{} · {} · {PRODUCT}", row.3, if enabled { "Enter to run" } else { "Unavailable" });
+                }
+                "Commands"
+            }
             else if editor.auto_save_failed { "Save needs attention" }
             else if editor.recorder.commands.is_some() {
                 match editor.recorder.status.as_ref() {

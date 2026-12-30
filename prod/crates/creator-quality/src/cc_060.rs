@@ -141,6 +141,23 @@ pub fn review_visual_baselines(
             ));
             continue;
         }
+        // CC-60.02. An owned capture must refer to the same inspected
+        // bytes on both sides. Logo-only evidence must contain no source.
+        let source = &run["source_sha256"];
+        if (mode == "owned" && !source.as_str().is_some_and(|hash| {
+            hash.len() == 64 && hash.bytes().all(|c| c.is_ascii_hexdigit())
+        })) || (mode == "logo" && !source.is_null()) {
+            pending.push(format!("{w}×{h} {mode} · capture source is unconfirmed."));
+            continue;
+        }
+        if !run["baseline"].is_object() || !run["capture"].is_object() {
+            pending.push(format!("{w}×{h} {mode} · pair the reference with a capture."));
+            continue;
+        }
+        if ["baseline", "capture"].iter().any(|side| &run[*side]["source_sha256"] != source) {
+            blocked.push(format!("{w}×{h} {mode} · footage differs from the reference."));
+            continue;
+        }
         if run["approved"] != true {
             pending.push(format!(
                 "{w}×{h} {mode} · upright reference needs approval."

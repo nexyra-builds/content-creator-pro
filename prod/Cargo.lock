@@ -1162,6 +1162,7 @@ dependencies = [
  "creator-contracts",
  "creator-core",
  "creator-delivery",
+ "creator-graphics",
  "creator-ipc",
  "creator-media",
  "creator-platform",
@@ -1373,6 +1374,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1402,6 +1404,7 @@ dependencies = [
  "libc",
  "opencv",
  "rtrb",
+ "serde_json",
  "sha2",
  "tempfile",
 ]

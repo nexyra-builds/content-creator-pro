@@ -50,7 +50,12 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub new_card:Option<(Option<u64>,creator_contracts::domain::GraphicCard)>,
     pub animation: Option<Arc<creator_contracts::domain::SceneSources>>,
+    pub layouts_v1:Arc<creator_contracts::domain::LayoutBook>,
+    pub frame_recipe:Option<creator_contracts::domain::FrameRecipe>,
+    pub poses: Arc<std::collections::BTreeMap<u64,creator_contracts::domain::CanvasPose>>,
+    pub focus: Arc<std::collections::BTreeMap<u64,(i64,i64,[u16;4],u16,bool)>>,
     pub scene_placements: Arc<std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>>,
     pub scene_media: Arc<std::collections::BTreeMap<String,creator_contracts::domain::SceneBinding>>,
     // CC-81. Derived from the opened project; never serialize UI selection.
@@ -73,6 +78,15 @@ pub struct Session {
     /// still checks the live revision and source grants before encoding.
     pub sequence_seconds: Option<f64>,
     pub audio_rows: u32,
+    // CC-47. Build immutable row indexes on the session worker, never per playhead tick.
+    // CC-82/95. Derived once on the session worker, shared by all views of
+    // this revision. Intervals contain start, running maximum end and slot.
+    pub overlay_intervals: Arc<Vec<(i64, i64, usize)>>,
+    pub occurrence_index: Arc<std::collections::BTreeMap<u64, usize>>,
+    pub row_index: Arc<std::collections::BTreeMap<u64, Vec<usize>>>,
+    pub source_index: Arc<std::collections::BTreeMap<[u8;32], usize>>,
+    pub locked_clips: Arc<std::collections::BTreeSet<u128>>,
+    pub audio_locked: bool,
     pub track_types: Arc<std::collections::BTreeMap<u32, String>>,
     /// Ordered (stable ID, display name, role) cached once per committed head.
     pub rows: Arc<Vec<(u64, String, &'static str)>>,
@@ -288,6 +302,17 @@ pub enum Job {
     SaveAs(Session),
     // Target lane, audio row, 48 kHz insertion point, optional range end and completed mic take.
     Layer(Session, u8, u32, i64, Option<i64>, Option<PathBuf>),
+    // CC-102/213. Defer copying the timeline and reflowing layout geometry
+    // until the revision-bound project worker owns the edit.
+    Layout {
+        session: Session,
+        raw: Option<creator_contracts::domain::Splice>,
+        size: Option<[u32; 2]>,
+        select: Option<usize>,
+        reflow: bool,
+        caption: Option<[u8; 2]>,
+        destination: Option<(bool, creator_contracts::domain::DeliveryDraft)>,
+    },
     Retime(Session, Option<creator_contracts::domain::Splice>, u32, creator_contracts::domain::Rate),
     Splices(Session, Vec<creator_contracts::domain::Splice>, Option<CombineSelection>, Vec<(u64,u64)>),
     Undo(Session),
@@ -330,6 +355,68 @@ pub async fn handle(
     };
 
     let job = match job {
+        Job::Layout { mut session, raw, size, select, reflow, caption, destination } => {
+            let worker=context.clone();
+            tokio::task::spawn_blocking(move || -> Result<Job,String> {
+                if worker.cancelled.load(Ordering::Acquire) {return Err("Layout cancelled.".into());}
+                let cuts=session.splices.as_deref().cloned().or_else(||raw.map(|p|vec![p]))
+                    .ok_or("Choose a recording first.")?;
+                if let Some(size) = size {
+                    let book=Arc::make_mut(&mut session.layouts_v1);
+                    let prior=if book.size==[0;2]{[1920,1080]}else{book.size};
+                    let mut current=CompositionLayout {
+                        delivery:book.delivery.take(),size:prior,caption:book.caption,
+                        frame:session.frame_recipe.take(),poses:Arc::unwrap_or_clone(session.poses),
+                        focus:Arc::unwrap_or_clone(session.focus)
+                    };
+                    for p in cuts.iter().filter(|p|p.lanes==4) {
+                        if worker.cancelled.load(Ordering::Acquire) {return Err("Layout cancelled.".into());}
+                        current.poses.entry(p.id).or_insert_with(||{
+                            let (x,y,z)=session.scene_placements.get(&p.id).map_or((0.,0.,1.),|(_,x,y,z,_)|(*x as f32/100.,*y as f32/100.,*z as f32/100.));
+                            let ratio=session.source_index.get(&p.source).and_then(|&i|session.items.get(i))
+                                .filter(|a|a.height>0).map_or(1.,|a|a.width as f32*prior[1] as f32/(prior[0] as f32*a.height as f32));
+                            let (w,h)=(z*ratio.min(1.),z*ratio.recip().min(1.));
+                            CanvasPose{rect:[0.5+x-w/2.,0.5+y-h/2.,w,h],z:p.track.unwrap_or_default() as i32,..Default::default()}
+                        });
+                    }
+                    let mut next=if let Some(i)=select {
+                        let saved=book.saved.get_mut(i).ok_or("The selected layout changed.")?;
+                        let mut next=std::mem::replace(saved,current);
+                        for (&id,p) in &saved.poses {
+                            if let Some(n)=next.poses.get_mut(&id) {
+                                n.card.clone_from(&p.card);
+                                n.entrance_sound=p.entrance_sound;
+                            } else {next.poses.insert(id,p.clone());}
+                        }
+                        next
+                    }else if let Some(position)=caption {
+                        current.caption=position;
+                        current
+                    }else if destination.as_ref().is_some_and(|(copy,_)|!*copy)
+                        && current.delivery.is_some() && current.size==size && !reflow {
+                        current
+                    }else{
+                        let next=creator_graphics::cc_102::derive_aspect_variant(&worker,&current,size,reflow)
+                            .map_err(|e|match e {
+                                Failure::Cancelled(_)=>"Layout cancelled.",
+                                _=>"Use even dimensions between 16 and 8192."
+                            })?;
+                        if destination.as_ref().is_none_or(|(copy,_)|*copy) || current.delivery.is_none(){
+                            book.saved.push(current);
+                        }
+                        next
+                    };
+                    if let Some((_,draft))=destination {next.delivery=Some(draft);}
+                    book.delivery=next.delivery;
+                    book.size=next.size;
+                    book.caption=next.caption;
+                    session.frame_recipe=next.frame;
+                    session.poses=Arc::new(next.poses);
+                    session.focus=Arc::new(next.focus);
+                }
+                Ok(Job::Splices(session,cuts,None,Vec::new()))
+            }).await.map_err(|_|"Layout worker stopped.")??
+        }
         Job::Restore(active, version) => {
             let worker = context.clone();
             let preservation = tokio::task::spawn_blocking(move || history::prepare_restore(worker.as_ref(), active, version))
@@ -431,6 +518,82 @@ pub async fn handle(
         }
         other=>other,
     };
+    let mut card_edit=None;
+    let job=match job {
+        Job::Layer(mut active,4,row,at,end,None) if active.new_card.is_some()=>{
+            let (id,card)=active.new_card.take().unwrap();
+            let source=if let Some(digest)=card.thumbnail {
+                let a=active.items.iter().find(|a|a.source_id==Some(digest) && a.inspected && a.unavailable.is_none()
+                    && a.identity.is_some_and(|v|active.approved.get(&a.path)==Some(&v))).ok_or("Reconnect the graphic thumbnail first.")?;
+                Some((a.path.clone(),digest))
+            }else{None};
+            card_edit=Some((id,card.clone()));
+            let worker=context.clone();
+            let path=tokio::task::spawn_blocking(move||->Result<PathBuf,String>{
+                use iced_tiny_skia::graphics::text::cosmic_text::{FontSystem,SwashCache,Buffer,Metrics,Attrs,Shaping,Color,Wrap};
+                let (svg,[x,y,width,height])=creator_graphics::cc_099::instantiate_graphic_group(&worker,&card).map_err(|_|"Invalid graphic.")?;
+                let tree=resvg::usvg::Tree::from_data(svg.as_bytes(),&Default::default()).map_err(|_|"Invalid shape.")?;
+                let mut pixels=tiny_skia::Pixmap::new(1200,360).ok_or("Cannot allocate graphic.")?;
+                resvg::render(&tree,Default::default(),&mut pixels.as_mut());
+                // CC-99. Only the graphics worker owns this font database.
+                // Reuse font discovery and glyphs across edits; never lock the
+                // renderer's font system, or hold this lock over image I/O.
+                static TEXT: std::sync::LazyLock<std::sync::Mutex<(FontSystem,SwashCache)>> =
+                    std::sync::LazyLock::new(|| std::sync::Mutex::new((FontSystem::new(),SwashCache::new())));
+                let split=card.kind=="Split comparison";
+                let mut out=image::RgbaImage::from_raw(1200,360,pixels.take()).ok_or("Missing graphic.")?;
+                for pixel in out.pixels_mut(){let a=pixel[3];if a>0 {for i in 0..3{pixel[i]=(u16::from(pixel[i])*255/u16::from(a)) as u8;}}}
+                if let Some((path,digest))=source {
+                    let data=std::fs::read(path).map_err(|_|"Missing thumbnail.")?;
+                    if <[u8;32]>::from(Sha256::digest(&data))!=digest {return Err("Thumbnail changed. Reconnect it.".into());}
+                    let img=image::load_from_memory(&data).map_err(|_|"Use a PNG or JPEG thumbnail.")?;
+                    let thumb=if card.fill {img.resize_to_fill(300,300,image::imageops::FilterType::Triangle)}else{img.thumbnail(300,300)};
+                    image::imageops::overlay(&mut out,&thumb.to_rgba8(),i64::from((360-thumb.width())/2),i64::from((360-thumb.height())/2));
+                }
+                if !card.title.is_empty() || !card.detail.is_empty() {
+                    let mut text_state=TEXT.lock().map_err(|_|"Cannot access the graphics fonts.")?;
+                    let (fonts,cache)=&mut *text_state;
+                    for (idx,label) in [&card.title,&card.detail].into_iter().enumerate() {
+                        if worker.cancelled.load(std::sync::atomic::Ordering::Acquire){return Err("Graphic cancelled.".into());}
+                        if label.is_empty(){continue;}
+                        let line=if split || idx==0{64.}else{40.};
+                        let mut text=Buffer::new(fonts,Metrics::new(line*0.76,line));
+                        text.set_size(fonts,Some(width as f32),None);
+                        text.set_wrap(fonts,Wrap::WordOrGlyph);
+                        text.set_text(fonts,label,Attrs::new(),Shaping::Advanced);
+                        text.shape_until_scroll(fonts,false);
+                        let space=if split || card.detail.is_empty(){height}else if idx==0{height*2/3}else{height/3};
+                        let mut lines=0.;
+                        if text.layout_runs().any(|r|{
+                            lines+=line;
+                            lines>space as f32 || r.line_w>width as f32 || r.glyphs.iter().any(|g|g.glyph_id==0)
+                        }){
+                            return Err("Text overflow or missing glyph. Shorten the wording, reduce padding or choose supported characters. No changes saved.".into());
+                        }
+                        let ox=if split && idx==1{x+width+40}else{x};
+                        let oy=y+if !split && idx==1{height*2/3}else{0}+(space-lines as u32)/2;
+                        text.draw(fonts,cache,Color::rgb(255,255,255),|dx,dy,w,h,c|{
+                            use image::Pixel;
+                            for yy in 0..h{for xx in 0..w{
+                                if let Some(pixel)=out.get_pixel_mut_checked((ox as i32+dx+xx as i32) as u32,(oy as i32+dy+yy as i32) as u32){
+                                    pixel.blend(&image::Rgba(c.as_rgba()));
+                                }
+                            }}
+                        });
+                    }
+                    if cache.image_cache.len()>512 { *cache=SwashCache::new(); }
+                }
+                let dir=creator_resources::Settings::path()?.parent().ok_or("No profile.")?.join("graphics");
+                std::fs::create_dir_all(&dir).map_err(|_|"Cannot create graphics folder.")?;
+                if !dir.symlink_metadata().is_ok_and(|m|m.is_dir()){return Err("Invalid graphics directory.".into());}
+                let mut file=tempfile::Builder::new().suffix(".png").tempfile_in(dir).map_err(|_|"Cannot create graphic.")?;
+                out.write_to(&mut file,image::ImageOutputFormat::Png).map_err(|_|"Cannot write graphic.")?;
+                Ok(file.keep().map_err(|_|"Cannot retain graphic.")?.1)
+            }).await.map_err(|_|"Graphic creation interrupted.")??;
+            Job::Layer(active,4,row,at,end,Some(path))
+        }
+        j=>j
+    };
     let (job, placement) = match job {
         Job::Layer(active, lanes, track, at, end, path) => {
             let kind = match lanes {
@@ -516,7 +679,7 @@ pub async fn handle(
         picked.first().cloned()
     };
     let target = match &job {
-        Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
+        Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
         Job::Import(Some(files), _) => {
             picked.clone_from(files);
             picked.first().cloned()
@@ -671,7 +834,7 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
-            Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) => unreachable!(),
+            Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
             | Job::SceneRevision(s, _) | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
@@ -2121,7 +2284,7 @@ pub async fn handle(
             let mut settings;
             let mut mix_dir = None;
             let mut new_sources = Vec::new();
-            let action = match &job {
+            let action = 'edit: {match &job {
                 // CC-147.03. Commit only the reviewed source against the live
                 // head, including projects without a timeline or a runtime.
                 Job::SceneRevision(_, tree) => {
@@ -2163,6 +2326,73 @@ pub async fn handle(
                     let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
                         .map_err(|_| "Cannot read the timeline.")?
                         .project;
+                    if snapshot.revision==expected && !snapshot.clips.is_empty() {
+                        // CC-82. Project only the graph roots into the desktop's
+                        // 48 kHz editing coordinates. CC-33 applies a single
+                        // native edit and CC-29 resolves every dependent lane.
+                        // A graph never acquires a parallel serialized timeline.
+                        if combine.is_some() || retime.is_some() || !additions.is_empty() {
+                            return Err("Finish the connected clip edit before placing new sources.".into());
+                        }
+                        let before=active.splices.as_deref().ok_or("No connected clips selected.")?;
+                        if before==pieces {
+                            // CC-213. Retain the connected graph when editing only a
+                            // destination. An empty clip plan cannot carry its settings.
+                            settings=snapshot.settings;
+                            settings.intent.layouts_v1=(*active.layouts_v1).clone();
+                            settings.intent.frame_recipe=active.frame_recipe.clone();
+                            if let Some(style)=&mut settings.intent.caption_style
+                                && active.layouts_v1.caption!=[0;2] {
+                                let [x,y]=active.layouts_v1.caption;
+                                style.position=Point{x:x as f32/100.,y:y as f32/100.};
+                            }
+                            break 'edit EditAction::Settings(&settings);
+                        }
+                        let by_id=before.iter().map(|p|(p.id,p)).collect::<std::collections::BTreeMap<_,_>>();
+                        let mut roots=descendants.iter().copied().map(|(a,b)|(b,a)).collect::<std::collections::BTreeMap<_,_>>();
+                        let mut next=snapshot.clips.iter().map(|c|c.id.0).chain(snapshot.graphics.iter().map(|g|g.id.0)).max().unwrap_or(0);
+                        let mut remaining=by_id.clone();
+                        let mut upsert=Vec::new();
+                        let stamp=|t:i64,rate:Rate|->Result<Timestamp,String>{
+                            let d=48000*i128::from(rate.denominator.get());
+                            let value=(i128::from(t)*i128::from(rate.numerator.get())+d/2)/d;
+                            Ok(Timestamp{ticks:value.try_into().map_err(|_|"Source time out of range.")?,rate})
+                        };
+                        for p in pieces {
+                            check()?;
+                            let mut id=p.id;
+                            while let Some(parent)=roots.remove(&id){id=parent;}
+                            let old=*by_id.get(&id).ok_or("The connected source changed.")?;
+                            let c=&snapshot.clips[id as usize-1];
+                            if p.id==id {remaining.remove(&id);}
+                            if old==p {continue;}
+                            if p.source!=old.source || p.lanes!=old.lanes || p.offset<0 || p.len<=0 || p.start<0 ||
+                                p.track!=old.track || p.mix!=old.mix || p.gain!=old.gain {
+                                return Err("This operation would break the recording link.".into());
+                            }
+                            let finish=p.offset.checked_add(p.source_len.unwrap_or(p.len)).ok_or("Invalid source handle.")?;
+                            if finish>old.offset+old.source_len.unwrap_or(old.len) && snapshot.media.iter()
+                                .find(|a|a.id.0==p.source).and_then(|a|a.metadata.as_ref())
+                                .is_none_or(|m|m.duration_ms.saturating_mul(48)<finish as u64) {
+                                return Err("Not enough source media for this trim.".into());
+                            }
+                            let mut clip=c.clone();
+                            if p.id!=id {
+                                next=next.checked_add(1).ok_or("No free occurrence identifier.")?;
+                                clip.id=ClipId(next);
+                            }
+                            if old.offset!=p.offset {clip.original.start=stamp(p.offset,c.original.start.rate)?;}
+                            if old.offset+old.source_len.unwrap_or(old.len)!=finish {
+                                clip.original.end_exclusive=stamp(finish,c.original.end_exclusive.rate)?;
+                            }
+                            if old.start!=p.start {clip.sequence.start=stamp(p.start,c.sequence.start.rate)?;}
+                            if old.start+old.len!=p.start+p.len {clip.sequence.end_exclusive=stamp(p.start+p.len,c.sequence.end_exclusive.rate)?;}
+                            upsert.push(clip);
+                        }
+                        let removed=remaining.keys().map(|&id|snapshot.clips[id as usize-1].id).collect();
+                        plan=EditPlan{expected,media:vec![],removed,upsert,maps:vec![],links:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
+                        break 'edit EditAction::Apply(&plan);
+                    }
                     if snapshot.revision != expected
                         || !snapshot.clips.is_empty()
                         || !snapshot.audio.is_empty()
@@ -2175,7 +2405,7 @@ pub async fn handle(
                     if active.implicit && settings.intent.splices.is_none() {
                         settings.intent.splices = active.splices.as_deref().cloned();
                     }
-                    let result = if let Some((raw, track, rate)) = retime {
+                    let mut result = if let Some((raw, track, rate)) = retime {
                         let cuts = settings.intent.splices.as_deref().unwrap_or(raw.as_slice());
                         creator_timeline::cc_087::retime_with_pitch_preservation(ctx, cuts, track, rate, true)
                             .map_err(|err| match err {
@@ -2320,7 +2550,22 @@ pub async fn handle(
                                     incoming.paired_audio = base.iter().map(|p| p.id).max();
                                 }
                             }
-                            if let Some(id)=replace_scene {
+                            if let Some((target,card))=&card_edit {
+                                let id=if let Some(id)=target {
+                                    let p=base.iter_mut().find(|p|p.id==*id && p.lanes==4).ok_or("Graphic changed.")?;
+                                    if !active.poses.get(id).is_some_and(|v|v.card.is_some()) {return Err("Select the graphic again.".into());}
+                                    p.source=source_id;
+                                    *id
+                                }else{
+                                    base=creator_timeline::cc_085::plan_media_placement(&base,at,&[incoming],false,&mut descendants);
+                                    base.iter().find(|p|p.source==source_id && p.start==at && p.track==incoming.track && p.lanes==4).ok_or("Cannot place group.")?.id
+                                };
+                                let pose=Arc::make_mut(&mut active.poses).entry(id).or_insert_with(||CanvasPose{
+                                    rect:match card.kind.as_str(){"Lower third"=>[0.05,0.64,0.55,0.29333],"Corner mark"=>[0.70,0.05,0.25,0.13333],_=>[0.15,0.31333,0.70,0.37333]},
+                                    z:track as i32,..Default::default()});
+                                if pose.locked{return Err("Unlock the graphic first.".into());}
+                                pose.card=Some(card.clone());
+                            }else if let Some(id)=replace_scene {
                                 let old=base.iter_mut().find(|p|p.id==id).ok_or("Clip no longer available.")?;
                                 let record=settings.intent.scene_placements.get_mut(&id).ok_or("Choose an animation clip.")?;
                                 if old.len!=len || old.offset!=0 || old.source_len.is_some() {
@@ -2596,6 +2841,82 @@ pub async fn handle(
                     // effects and cues. There is no lookup by filename.
                     let intent = &mut settings.intent;
                     intent.acoustic = active.acoustic.clone();
+                    // CC-92. Split children inherit the original source clock.
+                    let indexes=result.iter().enumerate().map(|(i,p)|(p.id,i)).collect::<std::collections::BTreeMap<_,_>>();
+                    for (&id,pose) in &intent.poses {
+                        if pose.locked && indexes.get(&id).map(|&i| &result[i])!=intent.splices.iter().flatten().find(|p|p.id==id) {
+                            return Err("Unlock the affected overlay before changing its timing.".into());
+                        }
+                    }
+                    intent.layouts_v1=(*active.layouts_v1).clone();
+                    for variant in &mut intent.layouts_v1.saved {
+                        check()?;
+                        for &(parent,child) in &descendants{
+                            if let Some(p)=variant.poses.get(&parent).cloned(){variant.poses.insert(child,p);}
+                            if let Some(&f)=variant.focus.get(&parent){variant.focus.insert(child,f);}
+                        }
+                        variant.poses.retain(|id,_|indexes.get(id).is_some_and(|&i| result[i].lanes==4));
+                        variant.focus.retain(|id,f|indexes.get(id).is_some_and(|&i|{
+                            let p=&result[i];
+                            p.lanes&1!=0 && p.offset<f.1 && p.offset+p.source_len.unwrap_or(p.len)>f.0
+                        }));
+                    }
+                    if let Some(style)=&mut intent.caption_style && intent.layouts_v1.caption!=[0;2]{
+                        style.position=Point{x:intent.layouts_v1.caption[0] as f32/100.,y:intent.layouts_v1.caption[1] as f32/100.};
+                    }
+                    intent.frame_recipe=active.frame_recipe.clone();
+                    intent.poses=(*active.poses).clone();
+                    for (parent,child) in &descendants {
+                        if let Some(mut c)=intent.poses.get(parent).cloned(){
+                            c.entrance_sound=None;
+                            intent.poses.insert(*child,c);
+                        }
+                    }
+                    intent.poses.retain(|id,_| indexes.get(id).is_some_and(|&i| result[i].lanes==4));
+                    // Validate locked phases and sound placement before journaling.
+                    for (&id,pose) in &mut intent.poses {
+                        let p=result[indexes[&id]];
+                        creator_graphics::cc_098::fit_animation_handles(ctx,pose,p.len)
+                            .map_err(|e|match e {Failure::Invalid(s)=>s,_=>"Animation timing cancelled."})?;
+                        if let Some((sound,delay))=pose.entrance_sound {
+                            let Some(&i)=indexes.get(&sound) else{pose.entrance_sound=None;continue};
+                            if result[i].lanes!=2 || result.iter().any(|v|v.paired_audio==Some(sound)) {
+                                return Err("Choose a separate sound clip.".into());
+                            }
+                            let at=p.start.checked_add(delay).filter(|t|*t>=0 && t.checked_add(result[i].len).is_some())
+                                .ok_or("The sound would start outside the timeline. Change its delay.")?;
+                            result[i].start=at;
+                        }
+                    }
+                    if intent.poses.values().any(|p|p.entrance_sound.is_some()){result.sort_by_key(|p|(p.start,p.id));}
+                    // Follow the matching half of the video on a ruler split.
+                    // Resolve by lineage and overlap, never by asset filename.
+                    let by_id=result.iter().map(|p|(p.id,p)).collect::<std::collections::BTreeMap<_,_>>();
+                    for (&id,pose) in &mut intent.poses {
+                        let Some((old,reference))=pose.recording else {continue};
+                        let Some(child)=by_id.get(&id) else {continue};
+                        let overlaps=|p:&&Splice|p.lanes&1!=0 && p.start<child.start+child.len && child.start<p.start+p.len;
+                        if by_id.get(&old).is_some_and(overlaps){continue;}
+                        if let Some(parent)=descendants.iter().filter(|(a,_)|*a==old)
+                            .filter_map(|(_,b)|by_id.get(b).copied()).find(overlaps) {
+                            pose.recording=Some((parent.id,reference));
+                        } else if !by_id.contains_key(&old) {
+                            pose.recording=None;
+                        }
+                    }
+                    intent.focus=(*active.focus).clone();
+                    for (parent,child) in &descendants {
+                        if let Some(c)=intent.focus.get(parent).copied(){intent.focus.insert(*child,c);}
+                    }
+                    if !intent.focus.is_empty() {
+                        let prior=std::mem::take(&mut intent.focus);
+                        for p in result.iter().filter(|p|p.lanes&1!=0) {
+                            if let Some(c)=prior.get(&p.id) && c.1>p.offset &&
+                                c.0<p.offset.saturating_add(p.source_len.unwrap_or(p.len)) {
+                                intent.focus.insert(p.id,*c);
+                            }
+                        }
+                    }
                     // Follow native clip IDs across splits, duplication, movement and undo.
                     for (id,(key,x,y,scale,target)) in active.scene_placements.iter() {
                         if let Some(position)=intent.scene_placements.get_mut(id) && &position.0==key {
@@ -2823,7 +3144,7 @@ pub async fn handle(
                     EditAction::Apply(&plan)
                 }
                 _ => return Err("No project edit selected.".into()),
-            };
+            }};
             let request = EditRequest {
                 expected,
                 action,
@@ -2898,11 +3219,42 @@ pub async fn handle(
             active.animation = project.settings.intent.animation.clone();
         }
         active.scene_media=Arc::new(project.settings.intent.animation_media.clone());
+        active.layouts_v1=Arc::new(project.settings.intent.layouts_v1.clone());
+        if active.layouts_v1.caption==[0;2] && let Some(style)=&project.settings.intent.caption_style {
+            let xy=&style.position;
+            Arc::make_mut(&mut active.layouts_v1).caption=[xy.x,xy.y].map(|n|(n*100.).round().clamp(0.,100.) as u8);
+        }
+        active.frame_recipe=project.settings.intent.frame_recipe.clone();
+        active.poses=Arc::new(project.settings.intent.poses.clone());
+        active.focus=Arc::new(project.settings.intent.focus.clone());
         active.scene_placements=Arc::new(project.settings.intent.scene_placements.clone());
         active.transitions = project.settings.intent.transitions.clone();
         active.layer_labels = Arc::new(project.settings.intent.layer_labels.clone());
+        active.locked_clips = Arc::new(project.settings.intent.locked.iter().map(|id| id.0).collect());
+        active.audio_locked = project.settings.intent.audio_locked;
         active.track_types = Arc::new(project.settings.intent.track_types.clone());
         active.splices = project.settings.intent.splices.clone().map(Arc::new);
+        if active.splices.is_none() && !project.clips.is_empty() {
+            // IDs index the current revision only. Native IDs can be 128-bit.
+            let children=project.attachments.iter().filter(|a|a.parent.is_some()).map(|a|a.child.0)
+                .collect::<std::collections::BTreeSet<_>>();
+            let ticks=|v:Timestamp|->Option<i64>{
+                let d=i128::from(v.rate.numerator.get());
+                let n=(i128::from(v.ticks)*48000*i128::from(v.rate.denominator.get())+d/2)/d;
+                (0..=i128::from(i64::MAX/4)).contains(&n).then_some(n as i64)
+            };
+            let roots=project.clips.iter().enumerate().filter(|(_,c)|!children.contains(&c.id.0)).map(|(i,c)|{
+                let a=project.media.iter().find(|m|m.id==c.source)?;
+                let video=a.streams.iter().any(|s|s.index==c.stream && s.geometry.is_some());
+                let offset=ticks(c.original.start)?;
+                let start=ticks(c.sequence.start)?;
+                let len=ticks(c.sequence.end_exclusive)?-start;
+                let span=ticks(c.original.end_exclusive)?-offset;
+                (span>0 && len>0).then_some(Splice{id:i as u64+1,source:c.source.0,start,offset,len,
+                    lanes:if video{1}else{2},track:None,gain:None,mix:None,source_len:(span!=len).then_some(span),paired_audio:None})
+            }).collect::<Option<Vec<_>>>();
+            active.splices=roots.filter(|v|!v.is_empty()).map(Arc::new);
+        }
         active.implicit = false;
         let mut rows = Vec::new();
         let mut counts = [0; 6];
@@ -3086,6 +3438,34 @@ pub async fn handle(
                 .map(|t| t as f64 / 48000.);
             active.splices = Some(Arc::new(cuts));
         }
+        let mut index = std::collections::BTreeMap::<u64, Vec<usize>>::new();
+        let mut overlays = Vec::new();
+        let mut occurrences = std::collections::BTreeMap::new();
+        for (i,p) in active.splices.iter().flat_map(|v| v.iter()).enumerate() {
+            occurrences.insert(p.id, i);
+            if p.lanes == 4 {
+                overlays.push((p.start, p.start.saturating_add(p.len), i));
+            }
+            if i % 1024 == 0 { check()?; }
+            if let Some(track) = p.track.filter(|t|*t!=0) {
+                index.entry(2+u64::from(track)).or_default().push(i);
+            } else {
+                for (lane, row) in [(1,1),(2,2),(4,0)] {
+                    if p.lanes & lane != 0 {index.entry(row).or_default().push(i);}
+                }
+            }
+        }
+        overlays.sort_unstable_by_key(|&(start, _, slot)| (start, slot));
+        let mut max_end = i64::MIN;
+        for (_, end, _) in &mut overlays {
+            max_end = max_end.max(*end);
+            *end = max_end;
+        }
+        active.overlay_intervals = Arc::new(overlays);
+        active.occurrence_index = Arc::new(occurrences);
+        active.row_index=Arc::new(index);
+        active.source_index=Arc::new(items.iter().enumerate().filter_map(|(i,a)|
+            a.source_id.or_else(||a.identity.map(|v|v.0)).map(|key|(key,i))).collect());
         active.items = Arc::new(items);
         if sample {
             check()?;

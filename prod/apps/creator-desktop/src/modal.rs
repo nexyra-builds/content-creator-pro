@@ -14,6 +14,9 @@ pub(super) struct State {
     /// The renderer can sample these pixels without repeating interpolation.
     pub blur_prepared: bool,
     pub progress: f32,
+    pub drawer: f32,
+    pub dismissal: f32,
+    pub decoration: Option<(Instant, MotionCurve)>,
     pub waiting: bool,
     generation: u64,
     capturing: Option<Instant>,
@@ -197,6 +200,19 @@ impl State {
             self.capturing = None;
             self.progress = 1.;
         }
+        if let Some((start, curve)) = &self.decoration {
+            let elapsed = now.saturating_duration_since(*start);
+            let goal = curve.keys.last().map_or(0.,|k| k.1.offset.x);
+            if self.reduced || elapsed.saturating_sub(curve.keys.last().unwrap().0) >= Duration::from_millis(240) {
+                self.drawer = goal;
+                self.dismissal = 0.;
+                self.decoration = None;
+            } else if let Ok(value) = creator_ui::cc_058::sample_liquid_motion(
+                &Default::default(),curve,elapsed,false) {
+                self.drawer = value.offset.x.clamp(0.,1.);
+                self.dismissal = value.offset.y.clamp(0.,1.);
+            }
+        }
         if let Some(start) = self.started {
             let sample = |opacity| MotionSample {
                 offset: Point { x: 0., y: 0. },
@@ -221,6 +237,6 @@ impl State {
     }
 
     pub fn animating(&self) -> bool {
-        self.open && self.started.is_some()
+        self.decoration.is_some() || self.open && self.started.is_some()
     }
 }

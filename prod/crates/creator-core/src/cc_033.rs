@@ -982,9 +982,16 @@ pub fn commit_reversible_edit(
         // Inverses are never chained or inherited by an unrelated edit.
         if !matches!(request.action, EditAction::Undo | EditAction::Redo) {
             let intent = &mut candidate.settings.intent;
+            let layout_changed=saved.layouts_v1!=intent.layouts_v1 || saved.poses!=intent.poses ||
+                saved.focus!=intent.focus || saved.frame_recipe!=intent.frame_recipe ||
+                saved.scene_placements!=intent.scene_placements;
             intent.timeline_inverse = (matches!(request.action, EditAction::Settings(_))
-                && (saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
+                && (layout_changed || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
                 .then(|| Box::new(TimelineInverse {
+                    composition:layout_changed.then(||(saved.layouts_v1.clone(),CompositionLayout {
+                        delivery:saved.layouts_v1.delivery.clone(),size:saved.layouts_v1.size,caption:saved.layouts_v1.caption,frame:saved.frame_recipe.clone(),
+                        poses:saved.poses.clone(),focus:saved.focus.clone()
+                    },saved.caption_style.clone(),saved.scene_placements.clone())),
                     acoustic: saved.acoustic.clone(),
                     transitions: saved.transitions.clone(),
                     splices: saved.splices.clone(),

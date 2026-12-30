@@ -55,6 +55,7 @@ reqwest = {version="=0.12.28", default-features=false, features=["blocking","rus
 creator-animation-api = {path = "../../crates/creator-animation"}
 secrecy = "=0.10.3"
 # CC-30 / CC-32. Canonical project snapshots identify retained history states.
+creator-graphics = {path = "../../crates/creator-graphics"}
 creator-core = {path = "../../crates/creator-core"}
 creator-timeline = {path = "../../crates/creator-timeline"}
 creator-media = {path = "../../crates/creator-media"}

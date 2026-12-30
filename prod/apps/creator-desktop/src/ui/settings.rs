@@ -37,6 +37,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("delete", "Delete|Backspace", "Trash", "Delete selection", "Select a clip, layer or range. Review the confirmation before removing it."),
         ("select", "↑|↓", "Layers", "Select a clip", "Move to the previous or next timeline clip. Your next edit targets that clip."),
         ("nudge", "Alt+←|Alt+→", "Nudge", "Nudge a clip", "Move the selected clip one frame earlier or later. You can fine-tune its timing without dragging."),
+        ("commands", "F8", "Focus", "Browse commands", "Use Up and Down to choose a command. The window title gives its name and availability. Enter runs it and Escape closes the list."),
         ("position", "F6", "Focus", "Go to a time", "Pause the video and enter a position in milliseconds. The playhead jumps to that time."),
         ("rename", "Enter|Tab", "Text", "Finish renaming", "Double-click a layer name and type a new one. Press either key to save it, or Esc to cancel."),
     ]),
@@ -47,7 +48,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("previous", "←", "Previous", "Step backward", "Pause and move the playhead back 1/60 of a second."),
         ("next", "→", "Next", "Step forward", "Pause and move the playhead forward 1/60 of a second."),
         ("ten", "Shift+←|Shift+→", "Nudge", "Take a larger step", "Pause and move backward or forward by 1/6 of a second."),
-        ("in", "Primary+[", "In", "Mark in", "Set the start at the playhead. Playback begins at this point."),
+        ("in", "Primary+[", "In", "Mark in", "Set the start at the playhead. In Focus here, mark In and Out to time the camera move."),
         ("out", "Primary+]", "Out", "Mark out", "Set the end at the playhead. Playback stops at this point."),
     ]),
     ("Recording", &[
@@ -60,7 +61,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("While editing", &[
         ("gesture-range", "Shift+Drag", "Select range", "Draw a new range", "Drag inside the yellow selection to move it. Hold Shift and drag to start a new range there. Use the ruler for all layers."),
         ("gesture-snap", "Alt+Drag", "Snap", "Bypass snapping", "Hold the modifier while moving a clip or adjusting a range. Release it to use your usual snap setting."),
-        ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel a clip move or restore the previous range."),
+        ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel an overlay drag, cancel a clip move or restore the previous range."),
         ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field."),
         ("gesture-speed", "Enter", "Play", "Apply custom speed", "Hover over the picture or playback bar for Speed, Resolution and Background. Enter 0.25 to 4 under Speed. Editor speed affects export. Studio speed affects only the preview."),
         ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
@@ -472,7 +473,9 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         };
         let card = container(column![
             header,w::horizontal_rule(1),body,w::horizontal_rule(1),
-            hint("Model verification checks access only. OpenAI bills API usage separately from ChatGPT.")
+            w::checkbox("Check vision with a generated image during connection test",state.probe_vision)
+                .on_toggle_maybe((!busy).then_some(|v|M::Scene(A::ProbeVision(v)))),
+            hint("OpenAI cloud · https://api.openai.com/v1 · Sharing a range requires a model with streamed tool calls. The optional image check may incur API charges. OpenAI bills API usage separately from ChatGPT.")
         ].spacing(18)).width(Fill).max_width(850).padding(pad).style(panel);
         let mut section = column![card].width(Fill).max_width(850).spacing(8);
         {

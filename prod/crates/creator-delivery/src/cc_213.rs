@@ -11,11 +11,11 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// Changing one destination retains other layouts and previews the exact conversion before export.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-213.01` Keep source, 16:9, 9:16, 1:1, 4:5, 4:3 and custom layouts with separate settings.
-/// - [ ] `CC-213.02` Start with 1920×1080 landscape, 1080×1920 vertical, 1080×1350 feed, 1080×1080 square and lightweight chat choices.
-/// - [ ] `CC-213.03` Validate safe areas, camera position, readable captions, aspect and supported custom dimensions.
-/// - [ ] `CC-213.04` Show estimated bytes, duration, processing time, actual acceleration, upscale, crop and frame conversion.
-/// - [ ] `CC-213.05` Recheck destination guidance at release and generate local files without publishing.
+/// - [x] `CC-213.01` Keep source, 16:9, 9:16, 1:1, 4:5, 4:3 and custom layouts with separate settings.
+/// - [x] `CC-213.02` Start with 1920×1080 landscape, 1080×1920 vertical, 1080×1350 feed, 1080×1080 square and lightweight chat choices.
+/// - [x] `CC-213.03` Validate safe areas, camera position, readable captions, aspect and supported custom dimensions.
+/// - [x] `CC-213.04` Show estimated bytes, duration, processing time, actual acceleration, upscale, crop and frame conversion.
+/// - [x] `CC-213.05` Recheck destination guidance at release and generate local files without publishing.
 ///
 /// # Required behavior and failure handling
 /// Prepare a landscape master and vertical copy, edit the crop on one and reopen both. Force an invalid codec size and verify the user can correct it before a render starts.
@@ -115,7 +115,79 @@ pub fn estimate_delivery_variants(
             } else {
                 None
             };
+            let mut review = Vec::new();
+            if let Some(video) = &profile.video {
+                let (w, h) = (video.width, video.height);
+                if [w, h]
+                    .iter()
+                    .any(|v| !(16..=8192).contains(v) || v % 2 != 0)
+                {
+                    return Err(INVALID);
+                }
+                let i = &snapshot.settings.intent;
+                let margin = if w < h { 0.10 } else { 0.05 };
+                let outside =
+                    |x: f32, y: f32| x < margin || y < margin || x > 1. - margin || y > 1. - margin;
+                let ratio = w as f32 / h as f32;
+                let [sw, sh] = i.layouts_v1.size;
+                if sh > 0 && u64::from(w) * u64::from(sh) != u64::from(h) * u64::from(sw) {
+                    review
+                        .push("Aspect changed. Check the framing or save a reflowed copy.".into());
+                }
+                if i.poses.values().any(|p| {
+                    let [x, y, w, h] = p.rect;
+                    outside(x, y) || outside(x + w, y + h)
+                }) || i.scene_placements.iter().any(|(id, (_, x, y, s, _))| {
+                    if i.poses.contains_key(id) {
+                        return false;
+                    }
+                    let (x, y, r) = (
+                        0.5 + *x as f32 / 100.,
+                        0.5 + *y as f32 / 100.,
+                        *s as f32 / 200.,
+                    );
+                    outside(x - r, y - r) || outside(x + r, y + r)
+                }) {
+                    review.push(
+                        "An overlay extends outside the safe area. Check titles and camera insets."
+                            .into(),
+                    );
+                }
+                if let Some(style) = &i.caption_style {
+                    if outside(style.position.x, style.position.y)
+                        || style.size < 16.
+                        || style.size > h as f32 * 0.15
+                    {
+                        review.push("Review caption size and margins before sharing.".into());
+                    }
+                }
+                if !i.captions.is_empty() {
+                    review.push("Project captions are separate from this video.".into());
+                }
+                let f = i.frame_recipe.as_ref();
+                if f.is_some_and(|v| v.fill || v.crop != [0; 4]) {
+                    review
+                        .push("Crop or Fill is active. Review the edges of the recording.".into());
+                }
+                if i.focus.values().any(|v| {
+                    let [x, y, r, b] = v.2;
+                    let [l, t, right, bottom] = f
+                        .map_or([0; 4], |frame| frame.crop)
+                        .map(|c| u16::from(c) * 100);
+                    x < l
+                        || y < t
+                        || r > 10000 - right
+                        || b > 10000 - bottom
+                        || ratio < 1. && f.is_some_and(|v| v.fill) && (x < 2500 || r > 7500)
+                }) {
+                    review.push(
+                        "The camera target may be cropped. Check the focus move in the preview."
+                            .into(),
+                    );
+                }
+            }
             Ok(DeliveryEstimate {
+                review,
                 profile: profile.clone(),
                 bytes,
                 duration,

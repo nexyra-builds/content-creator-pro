@@ -28,3 +28,4 @@ rten = { version = "=0.28.0", default-features = false, features = ["onnx_format
 rten-tensor = "=0.28.0"
 image = { version = "=0.24.9", default-features = false, features = ["png", "jpeg"] }
 creator-ipc = { path = "../creator-ipc" }
+sha2 = "0.10"

@@ -23,12 +23,81 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
 pub fn focus_selected_region(
     ctx: &TaskContext,
     selection: &Selection,
     target: Rect,
     magnification: f32,
 ) -> Result<CameraPath, Failure> {
-    ctx.pending("CC-92")
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-92"));
+    }
+    let Selection::Range(span) = selection else {
+        return Err(Failure::Invalid("Choose a video interval to focus."));
+    };
+    let (a, b) = (span.start, span.end_exclusive);
+    let (x, y, w, h) = (
+        target.origin.x,
+        target.origin.y,
+        target.width,
+        target.height,
+    );
+    if a.rate != b.rate
+        || a.ticks < 0
+        || b.ticks.saturating_sub(a.ticks) < 3
+        || ![x, y, w, h, magnification].into_iter().all(f32::is_finite)
+        || x < 0.
+        || y < 0.
+        || w <= 0.
+        || h <= 0.
+        || x + w > 1.000001
+        || y + h > 1.000001
+        || !(1.0..=8.).contains(&magnification)
+    {
+        return Err(Failure::Invalid(
+            "Choose a valid target inside the recording.",
+        ));
+    }
+    // The inspector provides the bounding union of the required controls
+    // in normalized image coordinates. Preserve the frame aspect and leave
+    // a ten percent margin on each side, bounded by the source edges.
+    let extent = (1. / magnification).max(w.max(h) / 0.8).min(1.);
+    let focus = Rect {
+        origin: Point {
+            x: (x + w * 0.5 - extent * 0.5).clamp(0., 1. - extent),
+            y: (y + h * 0.5 - extent * 0.5).clamp(0., 1. - extent),
+        },
+        width: extent,
+        height: extent,
+    };
+    let full = Rect {
+        origin: Point { x: 0., y: 0. },
+        width: 1.,
+        height: 1.,
+    };
+    let ramp = (((u64::from(a.rate.numerator.get()) * 35)
+        .div_ceil(100 * u64::from(a.rate.denominator.get()))) as i64)
+        .min((b.ticks - a.ticks) / 20)
+        .max(1);
+    Ok(CameraPath {
+        keyframes: vec![
+            (a, full.clone()),
+            (
+                Timestamp {
+                    ticks: a.ticks + ramp,
+                    ..a
+                },
+                focus.clone(),
+            ),
+            (
+                Timestamp {
+                    ticks: b.ticks - ramp,
+                    ..a
+                },
+                focus,
+            ),
+            (b, full),
+        ],
+        locked: vec![span.clone()],
+    })
 }

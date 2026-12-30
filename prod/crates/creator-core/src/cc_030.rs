@@ -466,6 +466,45 @@ pub fn snapshot_project_v2(
             || name.chars().count() > 64 || name.chars().any(char::is_control)
         { return Err(INVALID); }
     }
+    let variants=&intent.layouts_v1;
+    for (size,caption,frame) in std::iter::once((variants.size,variants.caption,&intent.frame_recipe))
+        .chain(variants.saved.iter().map(|l|(l.size,l.caption,&l.frame))) {
+        if size!=[0;2] && size.iter().any(|v|!(16..=8192).contains(v)||v%2!=0) ||
+            caption.iter().any(|v|*v>100) || frame.as_ref().and_then(|f|f.media).is_some_and(|id|!project.media.iter().any(|m|m.id.0==id)){
+            return Err(INVALID);
+        }
+    }
+    if let Some(f)=&intent.frame_recipe && (f.inset>40 || f.radius>50 || f.opacity>100 || f.stroke>10 ||
+        f.blur>100 || f.shadow>100 || f.crop.iter().any(|v|*v>45) || f.tint>5 || f.edge>5 || f.kind>3 ||
+        f.media.is_some()!=(f.kind==3) || f.media.is_some_and(|source|!project.media.iter().any(|m|m.id.0==source))) {
+        return Err(INVALID);
+    }
+    if !intent.poses.is_empty() {
+        let mut seen=0;
+        for p in intent.splices.iter().flatten() {
+            if let Some(pose)=intent.poses.get(&p.id) {
+                let [x,y,w,h]=pose.rect;
+                if p.lanes!=4 || ![x,y,w,h].into_iter().all(f32::is_finite) ||
+                    x.abs()>32. || y.abs()>32. || w<=0. || h<=0. || w>24.001 || h>24.001 {return Err(INVALID);}
+                if pose.degrees.abs_diff(0)>180 || pose.crop.iter().any(|n|*n>45) ||
+                    pose.recording.is_some_and(|(id,c)|id==0 || !c.iter().all(|v|v.is_finite() && (0.0..=1.).contains(v)) || c[2]<0.12) {return Err(INVALID);}
+                seen+=1;
+            }
+        }
+        if seen!=intent.poses.len(){return Err(INVALID);}
+    }
+    if !intent.focus.is_empty() {
+        let mut seen=0;
+        for p in intent.splices.iter().flatten() {
+            if let Some(&(lo,hi,[l,t,r,b],zoom,_))=intent.focus.get(&p.id) {
+                if p.lanes&1==0 || lo<0 || hi.saturating_sub(lo)<3 || hi<=p.offset ||
+                    lo>=p.offset.saturating_add(p.source_len.unwrap_or(p.len)) ||
+                    l>=r || t>=b || r>10000 || b>10000 || !(100..=800).contains(&zoom) {return Err(INVALID);}
+                seen+=1;
+            }
+        }
+        if seen!=intent.focus.len(){return Err(INVALID);}
+    }
     if let Some(pieces) = &intent.splices {
         if !project.clips.is_empty() || !project.audio.is_empty() || !project.graphics.is_empty()
             || !project.maps.is_empty() || !project.attachments.is_empty() || !settings.layouts.is_empty()

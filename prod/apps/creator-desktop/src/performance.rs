@@ -97,7 +97,8 @@ pub enum Msg {
     Checked(Arc<Progress>, Hardware),
     Measured(Arc<Progress>, Result<Arc<[Profile]>, String>),
     Completed(u64, Result<Arc<View>, String>),
-    Stop,
+    Stop(u64),
+    StopProxy([u8;32], std::sync::Weak<creator_ui::cc_052::ScrubProxy>),
     Retry,
     Poll,
 }
@@ -141,7 +142,7 @@ pub struct State {
     pub analyzing: Option<[u8;32]>,
     pub chunks: Arc<creator_ui::cc_052::ChunkMap>,
     pub proxy: Option<([u8; 32], Arc<creator_ui::cc_052::ScrubProxy>)>,
-    generation: u64,
+    pub generation: u64,
     pub client: Client,
     queued: bool,
 }
@@ -1314,8 +1315,19 @@ impl Editor {
                     return f.configure(Some(active), true);
                 }
             }
-            Msg::Stop => {
+            Msg::StopProxy(source, token) => {
+                if f.proxy.as_ref().is_some_and(|(id, proxy)| *id == source
+                    && token.as_ptr() == Arc::as_ptr(proxy) && proxy.indexing.load(Ordering::Acquire))
+                    && let Some((_, proxy)) = f.proxy.take() {
+                    proxy.owner.cancelled.store(true, Ordering::Release);
+                    self.info = "Preview indexing stopped. Scrub again to restart.".into();
+                }
+            }
+            Msg::Stop(generation) => {
+                if generation != f.generation || f.active.is_none() { return Task::none(); }
+                let proxy = f.proxy.take();
                 f.invalidate();
+                f.proxy = proxy;
                 self.info = "Analysis cancelled.".into();
                 f.failed = true;
             }
@@ -1470,7 +1482,6 @@ pub fn cli(
     println!("{}", serde_json::to_string_pretty(&diag)?);
     Ok(())
 }
-#[cfg(not(feature = "gpu-ui"))]
 pub fn design_frame(editor: &mut Editor, media: Option<PathBuf>) -> Result<(), String> {
     let snap = Snapshot::read(None, false)?;
     let settings = snap.settings;
