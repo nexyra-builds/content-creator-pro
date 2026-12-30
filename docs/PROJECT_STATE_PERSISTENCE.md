@@ -1255,3 +1255,27 @@ the existing editor defaults. Saved options share the layout transaction
 for Save, Auto-save, historical snapshots, portable reopen and undo.
 Unapplied form changes are transient. Output paths, private conversion
 files, measured times, progress and the device route are never restored.
+
+### CC-85
+
+Saved splices_v1 records placement, duration, source length and sound rows. canvas_v1 and layout poses add transparency (0–100) and blend (0 normal, 1 lighten, 2 darken), defaulting to zero for older documents. Existing project JSON, autosave, history snapshots and restore carry these fields and use the existing media references. Pending picker choices are transient.
+
+### CC-86
+
+connections_v1 maps child splice IDs to parent IDs (0 pins absolute time). Omitted maps default empty. Save, autosave, local history, packet inverse and restore carry the map. Group selection is session-only. Source-linked effects remain on the occurrence.
+
+### CC-100
+
+chapters_v1 stores ordered titles, optional 48 kHz positions and optional occurrence, source digest and source tick anchors. Missing arrays mean no chapters. Saved with project JSON, autosave, snapshots and inverse restore. Card pixels use the existing graphic media path. Clipboard exports are external.
+
+### CC-124
+
+LayoutBook and CompositionLayout add a numeric variant (legacy default zero, separate IDs assigned on switch or copy). The layout JSON and timeline inverse persist these through save, autosave, snapshot and restore. Frozen review proposals are transient and require a new review after reopen.
+
+### CC-125
+
+Decisions use existing automation target, operation key, model/version, choice and pin fields. Project saves, autosave, snapshot journal and packet inverse retain review state. Unapproved drafts are session-only.
+
+### CC-156
+
+Scene audio and attachment use the existing splices_v1, connections_v1 and canvas_v1, referencing verified project media. Journal, packet, autosave and snapshot restores use those same fields. Pending options, notification, cached previews and active jobs stay in memory for the open project only.

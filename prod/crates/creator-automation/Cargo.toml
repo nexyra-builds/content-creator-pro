@@ -8,4 +8,5 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+sha2="0.10"
 creator-contracts = { path = "../creator-contracts" }

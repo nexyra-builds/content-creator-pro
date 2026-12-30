@@ -1020,6 +1020,8 @@ pub fn consolidate_portable_project(
                     i.caption_style=style.clone();
                     i.scene_placements=placements.clone();
                 }
+                i.connections=previous.connections.clone();
+                i.chapters=previous.chapters.clone();
                 i.splices = previous.splices.clone();
                 i.captions = previous.captions.clone();
                 i.effects = previous.effects.clone();

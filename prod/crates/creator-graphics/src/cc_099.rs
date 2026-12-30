@@ -60,7 +60,7 @@ pub fn instantiate_graphic_group(
             "<rect x='10' y='10' width='1180' height='340' rx='48' fill='#112139'/><path d='M60 330H1140'/>"
         }
         "Topic ribbon" => "<path d='M10 10H1190L1130 180L1190 350H10Z' fill='#1d3044'/>",
-        "Steps" | "Label" | "Headline" | "Lower third" => {
+        "Intro" | "Ending" | "Chapter" | "Steps" | "Label" | "Headline" | "Lower third" => {
             "<rect x='10' y='10' width='1180' height='340' rx='10' fill='#091a2d'/><path d='M24 12V348' stroke-width='24'/>"
         }
         _ => return Err(Failure::Invalid("Unknown graphic.")),

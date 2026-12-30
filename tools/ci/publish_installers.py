@@ -19,7 +19,8 @@ def sha256(path):
 
 def api(method, path, token, data=None, missing=False):
     request = urllib.request.Request("https://api.github.com" + path, method=method,
-        headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+        headers={**({"Authorization": "Bearer " + token} if token else {}),
+                 "Accept": "application/vnd.github+json",
                  "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "Content-Creator-Pro-CI"},
         data=json.dumps(data).encode() if data is not None else None)
     try:

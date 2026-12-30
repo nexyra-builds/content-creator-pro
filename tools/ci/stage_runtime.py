@@ -910,7 +910,7 @@ def stage(args):
                 # CC-82/92/95-99/101-102/213. Check the shared timeline graph, including
                 # the software route when no hardware encoder can be opened.
                 "concat", "aformat", "aeval", "anull", "asoftclip", "setsar", "zoompan", "crop", "rotate",
-                "geq", "loop", "gblur", "lutyuv", "split", "fade", "xfade",
+                "geq", "loop", "gblur", "lutyuv", "lut", "blend", "split", "fade", "xfade",
                 "extractplanes", "alphamerge")
     for name in required:
         if not re.search(r"(?m)^[ \t]*[A-Z.]{2,4}[ \t]+" + re.escape(name) + r"[ \t]", filters):
@@ -927,7 +927,7 @@ def stage(args):
                       "mpeg4", "theora", "dnxhd", "dvvideo", "ffv1", "huffyuv", "cfhd", "cinepak",
                       "vc1", "wmv1", "wmv2", "wmv3", "msmpeg4", "msvideo1", "flv", "rv40",
                       "h263", "jpeg2000", "v210", "ac3", "eac3", "mp2", "wmav1", "wmav2")),
-        ("demuxers", ("lavfi", "mov", "matroska", "avi", "mpeg", "mpegts", "asf", "wtv", "mxf", "gxf",
+        ("demuxers", ("ffmetadata","lavfi", "mov", "matroska", "avi", "mpeg", "mpegts", "asf", "wtv", "mxf", "gxf",
                       "flv", "ogg", "dv", "nut", "rm", "ivf", "yuv4mpegpipe", "m4v", "mpegvideo",
                       "gif", "apng", "png_pipe", "jpeg_pipe", "webp_pipe", "tiff_pipe", "bmp_pipe",
                       "mjpeg", "h264", "hevc", "av1", "dnxhd", "wav", "concat", "f32le", "rawvideo")

@@ -486,7 +486,7 @@ pub fn snapshot_project_v2(
                 let [x,y,w,h]=pose.rect;
                 if p.lanes!=4 || ![x,y,w,h].into_iter().all(f32::is_finite) ||
                     x.abs()>32. || y.abs()>32. || w<=0. || h<=0. || w>24.001 || h>24.001 {return Err(INVALID);}
-                if pose.degrees.abs_diff(0)>180 || pose.crop.iter().any(|n|*n>45) ||
+                if pose.transparency>100 || pose.blend>2 || pose.degrees.abs_diff(0)>180 || pose.crop.iter().any(|n|*n>45) ||
                     pose.recording.is_some_and(|(id,c)|id==0 || !c.iter().all(|v|v.is_finite() && (0.0..=1.).contains(v)) || c[2]<0.12) {return Err(INVALID);}
                 seen+=1;
             }
@@ -536,7 +536,7 @@ pub fn snapshot_project_v2(
             if !ids.insert(p.id) || p.id == 0 || p.id > u64::MAX / 2 || end > i64::MAX / 4 || !(1..=4).contains(&p.lanes)
                 || p.start < 0 || p.offset < 0 || p.len <= 0
                 || (p.lanes != 4 && duration == 0)
-                || (p.lanes == 4 && duration!=0 && scene.is_none())
+                || (p.lanes == 4 && duration!=0 && m.metadata.as_ref().is_none_or(|v|v.width==0))
                 || (duration!=0 && source_end as u64 > duration.saturating_mul(48)
                     && !scene.is_some_and(|b| source_end as u64 <= duration.saturating_mul(48).saturating_add(48)
                         && source_end as u64 <= (b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps))))

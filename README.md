@@ -1,64 +1,92 @@
-# Nexyra Content Creator Pro
+<p align="center">
+  <img src="prod/assets/brand/cc-pro-v7.png" width="96" alt="Content Creator Pro icon">
+</p>
 
-Content Creator Pro is a native desktop app for video creation and editing.
+<h1 align="center">Content Creator Pro</h1>
 
-## Run from source
+<p align="center">
+  <a href="#walkthrough">See the editor</a> ·
+  <a href="https://github.com/nexyra-builds/content-creator-pro/releases">All releases</a> ·
+  <a href="DEVELOPER.md">Build from source</a>
+</p>
 
-Install [Rust with rustup](https://rustup.rs/) and the [build dependencies for your OS](CONTRIBUTORS.md#install-local-dependencies). Open a terminal in the repository root. The commands enter `prod/`, where rustup selects the pinned toolchain, and build the desktop and its media workers together. The executable paths below use Cargo’s default target directory.
+# Best Video Editing Software System - open source
 
-### Linux and macOS
+Create professional product and service videos with one-click timeline editing. Content Creator Pro automates video, image, audio, animation, and transition workflows traditionally found in Apple Final Cut Pro and Adobe Premiere Pro. Its integrated <strong>ChatGPT</strong> and ManimGL tools let you turn simple prompts into stunning educational animations inspired by 3Blue1Brown.
 
-```bash
-(cd prod && cargo build --locked --workspace --profile preview && ./target/preview/creator-desktop)
+Content Creator Pro brings screen recording, multitrack editing, and animation into one open source desktop app. Record a walkthrough with your camera in the corner, clean up the narration, and add an animated explanation to the timeline. You can edit and export locally without a subscription or a publisher watermark.
 
-# dev
-(cd prod && ./target/preview/creator-desktop --dev-unlimited-reports)
-```
+## Download the best open source video editing software, Ignite your passion for photography and master the techniques to become a professional.
 
-### Windows PowerShell
+<!-- installer-downloads:start -->
+### Download Content Creator Pro v0.0.1 installer for your computer
 
-```powershell
-Push-Location prod
-try {
-    cargo build --locked --workspace --profile preview
-    if ($LASTEXITCODE -eq 0) {
-        & .\target\preview\creator-desktop.exe
-    }
-} finally {
-    Pop-Location
-}
-```
+- [**Windows 10 or 11, 64-bit (.exe)**][windows-exe] — use the EXE for standard setup or the [**MSI for managed installation (.msi)**][windows-msi]. Compatible NVIDIA GPUs support CUDA processing and NVENC video encoding.
+- [**Ubuntu 22.04 or newer, 64-bit (.deb)**][ubuntu-deb] — the DEB selects the runtime automatically, including on Ubuntu 26.04. Compatible NVIDIA GPUs support CUDA and NVENC. The alternative Snap on the releases page is a local build without a Snap Store assertion.
+- [**Mac with Apple silicon (M1 or later), macOS 14 or newer (.dmg)**][mac-dmg] — open the DMG and drag Content Creator Pro into Applications. Supported tasks can use Apple MLX and VideoToolbox.
 
-On Ubuntu or Debian, install the build and desktop dependencies with the [APT commands](CONTRIBUTORS.md#linux--ubuntu--debian). Media import and playback require FFmpeg and FFprobe 7 or newer with the `fd` protocol. See [media setup](CONTRIBUTORS.md#media-and-optional-accelerators).
+[windows-exe]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.1/Windows-10-and-11_64-bit-x64_Standard-Setup_Nexyra-0.0.1.exe
+[windows-msi]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.1/Windows-10-and-11_64-bit-x64_Managed-Setup_Nexyra-0.0.1.msi
+[ubuntu-deb]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.1/Ubuntu-22.04-and-newer-including-26.04_64-bit-amd64_Nexyra-0.0.1.deb
+[mac-dmg]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.1/macOS-14-and-newer_Apple-Silicon-M1-and-newer_Nexyra-0.0.1.dmg
+<!-- installer-downloads:end -->
 
-## Record and share a video
+**No dedicated GPU required.** CPU processing is available on all three platforms. Open **Settings → Performance** to review your hardware and adjust resource limits. For preview status, signing details, and checksums, see [GitHub Releases](https://github.com/nexyra-builds/content-creator-pro/releases).
 
-1. Click **Record** and enter the four digits shown to confirm the listed access for this session. For individual choices, open **Settings → Security**, change any combination of switches and select **Apply access rights**. Enter the new PIN to apply all changes together. Cancel leaves current access unchanged. The OS can also prompt. Record skips the PIN while screen recording is allowed. Quit resets every grant.
-2. In **Settings → Devices**, select the microphone and compare **Speech**, **Trade show** and **Bypass** with a replayable ten-second mic check. Check the left and right speakers. Preview the webcam to adjust framing, brightness and contrast. Choose Blur, a [scene](prod/docs/measurements/recording-2026-12-27/gallery-live.png) or your own JPG or PNG. The background fills the webcam frame with centered cropping. Keep logos away from the edges and check placement in the preview.
-3. Adjustments apply to new recordings in every project. Click **Save defaults** to keep them after restarting. You still choose which inputs to record each time you launch the app.
-4. In **Record**, pick a screen source, enable the audio inputs you want and optionally turn on the webcam and choose its corner. Click **Start recording** directly or use **Preview** first. The preview stays visible. After **Stop and save**, the verified HD take appears in the project. Working files stay in the local profile unless you choose a working folder.
-5. Use **File → Save** or **Save As** for a portable `.ccpro`. Save, Save As and Auto-save keep the current project metadata and the HD MP4 for each new take, including PiP and sound. Older packets may still include raw originals. Use **Export** to create a separate video. The default is 1080p60 H.264 with 48 kHz stereo AAC.
+## Walkthrough
 
-Recording needs an FFmpeg build with libx264, AAC and FLAC. Windows uses the system capture picker, WASAPI, DirectShow and a gdigrab desktop fallback, macOS uses ScreenCaptureKit and AVFoundation, and Linux uses X11 or the Wayland portal plus PipeWire. See [verified platforms and limitations](prod/docs/measurements/recording-2026-12-27/README.md).
+### 1. Record a picture-in-picture tutorial
 
-## Check the build
+Open **Settings → Devices** to preview your camera and choose a background. Select **Record** to capture your screen, then play the recording back to check that the camera inset leaves the important parts of your demo visible.
 
-After building, run these from `prod/` to check worker availability and probe the bundled HD clip without opening the desktop window.
+![Content Creator Pro playing a screen recording with a camera inset in the lower right and its audio waveform below](prod/docs/measurements/recording-2026-12-27/scene-replay.png)
 
-```bash
-./target/preview/creator-desktop --self-check
-./target/preview/creator-desktop --probe docs/media/hd.mp4
-```
+### 2. Cut your footage on a multitrack timeline
 
-In PowerShell, use `.\target\preview\creator-desktop.exe` with the same arguments.
+Choose **+ Track** to add a layer. Keep the main recording on one video track and place a close-up above it. Line up the cut with the narration waveform so the detail appears just as you mention it.
 
-For startup logs, see the [local UAT launch commands](CONTRIBUTORS.md#build-and-launch-for-uat-from-the-repository-root). See the [workspace README](prod/README.md) for more development commands.
+![The timeline with stacked video clips, audio waveforms, and the track menu open](prod/docs/measurements/recording-2026-12-27/unified-tracks.png)
 
-## Contributing
+<table>
+<tr>
+<td width="60%" valign="top">
 
-Before ticket work, follow [AGENTS.md](AGENTS.md) and consult the [project map](docs/PROJECT_CONTEXT.md) and [JIRA reference guide](docs/JIRA_REFERENCE.md). Run `python3 tools/jira_index.py task CC-xx --workspace prod` from the repository root. The original requirements are in [JIRA](JIRA/README.md).
+### 3. Find unwanted sounds
 
+Select an audio track and open **Tracker**. Click a spike to hear it, compare the result with **Original**, then apply the change to a highlighted range or the whole track.
 
-## Citations
+<img src="prod/docs/measurements/acoustic-2026-12-29/full-track-final.png" alt="Acoustic source tracker showing speech, hiss, rumble, and sharp transients" width="100%">
+
+</td>
+<td width="40%" valign="top">
+
+### 4. Follow your export
+
+Choose **Export** to render the timeline. Watch the frame count, estimated time remaining, and resource usage as the video renders.
+
+<img src="prod/docs/measurements/recording-2026-12-27/export-readings.png" alt="Export panel showing frame progress, CPU, RAM, GPU usage, and time remaining" width="278">
+
+</td>
+</tr>
+</table>
+
+For keyboard shortcuts and editing tips, open **Settings → How-to Guide**.
+
+Click the arrow beside **Export video** to spotlight the **Export** button in the editor. The spotlight shows your shortcut without starting an export.
+
+<table>
+  <tr>
+    <th width="60%">Find the shortcut for your computer</th>
+    <th width="40%">See the control in the editor</th>
+  </tr>
+  <tr>
+    <td><a href="docs/screenshots/shortcut-list.png"><img src="docs/screenshots/shortcut-list.png" width="100%" alt="Six How-to Guide rows with arrows and keyboard shortcuts for macOS, Windows, and Linux. Export video is the last row."></a></td>
+    <td><a href="docs/screenshots/export-spotlight.png"><img src="docs/screenshots/export-spotlight.png" width="100%" alt="A blue and cyan spotlight outlines the Export button beside a card showing Ctrl + E on Linux."></a></td>
+  </tr>
+</table>
+
+---
+
+### Citations
 
  The Manim Community Developers. (2026). Manim – Mathematical Animation Framework (Version v0.22.1) [Computer software]. https://www.manim.community/

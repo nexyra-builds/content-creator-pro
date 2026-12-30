@@ -914,7 +914,7 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
         tiles,
         match e.rail {
             4 => pill("Add graphic", M::Upload("image"), 2).width(Fill),
-            5 => pill("Insert clip", M::Upload("video"), 2).width(Fill),
+            5 => pill("Insert clip", M::Show(P::Action("Insert clip","CC-85")), 2).width(Fill),
             6 => pill("Add sound", M::Upload("audio"), 2).width(Fill),
             _ if guide && e.session.items.is_empty() => act("Import", "Import a video", M::Import(None), 2).width(Fill),
             _ => act("Import", "Import", M::Import(None), 2).width(Fill),
@@ -2047,7 +2047,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     ("Transcript",open("Transcript","CC-81")),
                     ("Record narration",open("Record narration","CC-119")),
                     ("Create animation",M::Scene(crate::SceneAction::OpenStudio)),
-                    ("Insert clip",M::Upload("video")),
+                    ("Insert clip",M::Show(P::Action("Insert clip","CC-85"))),
                     ("Add graphic",M::Upload("image")),
                     ("Add music",M::Upload("audio")),
                     ("More",M::Show(P::More)),
@@ -2189,7 +2189,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             M::Show(P::More)
                         } else if s == "Add graphic" { M::Upload("image")
                         } else if s == "Add music" { M::Upload("audio")
-                        } else if s == "Insert clip" { M::Upload("video")
+                        } else if s == "Insert clip" { M::Show(P::Action("Insert clip","CC-85"))
                         } else {
                             open(s, id)
                         },
@@ -3313,6 +3313,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             }).placeholder("Choose a layer").width(Fill);
             let header=row![glyph("Animation studio").width(28).height(28),title("Animation studio"),
                 horizontal_space(),hint(format!("Timeline   {}",time(anchor))),
+                if s.operation==Some(J::Render){pill("Run in background",M::Scene(A::CloseStudio),1).width(166).into()}
+                else{El::from(horizontal_space().width(0))},
                 tool("Close",M::Scene(A::CloseStudio),false,32.)].align_y(Center).spacing(12);
             let mut stage=column![].spacing(12);
             if preview.is_some() {
@@ -3476,9 +3478,24 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 } else {
                     "Full frame on a new Video layer. Existing clips and sound stay in place."
                 })));
+                if video {
+                    stage=stage.push(w::checkbox("Attach to recording · follow its timing and zoom",s.follow_recording)
+                        .on_toggle(|on|M::Scene(A::FollowRecording(on))));
+                }
+                let sounds=std::iter::once(("Silent".to_owned(),None)).chain(e.session.items.iter()
+                    .filter(|a|a.source_id.is_some() && a.unavailable.is_none() && a.streams.iter().any(|stream|stream.kind=="audio"))
+                    .map(|a|(a.name(),a.source_id))).collect::<Vec<_>>();
+                if sounds.len()>1 || s.soundtrack.is_some(){
+                    let labels=sounds.iter().enumerate().map(|(i,(name,_))|format!("{i} · {name}")).collect::<Vec<_>>();
+                    let selected=sounds.iter().position(|(_,id)|*id==s.soundtrack).map(|i|labels[i].clone());
+                    stage=stage.push(row![hint("Separate audio · trim to scene"),w::pick_list(labels,selected,move|name:String|{
+                        let key=name.split_whitespace().next().and_then(|i|i.parse::<usize>().ok()).and_then(|i|sounds.get(i)).and_then(|v|v.1);
+                        M::Scene(A::Soundtrack(key))
+                    })].spacing(10));
+                }
                 let add=control("Deploy to timeline",place,2)
                     .on_press_maybe((!busy && s.candidate.is_none() && s.movie.as_ref().is_some_and(|m|
-                        !s.edited_script && s.community==m.community && e.session.project==Some((m.project,m.binding.source_revision)))).then_some(M::Scene(A::Place(video))));
+                        !s.edited_script && s.community==m.community && e.session.project.is_some_and(|p|p.0==m.project) && e.session.animation.as_deref()==Some(&m.binding.sources))).then_some(M::Scene(A::Place(video))));
                 stage=stage.push(add);
             } else {
                 let (heading, detail)=if busy {
@@ -3613,6 +3630,9 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 for (label,key,n,step) in [("X %","x",rect[0]*100.,1),("Y %","y",rect[1]*100.,1),("Width %","zoom",rect[2]*100.,5),("Angle","angle",state.map_or(0.,|p|p.degrees as f32),5)] {
                     list=list.push(row![hint(format!("{label} {n:.1}")),horizontal_space(),pill("−",edit(key,-step),1),pill("+",edit(key,step),1)].spacing(5));
                 }
+                list=list.push(row![hint(format!("Opacity {}%",100-state.map_or(0,|p|p.transparency))),horizontal_space(),
+                    pill("−",edit("alpha",-5),1),pill("+",edit("alpha",5),1)].spacing(5))
+                    .push(pill(match state.map_or(0,|p|p.blend){1=>"Blend · Lighten",2=>"Blend · Darken",_=>"Blend · Normal"},edit("blend",0),1));
                 for (i,edge) in ["Left","Top","Right","Bottom"].iter().enumerate(){
                     let n=i as i32+1;
                     list=list.push(row![hint(format!("Crop {edge} {}%",state.map_or(0,|p|p.crop[i]))),horizontal_space(),pill("−",edit("crop",-n),1),pill("+",edit("crop",n),1)].spacing(5));
@@ -3665,8 +3685,50 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 P::Action(_, "CC-85") => ("Insert clip","video"),
                 _ => ("Add graphic","image"),
             };
+            if let P::Action(_,"CC-85")=e.panel {
+                if let Some(id)=v.piece {
+                    let piece=|id:&u64|e.session.splices.as_ref()?.get(*e.session.occurrence_index.get(id)?);
+                    list=list.push(title("Connected clips"))
+                        .push(pill("Use as group anchor",M::ConnectClip(id,Some(id)),1));
+                    if let Some((parent,rev))=v.group_anchor && rev==e.media_revision && parent!=id {
+                        list=list.push(hint(format!("Anchor #{parent}"))).push(pill("Follow this moment",M::ConnectClip(id,Some(parent)),2));
+                    }
+                    if let Some(parent)=e.session.connections.get(&id){
+                        if let Some(p)=piece(parent){
+                            list=list.push(hint(format!("Group #{parent} · local {:.3} s",(v.position-p.start) as f64/48000.)))
+                                .push(pill("Go to parent",M::PickPiece(*parent,p.start,None,false),1));
+                        }else{list=list.push(hint("Fixed on timeline"));}
+                        list=list.push(pill("Ungroup",M::ConnectClip(id,None),1));
+                    }
+                    for (&child,&parent) in e.session.connections.iter(){
+                        if parent==id && let Some(p)=piece(&child){
+                            list=list.push(button(text(format!("Open child #{child}"))).on_press(M::PickPiece(child,p.start,None,false)));
+                        }
+                    }
+                    list=list.push(pill("Stay at this time",M::ConnectClip(id,Some(0)),1));
+                }
+                for (mode,label) in [("insert","Insert and continue · adds time"),
+                    ("trim","Replace range · trim excess"),
+                    ("fit","Replace range · fit speed (¼–4×)"),
+                    ("gap","Replace range · leave gap if short"),
+                    ("over","Show over my narration · keep voice")] {
+                    list=list.push(hint(label)).push(row![pill("Picture only",M::PlaceVideo(mode,false),1),
+                        pill("With sound",M::PlaceVideo(mode,true),1)].spacing(4));
+                }
+                list=list.push(hint("Use Position for overlay crop, opacity, order and blending. Sound uses available audio lanes."));
+            }
             if let P::Action(tab,"CC-99")=e.panel {
                 use creator_contracts::domain::GraphicCard;
+                list=list.push(pill("Cards and chapters",open("Chapters","CC-99"),1));
+                if tab=="Chapters" {
+                    list=list.push(hint("Intro, Ending and Chapter insert time. Other graphics overlay the picture."))
+                        .push(text_input("Chapter name",&v.chapter).on_input(M::ChapterTitle))
+                        .push(row![pill("Fixed",M::Chapter("fixed",0),1),pill("Follow clip",M::Chapter("follow",0),1)]);
+                    for (i,c) in e.session.chapters.iter().enumerate(){
+                        list=list.push(row![hint(format!("{} · {}",c.at.map_or_else(||"Missing anchor".into(),time),c.title)),pill("Remove",M::Chapter("remove",i),1)]);
+                    }
+                    list=list.push(pill("Copy chapter list",M::Chapter("copy",0),1));
+                }
                 for name in ["Templates","Create","My graphics"] {
                     list=list.push(pill(name,open(name,"CC-99"),if tab==name{2}else{1}).width(Fill));
                 }
@@ -3706,7 +3768,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         }
                     }
                 }else{
-                    let choices=if matches!(tab,"Create"|"Shape"|"Text"){
+                    let choices=if tab=="Chapters"{&["Intro","Ending","Chapter","Split comparison","Result"][..]}else if matches!(tab,"Create"|"Shape"|"Text"){
                         &["Arrow","Ring","Steps","Connector","Label","Shape","Highlighter","Underline","Metric","Result"][..]
                     }else{&["Lower third","Headline","Topic ribbon","Up next","Corner mark","Split comparison"][..]};
                     for &kind in choices {
@@ -3779,9 +3841,27 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         .push(w::slider(0u16..=10000,rect[i],move|n|M::FocusEdit(i as u8,n)));
                 }
             }
+            if let Some((input,proposed))=&v.reviewed_focus {
+                for candidate in &input.candidates{
+                    let id=candidate.clip.id;
+                    let key=format!("Focus/{:02x?}",candidate.identity);
+                    let old=e.session.reviews.iter().find(|a|a.target.0==id as u128 && a.operation==key);
+                    let diff=match e.session.focus.get(&id){None=>"Add",Some(c) if c==proposed=>"Unchanged",_=>"Change"};
+                    let status=match old{Some(a) if a.choice=="rejected"=>"Rejected",Some(a) if a.pinned=>"Pinned",_=>"Review"};
+                    list=list.push(hint(format!("{status} · {diff} · {} · {}% · layout {}",candidate.reason,proposed.3,input.variant)));
+                    if e.session.project!=Some((input.project,input.expected.0)){
+                        list=list.push(pill("Refresh review",M::FocusEdit(10,0),1));
+                    }else{
+                        list=list.push(row![pill("Approve",M::ReviewPass("apply"),2),pill("Reject",M::ReviewPass("reject"),1)])
+                            .push(row![pill("Replace",M::ReviewPass("replace"),1),pill("Replace & pin",M::ReviewPass("pin"),1)]);
+                        if e.session.focus.contains_key(&id){list=list.push(pill("Remove this focus",M::ReviewPass("remove"),1));}
+                    }
+                }
+            }
             list=list.push(hint(format!("Zoom limit · {}%",v.focus_strength.unwrap_or(200))))
                 .push(w::slider(100u16..=800,v.focus_strength.unwrap_or(200),|z|M::FocusEdit(4,z)))
                 .push(w::checkbox("Smooth easing",!v.focus_linear).on_toggle(|on|M::FocusEdit(5,(!on) as u16)))
+                .push(pill("Review focus",M::FocusEdit(10,0),1))
                 .push(pill("Apply focus",M::FocusEdit(9,0),2))
                 .push(pill("Remove focus",M::FocusEdit(8,0),1))
                 .push(title("Focus marker"))
@@ -6926,6 +7006,29 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             _ => 34. + MENU_INSET,
         };
         layers = layers.push(opaque(prompt(e, content_size, size, 4., menu_x)));
+    }
+    if !project_dialog && !e.report_open && !e.file && e.menu.is_none() && !e.perf.open
+        && let Some((message,ready))=e.scene.render_notice {
+        use crate::SceneAction as A;
+        let raised=e.scene.notice_hovered;
+        let open=if ready {"Open preview"}else{"Open Studio"};
+        let inner=container(column![
+            text(message).size(16).color(Color::WHITE),
+            row![pill(open,M::Scene(A::OpenStudio),2).width(Fill),
+                pill("Dismiss",M::Scene(A::DismissRender),1).width(Fill)].spacing(12)
+        ].spacing(14)).padding(16).width(Fill).style(|_|container::Style::default()
+            .background(iced::color!(0x0a1c2b)).border(Border::default().rounded(14)));
+        let rim=container(inner).padding(2).width(Fill).max_width(370).style(move |_|{
+            let gradient=gradient::Linear::new(Degrees(120.))
+                .add_stop(0.,iced::color!(0xffebc2)).add_stop(0.3,iced::color!(0xff953d))
+                .add_stop(0.66,iced::color!(0xff318a)).add_stop(1.,iced::color!(0x9858ff));
+            container::Style::default().background(Background::Gradient(gradient.into()))
+                .border(Border::default().rounded(16))
+                .shadow(iced::Shadow{color:Color::BLACK.scale_alpha(if raised{0.68}else{0.48}),
+                    offset:iced::Vector::new(0.,if raised{10.}else{6.}),blur_radius:if raised{30.}else{20.}})
+        });
+        let toast=w::mouse_area(opaque(rim)).on_enter(M::Scene(A::HoverRender(true))).on_exit(M::Scene(A::HoverRender(false)));
+        layers=layers.push(container(toast).padding(22).align_right(Fill).align_bottom(Fill));
     }
     if e.modal.dismissal > 0. && !e.modal.reduced && !e.modal.waiting {
         let fade=e.modal.dismissal;

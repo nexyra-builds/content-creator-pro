@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.identity.outputs.version }}
+      published: ${{ steps.identity.outputs.published }}
       stores: ${{ steps.identity.outputs.stores }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,10 +54,17 @@ jobs:
           if int(os.environ['GITHUB_RUN_ATTEMPT']) > 1:
               releases = subprocess.check_output(['gh', 'api', '--paginate',
                   f'repos/{os.environ["GITHUB_REPOSITORY"]}/releases?per_page=100',
-                  '--jq', '.[] | select(.draft == false) | .body'], text=True)
-              if f'<!-- actions-run:{os.environ["GITHUB_RUN_ID"]} -->' in releases:
-                  print("This run has already published.")
-                  raise SystemExit(0)
+                  '--jq', '.[] | select(.draft == false) | {tag_name,body} | @json'], text=True)
+              for line in releases.splitlines():
+                  release = json.loads(line)
+                  if f'<!-- actions-run:{os.environ["GITHUB_RUN_ID"]} -->' in (release['body'] or ''):
+                      tag = release['tag_name']
+                      if not re.fullmatch(r'v0\.0\.[0-9]+', tag):
+                          raise SystemExit('Unexpected release tag for this run')
+                      with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                          print(f'published={tag[1:]}', file=output)
+                      print(f"This run has already published {tag}. Refreshing downloads only.")
+                      raise SystemExit(0)
           patch = max((int(m[1]) for tag in tags.splitlines()
                        if (m := re.fullmatch(r'v0\.0\.([0-9]+)', tag))), default=0) + 1
           if patch > 65535:
@@ -176,6 +184,34 @@ jobs:
           else
             echo 'The release inputs could not be prepared. Check the checkout and download steps.' >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  readme:
+    needs: [candidate, publish]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.candidate.result == 'success' &&
+      (needs.publish.result == 'success' || needs.candidate.outputs.published != '')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refresh README downloads from published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.candidate.outputs.published || needs.candidate.outputs.version }}
+        run: |
+          set -euo pipefail
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if python3 -u tools/ci/update_readme.py "$VERSION" --write; then
+              exit 0
+            fi
+          done
+          exit 1
 
   # Keep store identities, entitlements and outputs isolated from direct downloads.
   store:

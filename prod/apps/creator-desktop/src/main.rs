@@ -255,6 +255,8 @@ enum Message {
     EditLayer(u64, String),
     ScrollTracks(f32, bool),
     AddTrack(&'static str),
+    ConnectClip(u64,Option<u64>),
+    PlaceVideo(&'static str,bool),
     Layer(u8, u32, i64),
     ToggleLayer(u64,bool),
     Combine,
@@ -284,12 +286,15 @@ enum Message {
     SaveDestination(bool),
     Layout([u32;2],Option<usize>,bool,Option<[u8;2]>),
     FrameRecipe(Option<creator_contracts::domain::FrameRecipe>),
+    ChapterTitle(String),
+    Chapter(&'static str,usize),
     Card(Option<u64>,creator_contracts::domain::GraphicCard,bool),
     PhaseDrag(u64,usize,i64),
     SoundLink(u64,Option<u64>),
     CanvasEdit(u64,&'static str,i32),
     CanvasCancel,
     CanvasMove(u64, u64, [f32;4], bool),
+    ReviewPass(&'static str),
     FocusEdit(u8,u16),
     FocusDrag(bool),
     PickTarget,
@@ -335,6 +340,9 @@ struct Viewer {
     selection_revision: Option<u64>,
     range_fields: [Option<String>; 5],
     range_track: u32,
+    chapter:String,
+    reviewed_focus:Option<(creator_contracts::domain::RecipeInput,(i64,i64,[u16;4],u16,bool))>,
+    group_anchor:Option<(u64,u64)>,
     piece: Option<u64>,
     level: Option<(u64, u16)>,
     level_revision: u64,
@@ -510,6 +518,10 @@ struct SceneEditor {
     preview_after_inspect: bool,
     chat_source: Option<(String, String)>,
     scale: Option<u16>,
+    render_notice:Option<(&'static str,bool)>,
+    notice_hovered:bool,
+    follow_recording:bool,
+    soundtrack:Option<[u8;32]>,
     target: Option<u32>,
     anchor: i64,
     conversation: Vec<(String,String)>,
@@ -585,6 +597,10 @@ enum SceneJob {
 }
 #[derive(Debug, Clone)]
 enum SceneAction {
+    DismissRender,
+    HoverRender(bool),
+    FollowRecording(bool),
+    Soundtrack(Option<[u8;32]>),
     OpenStudio,
     RenderPulse,
     Shelf,
@@ -1223,6 +1239,7 @@ impl Editor {
         match next {
             Intent::Quit => {
                 self.closing = true;
+                if self.scene.owner.is_some(){let _=self.dispatch(Message::Scene(SceneAction::Stop));}
                 self.pending_documents.clear();
                 if let Some(active) = self.viewer.owner.take() {
                     active
@@ -2052,7 +2069,10 @@ impl Editor {
             || original_range != self.viewer.range
             || !(editing_scene || self.scene.settings)
         {
-            if self.scene.owner.is_some() {
+            // Local renders own immutable inputs. Only a different project
+            // retires them. Cloud requests still lose their one-use grants.
+            if self.scene.owner.is_some() && (self.scene.operation!=Some(SceneJob::Render)
+                || before.map(|p|p.0)!=self.session.project.map(|p|p.0)) {
                 let _ = self.dispatch(Message::Scene(SceneAction::Stop));
             }
             self.scene.shared_frame=None;
@@ -2447,7 +2467,8 @@ impl Editor {
                     state.target=*target;
                     return Task::none();
                 }
-                if !matches!(action,A::ToggleManimPrompt | A::CopyManimPrompt | A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
+                let navigating=matches!(action,A::CloseStudio|A::OpenStudio) && state.operation==Some(J::Render);
+                if !navigating && !matches!(action,A::DismissRender|A::HoverRender(_)|A::ToggleManimPrompt | A::CopyManimPrompt | A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
                     && (matches!(self.file_operation,Some("scene-revision"|"scene-clip")) || state.owner.is_some()) {
                     return Task::none();
                 }
@@ -2465,12 +2486,15 @@ impl Editor {
                 }
                 // CC-147 / CC-52. Release the transient graphics source before
                 // returning the transport to the editor or changing destinations.
+                if matches!(action,A::CloseStudio) {state.live=None;}
                 if matches!(action, A::CloseStudio | A::Target(_))
                     && let Some(parked) = state.parked.take() {
                     if let Some(active) = self.viewer.owner.take() {
                         active.cancelled.store(true, Ordering::Release);
                     }
+                    let generation=self.viewer.generation.wrapping_add(1);
                     self.viewer = *parked;
+                    self.viewer.generation=generation;
                 }
                 // CC-147.04: retain a verified preview for a retry of the same
                 // source only. Retire its transport before another script can
@@ -2652,10 +2676,20 @@ impl Editor {
                             }
                         }
                     }
+                    A::HoverRender(on)=>state.notice_hovered=on,
+                    A::DismissRender=>{state.render_notice=None;state.notice_hovered=false;}
+                    A::FollowRecording(on)=>state.follow_recording=on,
+                    A::Soundtrack(key)=>state.soundtrack=key,
                     A::OpenStudio => {
                         if self.modal.open || self.perf.open || self.closing || self.recorder.commands.is_some() || self.splash.is_some() {return Task::none();}
                         state.studio=true;
+                        state.notice_hovered=false;
+                        state.render_notice=None;
+                        if state.movie.is_some() {state.shelf=false;}
                         state.expanded=state.manual;
+                        if state.operation==Some(J::Render){
+                            return if self.viewer.playing{self.dispatch(PlayPause)}else{Task::none()};
+                        }
                         state.anchor=if self.viewer.sequence {self.viewer.position.max(0)} else {self.sequence_cursor.max(0)};
                         if let Some((a,_,_))=self.viewer.range.filter(|(a,b,_)|*a>=0 && b>a)
                             && self.viewer.selection_revision==Some(self.media_revision) {
@@ -2762,7 +2796,8 @@ impl Editor {
                     A::CloseStudio => {
                         state.shelf=false;
                         state.studio=false;
-                        if state.target.is_some() && self.viewer.sequence {
+                        state.resume_live=None;
+                        if state.target.is_some() && self.viewer.sequence && state.movie.is_some() && state.operation!=Some(J::Render) {
                             self.viewer.scrub=None;
                             self.viewer.resume_after_scrub=false;
                             let anchor=state.anchor;
@@ -2789,9 +2824,8 @@ impl Editor {
                                 let end=at.saturating_add((b.frames*48000*u64::from(b.fps_denominator)).div_ceil(u64::from(b.fps)) as i64);
                                 if !self.session.splices.iter().flat_map(|p|p.iter()).any(|p|
                                     p.lanes&1!=0 && p.track.unwrap_or_default()==track && p.start<end && p.start+p.len>at) {
-                                    self.scene.note="No video here on this layer. Choose another layer or move the playhead.".into();
-                                    self.viewer.picture=None;
-                                    return if self.viewer.playing {self.dispatch(PlayPause)}else{Task::none()};
+                                    self.scene.note="The previous layer is unavailable here. Playing the animation by itself.".into();
+                                    return self.dispatch(Scene(A::Target(None)));
                                 }
                                 self.viewer.position=at;
                                 self.viewer.picture=None;
@@ -2896,7 +2930,8 @@ impl Editor {
                             state.note="Output or timing changed. Preview the current settings first.".into();
                             return Task::none();
                         }
-                        if self.session.project!=Some((movie.project,movie.binding.source_revision))
+                        if self.session.project.is_none_or(|p|p.0!=movie.project || (replace.is_some() && p.1!=movie.binding.source_revision))
+                            || self.session.animation.as_deref()!=Some(tree)
                             || state.community!=movie.community || state.candidate.is_some() || state.entry!=tree.scene || state.file!=tree.active
                             || state.files!=tree.files || state.resources!=tree.resources || state.editor.text().trim_end_matches('\n')!=tree.files[&tree.active].trim_end_matches('\n') {
                             state.note="The scene or project changed. Save and preview again.".into();
@@ -2938,7 +2973,9 @@ impl Editor {
                         }));
                         state.progress=Some(progress.clone());
                         let transform=(state.position,state.scale.unwrap_or(100),state.target);
-                        let place=self.begin(Job::SceneClip(self.session.clone(),movie,overlay,at,replace,transform,progress));
+                        let mut session=self.session.clone();
+                        if replace.is_none(){session.scene_options=(overlay && state.follow_recording,state.soundtrack);}
+                        let place=self.begin(Job::SceneClip(session,movie,overlay,at,replace,transform,progress));
                         return Task::batch([pause,place]);
                     }
                     A::OpenSettings => {
@@ -3316,11 +3353,14 @@ impl Editor {
                                     state.saved_account=None;
                                     state.verified_model=None;
                                 }
+                                if operation==J::Render && !state.studio {state.render_notice=Some(("Animation render failed. Open Studio for details.",false));}
                                 if operation==J::Render && !state.manual {state.diagnostic=Some(reason.clone());}
                                 state.note = reason;
                             }
                             Ok(SceneResult::Movie(movie)) => {
-                                if self.session.project==Some((movie.project,movie.binding.source_revision)) {
+                                if self.session.project.is_some_and(|p|p.0==movie.project) {
+                                    let current=self.session.project==Some((movie.project,movie.binding.source_revision));
+                                    let same_source=self.session.animation.as_deref()==Some(&movie.binding.sources);
                                     let b=&movie.binding;
                                     state.note=format!("Verified · {} frames · {} native fps · {:.3} fps delivered · {:.2} s",b.frames,b.native_fps,b.fps as f64/b.fps_denominator as f64,b.frames as f64*b.fps_denominator as f64/b.fps as f64);
                                     if let Some(iced::widget::image::Handle::Rgba{width,height,..})=movie.preview.first(){
@@ -3333,10 +3373,23 @@ impl Editor {
                                         state.note="Preview ready. Describe a change or add it to the timeline.".into();
                                     }
                                     state.diagnostic=None;
-                                    state.edited_script=false;
+                                    state.edited_script=!same_source;
+                                    if !current {
+                                        state.note=if same_source {"Timeline changed. Review the preview and confirm its placement."}
+                                            else {"Earlier revision. Render the current script before placing it."}.into();
+                                        state.target=None;
+                                    }
                                     state.community=movie.community;
                                     state.movie=Some(movie);
-                                    if let Some(intent)=deploy {
+                                    // A hidden render must never seize the timeline
+                                    // transport or submit a placement at a new cursor.
+                                    if !state.studio || self.perf.open || self.report_open {
+                                        state.placement_failed=false;
+                                        state.resume_live=None;
+                                        state.render_notice=Some((if deploy.is_some(){"Your full-quality animation is ready."}else{"Your animation preview is ready."},true));
+                                        return Task::none()
+                                    }
+                                    if current && let Some(intent)=deploy {
                                         let action=intent.map(A::Place).unwrap_or(A::ReplaceClip);
                                         let started=state.started;
                                         let task=self.dispatch(Scene(action));
@@ -3620,6 +3673,7 @@ impl Editor {
                             phase:"Verifying the local runtime",copied:None,frames:0,expected:0,started:Instant::now(),line:None,
                         }));
                         if job==J::Render {
+                            state.render_notice=None;
                             state.phase="";
                             state.logged_quarter=0;
                             state.started=Some(Instant::now());
@@ -5821,6 +5875,44 @@ impl Editor {
                 if matches!(message,PrepareReview) { return self.schedule(); }
                 return Task::batch([self.schedule(), self.dispatch(Scrub(self.viewer.position))]);
             }
+            ConnectClip(id,parent)=>{
+                if self.busy || self.closing || self.export.busy{return Task::none()}
+                if parent==Some(id) {
+                    self.viewer.group_anchor=Some((id,self.media_revision));
+                    self.info="Select another occurrence, then choose Follow this moment.".into();
+                    return Task::none();
+                }
+                let mut s=self.session.clone();
+                if s.poses.get(&id).is_some_and(|p|p.locked){self.info="Unlock this layer first.".into();return Task::none()}
+                let Some(cuts)=s.splices.as_deref().cloned() else{return Task::none()};
+                let links=std::sync::Arc::make_mut(&mut s.connections);
+                if links.get(&id).copied()==parent{return Task::none()}
+                if let Some(parent)=parent{links.insert(id,parent);}else{links.remove(&id);}
+                return self.begin(Job::Splices(s,cuts,None,vec![]));
+            }
+            PlaceVideo(mode,sound) => {
+                if self.busy || self.closing {return Task::none();}
+                let mut s=self.session.clone();
+                let mut at=if self.viewer.sequence {self.viewer.position}else{self.sequence_cursor};
+                let mut end=None;
+                let mut track=0;
+                if let Some((a,b,mask))=self.viewer.range.filter(|r|r.2&1!=0) {
+                    at=a;
+                    if mode!="insert" {end=Some(b);}
+                    if mask!=7 {track=self.viewer.range_track;}
+                }
+                if mode=="over" {
+                    let Some(stop)=s.splices.iter().flat_map(|p|p.iter()).map(|p|p.start+p.len).max().filter(|t|*t>at)
+                        else {self.info="Choose a moment inside the narration.".into();return Task::none()};
+                    end=Some(end.unwrap_or(stop).min(stop));
+                    track=0;
+                }else if mode!="insert" && end.is_none(){
+                    self.info="Select a video range to replace first.".into();return Task::none()
+                }
+                s.placement_choice=Some((mode,sound));
+                self.sequence_cursor=at;
+                return self.begin(Job::Layer(s,1,track,at,end,None));
+            }
             Layer(lanes, track, clicked) => {
                 if self.busy || self.closing || self.recorder.challenge.is_some() {
                     return Task::none();
@@ -7972,13 +8064,55 @@ impl Editor {
                 self.sequence_cursor=self.viewer.position;
                 return self.begin(Job::Layout{session,raw,size,select,reflow,caption,destination});
             }
+            ChapterTitle(title)=>self.viewer.chapter=title,
+            Chapter(action,index)=>{
+                if self.busy || self.closing {return Task::none()}
+                let mut s=self.session.clone();
+                let Some(cuts)=s.splices.as_deref() else{return Task::none()};
+                let markers=std::sync::Arc::make_mut(&mut s.chapters);
+                match action {
+                    "copy"=>{
+                        let mut text=String::new();
+                        for c in markers {
+                            let Some(t)=c.at else{self.info="Resolve missing chapter anchors first.".into();return Task::none()};
+                            text.push_str(&format!("{:02}:{:02}:{:02}.{:03} {}\n",t/172800000,t/2880000%60,t/48000%60,t/48%1000,c.title));
+                        }
+                        self.info="Chapter list copied.".into();
+                        return iced::clipboard::write(text)
+                    }
+                    "remove" if index<markers.len()=>{markers.remove(index);}
+                    "fixed"|"follow"=>{
+                        let t=self.viewer.position;
+                        let title=self.viewer.chapter.trim().to_string();
+                        if title.is_empty(){self.info="Enter a chapter name.".into();return Task::none()}
+                        let source=if action=="fixed"{None}else{
+                            let Some(p)=cuts.iter().find(|p|Some(p.id)==self.viewer.piece && t>=p.start && t<p.start+p.len)
+                                else{self.info="Select a clip under the playhead.".into();return Task::none()};
+                            let tick=p.offset+(i128::from(t-p.start)*i128::from(p.source_len.unwrap_or(p.len))/i128::from(p.len)) as i64;
+                            Some((p.id,p.source,tick))
+                        };
+                        markers.push(creator_contracts::domain::Chapter{title,at:Some(t),source});
+                    }
+                    _=>return Task::none()
+                }
+                let cuts=cuts.clone();
+                return self.begin(Job::Splices(s,cuts,None,vec![]))
+            }
             Card(id,card,save)=>{
                 if !save {self.scene.card=Some((id,card));return Task::none();}
                 if self.busy || self.export.busy || self.recorder.commands.is_some(){return Task::none();}
                 let mut session=self.session.clone();
                 session.new_card=Some((id,card.clone()));
-                self.scene.card=Some((id,card));
                 let (at,end)=self.viewer.range.map_or((self.viewer.position,None),|(a,b,_)|(a,Some(b)));
+                let (at,end)=if id.is_none() && matches!(card.kind.as_str(),"Intro"|"Ending"|"Chapter"){
+                    session.placement_choice=Some(("insert",false));
+                    let start=match card.kind.as_str(){
+                        "Intro"=>0,
+                        "Ending"=>session.splices.iter().flat_map(|s|s.iter()).map(|p|p.start+p.len).max().unwrap_or(0),
+                        _=>at,
+                    };
+                    (start,Some(start+end.map_or(144000,|t|t-at)))
+                }else{(at,end)};
                 let row=if let Some(id)=id {
                     let Some(p)=session.splices.iter().flat_map(|s|s.iter()).find(|p|p.id==id && p.lanes==4 && session.poses.get(&id).is_some_and(|v|v.card.is_some()))else{return Task::none()};
                     p.track.unwrap_or_default()
@@ -7991,6 +8125,7 @@ impl Editor {
                         row
                     }
                 };
+                self.scene.card=Some((id,card));
                 return self.begin(Job::Layer(session,4,row,at,end,None));
             }
             PhaseDrag(id,i,ms)=>self.viewer.phase_drag=Some((id,self.media_revision,i,ms)),
@@ -8054,6 +8189,8 @@ impl Editor {
                     "align"=>rect[0]=0.05+(0.9-rect[2])*(n+1) as f32/2.,
                     "center"=>rect[1]=(1.-rect[3])*0.5,
                     "angle"=>pose.degrees=(i32::from(pose.degrees)+n).clamp(-180,180) as i16,
+                    "alpha"=>pose.transparency=(i32::from(pose.transparency)-n).clamp(0,100) as u8,
+                    "blend"=>pose.blend=(pose.blend+1)%3,
                     "crop"=>{let i=(n.unsigned_abs()-1) as usize;if let Some(v)=pose.crop.get_mut(i){*v=(i32::from(*v)+5*n.signum()).clamp(0,45) as u8;}},
                     "reset"=>{rect=[(1.-w)/2.,(1.-h)/2.,w,h];pose.crop=[0;4];pose.degrees=0;pose.recording=None;}
                     "recover"=>{pose.recording=None;for i in 0..2 {rect[i]=(1.-rect[i+2])/2.;}}
@@ -8158,6 +8295,26 @@ impl Editor {
                     return self.begin(Job::Splices(session,cuts,None,Vec::new()));
                 }
             }
+            ReviewPass(action)=>{
+                if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none()}
+                let mut s=self.session.clone();
+                let Some((input,proposed))=&self.viewer.reviewed_focus else{return Task::none()};
+                let Some((project,revision))=s.project else{return Task::none()};
+                let ctx=creator_contracts::TaskContext{project:Some(project),revision:Some(revision),..Default::default()};
+                let Some(cuts)=s.splices.as_ref() else{return Task::none()};
+                let Some(clip)=s.occurrence_index.get(&input.candidates[0].clip.id).and_then(|i|cuts.get(*i))
+                    else{self.info="Target changed. Review focus again.".into();return Task::none()};
+                match creator_automation::cc_125::commit_automation_pass(&ctx,input,*proposed,action,clip,s.layouts_v1.variant,
+                    std::sync::Arc::make_mut(&mut s.reviews),std::sync::Arc::make_mut(&mut s.focus)){
+                    Ok(true)=>{
+                        let pieces=(**cuts).clone();
+                        return self.begin(Job::Splices(s,pieces,None,Vec::new()));
+                    }
+                    Ok(false)=>self.info="No changes. History kept.".into(),
+                    Err(creator_contracts::Failure::Invalid(s))=>self.info=s.into(),
+                    _=>self.info="Review cancelled.".into(),
+                }
+            }
             FocusEdit(field,value) => {
                 let v=&mut self.viewer;
                 match field {
@@ -8210,7 +8367,21 @@ impl Editor {
                             if source(end)-source(at)<3 {self.info="Choose a longer focus range.".into();return Task::none();}
                             let bounds=convert(bounds,true);
                             if bounds[0]>=bounds[2] || bounds[1]>=bounds[3] {self.info="Choose an area inside the video.".into();return Task::none();}
-                            focus.insert(p.id,(source(at),source(end),bounds,v.focus_strength.unwrap_or(200),!v.focus_linear));
+                            let proposed=(source(at),source(end),bounds,v.focus_strength.unwrap_or(200),!v.focus_linear);
+                            if field==10 {
+                                use creator_contracts::domain::{Timestamp,TimeSpan,Rate,Selection};
+                                let Some((project,revision))=session.project else{self.info="Save this timeline first.".into();return Task::none()};
+                                let ctx=creator_contracts::TaskContext{project:Some(project),revision:Some(revision),..Default::default()};
+                                let time=|ticks|Timestamp{ticks,rate:Rate{numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap()}};
+                                let scope=Selection::Range(TimeSpan{start:time(at),end_exclusive:time(end)});
+                                match creator_automation::cc_124::freeze_recipe_inputs(&ctx,std::slice::from_ref(p),scope,
+                                    session.layouts_v1.variant,"Focus","manual-v1",&serde_json::to_vec(&(bounds,proposed.3,proposed.4)).unwrap()){
+                                    Ok(input)=>v.reviewed_focus=Some((input,proposed)),
+                                    Err(_)=>self.info="Select a video range to review.".into()
+                                }
+                                return Task::none()
+                            }
+                            focus.insert(p.id,proposed);
                         }
                         let pieces=(**cuts).clone();
                         return self.begin(Job::Splices(session,pieces,None,Vec::new()));
@@ -8377,7 +8548,7 @@ impl Editor {
                     }
                     Pointer(_) => return Task::none(),
                     Zoom(n) => Act::Zoom(n),
-                    PlayPause if self.scene.deploy.is_some() && !v.playing => return Task::none(),
+                    PlayPause if self.scene.studio && self.scene.deploy.is_some() && !v.playing => return Task::none(),
                     PlayPause if v.playing => Act::Playback(Cmd::Pause),
                     PlayPause | PreviewSelection | ReviewTransition(..) | NarrationPlayback(_) => {
                         // At the exclusive edge replay starts at In. Mark a

@@ -341,6 +341,8 @@ pub fn save_transactional_snapshot(
             }
             if i.layouts_v1!=LayoutBook::default(){value["variants_v1"]=json!(i.layouts_v1);}
             if let Some(frame)=&i.frame_recipe {value["frame_v1"]=json!(frame);}
+            if !i.connections.is_empty() {value["connections_v1"]=json!(i.connections);}
+            if !i.chapters.is_empty() {value["chapters_v1"]=json!(i.chapters);}
             if !i.poses.is_empty() {value["canvas_v1"]=json!(i.poses);}
             if !i.focus.is_empty() { value["focus_v1"] = json!(i.focus); }
             if !i.scene_placements.is_empty() {
@@ -663,6 +665,8 @@ pub fn save_transactional_snapshot(
             }
             if i.get("variants_v1").is_some(){intent.layouts_v1=field!(i,"variants_v1");}
             if i.get("frame_v1").is_some(){intent.frame_recipe=Some(field!(i,"frame_v1"));}
+            if i.get("connections_v1").is_some() {intent.connections=field!(i,"connections_v1");}
+            if i.get("chapters_v1").is_some() {intent.chapters=field!(i,"chapters_v1");}
             if i.get("canvas_v1").is_some() {intent.poses=field!(i,"canvas_v1");}
             if i.get("focus_v1").is_some() { intent.focus = field!(i,"focus_v1"); }
             if i.get("scene_placements_v1").is_some() {

@@ -11,12 +11,12 @@ use creator_contracts::domain::Splice;
 /// A user can insert time, overwrite an exact interval or layer footage over uninterrupted narration.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-85.01` Insert and continue shifts downstream objects according to attachment policy.
-/// - [ ] `CC-85.02` Replace this part preserves the span and offers trim, fit or explicit gap on duration mismatch.
-/// - [ ] `CC-85.03` Show over my narration adds independent picture and keeps voice selected.
-/// - [ ] `CC-85.04` Make secondary clip sound an explicit choice.
-/// - [ ] `CC-85.05` Support layered video, stills and logos with previewable crop, alpha, ordering and blend.
-/// - [ ] `CC-85.06` Revert all affected lanes together.
+/// - [x] `CC-85.01` Insert and continue shifts downstream objects according to attachment policy.
+/// - [x] `CC-85.02` Replace this part preserves the span and offers trim, fit or explicit gap on duration mismatch.
+/// - [x] `CC-85.03` Show over my narration adds independent picture and keeps voice selected.
+/// - [x] `CC-85.04` Make secondary clip sound an explicit choice.
+/// - [x] `CC-85.05` Support layered video, stills and logos with previewable crop, alpha, ordering and blend.
+/// - [x] `CC-85.06` Revert all affected lanes together.
 ///
 /// # Required behavior and failure handling
 /// Use one three-second clip in all modes. Only insert extends the sequence by three seconds. Cancel a short-source replacement and verify no gap was created.
@@ -32,7 +32,13 @@ pub fn plan_media_placement(
 ) -> Vec<Splice> {
     // CC-85.01–04. Insert linked cuts in both rows. A one-row paste
     // replaces only the chosen interval, preserving the other row.
-    if incoming.is_empty() {
+    // Validate the entire source batch before emitting any split lineage.
+    if at<0 || incoming.is_empty() || incoming.iter().any(|p| {
+        let source=p.source_len.unwrap_or(p.len);
+        p.start<0 || p.len<=0 || source<=0 || p.offset<0 ||
+        p.offset.checked_add(source).is_none() ||
+        at.checked_add(p.start).and_then(|n|n.checked_add(p.len)).is_none()
+    }) {
         return pieces.to_vec();
     }
     // A compound edit can remove the largest ID on an earlier pass.
@@ -41,6 +47,10 @@ pub fn plan_media_placement(
         .chain(descendants.iter().map(|&(parent, child)| parent.max(child)))
         .max().unwrap_or(0);
     let duration = incoming.iter().map(|p| p.start + p.len).max().unwrap_or(0);
+    if insert && pieces.iter().any(|p|p.start.checked_add(p.len)
+        .is_none_or(|e|e>at && e.checked_add(duration).is_none())) {
+        return pieces.to_vec();
+    }
     let mut result = if insert {
         crate::cc_082::plan_magnetic_trim(pieces, at, at, 7, duration, 0, descendants)
     } else {

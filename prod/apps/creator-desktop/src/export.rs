@@ -690,6 +690,9 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             track_types: (*session.track_types).clone(),
             layer_labels: (*session.layer_labels).clone(),
             acoustic: session.acoustic.clone(),
+            connections:(*session.connections).clone(),
+            automation:(*session.reviews).clone(),
+            chapters:(*session.chapters).clone(),
             transitions: session.transitions.clone(),
             trade_show: (*session.trade_show).clone(),
             splices: snapshot.settings.intent.splices.clone(),
@@ -2109,6 +2112,7 @@ pub(super) fn render_splices(
         let mut fx=String::new();
         let mut scale_expr=String::new();
         if let Some(item)=session.poses.get(&piece.id) {
+            if item.transparency>0 {fx.push_str(&format!(",lut=a=val*{}/100",100-item.transparency));}
             let [left,top,right,bottom]=item.crop;
             if item.crop!=[0;4] {
                 fx.push_str(&format!(",crop=iw*{}/100:ih*{}/100:iw*{left}/100:ih*{top}/100:exact=1",100-left-right,100-top-bottom));
@@ -2152,17 +2156,28 @@ pub(super) fn render_splices(
         if !scale_expr.is_empty(){
             fx.push_str(&format!(",scale=w='max(2,2*round(iw*({scale_expr})/2))':h='max(2,2*round(ih*({scale_expr})/2))':eval=frame,setsar=1"));
         }
+        // Blend the already alpha-composited picture against its original.
+        // Outside the overlay both inputs are identical. Normal incurs no split.
+        let blend=session.poses.get(&piece.id).map_or(0,|v|v.blend);
+        let base=if blend==0 {format!("base{i}")}else{
+            graph.push(format!("[base{i}]split[under{i}][plain{i}]"));
+            format!("plain{i}")
+        };
+        let finish=if blend==0 {String::new()}else{
+            let mode=if blend==1{"lighten"}else{"darken"};
+            format!(",format=gbrp[mixed{i}];[under{i}]format=gbrp[ref{i}];[ref{i}][mixed{i}]blend=all_mode={mode},format=yuv420p")
+        };
         if asset.duration_ms>0 {
             // CC-156. Keep alpha and timestamps through the same compositor for
             // playback, seeks and delivery. Never repeat the final overlay frame.
-            cmd.args(["-threads","1","-protocol_whitelist","file","-f","mov","-ss"])
+            cmd.args(["-threads","1","-protocol_whitelist","file","-ss"])
                 .arg(format!("{:.9}",piece.offset as f64/48000.)).arg("-t")
                 .arg(format!("{:.9}",piece.len as f64/48000.)).arg("-i").arg(original);
             let next=if i+1<graphics.len(){format!("base{}",i+1)}
                 else if fades.is_empty(){"video".into()}else{"scene".into()};
             let start=frame(piece.start);
             let end=frame(piece.start+piece.len);
-            let (_,_,_,_,target)=session.scene_placements.get(&piece.id).ok_or("Animation placement missing.")?;
+            let target=session.scene_placements.get(&piece.id).and_then(|v|v.4.as_ref());
             // The selected video can be covered by a higher row or absent in a gap.
             let enable = if let Some(row)=target {
                 let mut expr=String::from("0");
@@ -2174,7 +2189,7 @@ pub(super) fn render_splices(
                 expr
             } else {format!("gte(n,{start})*lt(n,{end})")};
             graph.push(format!(
-                "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p,settb=1/48000,setpts=PTS-STARTPTS+{}{fx}[anim{i}];[base{i}][anim{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':eof_action=pass:repeatlast=0:enable='{enable}'[{next}]",piece.start
+                "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p,settb=1/48000,setpts=PTS-STARTPTS+{}{fx}[anim{i}];[{base}][anim{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':eof_action=pass:repeatlast=0:enable='{enable}'{finish}[{next}]",piece.start
             ));
             inputs+=1;
             continue;
@@ -2201,7 +2216,7 @@ pub(super) fn render_splices(
             fx.insert_str(static_end,&format!(",loop=loop={}:size=1:start=0,settb={den}/{num},setpts=N+{start}",end-start));
         }
         graph.push(format!(
-            "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p{fx}[still{i}];[base{i}][still{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':enable='gte(n,{start})*lt(n,{end})'[{next}]"
+            "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p{fx}[still{i}];[{base}][still{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':enable='gte(n,{start})*lt(n,{end})'{finish}[{next}]"
         ));
         inputs += 1;
     }
@@ -2260,6 +2275,21 @@ pub(super) fn render_splices(
         "timeline.ffgraph"
     });
     std::fs::write(&script, graph.join(";\n")).map_err(|_| "Cannot stage timeline graph.")?;
+    if delivery.is_some() && !session.chapters.is_empty(){
+        let mut data=String::from(";FFMETADATA1\n");
+        for (i,c) in session.chapters.iter().enumerate(){
+            let start=c.at.ok_or("Resolve missing chapter anchors in Text before export.")?;
+            let stop=session.chapters.get(i+1).and_then(|c|c.at).unwrap_or(duration);
+            if start<0 || start>=stop || stop>duration || c.title.chars().any(char::is_control){
+                return Err("Check duplicate or out-of-range chapter times in Text.".into());
+            }
+            let title=c.title.replace('\\',"\\\\").replace(';',"\\;").replace('#',"\\#").replace('=',"\\=");
+            data.push_str(&format!("[CHAPTER]\nTIMEBASE=1/48000\nSTART={start}\nEND={stop}\ntitle={title}\n"));
+        }
+        let file=scratch.path().join("chapters.ffmeta");
+        std::fs::write(&file,data).map_err(|_|"Cannot stage chapter metadata.")?;
+        cmd.args(["-f","ffmetadata","-i"]).arg(file).arg("-map_chapters").arg(inputs.to_string());
+    }
     cmd.arg("-filter_complex_script").arg(script);
     if let Some((visual, _, _, _, _, _)) = playback {
         use std::process::Stdio;

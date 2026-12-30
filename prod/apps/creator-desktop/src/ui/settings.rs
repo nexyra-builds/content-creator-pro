@@ -67,7 +67,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
         ("gesture-pin", "Enter", "Record", "Confirm recording access", "Type the displayed PIN and confirm. Press Esc to dismiss the request."),
         ("gesture-background", "Enter", "Video", "Save a background name", "In Settings → Devices, edit the selected camera background’s name and confirm."),
-        ("gesture-studio", "Esc", "Animation studio", "Close Animation studio", "When the studio is idle, close it and return to the editor."),
+        ("gesture-studio", "Esc", "Animation studio", "Close Animation studio", "Return to the editor. Rendering continues in the background. Open the finished preview from its notification or reopen Animation studio. Stop cancels the render."),
     ]),
     ("Navigation & help", &[
         ("settings", "Primary+Comma", "Settings", "Settings", "Open Settings. You can adjust performance, accessibility and device preferences."),

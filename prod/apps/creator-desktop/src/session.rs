@@ -50,6 +50,11 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub scene_options:(bool,Option<[u8;32]>),
+    pub reviews:Arc<Vec<creator_contracts::domain::AutomationDecision>>,
+    pub chapters:Arc<Vec<creator_contracts::domain::Chapter>>,
+    pub connections:Arc<std::collections::BTreeMap<u64,u64>>,
+    pub placement_choice:Option<(&'static str,bool)>,
     pub new_card:Option<(Option<u64>,creator_contracts::domain::GraphicCard)>,
     pub animation: Option<Arc<creator_contracts::domain::SceneSources>>,
     pub layouts_v1:Arc<creator_contracts::domain::LayoutBook>,
@@ -364,7 +369,7 @@ pub async fn handle(
                 if let Some(size) = size {
                     let book=Arc::make_mut(&mut session.layouts_v1);
                     let prior=if book.size==[0;2]{[1920,1080]}else{book.size};
-                    let mut current=CompositionLayout {
+                    let mut current=CompositionLayout {variant:book.variant,
                         delivery:book.delivery.take(),size:prior,caption:book.caption,
                         frame:session.frame_recipe.take(),poses:Arc::unwrap_or_clone(session.poses),
                         focus:Arc::unwrap_or_clone(session.focus)
@@ -380,6 +385,14 @@ pub async fn handle(
                         });
                     }
                     let mut next=if let Some(i)=select {
+                        // Earlier layout books have no IDs. Allocate once on first switch.
+                        let mut last=book.saved.iter().map(|s|s.variant).max().unwrap_or(0).max(book.variant);
+                        for layout in &mut book.saved {
+                            if layout.variant==0 && book.variant==0 {
+                                last=last.checked_add(1).ok_or("No layout ID available.")?;
+                                layout.variant=last;
+                            }
+                        }
                         let saved=book.saved.get_mut(i).ok_or("The selected layout changed.")?;
                         let mut next=std::mem::replace(saved,current);
                         for (&id,p) in &saved.poses {
@@ -396,17 +409,20 @@ pub async fn handle(
                         && current.delivery.is_some() && current.size==size && !reflow {
                         current
                     }else{
-                        let next=creator_graphics::cc_102::derive_aspect_variant(&worker,&current,size,reflow)
+                        let mut next=creator_graphics::cc_102::derive_aspect_variant(&worker,&current,size,reflow)
                             .map_err(|e|match e {
                                 Failure::Cancelled(_)=>"Layout cancelled.",
                                 _=>"Use even dimensions between 16 and 8192."
                             })?;
                         if destination.as_ref().is_none_or(|(copy,_)|*copy) || current.delivery.is_none(){
+                            next.variant=book.saved.iter().map(|s|s.variant).max().unwrap_or(0).max(current.variant)
+                                .checked_add(1).ok_or("No layout ID available.")?;
                             book.saved.push(current);
                         }
                         next
                     };
                     if let Some((_,draft))=destination {next.delivery=Some(draft);}
+                    book.variant=next.variant;
                     book.delivery=next.delivery;
                     book.size=next.size;
                     book.caption=next.caption;
@@ -457,7 +473,7 @@ pub async fn handle(
                 track
             };
             replace_scene=replace;
-            if active.project!=Some((movie.project,movie.binding.source_revision)) ||
+            if active.project.is_none_or(|p|p.0!=movie.project || (replace.is_some() && p.1!=movie.binding.source_revision)) ||
                 active.animation.as_deref()!=Some(&movie.binding.sources) {
                 return Err("Project changed. Render again.".into());
             }
@@ -2323,7 +2339,7 @@ pub async fn handle(
                 }
                 Job::Splices(_, pieces, combine, lineage) => {
                     let mut descendants = lineage.clone();
-                    let snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
+                    let mut snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
                         .map_err(|_| "Cannot read the timeline.")?
                         .project;
                     if snapshot.revision==expected && !snapshot.clips.is_empty() {
@@ -2401,6 +2417,11 @@ pub async fn handle(
                     {
                         return Err("Timeline changed or contains locked or unsupported tracks.".into());
                     }
+                    snapshot.settings.intent.connections=(*active.connections).clone();
+                    let connected=if active.connections.is_empty(){vec![]}else{
+                        creator_timeline::cc_086::group_connected_clips(ctx,&snapshot,&[],&[])
+                            .map_err(|_|"Cannot connect a clip to itself or one of its descendants.")?.links
+                    };
                     settings = snapshot.settings;
                     if active.implicit && settings.intent.splices.is_none() {
                         settings.intent.splices = active.splices.as_deref().cloned();
@@ -2419,6 +2440,9 @@ pub async fn handle(
                             None => originals(&active.items).ok_or("Reconnect the original before adding media.")?,
                         };
                         let mut destination = placement;
+                        let choice=active.placement_choice.take();
+                        if choice.is_some() && additions.len()!=1 {return Err("Choose one clip for this edit.".into());}
+                        let (mode,sound)=choice.unwrap_or(("",true));
                         for asset in &additions {
                             check()?;
                             if destination.is_some_and(|(_, _, at, end)| end.is_some_and(|to| at >= to)) {
@@ -2467,6 +2491,7 @@ pub async fn handle(
                             if placement.is_none() && base.iter().any(|p| p.source == source_id) {
                                 return Err(format!("{} is already on the timeline. No files added.", asset.name()));
                             }
+                            let mut fitted=None;
                             let len = if let Some(movie)=&scene_movie {
                                 if let Some(progress)=&scene_progress && let Ok(mut p)=progress.lock() {
                                     p.phase="Updating the timeline";
@@ -2478,7 +2503,7 @@ pub async fn handle(
                                 }
                                 let mode=if replace_scene.is_some(){PlacementMode::Replace}else if lanes==4 {PlacementMode::Overlay}else{PlacementMode::PictureOverVoice};
                                 let duration=creator_animation_api::cc_156::plan_animation_placement(
-                                    ctx,binding,expected,identity.0,at,mode,if lanes==4 && replace_scene.is_none(){&[]}else{&base}
+                                    ctx,binding,Revision(binding.source_revision),identity.0,at,mode,if lanes==4 && replace_scene.is_none(){&[]}else{&base}
                                 ).map_err(|e|match e {Failure::Invalid(s)=>s,_=>"Animation placement cancelled."})?;
                                 settings.intent.animation_media.insert(binding.verification_id.clone(),binding.clone());
                                 duration
@@ -2489,7 +2514,20 @@ pub async fn handle(
                                     .ok()
                                     .and_then(|v| v.checked_mul(48))
                                     .ok_or("Source too long.")?;
-                                end.map_or(ticks, |to| ticks.min(to - at))
+                                let span=end.map_or(ticks,|to|to-at);
+                                if mode=="fit" {
+                                    if span>ticks.saturating_mul(4) || ticks>span.saturating_mul(4) {
+                                        return Err("Fit needs a speed outside ¼–4×. Choose Trim or Gap.".into());
+                                    }
+                                    fitted=(span!=ticks).then_some(ticks);
+                                    span
+                                }else{
+                                    if mode=="trim" && ticks<span {return Err("Clip too short. Choose Fit or Gap.".into());}
+                                    if mode=="gap" && ticks<span {
+                                        base=creator_timeline::cc_082::plan_magnetic_trim(&base,at+ticks,at+span,1,0,track,&mut descendants);
+                                    }
+                                    ticks.min(span)
+                                }
                             };
                             if len <= 0 || at.checked_add(len).is_none() {
                                 return Err("No playable media in this range.".into());
@@ -2509,7 +2547,18 @@ pub async fn handle(
                                 track: (track != 0).then_some(track),
                                 gain: None, mix: None,
                             };
-                            if lanes == 1 && asset.streams.iter().any(|s| s.kind == "audio") {
+                            incoming.source_len=fitted;
+                            if mode=="over" {
+                                let row=active.audio_rows.checked_add(2).ok_or("No free graphics row.")?;
+                                active.audio_rows+=1;
+                                Arc::make_mut(&mut active.track_types).insert(row,"Graphics".into());
+                                incoming.lanes=4;
+                                incoming.track=Some(row);
+                            }
+                            if mode=="insert" {
+                                base=creator_timeline::cc_082::plan_magnetic_trim(&base,at,at,7,len,0,&mut descendants);
+                            }
+                            if sound && lanes == 1 && asset.streams.iter().any(|s| s.kind == "audio") {
                                 // Only the primary picture and sound can share a splice.
                                 // Do not overwrite independent narration, music or effects.
                                 let mut occupied = std::collections::BTreeSet::new();
@@ -2521,11 +2570,11 @@ pub async fn handle(
                                     if old.source == source_id && old.start == at && old.offset == 0 && old.len == len {
                                         present = true;
                                     }
-                                    if track != 0 || old.lanes != 3 {
+                                    if mode=="over" || track != 0 || old.lanes != 3 {
                                         occupied.insert(old.track.unwrap_or_default());
                                     }
                                 }
-                                if !present && track == 0 && !occupied.contains(&0) {
+                                if !present && mode!="over" && track == 0 && !occupied.contains(&0) {
                                     incoming.lanes = 3;
                                 } else if !present {
                                     let free = (0..=active.audio_rows.saturating_add(1)).find(|t| {
@@ -2547,7 +2596,7 @@ pub async fn handle(
                                         ..incoming
                                     };
                                     base = creator_timeline::cc_085::plan_media_placement(&base, at, &[sound], false, &mut descendants);
-                                    incoming.paired_audio = base.iter().map(|p| p.id).max();
+                                    if mode!="over" {incoming.paired_audio = base.iter().map(|p| p.id).max();}
                                 }
                             }
                             if let Some((target,card))=&card_edit {
@@ -2578,6 +2627,31 @@ pub async fn handle(
                                 if let Some(movie)=&scene_movie {
                                     let id=base.iter().map(|p|p.id).max().ok_or("Placement failed.")?;
                                     settings.intent.scene_placements.insert(id,(movie.binding.verification_id.clone(),transform.0[0],transform.0[1],transform.1,transform.2));
+                                    let (follow,soundtrack)=std::mem::take(&mut active.scene_options);
+                                    if follow {
+                                        let parent=base.iter().find(|p|p.lanes&1!=0 && Some(p.track.unwrap_or_default())==transform.2 &&
+                                            p.start<=at && at<p.start+p.len).ok_or("Choose a recording under the playhead.")?;
+                                        let [x,y]=transform.0.map(|v|f32::from(v)/100.);
+                                        let z=f32::from(transform.1)/100.;
+                                        Arc::make_mut(&mut active.poses).insert(id,CanvasPose{
+                                            rect:[0.5+x-z/2.,0.5+y-z/2.,z,z],z:track as i32,
+                                            recording:Some((parent.id,[0.,0.,1.])),..Default::default()
+                                        });
+                                        settings.intent.connections.insert(id,parent.id);
+                                    }
+                                    if let Some(source)=soundtrack {
+                                        let a=active.items.iter().find(|a|a.source_id==Some(source) && a.unavailable.is_none()
+                                            && a.streams.iter().any(|s|s.kind=="audio")).ok_or("Reconnect the selected scene audio.")?;
+                                        let duration=i64::try_from(a.duration_ms.saturating_mul(48)).unwrap_or(i64::MAX).min(len);
+                                        if duration<=0{return Err("Choose audio with a known duration.".into())}
+                                        let row=active.audio_rows.checked_add(2).ok_or("No free audio lane.")?;
+                                        active.audio_rows+=1;
+                                        Arc::make_mut(&mut active.track_types).insert(row,"Audio".into());
+                                        let child=id.checked_add(1).ok_or("Cannot allocate the scene soundtrack.")?;
+                                        base.push(Splice{id:child,start:at,lanes:2,len:duration,source,track:Some(row),..incoming});
+                                        base.sort_by_key(|p|(p.start,p.id));
+                                        settings.intent.connections.insert(child,id);
+                                    }
                                 }
                             }
                             if destination.is_some() { destination = Some((lanes, track, at + len, end)); }
@@ -2811,6 +2885,26 @@ pub async fn handle(
                     } else {
                         pieces.clone()
                     };
+                    if !connected.is_empty(){
+                        let index=result.iter().enumerate().map(|(i,p)|(p.id,i)).collect::<std::collections::BTreeMap<_,_>>();
+                        let before=settings.intent.splices.iter().flatten().map(|p|(p.id,p)).collect::<std::collections::BTreeMap<_,_>>();
+                        for edge in connected {
+                            check()?;
+                            let child=edge.child.0 as u64;
+                            let Some(&i)=index.get(&child) else{settings.intent.connections.remove(&child);continue};
+                            if let Some(parent)=edge.parent {
+                                let id=parent.0 as u64;
+                                let Some(&j)=index.get(&id) else{return Err(format!("Clip #{child} follows deleted anchor #{id}. Reassign or ungroup it before deleting."))};
+                                let old=before[&id];
+                                let now=result[j];
+                                if (old.start,old.len)!=(now.start,now.len) {
+                                    let local=i128::from(edge.offset.ticks)*i128::from(now.len)/i128::from(old.len);
+                                    result[i].start=i64::try_from(i128::from(now.start)+local).map_err(|_|"Group outside timeline.")?;
+                                }
+                            }else{result[i].start=edge.offset.ticks;}
+                        }
+                        result.sort_by_key(|p|(p.start,p.id));
+                    }
                     // Keep the original role indexes for remaining rows. A
                     // paste into a retired role makes that role visible again.
                     let mut labels = (*active.layer_labels).clone();
@@ -2840,6 +2934,10 @@ pub async fn handle(
                     // journaling. Repeated uses of a source need independent
                     // effects and cues. There is no lookup by filename.
                     let intent = &mut settings.intent;
+                    intent.automation=(*active.reviews).clone();
+                    intent.chapters=(*active.chapters).clone();
+                    creator_graphics::cc_100::plan_cards_and_chapters(ctx,&result,&mut intent.chapters,&descendants)
+                        .map_err(|_|"Cannot place these chapters.")?;
                     intent.acoustic = active.acoustic.clone();
                     // CC-92. Split children inherit the original source clock.
                     let indexes=result.iter().enumerate().map(|(i,p)|(p.id,i)).collect::<std::collections::BTreeMap<_,_>>();
@@ -3233,6 +3331,9 @@ pub async fn handle(
         active.locked_clips = Arc::new(project.settings.intent.locked.iter().map(|id| id.0).collect());
         active.audio_locked = project.settings.intent.audio_locked;
         active.track_types = Arc::new(project.settings.intent.track_types.clone());
+        active.connections=Arc::new(project.settings.intent.connections.clone());
+        active.reviews=Arc::new(project.settings.intent.automation.clone());
+        active.chapters=Arc::new(project.settings.intent.chapters.clone());
         active.splices = project.settings.intent.splices.clone().map(Arc::new);
         if active.splices.is_none() && !project.clips.is_empty() {
             // IDs index the current revision only. Native IDs can be 128-bit.

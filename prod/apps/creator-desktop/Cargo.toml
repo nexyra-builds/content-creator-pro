@@ -12,6 +12,7 @@ publish = false
 gpu-ui = ["iced/wgpu"]
 
 [dependencies]
+creator-automation = {path="../../crates/creator-automation"}
 # CC-147. Portable binary scene resources.
 base64 = "=0.22.1"
 # CC-118 / NEA-03,06. Same native output and SPSC versions as the viewer.

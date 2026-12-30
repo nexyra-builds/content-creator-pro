@@ -986,14 +986,16 @@ pub fn commit_reversible_edit(
                 saved.focus!=intent.focus || saved.frame_recipe!=intent.frame_recipe ||
                 saved.scene_placements!=intent.scene_placements;
             intent.timeline_inverse = (matches!(request.action, EditAction::Settings(_))
-                && (layout_changed || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
+                && (layout_changed || saved.automation!=intent.automation || saved.connections!=intent.connections || saved.chapters!=intent.chapters || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
                 .then(|| Box::new(TimelineInverse {
-                    composition:layout_changed.then(||(saved.layouts_v1.clone(),CompositionLayout {
+                    composition:layout_changed.then(||(saved.layouts_v1.clone(),CompositionLayout { variant:saved.layouts_v1.variant,
                         delivery:saved.layouts_v1.delivery.clone(),size:saved.layouts_v1.size,caption:saved.layouts_v1.caption,frame:saved.frame_recipe.clone(),
                         poses:saved.poses.clone(),focus:saved.focus.clone()
                     },saved.caption_style.clone(),saved.scene_placements.clone())),
                     acoustic: saved.acoustic.clone(),
                     transitions: saved.transitions.clone(),
+                    connections:saved.connections.clone(),
+                    chapters:saved.chapters.clone(),
                     splices: saved.splices.clone(),
                     captions: saved.captions.clone(),
                     effects: saved.effects.clone(),

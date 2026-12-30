@@ -11,12 +11,12 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// A user can intentionally overlay, insert or replace while keeping source, editable placement and synchronized audio.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-156.01` Offer authored timing change with rerender, explicit retime, hold or trim.
-/// - [ ] `CC-156.02` Keep frame and recording attachments distinct.
-/// - [ ] `CC-156.03` Persist source links, pins and verification IDs.
-/// - [ ] `CC-156.04` Keep scene audio opt-in and separate.
-/// - [ ] `CC-156.05` Respect locks, retain prior outputs and reject stale updates.
-/// - [ ] `CC-156.06` Require final approval-quality media at delivery even if a draft is allowed for preview.
+/// - [x] `CC-156.01` Offer authored timing change with rerender, explicit retime, hold or trim.
+/// - [x] `CC-156.02` Keep frame and recording attachments distinct.
+/// - [x] `CC-156.03` Persist source links, pins and verification IDs.
+/// - [x] `CC-156.04` Keep scene audio opt-in and separate.
+/// - [x] `CC-156.05` Respect locks, retain prior outputs and reject stale updates.
+/// - [x] `CC-156.06` Require final approval-quality media at delivery even if a draft is allowed for preview.
 ///
 /// # Required behavior and failure handling
 /// Fit an overlong scene without losing the ending silently. Cut and retime linked cues, change the project while rendering and prove a stale result cannot replace the edit.
@@ -96,6 +96,11 @@ pub fn plan_animation_placement(
         .ok_or(invalid.clone())?;
     let duration =
         i64::try_from(ticks.div_ceil(u64::from(binding.fps))).map_err(|_| invalid.clone())?;
+    // Source verification belongs to the render revision. Placement into a
+    // later edit of the same project is validated by the live journal owner.
+    if ctx.revision.is_some_and(|head|head<binding.source_revision) || at<0 {
+        return Err(invalid);
+    }
     let end = at.checked_add(duration).ok_or(invalid.clone())?;
     match placement {
         PlacementMode::Overlay

@@ -11,12 +11,12 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// A grouped scene moves, opens for child edits and returns to its parent with attachments intact.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-86.01` Provide Follow this moment and Stay at this time choices separate from visual anchoring.
-/// - [ ] `CC-86.02` Link narration, camera, graphics, music, markers and pointer cues by clip instance.
-/// - [ ] `CC-86.03` Group and ungroup compound scenes and secondary storylines with visible local time.
-/// - [ ] `CC-86.04` Explain deleted anchors and allow reassignment of manual items.
-/// - [ ] `CC-86.05` Preserve locked and fixed events on reorder and retime.
-/// - [ ] `CC-86.06` Refuse ancestor cycles before changing the graph.
+/// - [x] `CC-86.01` Provide Follow this moment and Stay at this time choices separate from visual anchoring.
+/// - [x] `CC-86.02` Link narration, camera, graphics, music, markers and pointer cues by clip instance.
+/// - [x] `CC-86.03` Group and ungroup compound scenes and secondary storylines with visible local time.
+/// - [x] `CC-86.04` Explain deleted anchors and allow reassignment of manual items.
+/// - [x] `CC-86.05` Preserve locked and fixed events on reorder and retime.
+/// - [x] `CC-86.06` Refuse ancestor cycles before changing the graph.
 ///
 /// # Required behavior and failure handling
 /// Move and retime a nested step, then undo and reopen it. Verify connected items follow, a fixed chapter stays put and a self-reference is rejected.
@@ -33,6 +33,31 @@ pub fn group_connected_clips(
     let bad = Failure::Invalid("CC-86");
     if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
         return Err(Failure::Cancelled("CC-86"));
+    }
+    // For the compact splice timeline return the parent-first order. The
+    // child offset is recomputed from original ticks, never rounded UI time.
+    if let Some(cuts)=&snapshot.settings.intent.splices {
+        let edges=&snapshot.settings.intent.connections;
+        let by_id=cuts.iter().map(|p|(p.id,p)).collect::<std::collections::BTreeMap<_,_>>();
+        let rate=Rate{numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap()};
+        let mut ordered=Vec::with_capacity(edges.len());
+        let mut visited=BTreeSet::new();
+        for &child in edges.keys() {
+            if ctx.cancelled.load(std::sync::atomic::Ordering::Relaxed){return Err(Failure::Cancelled("CC-86"));}
+            let mut path=Vec::new();
+            let mut cursor=child;
+            while let Some(&parent)=edges.get(&cursor) {
+                if visited.contains(&cursor){break}
+                if path.len()>=edges.len(){return Err(bad)}
+                let start=by_id.get(&cursor).ok_or(bad.clone())?.start;
+                let base=if parent==0 {0}else{by_id.get(&parent).ok_or_else(||Failure::Reassign(vec![cursor as u128]))?.start};
+                path.push(Attachment{child:ClipId(cursor.into()),parent:(parent!=0).then_some(ClipId(parent.into())),
+                    offset:Timestamp{ticks:start-base,rate},policy:AttachmentPolicy{role:AttachmentRole::Scene,..Default::default()}});
+                cursor=parent;
+            }
+            for edge in path.into_iter().rev(){visited.insert(edge.child.0 as u64); ordered.push(edge);}
+        }
+        return Ok(EditPlan{expected:snapshot.revision,media:vec![],removed:vec![],upsert:vec![],maps:vec![],links:ordered,overlays:vec![],audio:vec![],warnings:vec![]});
     }
     let selected: BTreeSet<_> = clips.iter().map(|id| id.0).collect();
     let intent = &snapshot.settings.intent;

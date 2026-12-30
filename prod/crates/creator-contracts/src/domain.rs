@@ -154,7 +154,7 @@ pub struct TimeSpan {
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SourceId(pub Digest);
 /// CC-27 · Timeline instance distinct from every reuse of the same source.
-#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClipId(pub u128);
 /// CC-84.02. Original stream characteristics travel with the asset identity.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -328,7 +328,7 @@ pub struct ProjectEffect {
 
 /// CC-30.04. A manual decision may have no model. Keep both identity
 /// and version for model-generated decisions, even on another machine.
-#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AutomationDecision {
     pub target: ClipId,
     pub operation: String,
@@ -414,6 +414,10 @@ pub struct AcousticEdit {
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineInverse {
+    #[serde(default)]
+    pub chapters:Vec<Chapter>,
+    #[serde(default)]
+    pub connections:std::collections::BTreeMap<u64,u64>,
     /// CC-82/102. Reconstruct the previous timeline and composition together.
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub composition:Option<(LayoutBook,CompositionLayout,Option<CaptionStyle>,std::collections::BTreeMap<u64,(String,i16,i16,u16,Option<u32>)>)>,
@@ -473,6 +477,8 @@ pub struct DeliveryDraft {
 /// CC-102. Alternative layouts share media and the current splice timeline.
 #[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
 pub struct CompositionLayout {
+    #[serde(default)]
+    pub variant:u64,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub delivery:Option<DeliveryDraft>,
     pub size:[u32;2],
@@ -483,6 +489,8 @@ pub struct CompositionLayout {
 }
 #[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
 pub struct LayoutBook {
+    #[serde(default)]
+    pub variant:u64,
     #[serde(default,skip_serializing_if="Option::is_none")]
     pub delivery:Option<DeliveryDraft>,
     pub size:[u32;2],
@@ -512,6 +520,8 @@ pub struct CanvasPose {
     pub group:u64,
     pub z:i32,
     pub crop:[u8;4],
+    pub transparency:u8,
+    pub blend:u8,
     pub degrees:i16,
     pub snap:bool,
     pub card:Option<GraphicCard>,
@@ -529,6 +539,8 @@ pub struct CanvasPose {
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    pub chapters:Vec<Chapter>,
+    pub connections:std::collections::BTreeMap<u64,u64>,
     /// CC-31. Keep legacy titles separate from renderable splice graphics.
     pub legacy_import: Option<LegacyImport>,
     pub animation: Option<std::sync::Arc<SceneSources>>,
@@ -1303,8 +1315,10 @@ pub struct Overlay {
     pub motion: Vec<MotionCurve>,
 }
 /// CC-100 · Named chapter tied to the sequence.
+#[derive(Debug,Clone,PartialEq,serde::Serialize,serde::Deserialize)]
 pub struct Chapter {
-    pub at: Timestamp,
+    pub at: Option<i64>,
+    pub source:Option<(u64,Digest,i64)>,
     pub title: String,
 }
 /// CC-101 · Reversible frame decoration.
@@ -1451,10 +1465,21 @@ pub struct GainEnvelope {
 }
 /// CC-124 · Frozen reproducible recipe identity.
 pub struct RecipeInput {
+    pub project:u128,
+    pub variant:u64,
+    pub model:String,
+    pub parameters:Digest,
+    pub candidates:Vec<RecipeCandidate>,
     pub name: String,
     pub expected: Revision,
     pub scope: Selection,
     pub analysis: Digest,
+}
+pub struct RecipeCandidate {
+    pub identity:Digest,
+    pub clip:Splice,
+    pub bounds:[i64;2],
+    pub reason:String,
 }
 /// CC-125 · Uncommitted proposals with explicit review choices.
 pub struct RecipeDraft {
