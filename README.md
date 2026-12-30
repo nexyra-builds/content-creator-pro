@@ -12,7 +12,7 @@
 
 # Best Video Editing Software System - open source
 
-Create professional product and service videos with one-click timeline editing. Content Creator Pro automates video, image, audio, animation, and transition workflows traditionally found in Apple Final Cut Pro and Adobe Premiere Pro. Its integrated <strong>ChatGPT</strong> and ManimGL tools let you turn simple prompts into stunning educational animations inspired by 3Blue1Brown.
+Create professional product and service videos with one-click timeline editing. Content Creator Pro automates video, image, audio, animation, and transition workflows traditionally found in Apple Final Cut Pro and Adobe Premiere Pro. Its integrated <strong>ChatGPT</strong> and ManimGL tools let you turn simple prompts into stunning marketing, product, and service animations, inspired by 3Blue1Brown.
 
 Content Creator Pro brings screen recording, multitrack editing, and animation into one open source desktop app. Record a walkthrough with your camera in the corner, clean up the narration, and add an animated explanation to the timeline. You can edit and export locally without a subscription or a publisher watermark.
 
