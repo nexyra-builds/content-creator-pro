@@ -2,7 +2,7 @@
 # CC-143 / CC-214-sub-1. Native, model-free Apple silicon runtime.
 set -euo pipefail
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]
-payload=build/payload
+payload=${1:-build/payload}
 manifest="$payload/runtime-manifest.json"
 root="$PWD/build/ccpro-mlx"
 mkdir -p "$root"

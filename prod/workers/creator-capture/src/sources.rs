@@ -129,7 +129,7 @@ pub fn enumerate(_ffmpeg: &Path, flags: &str) -> Result<Sources> {
         // Read the session registry only. CC-69 verifies class, node name,
         // serial and live links again inside the acquisition thread.
         {
-            let out = Command::new("/usr/bin/pw-dump")
+            let out = Command::new(creator_probe::tool("pw-dump")?)
                 .stdin(Stdio::null())
                 .output()
                 .map_err(|_| "Cannot list PipeWire devices.")?;

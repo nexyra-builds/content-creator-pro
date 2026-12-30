@@ -1,0 +1,180 @@
+# CC-09 / CC-11. Build unprivileged development artifacts only.
+name: Portable development preview
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+          - runner: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env: &build_env
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      VCPKG_MAX_CONCURRENCY: '2'
+      NATIVE_TARGET: ${{ matrix.target }}
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps: &build_steps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Prepare native staging tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check uv==0.11.26 pillow==12.2.0
+          cd prod
+          rustup show active-toolchain
+          rustc -vV | tr -d '\r' | grep -Fx "host: $NATIVE_TARGET"
+      - name: Prepare Ubuntu build headers
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev pkg-config patchelf \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev libx11-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev \
+            libcairo2-dev libpango1.0-dev pipewire-bin ninja-build nasm
+          if [[ "${{ matrix.runner }}" == ubuntu-22.04 ]]; then
+            # Jammy's bwrap lacks --disable-userns. Build the non-setuid
+            # upstream helper against the baseline libc and libcap.
+            sudo apt-get install -y --no-install-recommends libcap-dev meson
+            curl -fsSL --retry 3 https://github.com/containers/bubblewrap/releases/download/v0.13.1/bubblewrap-0.13.1.tar.xz -o bwrap.tar.xz
+            echo '0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d  bwrap.tar.xz' | sha256sum -c -
+            tar -xf bwrap.tar.xz
+            meson setup bubblewrap-0.13.1/build bubblewrap-0.13.1 --buildtype=release \
+              -Dman=disabled -Dtests=false -Dselinux=disabled -Dbash_completion=disabled -Dzsh_completion=disabled
+            ninja -C bubblewrap-0.13.1/build bwrap
+            # Only the binding generator needs newer headers. Link Jammy's libraries.
+            mkdir -p "$RUNNER_TEMP/headers"
+            docker run --rm ubuntu:26.04 bash -ec '
+              apt-get update >&2
+              apt-get download libpipewire-0.3-dev libspa-0.2-dev >&2
+              for deb in *.deb; do dpkg-deb -x "$deb" /headers; done
+              tar -C /headers/usr -cf - include lib/x86_64-linux-gnu/pkgconfig
+            ' | tar -C "$RUNNER_TEMP/headers" -xf -
+            pc="$RUNNER_TEMP/headers/lib/x86_64-linux-gnu/pkgconfig"
+            sed -i "s|^includedir=.*|includedir=$RUNNER_TEMP/headers/include|" "$pc"/*.pc
+            echo "PKG_CONFIG_PATH=$pc" >> "$GITHUB_ENV"
+          fi
+      - name: Prepare Apple Silicon build tools
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkg-config llvm
+          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+          echo 'RUSTFLAGS=-C link-arg=-Wl,-headerpad_max_install_names' >> "$GITHUB_ENV"
+      - name: Load MSVC x64 environment
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          foreach ($name in 'INCLUDE','LIB','LIBPATH','VCToolsRedistDir','WindowsSdkDir','WindowsSDKVersion') {
+            "$name=$([Environment]::GetEnvironmentVariable($name))" >> $env:GITHUB_ENV
+          }
+          'RUSTFLAGS=-C target-feature=+crt-static' >> $env:GITHUB_ENV
+          (Split-Path (Get-Command dumpbin.exe).Source) >> $env:GITHUB_PATH
+          (Split-Path (Get-Command rc.exe).Source) >> $env:GITHUB_PATH
+      - name: Build the native still image readers and Apple media codecs
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/ccpro-vcpkg"
+          if [[ "$RUNNER_OS" == Windows ]]; then repo=/c/ccpro-vcpkg; fi
+          git init "$repo"
+          git -C "$repo" fetch --depth=1 https://github.com/microsoft/vcpkg.git 9533fbaf585901c1614020b8e7e283b510f6ce3d
+          git -C "$repo" checkout --detach FETCH_HEAD
+          mkdir "$repo/preview-triplets"
+          codecs=('openimageio[core,tools,libraw,libheif]')
+          case "$RUNNER_OS" in
+            macOS)
+              triplet=arm64-ccpro
+              base=arm64-osx
+              # Build for macOS 14 with Vorbis export and AV1 software decode.
+              codecs+=('ffmpeg[ffmpeg,ffprobe,avdevice,avfilter,dav1d,gpl,opus,vorbis,vpx,x264,x265,zlib]')
+              ;;
+            Windows) triplet=x64-ccpro; base=x64-windows-static ;;
+            Linux) triplet=x64-ccpro; base=x64-linux ;;
+          esac
+          config="$repo/preview-triplets/$triplet.cmake"
+          cp "$repo/triplets/$base.cmake" "$config"
+          echo 'set(VCPKG_BUILD_TYPE release)' >> "$config"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo 'set(VCPKG_OSX_DEPLOYMENT_TARGET 14.0)' >> "$config"
+            echo 'set(VCPKG_LINKER_FLAGS "-Wl,-headerpad_max_install_names")' >> "$config"
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            (cd "$repo" && cmd.exe //c 'bootstrap-vcpkg.bat -disableMetrics')
+          else
+            "$repo/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          (cd "$repo" && ./vcpkg install --classic --overlay-triplets=preview-triplets --clean-after-build \
+            --triplet="$triplet" "${codecs[@]}")
+          echo "NATIVE_MEDIA=$repo/installed/$triplet" >> "$GITHUB_ENV"
+      - name: Build editor and all workers
+        run: cmake -DPROFILE=preview -DJOBS=2 -P tools/ci/opencv.cmake
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.runner == 'ubuntu-22.04'
+        with:
+          name: preview-ubuntu-26.04-${{ github.sha }}
+          path: peer
+      - name: Prepare portable runtime and verify worker launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("prod/Cargo.toml","rb"))["workspace"]["package"]["version"]+".0")')
+          options=(--native-media "$NATIVE_MEDIA")
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            options+=(--apple-preview)
+          else
+            options+=(--bundled-cuda)
+          fi
+          if [[ "${{ matrix.runner }}" == ubuntu-22.04 ]]; then
+            tar -C peer -xf peer/preview.tar
+            rm peer/preview.tar
+            options+=(--ubuntu-26-runtime peer/preview --jammy-sandbox bubblewrap-0.13.1)
+          fi
+          python tools/ci/stage_runtime.py --target "$NATIVE_TARGET" --binaries prod/target/preview \
+            --output build/preview --source-sha "$GITHUB_SHA" --version "$version" "${options[@]}"
+          build/preview/creator-desktop --self-check
+          build/preview/creator-desktop --probe prod/docs/media/hd.mp4
+          build/preview/creator-desktop --performance --cpu
+          build/preview/creator-desktop --performance --auto
+          build/preview/creator-desktop --analyze prod/docs/media/hd.mp4 --cpu
+          tar -C build -cf preview.tar preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preview-${{ matrix.runner }}-${{ github.sha }}
+          path: preview.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  ubuntu:
+    needs: preview
+    if: ${{ !cancelled() }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env: *build_env
+    steps: *build_steps

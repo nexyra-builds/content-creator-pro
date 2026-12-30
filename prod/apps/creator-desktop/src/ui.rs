@@ -1448,14 +1448,43 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         .spacing(12)
         .into()
     };
-    // CC-52 / CC-87. Hover controls live inside the image area. The
-    // transport keeps its layout and remains usable with the menu open.
-    let alpha = view.controls_alpha;
-    let adjustable = duration > 0 && video.is_some()
+    let adjustable = duration > 0 && video.is_some() && !e.scene.studio
         && (!view.sequence || e.session.splices.iter().flat_map(|v| v.iter()).any(|p| p.lanes & 1 != 0));
-    if adjustable && alpha > 0. && !view.volume_open {
+    let bar = container(bar)
+        .padding([6, 9])
+        .width(Fill)
+        .style(|t| surface(t, iced::color!(0x0d2132), LINE, 15., 0., true));
+    let inner = monitor(e, stage, bar.into(), inner_width, cursor, duration, adjustable, false);
+    let backdrop = video.and(e.preview_backdrop);
+    container(inner)
+        .width(width)
+        .height(Fill)
+        .padding(inset)
+        .style(move |t| {
+            if let Some(gray) = backdrop {
+                return face(Color::from_rgb8(gray, gray, gray), EDGE, 26., 5.);
+            }
+            surface(
+                t,
+                blend(iced::color!(0x102e46), DEEP),
+                iced::color!(0x1d405a),
+                26.,
+                5.,
+                false,
+            )
+        })
+        .into()
+}
+
+// CC-52 / CC-87 / CC-156. Both surfaces share one hover scope and
+// transport. A studio speed change must never commit a video layer edit.
+fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width: f32,
+    cursor: i64, duration: i64, adjustable: bool, studio: bool) -> El<'a> {
+    let view = &e.viewer;
+    let alpha = view.controls_alpha;
+    if adjustable && alpha > 0. && (studio || !view.volume_open) {
         use super::MonitorMenu::{Backdrop, Quality, Speed};
-        let cuts = e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(&[]);
+        let cuts = if studio { &[][..] } else { e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(&[]) };
         let track = match view.options {
             Some(Speed(track, _)) => track,
             _ => e.selected_layer.as_ref().and_then(|(id, _)| {
@@ -1482,13 +1511,14 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             current = Some(rate);
             source_ticks = source_ticks.saturating_add(source);
         }
-        if !view.sequence {
+        if studio || !view.sequence {
+            mixed = false;
             source_ticks = duration;
-            current = Some(1000);
+            current = Some(if studio { view.studio_rate.unwrap_or(1000) } else { 1000 });
         }
         let factor = |rate: u32| format!("{}×", rate as f64 / 1000.);
         let speed = if mixed { "Mixed".into() } else { current.map_or("—".into(), factor) };
-        let quality = e.preview_height.map_or("Auto".to_string(), |h| {
+        let quality = e.preview_height.map_or("Fast".to_string(), |h| {
             if h == 2160 { "4K UHD".to_string() } else { format!("{h}p") }
         });
         let chip = move |label: String, active: bool, msg: Option<M>| {
@@ -1510,9 +1540,9 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         };
         let buttons = row![
             chip(format!("Speed  {speed}"), matches!(view.options, Some(Speed(..))),
-                current.filter(|_| !e.busy && !e.export.busy)
+                current.filter(|_| studio || !e.busy && !e.export.busy)
                     .map(|_| M::MonitorOptions(Speed(track, e.media_revision)))),
-            chip(format!("Quality  {quality}"), view.options == Some(Quality),
+            chip(format!("Resolution  {quality}"), view.options == Some(Quality),
                 Some(M::MonitorOptions(Quality))),
             chip("Background".into(), view.options == Some(Backdrop),
                 Some(M::MonitorOptions(Backdrop))),
@@ -1552,13 +1582,13 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                     choices = choices.push(text("Viewer only · Export stays unchanged").size(11).color(Color::WHITE));
                 }
                 Quality => {
-                    choices = choices.push(text("Preview quality").size(14).color(Color::WHITE));
+                    choices = choices.push(text("Preview resolution").size(14).color(Color::WHITE));
                     for group in [0u32, 2160, 1440, 1080, 720, 540, 480, 360, 240, 144].chunks(2) {
                         let mut line = row![].spacing(5);
                         for &side in group {
                             let value = (side != 0).then_some(side);
                             let label = match side {
-                                0 => "Auto".into(),
+                                0 => "Auto · Fast".into(),
                                 2160 => "4K UHD".into(),
                                 1080 => "1080p HD".into(),
                                 _ => format!("{side}p"),
@@ -1570,19 +1600,23 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                     choices = choices.push(text("Export resolution stays unchanged.").size(11).color(Color::WHITE));
                 }
                 Speed(track, revision) => {
-                    choices = choices.push(text(format!("Playback speed · {row_name}")).size(14).color(Color::WHITE));
+                    let apply_rate = |rate| if studio { M::StudioRate(rate) }
+                        else { M::ApplySpeed(track, rate, revision) };
+                    let heading = if studio { "Preview speed".to_string() }
+                        else { format!("Playback speed · {row_name}") };
+                    choices = choices.push(text(heading).size(14).color(Color::WHITE));
                     for group in [250, 500, 750, 1000, 1250, 1500, 2000, 3000, 4000].chunks(3) {
                         let mut line = row![].spacing(5);
                         for &rate in group {
                             line = line.push(chip(factor(rate), !mixed && current == Some(rate),
-                                Some(M::ApplySpeed(track, rate, revision))));
+                                Some(apply_rate(rate))));
                         }
                         choices = choices.push(line);
                     }
                     let custom = view.speed_input.trim().parse::<f64>().ok()
                         .filter(|s| (0.25..=4.).contains(s) && (s * 1000. - (s * 1000.).round()).abs() < 1e-8)
                         .map(|s| (s * 1000.).round() as u32);
-                    let apply = custom.map(|rate| M::ApplySpeed(track, rate, revision));
+                    let apply = custom.map(apply_rate);
                     choices = choices.push(row![
                         text_input("Custom 0.25–4", &view.speed_input).size(13).width(132)
                             .on_input(M::SpeedInput).on_submit_maybe(apply.clone()),
@@ -1590,9 +1624,11 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                     ].align_y(Center).spacing(5));
                     let detail = if !view.speed_input.is_empty() && custom.is_none() {
                         "Use 0.25–4 with up to 3 decimals.".to_string()
+                    } else if studio {
+                        "Preview only · Sound muted at speeds other than 1×".into()
                     } else if let Some(rate) = custom.or(current.filter(|_| !mixed)) {
                         let ticks = (source_ticks as f64 * 1000. / rate as f64).round() as i64;
-                        format!("{} of video · Applies to export", stamp(ticks))
+                        format!("{} of video · Applies to export", clock((ticks / 48) as u64))
                     } else {
                         "Applies to this layer and export".into()
                     };
@@ -1603,41 +1639,16 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 .width(Fill));
         }
         let panel = container(controls.push(buttons)).padding(7)
-            .width((inner_width - 18.).clamp(1., 360.))
+            .width((inner_width - 18.).clamp(1., 408.))
             .style(move |_| face(iced::color!(0x0d1827).scale_alpha(alpha * 0.94),
                 Color::WHITE.scale_alpha(alpha * 0.15), 14., 1.));
         stage = stage.push(container(opaque(panel)).align_right(Fill).align_bottom(Fill).padding(8));
     }
-    let stage = w::mouse_area(stage)
-        .on_enter(M::MonitorHover(true))
-        .on_exit(M::MonitorHover(false));
-    let inner = column![
-        stage,
-        container(bar)
-            .padding([6, 9])
-            .width(Fill)
-            .style(|t| surface(t, iced::color!(0x0d2132), LINE, 15., 0., true))
-    ]
-    .spacing(6);
-    let backdrop = video.and(e.preview_backdrop);
-    container(inner)
-        .width(width)
-        .height(Fill)
-        .padding(inset)
-        .style(move |t| {
-            if let Some(gray) = backdrop {
-                return face(Color::from_rgb8(gray, gray, gray), EDGE, 26., 5.);
-            }
-            surface(
-                t,
-                blend(iced::color!(0x102e46), DEEP),
-                iced::color!(0x1d405a),
-                26.,
-                5.,
-                false,
-            )
-        })
-        .into()
+    let area = w::mouse_area(column![stage, bar].spacing(if studio { 12 } else { 6 }).height(Fill));
+    if !adjustable { return area.into(); }
+    let area = area.on_enter(M::MonitorHover(true)).on_exit(M::MonitorHover(false));
+    // Iced can retain its pointer state across an asset or viewer replacement.
+    if view.hovering { area } else { area.on_move(|_| M::MonitorHover(true)) }.into()
 }
 
 /// CC-53, CC-63, CC-78. A single inspector owns the nested navigation stack.
@@ -2257,7 +2268,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             };
             let choice=e.transition_style.or(current.map(|t|t.style));
             let selection=interval.or_else(||current.map(|t|(t.start,t.end,7)));
-            let plan = selection.ok_or("Drag a range on the video row or across a cut on the ruler.")
+            let plan = selection.ok_or("Click to preview at the playhead, or select a video range.")
                 .and_then(|(a,b,mask)| {
                     if mask&1==0 {return Err("Drag a range on a video row or the ruler.");}
                     creator_timeline::cc_089::plan_cut_transition(pieces,(a,b),
@@ -2270,6 +2281,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             // Keep click feedback in view even at the bottom of the gallery.
             let mut header=column![top,title("Scene transitions")].spacing(4);
             let mut controls = w::Column::new().spacing(6);
+            // An older full-frame Manim placement can be promoted explicitly.
+            // Keep genuine overlays, still images and transformed clips intact.
+            if let Some(clip)=pieces.iter().find(|p| p.lanes==4
+                && e.session.scene_placements.get(&p.id).is_some_and(|(_,x,y,scale,target)|
+                    (*x,*y,*scale,*target)==(0,0,100,None))
+                && interval.map_or_else(||p.start<=v.position && v.position<p.start+p.len,
+                    |(a,b,mask)| (mask==7 || mask==4 && p.track.unwrap_or_default()==v.range_track
+                        || picked.is_some_and(|sel|sel.id==p.id)) && p.start<b && p.start+p.len>a))
+            {
+                header=header.push(hint("This animation is on Graphics. Move it to a new Video layer to use transitions."))
+                    .push(pill("Move animation to Video",M::AnimationToVideo(clip.id,e.media_revision),2)
+                        .on_press_maybe((!e.busy && !e.export.busy).then_some(M::AnimationToVideo(clip.id,e.media_revision))).width(Fill));
+            }
             if let Some(style)=choice {
                 let modes:&[(creator_contracts::domain::TransitionStyle,&'static str)] = match style {
                     Fade|FadeIn|FadeOut=>&[(FadeIn,"In"),(FadeOut,"Out"),(Fade,"Out / In")],
@@ -2294,17 +2318,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 },
                 Ok((t,_,shorter))=>{
                     let seconds=(t.end-t.start) as f64/48000.;
+                    let preview=v.audition.is_some_and(|(plan,revision,_)|plan==t && revision==e.media_revision);
+                    let pending=preview && current!=Some(&t);
                     let feedback = if e.queued_transition.is_some() && e.transition_style.is_some() {
                         format!("{} · Will play after saving", name(t.style))
                     } else if e.file_operation==Some("transition-edit") {
                         format!("Applying {}…",name(t.style))
-                    } else if e.transition_style.is_some() && current!=Some(&t) && !e.info.is_empty() {
+                    } else if !preview && e.transition_style.is_some() && current!=Some(&t) && !e.info.is_empty() {
                         e.info.clone()
-                    } else if current.is_some() && !v.playing && let Some(reason)=v.status
+                    } else if (preview || current.is_some()) && !v.playing && let Some(reason)=v.status
                         && !matches!(reason,"Scrubbing…"|"Buffering…"|"Video gap") {
                         format!("{} · {reason}",name(t.style))
-                    } else if current.is_some() {
-                        let status=if current.is_some_and(|x|x.bypass) {"Off".to_owned()}
+                    } else if preview || current.is_some() {
+                        let status=if !preview && current.is_some_and(|x|x.bypass) {"Off".to_owned()}
                             else if v.playing && v.status==Some("Buffering…") {
                                 if let Some((_,_,digest,needed))=v.warming_review
                                     && let Some(slot)=e.perf.chunks.get(&digest) {
@@ -2314,13 +2340,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             }
                             else if v.playing && (t.start..t.end).contains(&v.position) {
                                 format!("Playing {:.1} / {seconds:.1} s",(v.position-t.start) as f64/48000.)
-                            } else {format!("Applied · {seconds:.2} s")};
+                            } else if pending {format!("Preview · {seconds:.2} s")}
+                            else {format!("Applied · {seconds:.2} s")};
                         format!("{} · {status}",name(t.style))
                     } else {
                         let scope=if v.range.is_none() && picked.is_some() {"Entire clip · "} else {""};
                         format!("{scope}{} – {}  ·  {seconds:.2} s",time(t.start),time(t.end))
                     };
                     header=header.push(hint(feedback));
+                    if pending {
+                        let apply=M::SaveTransition(t,e.media_revision,false);
+                        header=header.push(pill("Apply to timeline",apply.clone(),2).width(Fill)
+                            .on_press_maybe((!e.busy && !e.export.busy && !e.closing).then_some(apply)));
+                    }
                     if t.left!=t.right
                         && let Some(left)=pieces.iter().find(|p|p.id==t.left)
                         && let Some(right)=pieces.iter().find(|p|p.id==t.right)
@@ -2340,8 +2372,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         _=>"Blend the extra footage around the cut. Audio stays in place.",
                     };
                     controls=controls.push(hint(if choice.is_none() {
-                        if t.fit {"Click to apply and play. Blends slow the selected picture to fit."}
-                        else {"Click to apply and play this range."}
+                        if t.fit {"Click to preview. Blends slow the selected picture to fit."}
+                        else {"Click a card to preview this range."}
                     } else {description}));
                     if !matches!(t.style,Fade|FadeIn|FadeOut)
                         && pieces.iter().any(|p|p.lanes==4 && p.start<t.end && p.start+p.len>t.start) {
@@ -2357,7 +2389,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     if let Some((a,b))=shorter {
                         controls=controls.push(pill("Shorten to handles",select(&t,a,b),1).width(Fill));
                     }
-                    if current.is_some() {
+                    if preview || current.is_some() {
                         controls=controls.push(row![
                             pill("Replay",M::ReviewTransition(t,e.media_revision),1).width(Fill),
                             pill("Original",M::ReviewTransition(Transition{bypass:true,..t},e.media_revision),1).width(Fill)
@@ -2365,7 +2397,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     }
                 }
             }
-            if let Some(old)=current {
+            if let Some(old)=current.filter(|old|choice==Some(old.style)) {
                 controls=controls.push(row![
                     pill(if old.bypass {"Enable"}else{"Bypass"},
                         M::SaveTransition(Transition{bypass:!old.bypass,..*old},e.media_revision,false),1).width(Fill),
@@ -2949,7 +2981,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 }
                 list=list.push(hint("Revisions include all open Python files. Save before switching projects."));
             }
-            let mut destinations=vec![String::from("New Graphics layer")];
+            let mut destinations=vec![String::from("New Video layer")];
             let mut rows=vec![None];
             for (id,label,role) in e.session.rows.iter() {
                 if *role=="Video" {
@@ -3060,7 +3092,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if let Some(intent)=s.deploy {
                 let destination=match intent {
                     None=>"Replace selected clip".to_owned(),
-                    Some(false)=>"Full-frame insert".to_owned(),
+                    Some(false)=>"New Video layer".to_owned(),
                     Some(true)=>selected.unwrap_or_else(||"Graphics layer".into()),
                 };
                 let format=s.movie.as_ref().map(|m|{
@@ -3092,6 +3124,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let background=video.then(||v.picture.clone()).flatten();
                 let movie=s.movie.as_ref().unwrap();
                 let aspect=movie.binding.width as f32/movie.binding.height as f32;
+                let backdrop=e.preview_backdrop.map(|g|Color::from_rgb8(g,g,g));
                 let surface=w::responsive(move|size|{
                     let w=size.width.min(size.height*aspect).max(1.);
                     let h=w/aspect;
@@ -3099,8 +3132,12 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let base:El=if let Some(bg)=&background {
                         w::image(bg.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Contain).into()
                     } else {Space::new(Fill,Fill).into()};
-                    let picture=stack![base,canvas(layer).width(Fill).height(Fill)].width(w).height(h);
-                    container(container(picture).style(|_|container::Style::default().background(iced::color!(0x101a27))))
+                    let picture:El=if video {
+                        stack![base,canvas(layer).width(Fill).height(Fill)].width(w).height(h).into()
+                    } else {
+                        w::image(image.clone()).width(w).height(h).content_fit(iced::ContentFit::Contain).into()
+                    };
+                    container(container(picture).style(move |_|container::Style::default().background(backdrop.unwrap_or(iced::color!(0x101a27)))))
                         .center_x(Fill).center_y(Fill).into()
                 });
                 let playing=v.playing;
@@ -3108,21 +3145,25 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let tick=(value as i64).min(duration-1);
                     M::PointerScrub(origin+tick/800*800)
                 }).on_release(M::ReleaseScrub);
-                let place=A::Place(true);
-                stage=stage.push(container(surface).width(Fill).height(Fill).padding(8).style(quiet))
-                    .push(row![tool(if playing {"Pause"}else{"Play"},M::PlayPause,true,34.),
-                        seek,hint(format!("{}  /  {}",time(elapsed),time(duration)))].spacing(12).align_y(Center))
-                    .push(row![hint(format!("Size   {scale}%")),w::slider(10u16..=200,scale,move|n|M::Scene(A::Transform(position,n)))].push_maybe(
-                        (!s.manual).then(||pill("Reset",M::Scene(A::Transform([0,0],100)),1))).spacing(12).align_y(Center))
-                    .push(hint(v.status.unwrap_or("Drag the animation to move it. Drag a corner to resize it.")));
+                let place=A::Place(video);
+                let picture=container(surface).width(Fill).height(Fill).padding(8).style(move |t|
+                    backdrop.map_or_else(||quiet(t),|color|face(color, LINE, 10., 1.)));
+                let bar=row![tool(if playing {"Pause"}else{"Play"},M::PlayPause,true,34.),
+                    seek,hint(format!("{}  /  {}",time(elapsed),time(duration)))].spacing(12).align_y(Center);
+                stage=stage.push(monitor(e, stack![picture], bar.into(), width*0.6, elapsed, duration, true, true));
+                if video {
+                    stage=stage.push(row![hint(format!("Size   {scale}%")),w::slider(10u16..=200,scale,move|n|M::Scene(A::Transform(position,n))),
+                        pill("Reset",M::Scene(A::Transform([0,0],100)),1)].spacing(12).align_y(Center));
+                }
+                stage=stage.push(hint(v.status.unwrap_or(if video {
+                    "Drag to move or resize. The overlay goes on a Graphics layer above the selected video."
+                } else {
+                    "Full frame on a new Video layer. Existing clips and sound stay in place."
+                })));
                 let add=control("Deploy to timeline",place,2)
                     .on_press_maybe((!busy && s.candidate.is_none() && s.movie.as_ref().is_some_and(|m|
-                        !s.edited_script && s.community==m.community && e.session.project==Some((m.project,m.binding.source_revision)))).then_some(M::Scene(A::Place(true))));
-                stage=if s.expanded && !s.manual {
-                    stage.push(row![control("Insert full frame",A::Place(false),1),add].spacing(8))
-                } else {
-                    stage.push(add)
-                };
+                        !s.edited_script && s.community==m.community && e.session.project==Some((m.project,m.binding.source_revision)))).then_some(M::Scene(A::Place(video))));
+                stage=stage.push(add);
             } else {
                 let (heading, detail)=if busy {
                     (if s.deploy.is_some() {"Preparing timeline animation"}else{"Preparing your preview"},s.note.clone())

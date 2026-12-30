@@ -89,6 +89,8 @@ pub type MonitorSources = std::cell::RefCell<
 pub struct Preview<'a> {
     /// CC-52. Session-only viewport ceiling, independent of delivery.
     pub quality: Option<u32>,
+    /// Studio audition only, in thousandths. Authored edits use the normal clock.
+    pub preview_rate: u32,
     pub chunks: Option<Arc<PreviewChunks>>,
     pub cpu_only: bool,
     pub prefer_device: bool,
@@ -635,7 +637,7 @@ pub fn apply_viewer_navigation(
             start: bounds.start,
             end_exclusive: stamp(end),
         });
-        let sound = playing
+        let sound = playing && output.preview_rate == 1000
             && if sequence {
                 output.timeline_audio
             } else {
@@ -2282,7 +2284,7 @@ pub fn apply_viewer_navigation(
                         // Hold the silent clock at the next undecoded frame
                         // during starvation. Wall time spent waiting is lost.
                         let target = begin
-                            + (origin.elapsed().as_nanos() * 48000 / 1_000_000_000)
+                            + (origin.elapsed().as_nanos() * 48 * u128::from(output.preview_rate) / 1_000_000_000)
                                 .min((end - begin) as u128) as i64;
                         let limit = begin
                             + decoded.load(Ordering::Acquire).min((end - begin) as u64) as i64;
@@ -2302,7 +2304,7 @@ pub fn apply_viewer_navigation(
                         };
                         if target > position && output.narration_origin.is_none() {
                             timeline = now.checked_sub(Duration::from_secs_f64(
-                                (position - begin) as f64 / 48000.,
+                                (position - begin) as f64 / (48. * f64::from(output.preview_rate)),
                             ));
                         }
                         position

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""CC-09/10/11: prepare a fresh native installer payload and its provenance."""
+"""CC-09/10/11: prepare a relocatable native desktop tree and its provenance."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import platform
+import plistlib
 import re
 import shutil
 import stat
@@ -89,6 +90,8 @@ def stage(args):
                "Windows": ("windows", "x86_64-pc-windows-msvc", "amd64"),
                "Darwin": ("macos", "aarch64-apple-darwin", "arm64")}
     system, target, machine = systems[platform.system()]
+    if args.apple_preview and system != "macos":
+        raise ValueError("The Apple preview requires an Apple Silicon runner")
     if args.target != target or platform.machine().lower() != machine:
         raise RuntimeError("The installer must be built on its declared native architecture")
     if system == "macos":
@@ -98,8 +101,15 @@ def stage(args):
             raise RuntimeError("Rosetta cannot build the native Apple silicon installer")
         if translated.returncode and "unknown oid" not in translated.stderr.lower():
             raise RuntimeError("Cannot establish native Apple execution")
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
+    final = args.output.absolute()
+    if final.exists() or final.is_symlink():
+        raise FileExistsError(f"Choose a fresh runtime location: {final}")
+    final.parent.mkdir(parents=True, exist_ok=True)
+    # A failed download, native dependency check or interrupted build must
+    # never expose a half-written preview. Rename on the same volume.
+    scratch_tree = tempfile.TemporaryDirectory(prefix=".ccpro-", dir=final.parent)
+    output = Path(scratch_tree.name).resolve() / "preview"
+    output.mkdir()
     notices = output / "notices"
     resources = output / "resources"
     notices.mkdir()
@@ -154,6 +164,30 @@ def stage(args):
                         "--target", str(packages), "--require-hashes", "--no-deps", "--link-mode", "copy",
                         "-r", str(lock_path)], cwd=work, check=True)
         subprocess.run(["uv", "--no-config", "pip", "check", "--python", str(python)], cwd=work, check=True)
+        if system == "windows":
+            # The isolated interpreter has its own DLL search root. Supply
+            # its x64 CRT before pinning, independently of the editor CRT.
+            redist = os.environ.get("VCToolsRedistDir")
+            for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
+                if (folder / dll).is_file():
+                    continue
+                sources = list((Path(redist) / "x64").glob("Microsoft.VC*.CRT/" + dll)) if redist else []
+                if len(sources) != 1 or sources[0].is_symlink():
+                    raise ValueError(f"Missing x64 Visual C++ redistributable {dll}")
+                shutil.copy2(sources[0], folder / dll)
+        elif system == "macos":
+            # Pillow and SciPy wheels can retain the build host's search
+            # directories even when their actual imports are loader-relative.
+            # Strip those paths only on newly built packs, before pinning.
+            for binary in folder.rglob("*"):
+                if binary.is_file() and binary.suffix in (".so", ".dylib"):
+                    loads = run("/usr/bin/otool", "-arch", "arm64", "-l", binary)
+                    edits = []
+                    for path in set(re.findall(r"(?m)^\s*path (/.*) \(offset \d+\)$", loads)):
+                        edits.extend(["-delete_rpath", path])
+                    if edits:
+                        run("/usr/bin/install_name_tool", *edits, binary)
+                        run("/usr/bin/codesign", "--force", "--sign", "-", binary)
         with sums.open("x", encoding="utf-8", newline="\n") as listing:
             for path in sorted(folder.rglob("*")):
                 if path.is_file() and path != sums:
@@ -230,7 +264,37 @@ def stage(args):
             icon.save(resources / "icon.icns")
     lock = json.loads((ROOT / "tools/ci/media-lock.json").read_text())
     media = {"lock": lock}
-    if system == "macos":
+    if system == "linux":
+        # Device discovery uses the user's PipeWire session. Ship its client
+        # utility so a minimal desktop does not need the pipewire-bin tools.
+        shutil.copy2("/usr/bin/pw-dump", output / "pw-dump")
+        shutil.copy2("/usr/share/doc/pipewire-bin/copyright", notices / "pipewire-bin")
+        native.append(output / "pw-dump")
+    if args.native_media:
+        prefix = args.native_media.resolve(strict=True)
+        media["native_media"] = {"triplet": prefix.name, "vcpkg": run(
+            "git", "rev-parse", "HEAD", cwd=prefix.parent.parent).strip()}
+        image_tool = prefix / "tools/openimageio" / ("oiiotool" + suffix)
+        if not image_tool.is_file() or image_tool.is_symlink():
+            raise ValueError("Missing native OpenImageIO tool")
+        shutil.copy2(image_tool, output / image_tool.name)
+        native.append(output / image_tool.name)
+        for path in (prefix / "share").glob("*/copyright"):
+            dest = notices / "vcpkg" / path.parent.name
+            dest.mkdir(parents=True)
+            shutil.copy2(path, dest / "copyright")
+        if not (notices / "vcpkg/openimageio/copyright").is_file():
+            raise ValueError("Missing image reader notices")
+    if system == "macos" and args.native_media:
+        for name in ("ffmpeg", "ffprobe"):
+            binary = prefix / "tools/ffmpeg" / name
+            if binary.is_symlink() or not binary.is_file():
+                raise ValueError(f"Missing Apple Silicon media tool {name}")
+            shutil.copy2(binary, output / name)
+        if not (notices / "vcpkg/ffmpeg/copyright").is_file():
+            raise ValueError("Missing FFmpeg build notices")
+        origins = {}
+    elif system == "macos":
         prefix = Path(run("brew", "--prefix", lock[system]["formula"]).strip())
         origins = {}
         for name in ("ffmpeg", "ffprobe"):
@@ -276,6 +340,33 @@ def stage(args):
     # CC-11.06 / CC-132. Only the matching redistributable pair may enter
     # this directory. The OS supplies the driver. No need for a CUDA SDK.
     cuda = args.cuda_runtime
+    if args.bundled_cuda:
+        # Keep CUDA outside the ManimGL pack. Extract only the redistributable
+        # BLAS pair and its notice from the hash-locked NVIDIA distribution.
+        if system not in ("linux", "windows"):
+            raise ValueError("CUDA preview libraries require Windows or Linux x64")
+        platform_tag, prefix, sha = {
+            "linux": ("manylinux_2_27_x86_64", "77/3c/aa88abe01f3be3d1f8f787d1d33dc83e76fec05945f9a28fbb41cfb99cd5",
+                      "453611eb21a7c1f2c2156ed9f3a45b691deda0440ec550860290dc901af5b4c2"),
+            "windows": ("win_amd64", "45/a1/a17fade6567c57452cfc8f967a40d1035bb9301db52f27808167fbb2be2f",
+                        "1e5fee10662e6e52bd71dec533fbbd4971bb70a5f24f3bc3793e5c2e9dc640bf"),
+        }[system]
+        filename = f"nvidia_cublas_cu12-12.9.1.4-py3-none-{platform_tag}.whl"
+        wheel = args.cache / filename
+        fetch(f"https://files.pythonhosted.org/packages/{prefix}/{filename}", wheel, sha)
+        cuda = output.parent / "blas"
+        cuda.mkdir()
+        with zipfile.ZipFile(wheel) as archive:
+            required = (("libcublas.so.12", "libcublasLt.so.12") if system == "linux"
+                        else ("cublas64_12.dll", "cublasLt64_12.dll"))
+            for name in (*required, "LICENSE"):
+                member = "License.txt" if name == "LICENSE" else name
+                entries = [f for f in archive.infolist() if PurePosixPath(f.filename).name == member]
+                if len(entries) != 1 or not 0 < entries[0].file_size <= (1 << 30):
+                    raise ValueError(f"Invalid CUDA runtime member {name}")
+                with archive.open(entries[0]) as src, (cuda / name).open("xb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+        media["cuda_source"] = {"file": filename, "sha256": sha}
     if cuda:
         if system not in ("linux", "windows") or cuda.is_symlink():
             raise ValueError("Invalid CUDA input for this target")
@@ -327,6 +418,19 @@ def stage(args):
         ubuntu = release.get("VERSION_ID")
         if release.get("ID") != "ubuntu" or ubuntu not in ("22.04", "26.04"):
             raise ValueError("Build native Linux delivery on Ubuntu 22.04 or 26.04")
+        if args.jammy_sandbox:
+            sandbox = args.jammy_sandbox / "build/bwrap"
+            if ubuntu != "22.04" or not sandbox.is_file() or sandbox.is_symlink():
+                raise ValueError("Expected a native Ubuntu 22.04 Bubblewrap build")
+            local = output / "bwrap"
+            shutil.copyfile(sandbox, local)
+            local.chmod(0o755)
+            for name in ("LICENSE", "COPYING", "COPYING.LIB"):
+                shutil.copyfile(args.jammy_sandbox / name, notices / ("bubblewrap-" + name))
+            native.append(local)
+            media["bubblewrap"] = run(local, "--version").strip()
+            if media["bubblewrap"] != "bubblewrap 0.13.1" or "--disable-userns" not in run(local, "--help"):
+                raise ValueError("The Jammy sandbox lacks required user namespace restrictions")
         minor = 43 if ubuntu == "26.04" else 35
         media["ubuntu"] = ubuntu
         private = output / "lib"
@@ -451,7 +555,14 @@ def stage(args):
                     root = output.joinpath(*binary.relative_to(output).parts[:3])
                     if (binary.parent / name).is_file() or (root / name).is_file():
                         continue
-                if (output / name).is_file():
+                    # Repaired wheels preload DLLs from their own sibling
+                    # .libs directory. Do not search other packages or PATH.
+                    site = root / "Lib/site-packages"
+                    if binary.is_relative_to(site):
+                        package = binary.relative_to(site).parts[0]
+                        if (site / (package + ".libs") / name).is_file():
+                            continue
+                elif (output / name).is_file():
                     continue
                 crt = re.fullmatch(r"(?:msvcp|vcruntime|concrt|vcomp)14[0-9][\w]*\.dll", name)
                 if not crt and (system32 / name).is_file():
@@ -488,6 +599,8 @@ def stage(args):
                     pack = output.joinpath(*binary.relative_to(output).parts[:3])
                     python = pack / "bin/python3.13"
                     info = graph.inspect(binary)
+                    # Only the current check is needed in this scratch log.
+                    graph.commands.clear()
                     paths = [graph.expand(rp, binary, python).resolve() for rp in info["rpaths"]]
                     if any(not rp.is_relative_to(pack) for rp in paths):
                         raise ValueError(f"External Python run path in {binary.name}")
@@ -519,6 +632,15 @@ def stage(args):
                 if source in roots:
                     dest.replace(output / dest.name)
             graph.frameworks.rename(output / "Frameworks")
+    if args.native_media:
+        help_text = subprocess.check_output([output / ("oiiotool" + suffix), "--help"],
+            env={k: v for k, v in os.environ.items() if k in ("SystemRoot", "SYSTEMROOT", "WINDIR")} |
+                {"PATH": str(output)}, text=True, timeout=30)
+        match = re.search(r"(?ms)^Input formats supported:(.*?)^Output formats supported:", help_text)
+        readers = {name.strip() for name in match[1].split(",")} if match else set()
+        if not {"raw", "heif", "fits", "targa"} <= readers:
+            raise ValueError("Native OpenImageIO lacks RAW, HEIF, FITS or Targa support")
+        media["image_readers"] = sorted(readers)
     media["host_libraries"] = sorted(host)
     media_versions = []
     for name in ("ffmpeg", "ffprobe"):
@@ -533,29 +655,73 @@ def stage(args):
         if system == "macos":
             full_version = re.search(r"version\s+n?(\d+)\.(\d+)(?:\.(\d+))?", version)
             if not full_version:
-                raise RuntimeError("Cannot determine Homebrew FFmpeg version")
+                raise RuntimeError("Cannot determine Apple FFmpeg version")
             actual = tuple(int(part or 0) for part in full_version.groups())
             minimum = tuple(map(int, lock[system]["minimum_version"].split('.')))
             if actual < minimum:
-                raise RuntimeError("Homebrew FFmpeg is older than the recorded minimum")
+                raise RuntimeError("Apple FFmpeg is older than the recorded minimum")
             media_versions.append(actual)
         media[name] = {"version": version, "protocols": protocols}
     if len(set(media_versions)) > 1:
         raise RuntimeError("FFmpeg and FFprobe must be the same version")
     encoders = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-encoders")
-    for encoder in ("libx264", "libx265", "libvpx-vp9", "aac", "libopus"):
+    # Gate the actual capture, proxy, voice, animation and export routes.
+    # Hardware encoders are optional. Every software route must be present.
+    required_encoders = ("libx264", "libx265", "libvpx-vp9", "aac", "libopus", "libvorbis",
+                         "pcm_s16le", "pcm_s24le", "alac", "qtrle", "mjpeg", "rawvideo")
+    for encoder in required_encoders:
         if not re.search(r"\s" + re.escape(encoder) + r"\s", encoders):
             raise RuntimeError(f"Media runtime lacks the existing export encoder {encoder}")
     filters = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-filters")
     required = ("afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
-                "aresample", "apad", "atrim", "asetpts", "fps", "colorspace")
+                "aresample", "apad", "atrim", "asetpts", "arnndn", "amix", "asplit",
+                "volume", "pan", "atempo", "fps", "colorspace", "scale", "format", "pad",
+                "setpts", "settb", "trim", "tpad", "select", "overlay")
     for name in required:
         if not re.search(r"\s" + re.escape(name) + r"\s", filters):
             raise RuntimeError(f"Bundled media runtime lacks the required filter {name}")
     media["verified_filters"] = list(required)
+    media["verified_encoders"] = list(required_encoders)
+    captures = {"windows": ("gdigrab", "dshow"), "macos": ("avfoundation",), "linux": ()}
+    for option, required in (
+        ("decoders", ("h264", "hevc", "vp8", "vp9", "qtrle", "prores", "rawvideo", "aac", "opus",
+                      "vorbis", "mjpeg", "pcm_s16le", "pcm_s24le", "alac", "mpeg1video", "mpeg2video",
+                      "mpeg4", "theora", "dnxhd", "dvvideo", "ffv1", "huffyuv", "cfhd", "cinepak",
+                      "vc1", "wmv1", "wmv2", "wmv3", "msmpeg4", "msvideo1", "flv", "rv40",
+                      "h263", "jpeg2000", "v210", "ac3", "eac3", "mp2", "wmav1", "wmav2")),
+        ("demuxers", ("mov", "matroska", "avi", "mpeg", "mpegts", "asf", "wtv", "mxf", "gxf",
+                      "flv", "ogg", "dv", "nut", "rm", "ivf", "yuv4mpegpipe", "m4v", "mpegvideo",
+                      "mjpeg", "h264", "hevc", "av1", "dnxhd", "wav", "concat", "f32le", "rawvideo")
+                     + captures[system]),
+        ("muxers", ("mp4", "mov", "webm", "wav", "f32le", "rawvideo")),
+    ):
+        available = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-" + option)
+        names = {name for row in re.findall(r"(?m)^[ \t]*[A-Z.]+[ \t]+(?:d[ \t]+)?(\S+)[ \t]", available)
+                 for name in row.split(",")}
+        missing = sorted(set(required) - names)
+        if missing:
+            raise RuntimeError(f"Bundled media runtime lacks {option} for {system}: {missing}")
+        media["verified_" + option] = list(required)
+        media["available_" + option] = sorted(names - {"="})
     media["optional_encoders"] = [name for name in (
         "h264_nvenc", "h264_amf", "h264_vaapi", "h264_videotoolbox"
     ) if re.search(r"\s" + re.escape(name) + r"\s", encoders)]
+    # CC-11 / CC-152. Run the existing CLI capability probe after relocation,
+    # without developer Python, Homebrew, user packages or global FFmpeg.
+    with tempfile.TemporaryDirectory(prefix="creator-probe-") as home:
+        clean = {"HOME": home, "TMPDIR": home, "LANG": "C.UTF-8", "PATH": str(output),
+                 "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+        if system == "windows":
+            clean.update(SystemRoot=os.environ["SystemRoot"], TEMP=home, TMP=home, USERPROFILE=home)
+        elif system == "linux":
+            clean["LD_LIBRARY_PATH"] = os.pathsep.join(map(str, (destination / "lib", private)))
+        help_text = subprocess.check_output(
+            [destination / interpreter, "-IB", "-m", "manimlib", "--help"],
+            cwd=home, env=clean, text=True, timeout=90)
+        if not all(flag in help_text for flag in ("--write_file", "--resolution", "--fps",
+                   "--file_name", "--video_dir", "--transparent", "--vcodec", "--pix_fmt")):
+            raise RuntimeError("The staged ManimGL CLI lacks required render options")
+        media["manimgl"] = {"pin": approved, "lock_sha256": digest(lock_path)}
     (notices / "media-provenance.json").write_text(json.dumps(media, indent=2) + "\n")
     metadata = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, cwd=WORKSPACE))
     # CC-43 / CC-84. Preserve notices for statically linked native codecs.
@@ -585,6 +751,80 @@ def stage(args):
     if expected:
         raise ValueError("A staged runtime file disappeared")
     (output / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if args.apple_preview:
+        # CC-11/143. Keep the existing runtime checks on the flat payload,
+        # then bind the executable hashes to their final, signed locations.
+        identity = os.environ.get("CCPRO_MACOS_SIGN_IDENTITY", "-").strip()
+        if identity != "-" and not identity.startswith("Developer ID Application:"):
+            raise ValueError("Expected a Developer ID Application signing identity")
+        preview = output.parent / "mac-preview"
+        preview.mkdir()
+        bundle = Package(output, preview / "Content Creator Pro.app", "arm64",
+                         output.parent / "preview-loads.json", "14.0")
+        optional = []
+        names = [*WORKERS, "ffmpeg", "ffprobe"]
+        if args.native_media:
+            names.append("oiiotool")
+        # Runtime trust checks require an Apple signature for MLX. A local
+        # ad-hoc build must still run entirely on the CPU without this worker.
+        if identity != "-":
+            names.append("creator-mlx")
+            subprocess.run(["/bin/bash", ROOT / "tools/ci/stage-mlx.sh", output],
+                           cwd=ROOT, env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0"), check=True)
+            for name in ("libmlxc.dylib", "libmlx.dylib"):
+                source = output / "Frameworks" / name
+                bundle.add_file(source, bundle.frameworks / name)
+                optional.append(source)
+            shutil.copy2(output / "Frameworks/mlx.metallib", bundle.frameworks)
+        roots = [output / name for name in names]
+        for source in roots:
+            bundle.add_file(source, bundle.binaries / source.name)
+        bundle.relocate(roots, optional)
+        with (bundle.contents / "Info.plist").open("wb") as stream:
+            plistlib.dump({
+                "CFBundleExecutable": "creator-desktop",
+                "CFBundleIdentifier": "com.nexyra.contentcreatorpro.preview",
+                "CFBundleName": "Content Creator Pro",
+                "CFBundlePackageType": "APPL",
+                "CFBundleShortVersionString": args.version.rsplit(".", 1)[0],
+                "CFBundleVersion": args.version.rsplit(".", 1)[0],
+                "LSMinimumSystemVersion": "14.0",
+                "CFBundleIconFile": "icon.icns",
+                "NSCameraUsageDescription": "Record your camera when you select it for a recording.",
+                "NSMicrophoneUsageDescription": "Record narration from your selected microphone.",
+                "NSAudioCaptureUsageDescription": "Include system audio in your screen recording.",
+            }, stream)
+        shutil.copy2(resources / "icon.icns", bundle.resources)
+        shutil.copy2(output / "LICENSE", bundle.resources)
+        for folder in (notices, resources, output / "runtimes"):
+            folder.rename(bundle.resources / folder.name)
+        # Sign inside out. Hash workers only after their signatures are final.
+        # The desktop itself is covered by the outer seal to avoid a self-hash.
+        signing = ["--force", "--sign", identity, "--timestamp=none"]
+        for binary in sorted(bundle.nodes.values()):
+            if binary != bundle.binaries / "creator-desktop":
+                bundle.run("/usr/bin/codesign", *signing, binary)
+        for framework in sorted(bundle.frameworks.rglob("*.framework"), key=lambda p: -len(p.parts)):
+            bundle.run("/usr/bin/codesign", *signing, framework)
+        manifest["files"] = []
+        for base in (bundle.binaries, bundle.resources, bundle.frameworks):
+            for path in sorted(base.rglob("*")):
+                if not path.is_file() or path == bundle.binaries / "creator-desktop":
+                    continue
+                relative = path.relative_to(bundle.contents if base == bundle.frameworks else base)
+                manifest["files"].append({"path": relative.as_posix(), "sha256": digest(path),
+                                          "size": path.stat().st_size})
+        (bundle.resources / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        bundle.run("/usr/bin/codesign", *signing, bundle.app)
+        bundle.run("/usr/bin/codesign", "--verify", "--strict", "--deep", bundle.app)
+        launcher = preview / "creator-desktop"
+        launcher.write_text("""#!/bin/sh
+set -eu
+root=$(CDPATH= cd -P "${0%/*}" && pwd)
+exec "$root/Content Creator Pro.app/Contents/MacOS/creator-desktop" "$@"
+""")
+        launcher.chmod(0o755)
+        output = preview
     if args.ubuntu_26_runtime:
         # CC-12.02–03. A single relative launcher selects a whole compatible
         # tree. Never combine a worker from one ABI with the other ABI's libs.
@@ -607,6 +847,8 @@ def stage(args):
         new.mkdir()
         known = {entry["path"]: entry["sha256"] for entry in manifest["files"]}
         remaining = {name for name in known if "/" not in name or name.endswith(".sha256")}
+        # Only Jammy needs an app-local replacement for its older helper.
+        remaining.discard("bwrap")
         for entry in candidate["files"]:
             rel = entry["path"]
             src = peer / rel
@@ -662,6 +904,8 @@ fi
 exec "$dir/creator-desktop" "$@"
 """)
         launcher.chmod(0o755)
+    output.rename(final)
+    scratch_tree.cleanup()
     print(f"Staged {len(manifest['files'])} files for {target} at {args.source_sha}")
 
 
@@ -673,6 +917,11 @@ if __name__ == "__main__":
     parser.add_argument("--version", required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--target", required=True)
-    parser.add_argument("--cuda-runtime", type=Path, help="Reviewed native cuBLAS pair and LICENSE")
+    parser.add_argument("--native-media", type=Path, help="Native vcpkg image and media triplet")
+    parser.add_argument("--apple-preview", action="store_true", help="Assemble a local macOS development app")
+    parser.add_argument("--jammy-sandbox", type=Path, help="Native Bubblewrap source and build on Ubuntu 22.04")
+    cuda = parser.add_mutually_exclusive_group()
+    cuda.add_argument("--cuda-runtime", type=Path, help="Reviewed native cuBLAS pair and LICENSE")
+    cuda.add_argument("--bundled-cuda", action="store_true", help="Stage the pinned optional NVIDIA cuBLAS libraries")
     parser.add_argument("--ubuntu-26-runtime", type=Path, help="Add the matching native 26.04 tree to an Ubuntu 22.04 delivery")
     stage(parser.parse_args())

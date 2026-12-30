@@ -354,13 +354,17 @@ pub async fn handle(
     let job=match job {
         Job::SceneClip(mut active,movie,overlay,at,replace,placement,progress)=>{
             scene_progress=Some(progress.clone());
-            let mut track=0;
-            if overlay {
-                transform=placement;
-                track=active.audio_rows.checked_add(2).ok_or("Cannot allocate Graphics layer.")?;
+            // CC-85 / CC-156. A standalone movie is a normal video occurrence.
+            // Only an explicit overlay has a target and an editable transform.
+            let track=if replace.is_some() { 0 } else {
+                if overlay != placement.2.is_some() { return Err("Choose the animation destination again.".into()); }
+                if overlay { transform=placement; }
+                let track=active.audio_rows.checked_add(2).ok_or("Cannot allocate an animation layer.")?;
                 active.audio_rows+=1;
-                Arc::make_mut(&mut active.track_types).insert(track,"Graphics".into());
-            }
+                let role=if overlay {"Graphics"} else {"Video"};
+                Arc::make_mut(&mut active.track_types).insert(track,role.into());
+                track
+            };
             replace_scene=replace;
             if active.project!=Some((movie.project,movie.binding.source_revision)) ||
                 active.animation.as_deref()!=Some(&movie.binding.sources) {
@@ -448,7 +452,23 @@ pub async fn handle(
     let f = dialog.clone();
     let pick = |h: rfd::FileHandle| h.path().to_owned();
     // CC-84. Filters are hints only. Ogg and WebM can carry either medium.
-    let video = &["mp4", "mov", "qt", "mkv", "avi", "webm", "mpeg", "mpg", "mpe", "m4v", "mts", "m2ts", "ts", "m2t", "m2v", "vob", "ogg", "ogv", "ogx", "3gp", "3g2", "3gpp", "3gpp2", "mxf", "wmv", "asf", "flv", "f4v", "dv", "dif", "gxf", "nut", "rm", "rmvb", "y4m", "ivf", "mj2", "mjpeg", "mjpg", "h264", "h265", "hevc", "av1", "wtv", "divx", "m1v", "m2p", "mod", "tod", "mk3d", "m4s", "mpv", "mpegts", "fli", "flc", "smk", "bik", "mpeg4"];
+    // CC-84. Case-sensitive native pickers need camera-style uppercase
+    // extensions too. The probe always checks the file contents.
+    let video = [
+        "mov", "qt", "moov", "qtvr", "mp4", "mp4v", "mpg4", "mpeg4", "m4v", "m4s", "ismv",
+        "3gp", "3g2", "3gp2", "3gpp", "3gpp2", "mj2", "mjp2", "f4v", "lrv", "insv",
+        "mkv", "mk3d", "webm", "avi", "divx", "xvid", "amv", "wmv", "asf", "dvr-ms", "wtv",
+        "mpeg", "mpg", "mpe", "mpv", "mpv2", "m1v", "m2v", "m2p", "vob", "evo", "vro",
+        "mts", "m2ts", "ts", "m2t", "mpegts", "trp", "mod", "tod", "rec",
+        "mxf", "dv", "dif", "dvstream", "gxf", "nut", "y4m", "ivf", "dnxhd", "dnxhr",
+        "mjpeg", "mjpg", "mjpg2", "h261", "h263", "h264", "264", "avc", "h265", "265",
+        "hevc", "h266", "266", "vvc", "av1", "obu", "vc1", "drc", "avs2", "avs3", "apv",
+        "ogg", "ogv", "ogx", "flv", "kux", "rm", "rmvb", "rv", "ivr", "swf", "nsv", "nuv",
+        "cine", "dav", "ifv", "ser", "lxf", "r3d", "vivo", "viv", "fli", "flc", "smk",
+        "bik", "bk2", "4xm", "anm", "cpk", "dxa", "gdv", "roq", "rpl", "thp", "vmd", "xmv",
+    ];
+    let upper = video.map(|ext| ext.to_ascii_uppercase());
+    let video = video.into_iter().chain(upper.iter().map(String::as_str)).collect::<Vec<_>>();
     let audio = &["mp3", "mp2", "mp1", "wav", "wave", "bwf", "w64", "aac", "adts", "latm", "loas", "flac", "ogg", "oga", "ogx", "opus", "spx", "m4a", "m4b", "m4r", "aif", "aiff", "aifc", "alac", "wma", "asf", "mka", "weba", "webm", "caf", "au", "snd", "amr", "awb", "ac3", "eac3", "ec3", "ac4", "dts", "dtshd", "thd", "truehd", "mlp", "ape", "wv", "tak", "tta", "shn", "mpc", "ra", "rm", "dsf", "oma", "voc", "qcp", "gsm", "3ga", "3gp", "mpa", "aax", "xwma", "sox"];
     let images = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff", "bmp", "avif", "heic", "heif",
         "apng", "ico", "dds", "dpx", "exr", "hdr", "j2k", "jp2", "jls", "jxl", "jxs",
@@ -474,7 +494,7 @@ pub async fn handle(
             .await
             .and_then(&mut choose),
         Job::Upload(kind, _) => match *kind {
-            "video" => f.set_title("Upload Video").add_filter("Video", video),
+            "video" => f.set_title("Upload Video").add_filter("Video", &video),
             "audio" => f.set_title("Upload Sound File").add_filter("Sound", audio),
             "image" => f.set_title("Upload Image").add_filter("Image", images),
             _ => return Err("Unknown media upload type.".into()),
@@ -731,6 +751,7 @@ pub async fn handle(
             // A miss, timeout or busy pool leaves export's normal probe intact.
             static INDEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
             if let Some(pool) = pool
+                && matches!(asset.format.as_str(), "MP4" | "MOV")
                 && asset
                     .streams
                     .first()
@@ -2125,7 +2146,7 @@ pub async fn handle(
                                     || asset.width!=binding.width || asset.height!=binding.height {
                                     return Err("Saved scene changed. Render again.".into());
                                 }
-                                let mode=if replace_scene.is_some(){PlacementMode::Replace}else if lanes==4 {PlacementMode::Overlay}else{PlacementMode::Insert};
+                                let mode=if replace_scene.is_some(){PlacementMode::Replace}else if lanes==4 {PlacementMode::Overlay}else{PlacementMode::PictureOverVoice};
                                 let duration=creator_animation_api::cc_156::plan_animation_placement(
                                     ctx,binding,expected,identity.0,at,mode,if lanes==4 && replace_scene.is_none(){&[]}else{&base}
                                 ).map_err(|e|match e {Failure::Invalid(s)=>s,_=>"Animation placement cancelled."})?;
@@ -2208,7 +2229,7 @@ pub async fn handle(
                                 old.source=source_id;
                                 record.0=scene_movie.as_ref().ok_or("Missing animation.")?.binding.verification_id.clone();
                             } else {
-                                base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], scene_movie.is_some() && lanes==1, &mut descendants);
+                                base = creator_timeline::cc_085::plan_media_placement(&base, at, &[incoming], false, &mut descendants);
                                 if let Some(movie)=&scene_movie {
                                     let id=base.iter().map(|p|p.id).max().ok_or("Placement failed.")?;
                                     settings.intent.scene_placements.insert(id,(movie.binding.verification_id.clone(),transform.0[0],transform.0[1],transform.1,transform.2));

@@ -667,3 +667,28 @@ CC-35 history and CC-36 checks passed. The locked desktop check passed.
 These checks cover worker decoding, identity, history and legacy compatibility.
 Native multi-drop behavior and new-profile restore still need interactive
 verification on each platform. No new tests or timing comparison.
+
+## CC-84 · Portable video input update, 29 December 2026
+
+[The desktop picker](../apps/creator-desktop/src/session.rs) includes uppercase
+camera extensions and additional QuickTime, 3GPP, Windows Media, MPEG transport,
+broadcast, raw video and legacy movie extensions. All files and drag and drop
+use the same content probe. [The shared demuxer list](../crates/creator-probe/src/lib.rs)
+applies to source inspection, playback, proxy creation, analysis and timeline
+compositing. The worker restricts FFmpeg to the supplied file descriptor. Network
+playlists, executable input scripts and references to other files stay excluded.
+
+[Stream inspection](../crates/creator-probe/src/local.rs) uses QuickTime brands
+and older movie atoms to distinguish MOV in the ISO media family. It uses the
+stream clock when timestamps are provided. For a single elementary video stream
+without duration, it can use frame count and stream rate. A missing count can
+trigger a bounded frame scan. A nominal rate alone cannot recover variable
+frame timings. Missing dimensions, unusable rates, encrypted payloads, absent
+decoders and timed-out scans can still prevent import.
+
+The [native runtime inventory](../../tools/ci/stage_runtime.py) records the
+compiled FFmpeg readers, decoders and writers for each target. These lists also
+include components outside the local import policy. An extension alone cannot
+establish support. Existing export profiles remain MP4, MOV and WebM. See the
+[portable preview evidence](PORTABLE_RUNTIME_DELIVERY_2026-12-29.md) for
+the specific samples exercised.

@@ -63,6 +63,8 @@ pub fn verify_runtime() -> Result<std::collections::BTreeSet<String>, String> {
         ("AVIF/AV1 software", &["libdav1d", "libaom-av1"]),
         ("H.264", &["h264"]),
         ("HEVC", &["hevc"]),
+        ("QuickTime Animation", &["qtrle"]),
+        ("Apple ProRes", &["prores"]),
         ("MPEG-4", &["mpeg4"]),
         ("MPEG-1/2", &["mpeg2video", "mpegvideo"]),
         ("VP8", &["vp8", "libvpx"]),
@@ -144,9 +146,9 @@ pub fn verify_runtime() -> Result<std::collections::BTreeSet<String>, String> {
             cmd.creation_flags(0x0800_0000);
         }
         if let Ok(help) = output(cmd, 256 * 1024, &stopped)
-            && let Some(list) = String::from_utf8_lossy(&help)
-                .lines()
-                .find_map(|line| line.strip_prefix("Input formats supported:"))
+            && let Some((_, formats)) = String::from_utf8_lossy(&help)
+                .split_once("Input formats supported:")
+            && let Some((list, _)) = formats.split_once("Output formats supported:")
         {
             readers.extend(
                 list.split(',')
@@ -179,7 +181,8 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
         "windows" => matches!(name, "cublas64_12.dll" | "cublasLt64_12.dll" | "cublas64_13.dll" | "cublasLt64_13.dll"),
         _ => false,
     };
-    if !worker && !pin && !cuda && !matches!(name, "ffmpeg" | "ffprobe" | "oiiotool") {
+    let registry = cfg!(target_os = "linux") && matches!(name, "pw-dump" | "bwrap");
+    if !worker && !pin && !cuda && !registry && !matches!(name, "ffmpeg" | "ffprobe" | "oiiotool") {
         return Err("Unknown media tool.".into());
     }
     let exe = std::env::current_exe().map_err(|_| "Cannot locate media tools.")?;
@@ -247,7 +250,7 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
         format!("{name}{}", std::env::consts::EXE_SUFFIX)
     };
     let path = if pin && let Some(base) = contents {
-        base.join("Helpers").join(&relative)
+        base.join("Resources").join(&relative)
     } else {
         root.join(&relative)
     };
@@ -378,9 +381,9 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
         if development
             && !worker
             && !pin
-            && absent(cargo.join("runtimes"))
+            && (registry || absent(cargo.join("runtimes")))
             && absent(sibling(name))
-            && (name == "oiiotool" || absent(sibling("ffmpeg")) && absent(sibling("ffprobe")))
+            && (registry || name == "oiiotool" || absent(sibling("ffmpeg")) && absent(sibling("ffprobe")))
         {
             let system = Path::new("/usr/bin").join(name);
             if regular(&system) {
@@ -1018,7 +1021,7 @@ pub fn inspect_local(
         return supplemental_info(&mut file, format);
     }
     let mut probe = command("ffprobe", &mut file)?;
-    probe.args(["-show_entries", "format=format_name,duration:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt,alpha_mode:stream_disposition=attached_pic:stream_tags=rotate,alpha_mode,ALPHA_MODE:stream_side_data=rotation",
+    probe.args(["-show_entries", "format=format_name,duration:format_tags=major_brand,compatible_brands:stream=index,codec_name,codec_type,width,height,time_base,avg_frame_rate,r_frame_rate,sample_rate,channels,duration,duration_ts,nb_frames,pix_fmt,alpha_mode:stream_disposition=attached_pic:stream_tags=rotate,alpha_mode,ALPHA_MODE:stream_side_data=rotation",
         "-of", "json", "fd:"]);
     let bytes = match output(probe, 65_536, &stopped) {
         Err(_) if heif => return supplemental_info(&mut file, "HEIF-OIIO"),
@@ -1076,6 +1079,9 @@ pub fn inspect_local(
         if let Some(seconds) = seconds(&stream["duration"]) {
             duration = duration.max(seconds);
         }
+        if let Some(ticks) = number(&stream["duration_ts"]) {
+            duration = duration.max(ticks as f64 * f64::from(time_base_num) / f64::from(time_base_den));
+        }
         if kind == "video" {
             frames = number(&stream["nb_frames"]);
         }
@@ -1093,7 +1099,10 @@ pub fn inspect_local(
         }
         let pix = stream["pix_fmt"].as_str().unwrap_or("");
         let (frame_rate_num, frame_rate_den) =
-            rational(&stream["avg_frame_rate"]).unwrap_or((0, 1));
+            rational(&stream["avg_frame_rate"])
+                .filter(|(n, _)| *n != 0)
+                .or_else(|| rational(&stream["r_frame_rate"]))
+                .unwrap_or((0, 1));
         streams.push(StreamInfo {
             index: u32::try_from(number(&stream["index"]).ok_or(BAD)?).map_err(|_| BAD)?,
             kind: kind.into(),
@@ -1156,12 +1165,20 @@ pub fn inspect_local(
                 "HEIF"
             } else if width == 0 {
                 "M4A"
-            } else if magic[..read]
-                .windows(4)
-                .take(64)
-                .any(|word| word == b"qt  ")
+            } else if data["format"]["tags"]["major_brand"] == "qt  "
+                || data["format"]["tags"]["compatible_brands"]
+                    .as_str()
+                    .is_some_and(|brands| brands.as_bytes().chunks_exact(4).any(|b| b == b"qt  "))
+                // QuickTime movies predating ftyp may start with a movie,
+                // wide or media-data atom. Require a decoded MOV-family stream.
+                || (data["format"]["tags"]["major_brand"].is_null()
+                    && matches!(&magic[4..8], b"moov" | b"wide" | b"mdat"))
             {
                 "MOV"
+            } else if let Some(brand) = data["format"]["tags"]["major_brand"].as_str()
+                && brand.starts_with("3g")
+            {
+                if brand.starts_with("3g2") { "3G2" } else { "3GP" }
             } else {
                 "MP4"
             }
@@ -1235,6 +1252,29 @@ pub fn inspect_local(
             return Err(error);
         }
     } else {
+        // Elementary streams can omit both movie and track durations. Only
+        // count decoded frames for these single, fixed-rate video sources.
+        // Keep the same descriptor, single decoder thread and probe deadline.
+        if duration == 0.
+            && let [video] = info.streams.as_slice()
+            && video.kind == "video"
+            && video.frame_rate_num > 0
+            && matches!(names, "h261" | "h263" | "h264" | "hevc" | "vvc" | "av1" | "obu"
+                | "mpegvideo" | "m4v" | "dnxhd" | "dirac" | "vc1" | "mjpeg" | "mjpeg_2000"
+                | "apv" | "dv" | "yuv4mpegpipe" | "ivf" | "avs2" | "avs3" | "cavsvideo")
+        {
+            let count = if let Some(n) = frames.filter(|n| *n > 0) {
+                n
+            } else {
+                let mut scan = command("ffprobe", &mut file)?;
+                scan.args(["-max_pixels", "33554432", "-select_streams", "v:0", "-count_frames",
+                    "-show_entries", "stream=nb_read_frames", "-of", "json", "fd:"]);
+                let result: Value = serde_json::from_slice(&output(scan, 4096, &stopped)?)
+                    .map_err(|_| BAD)?;
+                number(&result["streams"][0]["nb_read_frames"]).ok_or(BAD)?
+            };
+            duration = count as f64 * f64::from(video.frame_rate_den) / f64::from(video.frame_rate_num);
+        }
         if !duration.is_finite() || duration <= 0. || duration * 1000. > u64::MAX as f64 {
             return Err("The source has no finite, readable duration.".into());
         }

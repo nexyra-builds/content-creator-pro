@@ -224,11 +224,13 @@ enum Message {
     SetOut,
     ClearRange,
     MonitorHover(bool),
+    StudioRate(u32),
     MonitorOptions(MonitorMenu),
     PreviewQuality(Option<u32>),
     PreviewBackdrop(Option<u8>),
     SpeedInput(String),
     ApplySpeed(u32, u32, u64),
+    AnimationToVideo(u64, u64),
     ChooseTransition(creator_contracts::domain::TransitionStyle),
     ReviewTransition(creator_contracts::domain::Transition, u64),
     SaveTransition(creator_contracts::domain::Transition, u64, bool),
@@ -305,6 +307,7 @@ struct Viewer {
     playing: bool,
     volume_open: bool,
     hovering: bool,
+    studio_rate: Option<u32>,
     controls_alpha: f32,
     controls_fade: Option<(Instant, f32)>,
     options: Option<MonitorMenu>,
@@ -336,6 +339,9 @@ struct Viewer {
     // CC-89. A cold WebM can take longer to preroll than to index.
     // Keep only the current audition until its first frame arrives.
     reviewing: bool,
+    // CC-89. A card is a temporary review, scoped to the selected revision.
+    // An unedited single import has no stored splice until its first edit.
+    audition: Option<(creator_contracts::domain::Transition, u64, Option<creator_contracts::domain::Splice>)>,
     warming_review: Option<(creator_contracts::domain::Transition, u64, [u8; 32], u64)>,
     duration: Option<i64>,
     status: Option<&'static str>,
@@ -1062,6 +1068,8 @@ impl Editor {
             Job::SceneRevision(..) => Some("scene-revision"),
             Job::SceneClip(..) => Some("scene-clip"),
             Job::Retime(..) => Some("retime"),
+            Job::Splices(s,cuts,..) if s.audio_rows > self.session.audio_rows && cuts.iter().any(|p|
+                p.lanes==1 && p.track==s.audio_rows.checked_add(1) && s.scene_placements.contains_key(&p.id)) => Some("animation-video"),
             Job::Splices(s,..) if s.acoustic != self.session.acoustic => Some("acoustic-edit"),
             Job::Splices(s,..) if s.transitions != self.session.transitions => Some("transition-edit"),
             Job::Layer(..) | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
@@ -1507,7 +1515,7 @@ impl Editor {
                     self.viewer.status = None;
                 }
                 let transition_changed = self.session.transitions != session.transitions;
-                let audition=if operation==Some("transition-edit") {
+                let audition=if operation==Some("transition-edit") && self.viewer.audition.is_none() {
                     session.transitions.iter().find(|t|!t.bypass && !self.session.transitions.contains(t)).copied()
                 } else {None};
                 // A transition-only commit leaves the source grants, decoder
@@ -1515,9 +1523,18 @@ impl Editor {
                 let reuse_sequence = audition.is_some() && self.viewer.sequence
                     && self.session.splices == session.splices && self.session.items == session.items;
                 let mix_applied = operation == Some("acoustic-edit");
-                let keep_range = (mix_applied || operation == Some("transition-edit")
+                let promoted=operation==Some("animation-video");
+                let keep_range = if promoted {
+                    // A graphics selection becomes a video selection. Preserve
+                    // a ruler range spanning the cut on both sides of a gap.
+                    let track=session.audio_rows+1;
+                    session.splices.iter().flat_map(|s|s.iter()).find(|p|p.track==Some(track)).map(|p|{
+                        let range=transition_range.0.unwrap_or((p.start,p.start+p.len,1));
+                        if range.2==7 {transition_range} else {(Some((range.0,range.1,1)),track)}
+                    })
+                } else { (mix_applied || operation == Some("transition-edit")
                     || transition_changed && self.panel == Panel::Action("Transitions","CC-89"))
-                    .then_some(transition_range);
+                    .then_some(transition_range) };
                 let show_sequence = self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
                     (self.viewer.sequence && self.session.trade_show != session.trade_show);
                 let refresh = previous != selected
@@ -1578,7 +1595,8 @@ impl Editor {
                             self.viewer.range_track=track;
                             self.viewer.selection_revision=Some(self.media_revision);
                             self.transition_style=None;
-                            self.info=if mix_applied {"Audio mix applied · Undo to revert".into()}
+                            self.info=if promoted {"Animation moved to Video. Choose a transition or undo to revert.".into()}
+                                else if mix_applied {"Audio mix applied · Undo to revert".into()}
                                 else if audition.is_some() {"Transition applied · Previewing selection · Undo to revert".into()}
                                 else {"Transition updated. Undo to revert.".into()};
                         }
@@ -3399,11 +3417,13 @@ impl Editor {
                                             },
                                             deadline:std::time::Duration::from_secs(if deploy.is_some() {1800} else {300}),
                                         };
-                                        if !cfg!(target_os="linux") {return Err("ISOLATION_UNAVAILABLE · A qualified native rendering helper is required.".into());}
                                         // CC-152. Resolve from the running application, never from the
                                         // current project, PATH or a model-supplied executable name.
                                         let exe=std::env::current_exe().map_err(|_|"Cannot locate the application.")?;
-                                        let packs=exe.with_file_name("runtimes");
+                                        let packs=exe.parent().filter(|p| cfg!(target_os="macos") && p.ends_with("Contents/MacOS"))
+                                            .and_then(std::path::Path::parent)
+                                            .map(|p|p.join("Resources/runtimes"))
+                                            .unwrap_or_else(||exe.with_file_name("runtimes"));
                                         let development=exe.with_file_name(".cargo-lock").is_file()
                                             && exe.with_file_name("runtime-manifest.json").symlink_metadata()
                                                 .is_err_and(|e| e.kind()==std::io::ErrorKind::NotFound);
@@ -5597,6 +5617,7 @@ impl Editor {
                 self.viewer.selection_revision = Some(self.media_revision);
                 self.viewer.range_fields[..2].fill(None);
                 self.transition_style=None;
+                self.viewer.audition=None;
                 if from == to && self.panel == Panel::Action("Combine","CC-119") {
                     self.layers.clear();
                 }
@@ -5620,6 +5641,8 @@ impl Editor {
             }
             EndPieceDrag => (),
             PickPiece(id, clicked, pressed, lifting) => {
+                self.transition_style=None;
+                self.viewer.audition=None;
                 self.viewer.selection_revision = Some(self.media_revision);
                 self.viewer.range_fields = Default::default();
                 self.piece_press = pressed;
@@ -5644,6 +5667,26 @@ impl Editor {
                 if pressed.is_none() {
                     return self.dispatch(Scrub(clicked));
                 }
+            }
+            AnimationToVideo(id, revision) => {
+                if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some()
+                    || !self.viewer.sequence || revision!=self.media_revision
+                    || !self.session.scene_placements.get(&id).is_some_and(|(_,x,y,scale,target)|
+                        (*x,*y,*scale,*target)==(0,0,100,None)) {
+                    self.info="Select an available full-frame animation on Graphics.".into();
+                    return Task::none();
+                }
+                let mut session=self.session.clone();
+                let Some(track)=session.audio_rows.checked_add(2) else {return Task::none()};
+                let Some(mut cuts)=session.splices.as_deref().cloned() else {return Task::none()};
+                let Some(p)=cuts.iter_mut().find(|p|p.id==id && p.lanes==4) else {return Task::none()};
+                // Preserve the occurrence, source receipt, clock and history.
+                p.lanes=1;
+                p.track=Some(track);
+                session.audio_rows+=1;
+                std::sync::Arc::make_mut(&mut session.track_types).insert(track,"Video".into());
+                self.sequence_cursor=self.viewer.range.map_or(p.start,|r|r.0);
+                return self.begin(Job::Splices(session,cuts,None,Vec::new()));
             }
             ListenApply | ListenScope{..} | ChooseTransition(_) | SaveTransition(..) | Precision(..) | Show(Panel::Action("Split", "CC-82")) |
             ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
@@ -6115,9 +6158,15 @@ impl Editor {
                     }
                     ChooseTransition(style) => {
                         self.transition_style=Some(style);
-                        let selected=v.range.or_else(||picked.map(|p|(p.start,p.start+p.len,p.lanes)))
-                            .or_else(||self.session.transitions.iter()
-                            .find(|t|t.start<=v.position && v.position<t.end).map(|t|(t.start,t.end,7)));
+                        let selected=range.or_else(||self.session.transitions.iter()
+                            .find(|t|t.start<=v.position && v.position<t.end).map(|t|(t.start,t.end,7)))
+                            .or_else(|| {
+                                // A playhead alone proposes a one-second review.
+                                // Keep both sides of a cut, including the last frame.
+                                let end=at.saturating_add(24_000).min(latest);
+                                let start=end.saturating_sub(48_000).max(0);
+                                (latest>0).then_some((start,(start+48_000).min(latest),7))
+                            });
                         let Some((start,end,mask))=selected.filter(|(_,_,mask)|mask&1!=0) else {
                             self.info="Drag a range on video first.".into();
                             return Task::none();
@@ -6131,7 +6180,7 @@ impl Editor {
                             Ok(result)=>result,
                             Err(why)=>{self.info=why.into();return Task::none();}
                         };
-                        let replay=self.session.transitions.contains(&t);
+                        let source=if v.sequence {None} else {raw};
                         if v.range.is_none() {
                             let left=current.iter().find(|p|p.id==t.left).and_then(|p|p.track).unwrap_or_default();
                             let right=current.iter().find(|p|p.id==t.right).and_then(|p|p.track).unwrap_or_default();
@@ -6140,10 +6189,9 @@ impl Editor {
                             self.viewer.range=Some((start,end,if left==right {1}else{7}));
                             self.viewer.range_track=if left==right {left}else{0};
                         }
-                        if replay {
-                            return self.dispatch(ReviewTransition(t,self.media_revision));
-                        }
-                        return self.dispatch(SaveTransition(t,self.media_revision,false));
+                        self.viewer.audition=Some((t,self.media_revision,source));
+                        self.info="Preview only · Apply to timeline to keep this transition.".into();
+                        return self.dispatch(ReviewTransition(t,self.media_revision));
                     }
                     SaveTransition(t, revision, remove) => {
                         if self.export.busy {
@@ -7045,6 +7093,7 @@ impl Editor {
             Show(p) => {
                 if p==Panel::Action("Transitions","CC-89") {
                     self.transition_style=None;
+                    self.viewer.audition=None;
                     // A source preview has its own clock. Return to the authored
                     // timeline before accepting a transition range.
                     if !self.viewer.sequence && self.session.splices.is_some() {
@@ -7145,7 +7194,8 @@ impl Editor {
             ViewerMode(..) | ViewerFullscreen => (),
             MonitorHover(over) => {
                 let v = &mut self.viewer;
-                if !over { v.options = None; }
+                if v.hovering == over { return Task::none(); }
+                if !over { v.options = None; v.volume_open = false; }
                 v.hovering = over;
                 if self.modal.reduced {
                     v.controls_alpha = if over { 1. } else { 0. };
@@ -7166,6 +7216,19 @@ impl Editor {
             PreviewBackdrop(gray) => {
                 self.preview_backdrop = gray;
                 self.viewer.options = None;
+            }
+            StudioRate(rate) => {
+                if !self.scene.studio || self.scene.movie.is_none() || !(250..=4000).contains(&rate) {
+                    return Task::none();
+                }
+                let v = &mut self.viewer;
+                v.options = None;
+                if rate == v.studio_rate.unwrap_or(1000) { return Task::none(); }
+                v.studio_rate = Some(rate);
+                if v.playing {
+                    v.playing = false;
+                    return self.dispatch(PlayPause);
+                }
             }
             PreviewQuality(height) => {
                 self.viewer.options = None;
@@ -7384,6 +7447,8 @@ impl Editor {
                     Some(&movie.asset)
                 } else if let ReviewTransition(t,_) = message {
                     self.session.splices.iter().flat_map(|s| s.iter()).find(|p|p.id==t.left)
+                        .or_else(||self.viewer.audition.as_ref().and_then(|(_,rev,raw)|
+                            raw.as_ref().filter(|p|*rev==self.media_revision && p.id==t.left && self.session.splices.is_none())))
                         .and_then(|p|self.session.items.iter().find(|a|
                             a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source)))
                 } else {
@@ -7468,7 +7533,8 @@ impl Editor {
                     Some(origin)
                 } else { None };
                 let review=if let ReviewTransition(t,rev)=message {
-                    if rev!=self.media_revision || !v.sequence || t.end>total {
+                    if rev!=self.media_revision || t.end>total || (!v.sequence &&
+                        !v.audition.is_some_and(|(plan,r,raw)|r==rev && raw.is_some() && plan.left==t.left && plan.right==t.right)) {
                         self.info="Timeline changed. Select the transition again.".into();
                         return Task::none();
                     }
@@ -7660,6 +7726,14 @@ impl Editor {
                         preview.transitions.clear();
                     }
                     if let Some(t)=review {
+                        if preview.splices.is_none() && let Some((_,_,Some(raw)))=v.audition {
+                            preview.splices=Some(std::sync::Arc::new(vec![raw]));
+                            // The user's freshly inspected import owns this handle.
+                            // Only the transient playback session needs the grant.
+                            if preview.project.is_none() {
+                                std::sync::Arc::make_mut(&mut preview.approved).insert(asset.path.clone(),(sha256,bytes));
+                            }
+                        }
                         preview.transitions.retain(|old|old.end<=t.start||old.start>=t.end);
                         if !t.bypass {preview.transitions.push(t);}
                         preview.transitions.sort_by_key(|t|t.start);
@@ -7744,6 +7818,9 @@ impl Editor {
                     Some((slot.1.clone(), video.clone()))
                 } else { None };
                 let quality = self.preview_height;
+                let preview_rate = if standalone.is_some() || studio_track.is_some() {
+                    v.studio_rate.unwrap_or(1000)
+                } else { 1000 };
                 let chunks = self.perf.chunks.clone();
                 let direct_chunks = chunks.get(&source.sha256).cloned();
                 // A fitted single-shot blend reads both halves up to the
@@ -7870,7 +7947,7 @@ impl Editor {
                             )
                         };
                         let preview = Preview {
-                            quality,
+                            quality, preview_rate,
                             chunks: direct_chunks,
                             cpu_only: settings.mode == creator_resources::Mode::Cpu,
                             prefer_device: settings.mode == creator_resources::Mode::Accelerated,

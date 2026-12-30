@@ -19,7 +19,347 @@ pub(crate) struct Invocation<'a> {
 
 #[cfg(target_os = "linux")]
 pub(crate) use crate::cc_149::confine_linux_scene as run;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn run(
+    ctx: &TaskContext,
+    policy: &IsolationPolicy,
+    job: &Invocation<'_>,
+) -> Result<(), Failure> {
+    #[cfg(windows)]
+    use crate::cc_150::confine_windows_scene as confine;
+    #[cfg(target_os = "macos")]
+    use crate::cc_151::confine_macos_scene as confine;
+    use std::{
+        fs,
+        io::{Read, Write},
+        sync::atomic::Ordering,
+        time::Instant,
+    };
+    let denied =
+        Failure::Unavailable("ISOLATION_UNAVAILABLE · Cannot start a private animation session.");
+    let io = |_| denied.clone();
+    let start = Instant::now();
+    let check = || {
+        if ctx.cancelled.load(Ordering::Acquire) || policy.abort_group.load(Ordering::Acquire) {
+            Err(Failure::Cancelled("Render stopped."))
+        } else if start.elapsed() >= policy.deadline {
+            Err(Failure::Unavailable(
+                "Time limit reached. Reduce the scene length or complexity.",
+            ))
+        } else {
+            Ok(())
+        }
+    };
+    check()?;
+    if policy.budget.threads == 0
+        || policy.budget.ram_bytes == 0
+        || job.max_output == 0
+        || policy.budget.scratch_bytes == 0
+    {
+        return Err(denied);
+    }
+    let (program, phase) = match job.stage {
+        "probe" => ("python", "Starting the local renderer"),
+        "render" => ("python", "Calculating scene timing"),
+        "inspect" => ("ffprobe", "Checking rendered frames"),
+        "normalize" => ("ffmpeg", "Encoding the transparent movie"),
+        "verify" => ("ffprobe", "Verifying frame rate and duration"),
+        "preview" => ("ffmpeg", "Preparing playback"),
+        "join" => ("ffmpeg", "Assembling animation segments"),
+        _ => return Err(denied),
+    };
+    if policy.segment.is_none()
+        && let Ok(mut p) = policy.progress.lock()
+    {
+        p.phase = phase;
+    }
+    let private = tempfile::Builder::new()
+        .prefix("nexyra-")
+        .tempdir()
+        .map_err(io)?;
+    let root = private.path();
+    let work = root.join("work");
+    let tools = root.join("tools");
+    let src = root.join("input");
+    fs::create_dir(&work).map_err(io)?;
+    fs::create_dir(&tools).map_err(io)?;
+    // Keep the project, the editor and their ACLs outside the worker. Windows
+    // grants its per-job SID access only to private copies. macOS can constrain
+    // reads to the exact authenticated pack and relocated media executables.
+    let regular = |path: &Path| -> Result<fs::Metadata, Failure> {
+        let m = path.symlink_metadata().map_err(io)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if m.file_attributes() & 0x400 != 0 {
+                return Err(denied.clone());
+            }
+        }
+        if !m.is_dir() && !m.is_file() {
+            return Err(denied.clone());
+        }
+        Ok(m)
+    };
+    let mut pending = Vec::new();
+    if let Some(input) = job.input {
+        pending.push((input.to_owned(), src.clone()));
+    }
+    #[cfg(windows)]
+    if let Some(runtime) = job.runtime {
+        pending.push((runtime.to_owned(), root.join("runtime")));
+    }
+    while let Some((from, to)) = pending.pop() {
+        check()?;
+        if regular(&from)?.is_dir() {
+            fs::create_dir(&to).map_err(io)?;
+            for entry in from.read_dir().map_err(io)? {
+                let entry = entry.map_err(io)?;
+                pending.push((entry.path(), to.join(entry.file_name())));
+            }
+        } else {
+            fs::copy(from, to).map_err(io)?;
+        }
+    }
+    let tool = |name: &str| -> Result<std::path::PathBuf, Failure> {
+        let file = creator_probe::tool(name).map_err(|_| denied.clone())?;
+        #[cfg(windows)]
+        {
+            let local = tools.join(format!("{name}.exe"));
+            fs::copy(file, &local).map_err(io)?;
+            Ok(local)
+        }
+        #[cfg(target_os = "macos")]
+        Ok(file)
+    };
+    let exe = if program == "python" {
+        let runtime = job.runtime.ok_or(denied.clone())?;
+        if !regular(runtime)?.is_dir() {
+            return Err(denied);
+        }
+        #[cfg(windows)]
+        let runtime = root.join("runtime");
+        runtime.join(if cfg!(windows) {
+            "python.exe"
+        } else {
+            "bin/python3.13"
+        })
+    } else {
+        tool(program)?
+    };
+    if !regular(&exe)?.is_file() {
+        return Err(denied);
+    }
+    let media = if program == "python" {
+        tool("ffmpeg")?
+    } else {
+        exe.clone()
+    };
+    let text = |p: &Path| p.to_str().map(str::to_owned).ok_or(denied.clone());
+    let input = text(&src)?;
+    let dir = text(&work)?;
+    let mut output = root.join("stdout");
+    let mut args = Vec::new();
+    // The Linux shell wrapper and its virtual mount names never enter the
+    // native command line. FFmpeg receives only adapter-owned options.
+    match job.stage {
+        "normalize" => {
+            output = work.join("verified.mov");
+            args.extend(
+                [
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-xerror",
+                    "-threads",
+                    "1",
+                    "-f",
+                    "mov",
+                    "-i",
+                    &input,
+                    "-an",
+                    "-map_metadata",
+                    "-1",
+                    "-map_chapters",
+                    "-1",
+                    "-map",
+                    "0:v:0",
+                    "-filter_threads",
+                    "1",
+                    "-vf",
+                    job.args[4],
+                    "-fps_mode",
+                    "passthrough",
+                    "-c:v",
+                    "qtrle",
+                    "-threads",
+                    "1",
+                    "-pix_fmt",
+                    "argb",
+                    "verified.mov",
+                ]
+                .map(String::from),
+            );
+        }
+        "join" => {
+            output = work.join("scene.mov");
+            args.extend(
+                [
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-xerror",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "1",
+                    "-i",
+                    &text(&src.join("order.ffconcat"))?,
+                    "-map",
+                    "0:v:0",
+                    "-an",
+                    "-c",
+                    "copy",
+                    "scene.mov",
+                ]
+                .map(String::from),
+            );
+        }
+        stage => {
+            let first = if stage == "render" {
+                output = work.join("scene.mov");
+                5
+            } else {
+                1
+            };
+            for &arg in &job.args[first..] {
+                args.push(match arg {
+                    "/work" => dir.clone(),
+                    "/src" => input.clone(),
+                    _ if arg.starts_with("/src/") => text(&src.join(&arg[5..]))?,
+                    _ => arg.to_owned(),
+                });
+            }
+        }
+    }
+    let threads = policy.budget.threads.clamp(1, 256).to_string();
+    let env = [
+        ("HOME", dir.clone()),
+        ("TMPDIR", dir.clone()),
+        ("TEMP", dir.clone()),
+        ("TMP", dir.clone()),
+        ("USERPROFILE", dir),
+        ("PATH", text(media.parent().ok_or(denied.clone())?)?),
+        ("NX_SCENE_INPUT", input),
+        ("LANG", "en_US.UTF-8".into()),
+        ("OMP_NUM_THREADS", threads.clone()),
+        ("OPENBLAS_NUM_THREADS", threads.clone()),
+        ("VECLIB_MAXIMUM_THREADS", threads),
+    ];
+    let err = root.join("stderr");
+    let mut stream = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&err)
+        .map_err(io)?;
+    let mut line = Vec::with_capacity(128);
+    let mut tick = || {
+        check()?;
+        if stream.metadata().map_err(io)?.len() > 16 << 20
+            || root
+                .join("stdout")
+                .metadata()
+                .is_ok_and(|m| m.len() > job.max_output)
+        {
+            return Err(Failure::Unavailable(
+                "The animation exceeded its output budget.",
+            ));
+        }
+        if job.stage == "render" {
+            let mut block = [0; 8192];
+            let n = stream.read(&mut block).map_err(io)?;
+            for &b in &block[..n] {
+                if !matches!(b, b'\n' | b'\r') {
+                    if line.len() < 128 {
+                        line.push(b);
+                    }
+                    continue;
+                }
+                if let Ok(s) = std::str::from_utf8(&line)
+                    && let Some((a, b)) =
+                        s.strip_prefix("NX_FRAME ").and_then(|s| s.split_once(' '))
+                    && let (Ok(f), Ok(t)) = (a.parse::<u32>(), b.parse::<u32>())
+                    && f > 0
+                    && let Ok(mut p) = policy.progress.lock()
+                {
+                    p.phase = "Rendering frames";
+                    if let Some(i) = policy.segment {
+                        if let Some(slot) = p.segments.get_mut(i) {
+                            slot.frames = slot.frames.max(f.into());
+                            slot.expected = t.into();
+                        }
+                        p.frames = p.segments.iter().map(|s| s.frames).sum();
+                    } else if u64::from(f) > p.frames {
+                        if p.frames == 0 {
+                            p.started = Instant::now();
+                        }
+                        p.frames = f.into();
+                        p.expected = t.into();
+                    }
+                }
+                line.clear();
+            }
+        }
+        Ok(())
+    };
+    confine(policy, job, root, &exe, &media, &args, &env, &mut tick)?;
+    check()?;
+    // Never copy a worker-selected path or promote a link. All descendants
+    // must have exited before reading the single expected result.
+    if !regular(&work)?.is_dir() {
+        return Err(denied);
+    }
+    let meta = regular(&output)?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > job.max_output {
+        return Err(Failure::Invalid(job.failure));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return Err(denied);
+        }
+    }
+    let source = fs::File::open(output).map_err(io)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: the file remains open and the API writes one complete record.
+        #[allow(unsafe_code)]
+        let success = unsafe { GetFileInformationByHandle(source.as_raw_handle(), &mut info) };
+        if success == 0 || info.nNumberOfLinks != 1 {
+            return Err(denied);
+        }
+    }
+    let mut source = source.take(meta.len());
+    let mut dest = fs::File::create_new(job.output).map_err(io)?;
+    let mut buffer = vec![0; 262144];
+    while source.limit() > 0 {
+        check()?;
+        let n = source.read(&mut buffer).map_err(io)?;
+        if n == 0 {
+            return Err(Failure::Invalid(job.failure));
+        }
+        dest.write_all(&buffer[..n]).map_err(io)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn run(_: &TaskContext, _: &IsolationPolicy, _: &Invocation<'_>) -> Result<(), Failure> {
     Err(Failure::Unavailable(
         "ISOLATION_UNAVAILABLE · This build has no qualified native scene helper.",
@@ -117,6 +457,13 @@ pub fn render_pinned_manimgl(
             }
             let path = item.map_err(|_| pin_error.clone())?.path();
             let meta = path.symlink_metadata().map_err(|_| pin_error.clone())?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Err(pin_error);
+                }
+            }
             if meta.is_dir() {
                 directories.push(path);
                 continue;
@@ -182,7 +529,9 @@ pub fn render_pinned_manimgl(
     for (name, text) in &sources.files {
         if !name.ends_with(".py")
             || name.contains(['\\', ':'])
-            || name.split('/').any(|v| matches!(v, "" | "." | ".."))
+            || name
+                .split('/')
+                .any(|v| matches!(v, "" | "." | "..") || (cfg!(windows) && v.ends_with([' ', '.'])))
         {
             return Err(bad);
         }
@@ -214,6 +563,28 @@ pub fn render_pinned_manimgl(
     } else {
         let probe = staging.join("help");
         let python = "/runtime/bin/python3.13";
+        // Qualify WGL/CGL in the same confined process as the CLI check.
+        // A driver name alone cannot demonstrate offscreen framebuffer support.
+        #[cfg(any(windows, target_os = "macos"))]
+        let probe_args = [
+            python,
+            "-IB",
+            "-c",
+            r#"import moderngl, runpy
+c = moderngl.create_standalone_context(require=330)
+f = c.simple_framebuffer((2, 2), components=4)
+f.use()
+f.clear(1, 0, 0, 1)
+if f.read(components=4) != bytes([255,0,0,255])*4:
+    raise SystemExit(1)
+print("NX_GL", c.info["GL_VENDOR"], c.info["GL_RENDERER"], c.info["GL_VERSION"], flush=True)
+f.release()
+c.release()
+runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
+            "--help",
+        ];
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let probe_args = [python, "-IB", "-m", "manimlib", "--help"];
         run(
             ctx,
             policy,
@@ -223,8 +594,8 @@ pub fn render_pinned_manimgl(
                 input: None,
                 output: &probe,
                 max_output: 1024 * 1024,
-                args: &[python, "-IB", "-m", "manimlib", "--help"],
-                failure: "Cannot probe this ManimGL runtime.",
+                args: &probe_args,
+                failure: "Cannot initialize ManimGL. Check the local runtime and OpenGL 3.3 support.",
             },
         )?;
         let help = fs::read_to_string(probe).map_err(io)?;
@@ -245,12 +616,13 @@ pub fn render_pinned_manimgl(
         }
         // ManimGL 1.7.2 parses --fps as a string. Normalize the typed integer
         // before Camera reads it. Bind EGL explicitly in a windowless session.
-        let bootstrap = r#"import sys, functools, moderngl
-moderngl.create_standalone_context = functools.partial(moderngl.create_standalone_context, backend="egl")
+        let bootstrap = r#"import os, sys, functools, moderngl
+if sys.platform.startswith("linux"):
+    moderngl.create_standalone_context = functools.partial(moderngl.create_standalone_context, backend="egl")
 from manimlib.__main__ import main
 from manimlib.config import manim_config
 manim_config.camera.fps = int(manim_config.camera.fps)
-sys.path.append("/src")
+sys.path.append(os.environ.get("NX_SCENE_INPUT", "/src"))
 from manimlib.scene.scene_file_writer import SceneFileWriter
 write = SceneFileWriter.write_frame
 def report(writer, camera):
@@ -496,7 +868,17 @@ main()"#;
         };
         // Probe the actual isolated GL context and an offscreen readback.
         // Management telemetry alone never qualifies the renderer.
+        #[cfg(target_os = "linux")]
         let mut backend = String::from("software EGL");
+        #[cfg(not(target_os = "linux"))]
+        let backend = help
+            .lines()
+            .find_map(|s| s.strip_prefix("NX_GL "))
+            .filter(|s| !s.is_empty() && s.len() <= 512)
+            .ok_or(Failure::Unavailable(
+                "The isolated OpenGL check did not return a renderer.",
+            ))?
+            .to_owned();
         #[cfg(target_os = "linux")]
         if policy.budget.gpu_bytes > 0 && !ctx.cancelled.load(Ordering::Acquire) {
             let device = (|| {
@@ -585,9 +967,21 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                 }
             }
         }
+        #[cfg(target_os = "linux")]
         if route.device.is_none() {
             route.budget.gpu_bytes = 0;
         }
+        #[cfg(not(target_os = "linux"))]
+        let native_accelerated = policy.budget.gpu_bytes > 0
+            && ![
+                "llvmpipe",
+                "softpipe",
+                "software",
+                "gdi generic",
+                "swiftshader",
+            ]
+            .iter()
+            .any(|name| backend.to_ascii_lowercase().contains(name));
         let render = |isolation: &IsolationPolicy, input: &Path, output: &Path| {
             // A duration prepass would replay the complete dependency prefix twice.
             let flags: Vec<_> = args
@@ -605,14 +999,17 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
                     output,
                     max_output: isolation.budget.scratch_bytes,
                     args: &flags,
-                    failure: "ManimGL failed. Check the scene, imports, fonts and EGL availability.",
+                    failure: "ManimGL failed. Check the scene, imports, fonts and OpenGL availability.",
                 },
             )
         };
         let begin = std::time::Instant::now();
         let mut retry_serial = false;
         loop {
+            #[cfg(target_os = "linux")]
             let gpu = route.device.is_some();
+            #[cfg(not(target_os = "linux"))]
+            let gpu = native_accelerated && !retry_serial;
             let pieces = if retry_serial { 0 } else { chapters.len() };
             let pixels = u64::from(w) * u64::from(h);
             let memory_per_worker = (768 << 20) + pixels * 96;
@@ -633,7 +1030,9 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             if let Ok(mut p) = policy.progress.lock() {
                 p.started = std::time::Instant::now();
                 p.workers = if split { slots } else { 1 };
-                p.renderer = if gpu {
+                p.renderer = if !cfg!(target_os = "linux") {
+                    "Native OpenGL"
+                } else if gpu {
                     "NVIDIA OpenGL"
                 } else {
                     "CPU · software EGL"
@@ -866,19 +1265,22 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             let Err(error) = result else { break };
             if ctx.cancelled.load(Ordering::Acquire)
                 || begin.elapsed() >= policy.deadline
-                || (!gpu && !split)
+                || ((!gpu || !cfg!(target_os = "linux")) && !split)
             {
                 return Err(error);
             }
             // Do not mix backends or publish partial footage after a retry.
-            if !gpu {
+            if !gpu || !cfg!(target_os = "linux") {
                 retry_serial = true;
             }
             route.device = None;
             route.budget.gpu_bytes = 0;
             route.abort_group = Default::default();
             route.deadline = policy.deadline.saturating_sub(begin.elapsed());
-            backend = "software EGL".to_owned();
+            #[cfg(target_os = "linux")]
+            {
+                backend = "software EGL".to_owned();
+            }
             let _ = fs::remove_file(&raw);
         }
     }

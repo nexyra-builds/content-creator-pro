@@ -1283,7 +1283,7 @@ workers/creator-analysis/src/route.rs	CC-131, CC-132, CC-133, CC-135, CC-142, CC
 workers/creator-analysis/src/streams.rs	CC-119, CC-142, CC-144, CC-145-sub-2, CC-44, CC-45	audio() · Additive scope: Offload bounded offline audio analysis while preserving CPU playback and cleanup
 workers/creator-analysis/src/supervisor.rs	CC-04, CC-44, CC-45, CC-54, CC-131, CC-132, CC-133, CC-134, CC-135	Shared Rust implementation
 workers/creator-animation/Cargo.toml	CC-08, CC-146	Cargo package or workspace manifest
-workers/creator-animation/src/main.rs	CC-08, CC-146	Native executable entry point
+workers/creator-animation/src/main.rs	CC-08, CC-146, CC-151	Native executable entry point
 workers/creator-capture/Cargo.toml	CC-08, CC-63	Cargo package or workspace manifest
 workers/creator-capture/OPENCV-NOTICES.txt	CC-02	Shared project material for requirements review
 workers/creator-capture/src/main.rs	CC-63	Native executable entry point

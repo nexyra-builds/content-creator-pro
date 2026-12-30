@@ -82,7 +82,9 @@ pub fn plan_animation_placement(
                 "Graphics row occupied. Move the playhead to a clear interval.",
             ))
         }
-        PlacementMode::Insert | PlacementMode::Overlay | PlacementMode::Replace => Ok(duration),
-        _ => Err(Failure::Invalid("Choose Insert clip or Overlay.")),
+        // A fresh video layer starts at the requested tick without inserting
+        // time into the existing picture, music or narration.
+        PlacementMode::PictureOverVoice | PlacementMode::Insert
+        | PlacementMode::Overlay | PlacementMode::Replace => Ok(duration),
     }
 }

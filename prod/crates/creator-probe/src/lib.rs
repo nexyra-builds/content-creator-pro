@@ -18,7 +18,8 @@ pub const HEALTH: &str =
 /// CC-84. No playlists, URL demuxers, concat scripts or image-sequence paths.
 pub const DEMUXERS: &str = "mov,matroska,webm,avi,mpeg,mpegts,ogg,mp3,aac,wav,aiff,flac,gif,apng,png_pipe,jpeg_pipe,webp_pipe,tiff_pipe,bmp_pipe,avif,image2pipe,\
     dds_pipe,dpx_pipe,exr_pipe,hdr_pipe,j2k_pipe,jpegls_pipe,jpegxl_pipe,jpegxs_pipe,pam_pipe,pbm_pipe,pcx_pipe,pfm_pipe,pgm_pipe,pgmyuv_pipe,pgx_pipe,phm_pipe,ppm_pipe,psd_pipe,qoi_pipe,sgi_pipe,sunrast_pipe,xbm_pipe,xpm_pipe,xwd_pipe,ico,\
-    asf,asf_o,flv,live_flv,kux,mxf,nut,rm,dv,gxf,wtv,ivf,yuv4mpegpipe,m4v,mpegvideo,mpegtsraw,mjpeg,h261,h263,h264,hevc,av1,obu,vvc,vc1,dirac,dnxhd,avs2,avs3,\
+    asf,asf_o,flv,live_flv,kux,mxf,nut,rm,dv,gxf,wtv,ivf,yuv4mpegpipe,m4v,mpegvideo,mpegtsraw,mjpeg,h261,h263,h264,hevc,av1,obu,vvc,vc1,vc1test,dirac,dnxhd,avs2,avs3,apv,cavsvideo,evc,mjpeg_2000,\
+    argo_brp,avs,bethsoftvid,bfi,c93,dfa,hxvs,ifv,ipu,ivr,jv,lmlm4,luodat,mgsts,mm,mods,moflex,mv,mvi,paf,pdv,pmp,rl2,sdr2,sga,siff,simbiosis_imx,smush,swf,tiertexseq,tmv,usm,vividas,wc3movie,\
     w64,caf,au,amr,amrnb,amrwb,ac3,eac3,ac4,dts,dtshd,truehd,mlp,ape,wv,tak,tta,shn,mpc,mpc8,dsf,oma,voc,qcp,gsm,loas,sox,spdif,xwma,mmf,nistsphere,ircam,avr,bonk,codec2,ilbc,qoa,aptx,aptx_hd,sbc,\
     4xm,3dostr,anm,bink,binka,bmv,cine,cdxl,dhav,dsicin,dxa,ea,film_cpk,filmstrip,flic,gdv,hnm,idcin,iff,ipmovie,iv8,lvf,lxf,mtv,mxg,nsv,nuv,psxstr,pva,r3d,roq,rpl,ser,smjpeg,smk,thp,ty,vivo,vmd,wsvqa,xmv,yop";
 

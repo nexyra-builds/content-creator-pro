@@ -19,3 +19,12 @@ jsonschema = { version = "=0.33.0", default-features = false }
 # CC-147. Static scene inspection never starts an interpreter.
 tree-sitter = "=0.25.10"
 tree-sitter-python = "=0.25.0"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tempfile = "3.27"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security_Isolation", "Win32_Security_Authorization",
+    "Win32_System_JobObjects", "Win32_System_Threading",
+] }

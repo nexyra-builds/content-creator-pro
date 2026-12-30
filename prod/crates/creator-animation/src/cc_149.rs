@@ -71,6 +71,15 @@ pub(crate) fn confine_linux_scene(
     // Use the same app-local tools as the proxy viewer. Only these two
     // executables enter the sandbox, never the containing app directory.
     let media_tool = |name: &str| creator_probe::tool(name).map_err(|_| unavailable.clone());
+    // Jammy's system bwrap predates --disable-userns. Newer desktops
+    // grant user namespaces through the system executable's AppArmor profile.
+    let sandbox = if std::fs::read_to_string("/etc/os-release")
+        .is_ok_and(|s| s.lines().any(|l| matches!(l, "VERSION_ID=\"22.04\"" | "VERSION_ID=22.04")))
+    {
+        media_tool("bwrap")?
+    } else {
+        std::path::PathBuf::from("/usr/bin/bwrap")
+    };
     let mut cmd = manager("/usr/bin/systemd-run");
     cmd.args(["--quiet", "--scope", "--collect", "--unit", &unit])
         .arg(format!("--property=MemoryMax={}", policy.budget.ram_bytes))
@@ -82,9 +91,9 @@ pub(crate) fn confine_linux_scene(
         ))
         .args(["/usr/bin/prlimit", "--core=0:0", "--nofile=256:256"])
         .arg(format!("--fsize={0}:{0}", job.max_output))
+        .arg("--")
+        .arg(sandbox)
         .args([
-            "--",
-            "/usr/bin/bwrap",
             "--unshare-user",
             "--unshare-all",
             "--disable-userns",

@@ -1003,9 +1003,11 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2",
+ "tempfile",
  "tree-sitter",
  "tree-sitter-python",
  "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

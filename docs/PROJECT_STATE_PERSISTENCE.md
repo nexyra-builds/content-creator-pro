@@ -848,7 +848,7 @@ are excluded from Save, Auto-save and snapshots. Restore rebuilds them from
 the saved source on the next render. No schema or migration changes apply.
 Only the assembled movie can receive a placement receipt.
 
-The source-only description above applies until placement. **Insert clip**
+The source-only description above applies until placement. **New Video layer**
 and **Overlay** add the verified silent QTRLE MOV as an original through
 the normal media journal. New renders are staged in a private temporary
 directory. Placing publishes a digest-named file under the live project
@@ -866,16 +866,26 @@ The v2 `settings.intent` document includes optional animation maps.
 * `scene_placements_v1` maps decimal splice IDs to arrays containing the
   verification ID, horizontal translation and vertical translation. Offsets
   are signed integer percentages of the canvas. Overlay translations are
-  independent of source. Ordinary insertions keep the video track layout.
+  independent of source. Standalone clips use a new Video row.
 * When any occurrence has a custom size or a video target, the writer
   uses `scene_placements_v2` for the entire placement map. Each array
   contains the verification ID, X and Y offsets, integer scale from 10
   through 200 percent and a nullable video track number. Zero identifies
-  the base video. Null identifies independent Graphics placement. A bound
+  the base video. Null means there is no overlay target. A bound
   overlay is visible when its video row supplies the visible picture.
   The new Graphics row uses the existing track count and type metadata.
   V1 records load at 100 percent with no target. The writer keeps v1
   for those defaults to preserve historical document bytes.
+
+CC-85, CC-89 and CC-156 use `splices_v1` (lane 1 for standalone Video,
+lane 4 for targeted Graphics), `audio_rows_v1` and `track_types_v1`.
+Existing standalone Graphics animations remain unchanged on open.
+**Move animation to Video** journals a new Video row for an unbound,
+centered, 100% animation, preserving the occurrence ID, receipt, source
+and timing. Save, Auto-save, history and restore use the existing snapshot
+and media paths. The new placement routes still need full round-trip
+qualification. Hover state, Studio preview rate, preview resolution
+and monitor background remain session-only. No migration is required.
 
 Absent maps load empty and empty maps are omitted. No schema backfill
 or automatic execution is required. Older readers may reject new records.

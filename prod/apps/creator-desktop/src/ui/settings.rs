@@ -22,7 +22,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
-        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use ChatGPT, Manual or Script library. Preview the animation before placing it on a Graphics layer or over video."),
+        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use ChatGPT, Manual or Script library. Deploy to a new Video layer for transitions, or select an existing video to position and resize a transparent Graphics overlay."),
         ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
         ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
         ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
@@ -62,7 +62,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("gesture-snap", "Alt+Drag", "Snap", "Bypass snapping", "Hold the modifier while moving a clip or adjusting a range. Release it to use your usual snap setting."),
         ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel a clip move or restore the previous range."),
         ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field."),
-        ("gesture-speed", "Enter", "Play", "Apply custom speed", "In Playback speed, type a value from 0.25 to 4 in the Custom field and confirm."),
+        ("gesture-speed", "Enter", "Play", "Apply custom speed", "Hover over the picture or playback bar for Speed, Resolution and Background. Enter 0.25 to 4 under Speed. Editor speed affects export. Studio speed affects only the preview."),
         ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
         ("gesture-pin", "Enter", "Record", "Confirm recording access", "Type the displayed PIN and confirm. Press Esc to dismiss the request."),
         ("gesture-background", "Enter", "Video", "Save a background name", "In Settings → Devices, edit the selected camera background’s name and confirm."),
