@@ -18,20 +18,22 @@ def command(*args):
     return result.stdout
 
 
-def configure(cleanup):
+def configure(cleanup, preview=False):
     temporary = Path(os.environ["RUNNER_TEMP"])
     keychain = temporary / "ccpro-signing.keychain-db"
     if cleanup:
         if keychain.exists():
             command("security", "delete-keychain", str(keychain))
         return
-    names = ("MACOS_SIGNING_P12_BASE64", "MACOS_SIGNING_PASSWORD", "APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_PASSWORD")
+    names = ("MACOS_SIGNING_P12_BASE64", "MACOS_SIGNING_PASSWORD", "APPLE_TEAM_ID")
+    if not preview:
+        names += ("APPLE_ID", "APPLE_APP_PASSWORD")
     values = {name: os.environ.get(name, "") for name in names}
     if not any(values.values()):
         print("No Apple signing credentials configured; building an ad-hoc preview.")
         return
     if not all(values.values()):
-        raise RuntimeError("Apple signing requires the complete certificate/password/account/team/notary secret set")
+        raise RuntimeError("Missing Apple signing secrets: " + ", ".join(k for k, v in values.items() if not v))
     password = secrets.token_hex(32)
     p12 = temporary / "ccpro-signing.p12"
     p12.write_bytes(base64.b64decode(values["MACOS_SIGNING_P12_BASE64"], validate=True))
@@ -49,6 +51,10 @@ def configure(cleanup):
         identities = [value for value in identities if value.endswith("(" + values["APPLE_TEAM_ID"] + ")")]
         if len(identities) != 1:
             raise RuntimeError("Expected one valid Developer ID Application identity for APPLE_TEAM_ID")
+        if preview:
+            with open(os.environ["GITHUB_ENV"], "a") as env:
+                env.write(f"CCPRO_MACOS_SIGN_IDENTITY={identities[0]}\n")
+            return
         command("xcrun", "notarytool", "store-credentials", "ccpro-notary", "--keychain", str(keychain),
                 "--apple-id", values["APPLE_ID"], "--team-id", values["APPLE_TEAM_ID"],
                 "--password", values["APPLE_APP_PASSWORD"])
@@ -62,4 +68,6 @@ def configure(cleanup):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cleanup", action="store_true")
-    configure(parser.parse_args().cleanup)
+    parser.add_argument("--preview", action="store_true")
+    args = parser.parse_args()
+    configure(args.cleanup, args.preview)

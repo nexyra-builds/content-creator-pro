@@ -77,3 +77,43 @@ The working tree for this pass is based on `95e331f8ac7a03b1e124fd6db28e71c984a1
 On Ubuntu 26.04 x86-64, built the preview with the existing OpenCV PiP and scrub features. Ran the existing desktop diagnostics with `PATH=/nonexistent` on a staged tree. `--self-check` reached the workers. Its animation response is diagnostic only. `--probe` and CPU `--analyze` handled the repository HD MP4 (1920 × 1080 H.264/AAC, 9 seconds, 36 sampled frames) and an existing cached Motion JPEG MOV (960 × 378, 77.067 seconds, 309 sampled frames). MOV `--media-frame` produced 5,184,000 bytes of offscreen output. The CPU and automatic `--performance` modes selected CPU. Device preference selected cuBLAS on the NVIDIA RTX A3000 Laptop GPU. No camera-original ProRes clip was available. These checks leave interactive playback, camera-original edits, export round trips and native hardware qualification open.
 
 Rust `cargo +stable check --locked --offline --profile preview` covered desktop, animation, release, quality, analysis, render and MLX for aarch64-apple-darwin and x86_64-pc-windows-gnu with Zig C compilers. Windows capture also checked. Apple capture needs the Apple SDK. Cross-checks do not link Windows MSVC, exercise Swift capture or run native workers. The ManimGL CPython 3.13.14 wheel lock resolved in uv dry runs for arm64 macOS (60 packages) and x64 Windows (56 packages). Native installation, signing and launch remain unverified. Actionlint 1.7.12 reported one unknown runner label. [GitHub lists ubuntu-26.04](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), and lint passed when ignoring only that label. No hosted workflow was dispatched.
+
+## Desktop dependency closure · 29 December 2026
+
+This pass uses the working tree based on `333d0052e3e38e12ca12f9693e89ed3fad98a3bf`. The source SHA in the local inventory identifies the base commit. The local changes are uncommitted.
+
+| Ticket | Change | Qualification remaining |
+| --- | --- | --- |
+| CC-09 | [Native preview workflow](../../.github/workflows/portable-preview.yml) installs build inputs on the runners and exports the Windows triplet using a native drive path. The protected default branch can use the existing Mac certificate, password and team secrets in a [temporary keychain](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications). | Run the native preview jobs including both Ubuntu builds. |
+| CC-11 | [Staging](../../tools/ci/stage_runtime.py) includes the x64 [Visual C++ runtime](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files) together before pinning Python. It builds the [LLVM host OpenMP runtime](https://openmp.llvm.org/Building.html) from pinned source for Windows and macOS. | The Windows worker accepts only signed OpenMP. An unsigned development DLL leaves the bounded Rayon path active. Confirm Windows DLL resolution and Mac bundle loading on clean systems. |
+| CC-12 | The Ubuntu builds include the Wayland client, X keyboard, cursor and input libraries plus dependencies loaded after startup. [Analysis](../workers/creator-analysis/src/batch.rs) loads GNU OpenMP through the [app inventory](../crates/creator-probe/src/local.rs). A missing or invalid library leaves the bounded CPU pool available. | Check the combined launcher and GUI on 22.04 and newer desktops. Drivers, PipeWire and desktop portals remain host services per CC-12.04. |
+| CC-143 | Apple Silicon previews stage the [MLX](https://ml-explore.github.io/mlx/build/html/install.html) worker, MLX-C 0.4.1, MLX 0.30.1 and colocated Metal kernels. The native loader requires a verified [Apple signature](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac). Ad hoc previews use CPU analysis. | Verify signed activation on M1 with macOS 14, Metal readback and fallback after a failed probe. |
+| CC-149 | Both Ubuntu trees include Bubblewrap. The [sandbox](../crates/creator-animation/src/cc_149.rs) uses the verified private helper on Jammy or when the newer system helper is absent. Newer desktops retain the installed AppArmor profile when present. | Confirm namespace permissions, service limits and isolation on each desktop. A policy denial stops rendering. |
+| CC-152 | The [Windows adapter](../crates/creator-animation/src/cc_152.rs) selects a hash-pinned [Mesa LLVMpipe pair](https://docs.mesa3d.org/drivers/llvmpipe.html#windows) only inside the private Python copy. CPU jobs use the software driver. A native renderer launch failure retries the framebuffer probe once under the same AppContainer restrictions. | Verify native WGL and software rendering on Windows, CGL on macOS and actual end-to-end animation export. |
+
+### Local checks
+
+- Ubuntu 26.04 x86-64, preview profile with OpenCV PiP and scrub enabled. Staged `target/portable-333-full` from the rebuilt editor and workers, the prebuilt private CPython 3.13.14 and ManimGL 1.7.2 pack, x64 OpenImageIO and bundled CUDA 12 cuBLAS. The inventory has 21,799 files. Its SHA-256 is `85d2e343ecb8f05ef3d127fac8eac13e6e07e64af98f849c4ee2c1ef13876a36`. The ManimGL CLI capability check ran during staging. The pack emitted a pkg_resources deprecation warning.
+- `ldd -r` reported no missing libraries or symbols for the desktop, four workers, FFmpeg, FFprobe, oiiotool and Bubblewrap. With `PATH=/nonexistent`, the staged editor passed `--self-check`, `--probe` and `--analyze --cpu` on the repository H.264 MP4 and a cached MJPEG MOV. Both analyses reported GNU OpenMP with up to five workers. MOV frame extraction produced 5,184,000 bytes. The worker diagnostic reports speech unavailable and does not render a scene.
+- `--performance` selected CPU for CPU and Auto, and CUDA with cuBLAS on the RTX A3000 Laptop GPU for Prefer Device. [NVIDIA driver compatibility](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html) still applies. A successful compute probe covers that operation only.
+- uv 0.11.26 dry runs resolved the hash-locked dependencies for Windows x64, Apple Silicon and the glibc 2.35 target. Linux uses a source build for ManimPango on the runner. The Windows Mesa archive matched its SHA-256. PE inspection showed the x64 pair imports each other or OS DLLs. The LLVM, MLX and MLX-C source archives matched their recorded hashes.
+- Rust cross-checks passed for ARM64 macOS and x64 Windows GNU including the desktop, animation, analysis, rendering and MLX code. Windows capture also passed. Native MSVC linking, Apple SDK capture, clean-machine launch, actual hardware and user acceptance remain open. No installers, new tests or comparative benchmarks were produced.
+
+All six tickets were partial before and after this pass. Each has the same zero change to the register.
+
+| Status | Previous | Current | Change |
+| --- | ---: | ---: | ---: |
+| Code completed to JIRA spec/req. | 53 | 53 | 0 |
+| Partially implemented | 64 | 64 | 0 |
+| Remaining | 176 | 176 | 0 |
+| Human UAT completed | 0 | 0 | 0 |
+| Total | 293 | 293 | 0 |
+
+| Operation | Original | Updated | Time reduction |
+| --- | --- | --- | --- |
+| CC-09 native preparation | Unmeasured | Unmeasured | Unknown |
+| CC-11 dependency staging | Unmeasured | Unmeasured | Unknown |
+| CC-12 library selection | Unmeasured | Unmeasured | Unknown |
+| CC-143 MLX startup | Unmeasured | Unmeasured | Unknown |
+| CC-149 sandbox startup | Unmeasured | Unmeasured | Unknown |
+| CC-152 renderer selection | Unmeasured | Unmeasured | Unknown |

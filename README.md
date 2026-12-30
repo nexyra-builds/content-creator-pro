@@ -57,3 +57,8 @@ For startup logs, see the [local UAT launch commands](CONTRIBUTORS.md#build-and-
 ## Contributing
 
 Before ticket work, follow [AGENTS.md](AGENTS.md) and consult the [project map](docs/PROJECT_CONTEXT.md) and [JIRA reference guide](docs/JIRA_REFERENCE.md). Run `python3 tools/jira_index.py task CC-xx --workspace prod` from the repository root. The original requirements are in [JIRA](JIRA/README.md).
+
+
+## Citations
+
+ The Manim Community Developers. (2026). Manim – Mathematical Animation Framework (Version v0.22.1) [Computer software]. https://www.manim.community/

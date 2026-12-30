@@ -137,7 +137,21 @@ pub(crate) fn run(
             return Err(denied);
         }
         #[cfg(windows)]
-        let runtime = root.join("runtime");
+        let runtime = {
+            let copy = root.join("runtime");
+            // CC-11 / CC-152. Never install an ICD or replace a system DLL.
+            // Only this job's interpreter sees the verified CPU renderer.
+            if policy.budget.gpu_bytes == 0 {
+                for dll in ["opengl32.dll", "libgallium_wgl.dll"] {
+                    let from = copy.join("software-gl").join(dll);
+                    if !regular(&from)?.is_file() {
+                        return Err(denied);
+                    }
+                    fs::rename(from, copy.join(dll)).map_err(io)?;
+                }
+            }
+            copy
+        };
         runtime.join(if cfg!(windows) {
             "python.exe"
         } else {
@@ -253,8 +267,18 @@ pub(crate) fn run(
         ("LANG", "en_US.UTF-8".into()),
         ("OMP_NUM_THREADS", threads.clone()),
         ("OPENBLAS_NUM_THREADS", threads.clone()),
+        #[cfg(windows)]
+        ("LP_NUM_THREADS", threads.clone()),
         ("VECLIB_MAXIMUM_THREADS", threads),
     ];
+    #[cfg(windows)]
+    let env = {
+        let mut vars = env.to_vec();
+        if program == "python" && policy.budget.gpu_bytes == 0 {
+            vars.push(("GALLIUM_DRIVER", "llvmpipe".into()));
+        }
+        vars
+    };
     let err = root.join("stderr");
     let mut stream = fs::OpenOptions::new()
         .read(true)
@@ -561,6 +585,17 @@ pub fn render_pinned_manimgl(
             &raw,
         )?;
     } else {
+        let mut route = IsolationPolicy {
+            budget: policy.budget,
+            progress: policy.progress.clone(),
+            inputs: policy.inputs.clone(),
+            deadline: policy.deadline,
+            cache: policy.cache.clone(),
+            cache_bytes: policy.cache_bytes,
+            segment: None,
+            device: None,
+            abort_group: Default::default(),
+        };
         let probe = staging.join("help");
         let python = "/runtime/bin/python3.13";
         // Qualify WGL/CGL in the same confined process as the CLI check.
@@ -585,19 +620,34 @@ runpy.run_module("manimlib", run_name="__main__", alter_sys=True)"#,
         ];
         #[cfg(not(any(windows, target_os = "macos")))]
         let probe_args = [python, "-IB", "-m", "manimlib", "--help"];
-        run(
-            ctx,
-            policy,
-            &Invocation {
-                stage: "probe",
-                runtime: Some(runtime),
-                input: None,
-                output: &probe,
-                max_output: 1024 * 1024,
-                args: &probe_args,
-                failure: "Cannot initialize ManimGL. Check the local runtime and OpenGL 3.3 support.",
-            },
-        )?;
+        let probe_job = Invocation {
+            stage: "probe",
+            runtime: Some(runtime),
+            input: None,
+            output: &probe,
+            max_output: 1024 * 1024,
+            args: &probe_args,
+            failure: "Cannot initialize ManimGL. Check the local runtime and OpenGL 3.3 support.",
+        };
+        #[cfg(windows)]
+        let probe_start = std::time::Instant::now();
+        let result = run(ctx, &route, &probe_job);
+        #[cfg(windows)]
+        let result = match result {
+            Err(Failure::Unavailable(message))
+                if message == probe_job.failure
+                    && route.budget.gpu_bytes > 0
+                    && !ctx.cancelled.load(Ordering::Acquire) =>
+            {
+                // Retry only a failed renderer launch. Never relax isolation
+                // or bypass a failed integrity check to obtain a GL context.
+                route.budget.gpu_bytes = 0;
+                route.deadline = policy.deadline.saturating_sub(probe_start.elapsed());
+                run(ctx, &route, &probe_job)
+            }
+            other => other,
+        };
+        result?;
         let help = fs::read_to_string(probe).map_err(io)?;
         if [
             "--write_file",
@@ -855,17 +905,6 @@ main()"#;
                 bytes -= entry.1.len() as u64;
             }
         }
-        let mut route = IsolationPolicy {
-            budget: policy.budget,
-            progress: policy.progress.clone(),
-            inputs: policy.inputs.clone(),
-            deadline: policy.deadline,
-            cache: policy.cache.clone(),
-            cache_bytes: policy.cache_bytes,
-            segment: None,
-            device: None,
-            abort_group: Default::default(),
-        };
         // Probe the actual isolated GL context and an offscreen readback.
         // Management telemetry alone never qualifies the renderer.
         #[cfg(target_os = "linux")]
@@ -972,7 +1011,7 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             route.budget.gpu_bytes = 0;
         }
         #[cfg(not(target_os = "linux"))]
-        let native_accelerated = policy.budget.gpu_bytes > 0
+        let native_accelerated = route.budget.gpu_bytes > 0
             && ![
                 "llvmpipe",
                 "softpipe",
@@ -1030,7 +1069,9 @@ print(c.info['GL_RENDERER'],c.info['GL_VERSION'])"#,
             if let Ok(mut p) = policy.progress.lock() {
                 p.started = std::time::Instant::now();
                 p.workers = if split { slots } else { 1 };
-                p.renderer = if !cfg!(target_os = "linux") {
+                p.renderer = if cfg!(windows) && route.budget.gpu_bytes == 0 {
+                    "CPU · Mesa OpenGL"
+                } else if !cfg!(target_os = "linux") {
                     "Native OpenGL"
                 } else if gpu {
                     "NVIDIA OpenGL"

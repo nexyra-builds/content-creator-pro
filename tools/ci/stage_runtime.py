@@ -115,6 +115,7 @@ def stage(args):
     notices.mkdir()
     resources.mkdir()
     suffix = ".exe" if system == "windows" else ""
+    lock = json.loads((ROOT / "tools/ci/media-lock.json").read_text())
     # CC-11.06. A CPU payload has no mandatory MLX dependency.
     mlx = args.binaries / "creator-mlx"
     for name in WORKERS + (("creator-mlx",) if system == "macos" and mlx.exists() else ()):
@@ -168,13 +169,30 @@ def stage(args):
             # The isolated interpreter has its own DLL search root. Supply
             # its x64 CRT before pinning, independently of the editor CRT.
             redist = os.environ.get("VCToolsRedistDir")
+            # Keep the CRT family together, including the concurrency and
+            # atomic-wait companions used by native Python extensions.
+            roots = list((Path(redist) / "x64").glob("Microsoft.VC*.CRT")) if redist else []
+            if len(roots) != 1 or roots[0].is_symlink():
+                raise ValueError("Missing or ambiguous x64 Visual C++ redistributable")
+            for source in roots[0].glob("*.dll"):
+                if source.is_symlink() or not source.is_file():
+                    raise ValueError("Invalid x64 Visual C++ redistributable")
+                shutil.copy2(source, folder / source.name)
             for dll in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-                if (folder / dll).is_file():
-                    continue
-                sources = list((Path(redist) / "x64").glob("Microsoft.VC*.CRT/" + dll)) if redist else []
-                if len(sources) != 1 or sources[0].is_symlink():
+                if not (roots[0] / dll).is_file():
                     raise ValueError(f"Missing x64 Visual C++ redistributable {dll}")
-                shutil.copy2(sources[0], folder / dll)
+            # CC-152. Keep Mesa outside the normal DLL search path. The
+            # AppContainer adapter selects it only in a private CPU job.
+            gl = lock["windows"]["software_gl"]
+            args.cache.mkdir(parents=True, exist_ok=True)
+            archive = args.cache / Path(gl["url"]).name
+            fetch(gl["url"], archive, gl["sha256"])
+            software = folder / "software-gl"
+            software.mkdir()
+            for dll in ("opengl32.dll", "libgallium_wgl.dll"):
+                with (software / dll).open("xb") as stream:
+                    subprocess.run(["7z", "e", "-so", archive, "x64/" + dll],
+                                   stdout=stream, timeout=120, check=True)
         elif system == "macos":
             # Pillow and SciPy wheels can retain the build host's search
             # directories even when their actual imports are loader-relative.
@@ -262,8 +280,22 @@ def stage(args):
             icon.save(resources / "icon.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
         elif system == "macos":
             icon.save(resources / "icon.icns")
-    lock = json.loads((ROOT / "tools/ci/media-lock.json").read_text())
     media = {"lock": lock}
+    if system == "windows":
+        if any(not (destination / "software-gl" / dll).is_file()
+               for dll in ("opengl32.dll", "libgallium_wgl.dll")):
+            raise ValueError("Missing pinned Windows software OpenGL runtime")
+        gl = lock["windows"]["software_gl"]
+        args.cache.mkdir(parents=True, exist_ok=True)
+        source = args.cache / Path(gl["source"]).name
+        fetch(gl["source"], source, gl["source_sha256"])
+        with tarfile.open(source, "r|xz") as archive:
+            for member in archive:
+                path = PurePosixPath(member.name)
+                if member.isfile() and (path.parts[1:2] == ("licenses",)
+                                        or path.parts[1:] == ("docs", "license.rst")):
+                    with archive.extractfile(member) as src, (notices / ("Mesa-" + path.name)).open("xb") as dst:
+                        shutil.copyfileobj(src, dst)
     if system == "linux":
         # Device discovery uses the user's PipeWire session. Ship its client
         # utility so a minimal desktop does not need the pipewire-bin tools.
@@ -389,6 +421,40 @@ def stage(args):
             raise ValueError("Missing a complete CUDA 12 or 13 cuBLAS pair")
     if system == "macos" and (output / "creator-mlx").is_file():
         native.append(output / "creator-mlx")
+    if args.apple_preview or (system == "windows" and args.native_media):
+        # Build only the host runtime for the selected architecture. The
+        # analysis worker still requires a trusted signature and has Rayon
+        # available when a preview is unsigned or OpenMP cannot load.
+        args.cache.mkdir(parents=True, exist_ok=True)
+        for component, sha in (
+            ("cmake", "3319203cfd1172bbac50f06fa68e318af84dcb5d65353310c0586354069d6634"),
+            ("openmp", "b21c04ee9cbe56e200c5d83823765a443ee6389bbc3f64154c96e94016e6cee9"),
+        ):
+            stem = component + "-20.1.8.src"
+            archive = args.cache / (stem + ".tar.xz")
+            fetch("https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/"
+                  + archive.name, archive, sha)
+            with tarfile.open(archive) as sources:
+                sources.extractall(output.parent, filter="data")
+            (output.parent / stem).rename(output.parent / component)
+        omp = output.parent / "openmp"
+        build = output.parent / "omp-build"
+        if system == "windows":
+            options = ["-A", "x64", "-DOPENMP_MSVC_NAME_SCHEME=OFF", "-DLIBOMP_LIB_NAME=libomp"]
+            library = output / "libomp.dll"
+            native.append(library)
+        else:
+            options = ["-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0",
+                       "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-headerpad_max_install_names"]
+            library = output.parent / "libomp.dylib"
+        run("cmake", "-S", omp, "-B", build, "-DCMAKE_BUILD_TYPE=Release", *options,
+            "-DOPENMP_ENABLE_LIBOMPTARGET=OFF", "-DOPENMP_ENABLE_OMPT_TOOLS=OFF",
+            "-DLIBOMP_ENABLE_SHARED=ON")
+        run("cmake", "--build", build, "--config", "Release", "--target", "omp", "--parallel", "2")
+        (compiled,) = build.rglob(library.name)
+        shutil.copy2(compiled, library)
+        shutil.copy2(omp / "LICENSE.TXT", notices / "LLVM-OpenMP-LICENSE")
+        media["llvm_openmp"] = "20.1.8"
     for binary in native:
         with binary.open("rb") as stream:
             header = stream.read(64)
@@ -431,13 +497,33 @@ def stage(args):
             media["bubblewrap"] = run(local, "--version").strip()
             if media["bubblewrap"] != "bubblewrap 0.13.1" or "--disable-userns" not in run(local, "--help"):
                 raise ValueError("The Jammy sandbox lacks required user namespace restrictions")
+        elif ubuntu == "26.04":
+            local = output / "bwrap"
+            shutil.copyfile("/usr/bin/bwrap", local)
+            local.chmod(0o755)
+            shutil.copyfile("/usr/share/doc/bubblewrap/copyright", notices / "bubblewrap")
+            native.append(local)
+            media["bubblewrap"] = run(local, "--version").strip()
+            if "--disable-userns" not in run(local, "--help"):
+                raise ValueError("The desktop sandbox lacks required user namespace restrictions")
         minor = 43 if ubuntu == "26.04" else 35
         media["ubuntu"] = ubuntu
         private = output / "lib"
         private.mkdir()
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+        # Analysis and the window backend load these after startup. Walk
+        # their dependencies too, even on a headless staging machine.
         origins = {}
-        for binary in native:
+        directory = Path("/usr/lib/x86_64-linux-gnu")
+        dynamic = ("libgomp.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
+                   "libxkbcommon-x11.so.0", "libXcursor.so.1", "libXi.so.6")
+        for name in dynamic:
+            source = (directory / name).resolve(strict=True)
+            if (source.parent != directory or not source.is_file()
+                    or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in (source, *source.parents))):
+                raise ValueError(f"Untrusted runtime library: {name}")
+            origins[name] = source
+        for binary in [*native, *origins.values()]:
             if binary in expected:
                 pack = output.joinpath(*binary.relative_to(output).parts[:3])
                 env["LD_LIBRARY_PATH"] = str(pack / "lib")
@@ -632,6 +718,8 @@ def stage(args):
                 if source in roots:
                     dest.replace(output / dest.name)
             graph.frameworks.rename(output / "Frameworks")
+            if args.apple_preview:
+                library.replace(output / "Frameworks/libomp.dylib")
     if args.native_media:
         help_text = subprocess.check_output([output / ("oiiotool" + suffix), "--help"],
             env={k: v for k, v in os.environ.items() if k in ("SystemRoot", "SYSTEMROOT", "WINDIR")} |
@@ -765,17 +853,19 @@ def stage(args):
         names = [*WORKERS, "ffmpeg", "ffprobe"]
         if args.native_media:
             names.append("oiiotool")
-        # Runtime trust checks require an Apple signature for MLX. A local
-        # ad-hoc build must still run entirely on the CPU without this worker.
-        if identity != "-":
+        # Always prepare the arm64 libraries and Metal kernels. Runtime
+        # activation still requires a verified Developer ID signature.
+        if (output / "creator-mlx").is_file():
             names.append("creator-mlx")
             subprocess.run(["/bin/bash", ROOT / "tools/ci/stage-mlx.sh", output],
                            cwd=ROOT, env=dict(os.environ, MACOSX_DEPLOYMENT_TARGET="14.0"), check=True)
-            for name in ("libmlxc.dylib", "libmlx.dylib"):
+            for name in ("libmlxc.dylib", "libmlx.dylib", "libomp.dylib"):
                 source = output / "Frameworks" / name
                 bundle.add_file(source, bundle.frameworks / name)
                 optional.append(source)
             shutil.copy2(output / "Frameworks/mlx.metallib", bundle.frameworks)
+        else:
+            raise ValueError("The Apple Silicon preview requires the isolated MLX worker")
         roots = [output / name for name in names]
         for source in roots:
             bundle.add_file(source, bundle.binaries / source.name)
@@ -847,8 +937,9 @@ exec "$root/Content Creator Pro.app/Contents/MacOS/creator-desktop" "$@"
         new.mkdir()
         known = {entry["path"]: entry["sha256"] for entry in manifest["files"]}
         remaining = {name for name in known if "/" not in name or name.endswith(".sha256")}
-        # Only Jammy needs an app-local replacement for its older helper.
-        remaining.discard("bwrap")
+        remaining.update(name for name in known if name.startswith("cuda/"))
+        remaining.add("bwrap")
+        remaining.update("lib/" + name for name in dynamic)
         for entry in candidate["files"]:
             rel = entry["path"]
             src = peer / rel

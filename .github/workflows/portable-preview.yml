@@ -50,7 +50,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang libclang-dev pkg-config patchelf \
             libasound2-dev libpulse-dev libpipewire-0.3-dev libspa-0.2-dev libx11-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev \
-            libcairo2-dev libpango1.0-dev pipewire-bin ninja-build nasm
+            libxcursor1 libxi6 bubblewrap \
+            libcairo2-dev libpango1.0-dev libgomp1 pipewire-bin ninja-build nasm
           if [[ "${{ matrix.runner }}" == ubuntu-22.04 ]]; then
             # Jammy's bwrap lacks --disable-userns. Build the non-setuid
             # upstream helper against the baseline libc and libcap.
@@ -127,6 +128,7 @@ jobs:
           fi
           (cd "$repo" && ./vcpkg install --classic --overlay-triplets=preview-triplets --clean-after-build \
             --triplet="$triplet" "${codecs[@]}")
+          if [[ "$RUNNER_OS" == Windows ]]; then repo=$(cygpath -m "$repo"); fi
           echo "NATIVE_MEDIA=$repo/installed/$triplet" >> "$GITHUB_ENV"
       - name: Build editor and all workers
         run: cmake -DPROFILE=preview -DJOBS=2 -P tools/ci/opencv.cmake
@@ -135,6 +137,13 @@ jobs:
         with:
           name: preview-ubuntu-26.04-${{ github.sha }}
           path: peer
+      - name: Configure optional Developer ID for trusted Apple previews
+        if: runner.os == 'macOS' && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' && github.ref_protected
+        env:
+          MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python tools/ci/configure_macos_signing.py --preview
       - name: Prepare portable runtime and verify worker launch
         shell: bash
         run: |
@@ -159,6 +168,9 @@ jobs:
           build/preview/creator-desktop --performance --auto
           build/preview/creator-desktop --analyze prod/docs/media/hd.mp4 --cpu
           tar -C build -cf preview.tar preview
+      - name: Remove temporary signing keychain
+        if: always() && runner.os == 'macOS'
+        run: python tools/ci/configure_macos_signing.py --cleanup
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: preview-${{ matrix.runner }}-${{ github.sha }}

@@ -182,7 +182,14 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
         _ => false,
     };
     let registry = cfg!(target_os = "linux") && matches!(name, "pw-dump" | "bwrap");
-    if !worker && !pin && !cuda && !registry && !matches!(name, "ffmpeg" | "ffprobe" | "oiiotool") {
+    let openmp = cfg!(target_os = "linux") && name == "libgomp.so.1";
+    if !worker
+        && !pin
+        && !cuda
+        && !openmp
+        && !registry
+        && !matches!(name, "ffmpeg" | "ffprobe" | "oiiotool")
+    {
         return Err("Unknown media tool.".into());
     }
     let exe = std::env::current_exe().map_err(|_| "Cannot locate media tools.")?;
@@ -199,7 +206,7 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                if !pin && !cuda && m.permissions().mode() & 0o111 == 0 {
+                if !pin && !cuda && !openmp && m.permissions().mode() & 0o111 == 0 {
                     return false;
                 }
             }
@@ -235,11 +242,12 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
     };
     let development =
         contents.is_none() && cargo.join(".cargo-lock").is_file() && absent(&inventory);
-    let relative = if cuda {
-        if development || !root.join("cuda").symlink_metadata().is_ok_and(|m| m.is_dir()) {
+    let relative = if cuda || openmp {
+        let dir = if cuda { "cuda" } else { "lib" };
+        if development || !root.join(dir).symlink_metadata().is_ok_and(|m| m.is_dir()) {
             return Err(invalid());
         }
-        format!("cuda/{name}")
+        format!("{dir}/{name}")
     } else if pin {
         format!(
             "runtimes/{}-{}/{name}",
@@ -298,7 +306,11 @@ pub fn tool(name: &str) -> Result<PathBuf, String> {
             for entry in doc.files {
                 // Keep executable and pin rows. CC-152 streams the complete
                 // engine inventory only when an animation is requested.
-                if entry.path.contains('/') && !entry.path.ends_with(".sha256") && !entry.path.starts_with("cuda/") {
+                if entry.path.contains('/')
+                    && !entry.path.ends_with(".sha256")
+                    && !entry.path.starts_with("cuda/")
+                    && entry.path != "lib/libgomp.so.1"
+                {
                     continue;
                 }
                 if entry.sha256.len() != 64

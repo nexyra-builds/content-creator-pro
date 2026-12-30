@@ -134,31 +134,36 @@ mod openmp {
         })
     }
     #[cfg(target_os = "linux")]
-    fn load(dir: &str) -> Option<Runtime> {
-        let dir = Path::new(dir);
-        if !dir.is_absolute() || !dir.ancestors().all(|p| trusted(p, true)) {
-            return None;
-        }
-        let candidate = dir.join("libgomp.so.1");
-        let md = fs::symlink_metadata(&candidate).ok()?;
-        if md.uid() != 0 {
-            return None;
-        }
-        let file = if md.is_symlink() {
-            let dest = fs::read_link(candidate).ok()?;
-            // Permit only a direct versioned sibling; no intermediate links.
-            if dest.components().count() != 1 || dest.file_name().is_none() {
+    fn load(dir: Option<&str>) -> Option<Runtime> {
+        let file = if let Some(dir) = dir {
+            let dir = Path::new(dir);
+            if !dir.is_absolute() || !dir.ancestors().all(|p| trusted(p, true)) {
                 return None;
             }
-            dir.join(dest)
+            let candidate = dir.join("libgomp.so.1");
+            let md = fs::symlink_metadata(&candidate).ok()?;
+            if md.uid() != 0 {
+                return None;
+            }
+            let file = if md.is_symlink() {
+                let dest = fs::read_link(candidate).ok()?;
+                // Permit only a direct versioned sibling; no intermediate links.
+                if dest.components().count() != 1 || dest.file_name().is_none() {
+                    return None;
+                }
+                dir.join(dest)
+            } else {
+                candidate
+            };
+            if !trusted(&file, false) {
+                return None;
+            }
+            file
         } else {
-            candidate
+            creator_probe::tool("libgomp.so.1").ok()?
         };
-        if !trusted(&file, false) {
-            return None;
-        }
-        // SAFETY: the loader receives an absolute path to a system-managed
-        // GNU runtime. The function pointer uses libgomp's GOMP_4.0 ABI.
+        // SAFETY: the loader receives an absolute path to the manifest-verified
+        // library or a trusted development runtime with the GOMP_4.0 ABI.
         // Store the library in the process-lifetime OnceLock because its
         // thread-local state can outlive any one pool or work dispatch.
         unsafe {
@@ -179,6 +184,15 @@ mod openmp {
             .get_or_init(|| {
                 #[cfg(target_os = "linux")]
                 {
+                    // CC-11. A damaged portable copy falls back to Rayon.
+                    // Only an unstaged Cargo worker may use system OpenMP.
+                    let exe = std::env::current_exe().ok()?;
+                    let root = exe.parent()?;
+                    if !root.join(".cargo-lock").is_file()
+                        || !matches!(root.join("runtime-manifest.json").try_exists(), Ok(false))
+                    {
+                        return load(None);
+                    }
                     [
                         #[cfg(target_arch = "x86_64")]
                         "/usr/lib/x86_64-linux-gnu",
@@ -188,7 +202,7 @@ mod openmp {
                         "/usr/lib",
                     ]
                     .into_iter()
-                    .find_map(load)
+                    .find_map(|dir| load(Some(dir)))
                 }
                 #[cfg(not(target_os = "linux"))]
                 {
