@@ -144,6 +144,7 @@ jobs:
   publish:
     needs: [candidate, build]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: github-releases
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -157,12 +158,32 @@ jobs:
           pattern: installers-*
           path: dist
           merge-multiple: true
+      - name: Check whether main changed workflows during this build
+        id: workflows
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub checks target_commitish against the current default branch.
+          # Compare tree IDs without fetching a second copy of the repository.
+          built=$(git rev-parse "$GITHUB_SHA:.github/workflows")
+          current=$(gh api "repos/$GITHUB_REPOSITORY/contents/.github?ref=main" \
+            --jq '.[] | select(.name == "workflows" and .type == "dir") | .sha')
+          if [[ "$built" != "$current" ]]; then
+            echo "::notice::Workflow files changed on main after $GITHUB_SHA. GitHub may require Workflows write access to release this exact commit."
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify complete set and publish the GitHub release
         shell: bash
         env:
           INSTALLER_REPOSITORY: ${{ github.repository }}
           INSTALLER_CHANNEL: preview
           INSTALLER_PUBLISH_TOKEN: ${{ github.token }}
+          # Optional fine-grained token scoped to this repository, with Contents
+          # and Workflows write. Only needed for releases spanning workflow edits.
+          RELEASE_WORKFLOW_TOKEN: ${{ steps.workflows.outputs.changed == 'true' && secrets.RELEASE_WORKFLOW_TOKEN || '' }}
+          RELEASE_WORKFLOWS_CHANGED: ${{ steps.workflows.outputs.changed }}
           VERSION: ${{ needs.candidate.outputs.version }}
         run: |
           set -euo pipefail
@@ -171,6 +192,9 @@ jobs:
             if python3 -u tools/ci/publish_installers.py --directory dist --version "$VERSION" \
                 --source-sha "$GITHUB_SHA" --source-repository "$GITHUB_REPOSITORY" 2>&1 | tee -a release.log; then
               exit 0
+            elif [[ ${PIPESTATUS[0]} == 77 ]]; then
+              # A permissions failure cannot be fixed by hashing the same assets again.
+              exit 77
             fi
           done
           exit 1

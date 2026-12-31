@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,7 +32,31 @@ def api(method, path, token, data=None, missing=False):
         if missing and error.code == 404:
             return None
         request_id = error.headers.get("X-GitHub-Request-Id", "unavailable")
-        raise RuntimeError(f"GitHub {method} {path} failed with HTTP {error.code} (request {request_id})") from None
+        try:
+            payload = json.loads(error.read(8192))
+        except (ValueError, OSError):
+            payload = {}
+        message = payload.get("message", "") if isinstance(payload, dict) else ""
+        message = " ".join(str(message).split())[:500]
+        if token:
+            message = message.replace(token, "[redacted]")
+        detail = f"GitHub {method} {path} failed with HTTP {error.code} (request {request_id}): {message}"
+        retry_after = error.headers.get("Retry-After")
+        limited = (error.code == 429 or retry_after or error.headers.get("X-RateLimit-Remaining") == "0"
+                   or "rate limit" in message.lower())
+        if limited:
+            if retry_after:
+                detail += f" (retry after {retry_after} seconds)"
+        elif error.code in (401, 403) or (error.code == 404 and method in ("POST", "PATCH")):
+            if os.environ.get("RELEASE_WORKFLOWS_CHANGED") == "true" and "/releases" in path:
+                detail += (" Check RELEASE_WORKFLOW_TOKEN in the github-releases environment. "
+                           "Releasing this older workflow revision may require a repository-scoped "
+                           "token with Contents and Workflows write permissions.")
+            else:
+                detail += " Check repository Actions permissions, Contents write access and tag rules."
+            print(detail, file=sys.stderr)
+            raise SystemExit(77) from None
+        raise RuntimeError(detail) from None
 
 
 def publish(args):
@@ -123,6 +148,11 @@ def publish(args):
     if os.environ.get("INSTALLER_CHANNEL") != "preview":
         raise ValueError("Production qualification is separate")
     base = f"/repos/{destination}"
+    # Only draft creation and final publication resolve target_commitish.
+    # Keep reads and uploads on the job's short-lived GITHUB_TOKEN.
+    release_token = token
+    if os.environ.get("RELEASE_WORKFLOWS_CHANGED") == "true":
+        release_token = os.environ.get("RELEASE_WORKFLOW_TOKEN") or token
     tag = f"v{args.version}"
     release = api("GET", base + "/releases/tags/" + tag, token, missing=True)
     # Unpublished drafts are absent from the by-tag endpoint. A failed
@@ -144,7 +174,7 @@ def publish(args):
             "Preview build. See SHA256SUMS and release-manifest.json for verification.\n\n"
             f"<!-- actions-run:{os.environ['GITHUB_RUN_ID']} -->")
     if release is None:
-        release = api("POST", base + "/releases", token, {
+        release = api("POST", base + "/releases", release_token, {
             "tag_name": draft_tag, "target_commitish": args.source_sha,
             "name": f"Content Creator Pro {args.version} (preview)", "body": body,
             "draft": True, "prerelease": True, "make_latest": "false"})
@@ -205,7 +235,7 @@ def publish(args):
     ref = api("GET", base + "/git/ref/tags/" + tag, token, missing=True)
     if ref and ref["object"]["sha"] != args.source_sha:
         raise RuntimeError("Tag is already attached to a different commit")
-    published = api("PATCH", release_path, token, {
+    published = api("PATCH", release_path, release_token, {
         "tag_name": tag, "target_commitish": args.source_sha,
         "draft": False, "prerelease": True, "make_latest": "false"})
     print("Published complete installer set: " + published["html_url"])
