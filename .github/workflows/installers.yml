@@ -63,7 +63,7 @@ jobs:
                           raise SystemExit('Unexpected release tag for this run')
                       with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
                           print(f'published={tag[1:]}', file=output)
-                      print(f"This run already published {tag}. Checking downloads and Snap Store beta.")
+                      print(f"This run already published {tag}. Checking README download links.")
                       raise SystemExit(0)
           patch = max((int(m[1]) for tag in tags.splitlines()
                        if (m := re.fullmatch(r'v0\.0\.([0-9]+)', tag))), default=0) + 1
@@ -208,21 +208,6 @@ jobs:
           else
             echo 'The release inputs could not be prepared. Check the checkout and download steps.' >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  # GitHub's release event does not cascade from our GITHUB_TOKEN publication.
-  # Retry the same published tag independently of the README and other stores.
-  publish-snap:
-    needs: [candidate, publish]
-    if: >-
-      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.candidate.result == 'success' &&
-      (needs.publish.result == 'success' || needs.candidate.outputs.published != '')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/publish-snap.yml
-    with:
-      release_tag: v${{ needs.candidate.outputs.published || needs.candidate.outputs.version }}
-      source_sha: ${{ github.sha }}
 
   readme:
     needs: [candidate, publish]
