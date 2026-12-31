@@ -50,6 +50,8 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub shots:Arc<Vec<([u8;32],u64,bool)>>,
+    pub buses:Arc<std::collections::BTreeMap<u32,(String,bool)>>,
     pub scene_options:(bool,Option<[u8;32]>),
     pub reviews:Arc<Vec<creator_contracts::domain::AutomationDecision>>,
     pub chapters:Arc<Vec<creator_contracts::domain::Chapter>>,
@@ -99,6 +101,8 @@ pub struct Session {
     pub layer_labels: Arc<std::collections::BTreeMap<u64,String>>,
     pub acoustic: Vec<creator_contracts::domain::AcousticEdit>,
     pub monitor_stems: bool,
+    pub export_stems: bool,
+    pub wait_scan: bool,
     pub transitions: Vec<creator_contracts::domain::Transition>,
     pub splices: Option<Arc<Vec<creator_contracts::domain::Splice>>>,
     pub trade_show: Arc<std::collections::BTreeMap<[u8; 32], u32>>,
@@ -209,6 +213,7 @@ pub enum Change {
     Restored(Session),
     Edited(Session, &'static str),
     RelinkPreview(Arc<RelinkPreview>),
+    Stems(PathBuf, bool),
     PortableCreated(PathBuf, bool),
     PortableNeeds(Arc<PortableReview>),
     DependencyIssues(Arc<Vec<String>>),
@@ -280,6 +285,7 @@ pub struct CombineSelection {
 }
 
 pub enum Job {
+    Stems(Session),
     SceneClip(Session, Arc<crate::SceneMovie>, bool, i64, Option<u64>, ([i16;2],u16,Option<u32>),
         Arc<std::sync::Mutex<creator_contracts::domain::SceneProgress>>),
     SceneRevision(Session, Arc<creator_contracts::domain::SceneSources>),
@@ -318,7 +324,7 @@ pub enum Job {
         caption: Option<[u8; 2]>,
         destination: Option<(bool, creator_contracts::domain::DeliveryDraft)>,
     },
-    Retime(Session, Option<creator_contracts::domain::Splice>, u32, creator_contracts::domain::Rate),
+    Retime(Session, Option<creator_contracts::domain::Splice>, u32, creator_contracts::domain::Rate, Option<(i64,i64,bool)>),
     Splices(Session, Vec<creator_contracts::domain::Splice>, Option<CombineSelection>, Vec<(u64,u64)>),
     Undo(Session),
     Redo(Session),
@@ -359,6 +365,146 @@ pub async fn handle(
         sync::atomic::Ordering,
     };
 
+    let originals = |items: &[Asset]| -> Option<Vec<Splice>> {
+        let mut ends = [0i64; 3];
+        let mut cuts = Vec::with_capacity(items.len());
+        for a in items {
+            let still = creator_probe::is_still(&a.format);
+            let sound = a.streams.iter().any(|s| s.kind == "audio");
+            let (index, lanes) = if still {
+                (2, 4)
+            } else if a.width > 0 {
+                (0, if sound { 3 } else { 1 })
+            } else if sound {
+                (1, 2)
+            } else {
+                return None;
+            };
+            let len = if still {
+                240000
+            } else {
+                i64::try_from(a.duration_ms).ok()?.checked_mul(48)?
+            };
+            if len <= 0 {
+                return None;
+            }
+            cuts.push(Splice {
+                id: cuts.len() as u64 + 1,
+                source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
+                start: ends[index],
+                offset: 0,
+                len,
+                lanes,
+                source_len: None,
+                paired_audio: None,
+                track: (lanes == 2).then_some(1),
+                gain: None, mix: None,
+            });
+            ends[index] = ends[index].checked_add(len)?;
+        }
+        cuts.sort_by_key(|p| (p.start, p.id));
+        Some(cuts)
+    };
+    // Native graph projects share the exact same occurrence projection on
+    // open and when verifying the saved stem selection (CC-07 / CC-82).
+    let project_roots = |project: &ProjectSnapshot| {
+        // IDs index the current revision only. Native IDs can be 128-bit.
+        let children=project.attachments.iter().filter(|a|a.parent.is_some()).map(|a|a.child.0)
+            .collect::<std::collections::BTreeSet<_>>();
+        let ticks=|v:Timestamp|->Option<i64>{
+            let d=i128::from(v.rate.numerator.get());
+            let n=(i128::from(v.ticks)*48000*i128::from(v.rate.denominator.get())+d/2)/d;
+            (0..=i128::from(i64::MAX/4)).contains(&n).then_some(n as i64)
+        };
+        let roots=project.clips.iter().enumerate().filter(|(_,c)|!children.contains(&c.id.0)).map(|(i,c)|{
+            let a=project.media.iter().find(|m|m.id==c.source)?;
+            let video=a.streams.iter().any(|s|s.index==c.stream && s.geometry.is_some());
+            let offset=ticks(c.original.start)?;
+            let start=ticks(c.sequence.start)?;
+            let len=ticks(c.sequence.end_exclusive)?-start;
+            let span=ticks(c.original.end_exclusive)?-offset;
+            (span>0 && len>0).then_some(Splice{id:i as u64+1,source:c.source.0,start,offset,len,
+                lanes:if video{1}else{2},track:None,gain:None,mix:None,source_len:(span!=len).then_some(span),paired_audio:None})
+        }).collect::<Option<Vec<_>>>();
+        roots.filter(|v| !v.is_empty())
+    };
+    // CC-41. One frozen graph writes all aligned buses into a new directory.
+    // Only retain it once every channel and its routing manifest are complete.
+    if let Job::Stems(mut mix)=job {
+        let Some(folder)=dialog.set_title("Save audio stems in a new subfolder").pick_folder().await else {
+            return Ok(Change::Cancelled);
+        };
+        return tokio::task::spawn_blocking(move || -> Reply {
+            let ctx=context.as_ref();
+            let pieces=mix.splices.as_deref().ok_or("No audio timeline.")?;
+            let end=pieces.iter().map(|p|p.start+p.len).max().ok_or("Empty timeline.")?;
+            let tracks=pieces.iter().filter(|p|p.lanes&2!=0).map(|p|p.track.unwrap_or_default())
+                .collect::<std::collections::BTreeSet<_>>();
+            if tracks.is_empty() || end<=0 {return Err("Add audio before exporting stems.".into());}
+            if ctx.cancelled.load(Ordering::Acquire){return Ok(Change::Cancelled);}
+            // CC-07. Freeze attribution from the same revision as the audio,
+            // before opening any output. An unsaved mix has no asset register.
+            let credits = if let Some(store) = &mix.file {
+                let mut snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, store)
+                    .map_err(|_| "Cannot read the saved project for stem export.")?.project;
+                if mix.implicit && snapshot.settings.intent.splices.is_none()
+                    && snapshot.clips.is_empty() && snapshot.audio.is_empty()
+                    && snapshot.graphics.is_empty() && snapshot.maps.is_empty()
+                    && snapshot.attachments.is_empty() && snapshot.settings.layouts.is_empty()
+                {
+                    snapshot.settings.intent.splices = originals(&mix.items);
+                } else if snapshot.settings.intent.splices.is_none() && !snapshot.clips.is_empty() {
+                    snapshot.settings.intent.splices = project_roots(&snapshot);
+                }
+                if snapshot.settings.intent.splices.as_ref() != Some(pieces)
+                    || snapshot.settings.intent.buses != *mix.buses
+                    || snapshot.settings.intent.trade_show != *mix.trade_show
+                {
+                    return Err("Save the current audio timeline before exporting stems.".into());
+                }
+                creator_platform::cc_007::isolate_delivery_layers(ctx, &snapshot, None)
+                    .map_err(|_| "Check the project revision and asset credits before exporting stems.")?.1
+            } else {
+                Vec::new()
+            };
+            let directory=tempfile::Builder::new().prefix("Content Creator Pro - Stems - ").tempdir_in(folder.path())
+                .map_err(|_|"Choose a writable folder for audio stems.")?;
+            let mut inputs:crate::export::TimelineInputs=(tempfile::tempdir().map_err(|_|"Cannot stage audio sources.")?,Default::default());
+            let settings=creator_resources::Settings::load().unwrap_or_default();
+            let budget=creator_resources::Hardware::detect().budget(&settings);
+            mix.export_stems=true;
+            let (cmd,_)=crate::export::render_splices(ctx,&mix,Some(directory.path()),budget.threads,None,
+                Some((false,0,end,48000,360,None)),&mut inputs)?;
+            creator_delivery::cc_214::capture(ctx,cmd,1024,std::time::Duration::from_secs(86400), Some((&|_| {}, None)))?;
+            let rows = mix.rows.iter().map(|(id, name, kind)| (*id, (name, *kind)))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let mut lanes=Vec::with_capacity(tracks.len());
+            for track in tracks {
+                if ctx.cancelled.load(Ordering::Acquire){return Ok(Change::Cancelled);}
+                let file=format!("track-{}.wav",track+1);
+                let path=directory.path().join(&file);
+                if !path.metadata().is_ok_and(|s|s.len()>=(end as u64).saturating_mul(8).saturating_add(44)){
+                    return Err("An audio stem was truncated. Check available space.".into());
+                }
+                let &(label, kind) = rows.get(&(u64::from(track) + 2)).ok_or("Missing audio row.")?;
+                let (role,clean)=mix.buses.get(&track).map_or((kind,false),|(r,c)|(r.as_str(),*c));
+                lanes.push(serde_json::json!({"file":file,"track":track,"name":label,"role":role,"highpass_80hz":clean}));
+            }
+            let metadata=serde_json::json!({"version":1,"revision":ctx.revision,"sample_rate":48000,
+                "format":"pcm_f32le","layout":"stereo FL FR","first_sample":0,"samples":end,"stems":lanes,
+                "recombine":"Sum every WAV once at unity from sample 0. Cleanup, mute, solo, volume, pan, fades and narration ducking are printed. Hard clip the final sum once at +/-1 before encoding. Do not normalize or limit individual stems."});
+            std::fs::write(directory.path().join("mix.json"),metadata.to_string()).map_err(|_|"Cannot save stem metadata.")?;
+            if ctx.cancelled.load(Ordering::Acquire){return Ok(Change::Cancelled);}
+            if !credits.is_empty() {
+                use std::io::Write;
+                std::fs::File::create_new(directory.path().join("asset-credits.txt"))
+                    .and_then(|mut file| file.write_all(&credits).and_then(|_| file.sync_all()))
+                    .map_err(|_| "Cannot save the separate asset credits for these stems.")?;
+                if ctx.cancelled.load(Ordering::Acquire) {return Ok(Change::Cancelled);}
+            }
+            Ok(Change::Stems(directory.keep(), !credits.is_empty()))
+        }).await.map_err(|_|"Audio stem export stopped.")?;
+    }
     let job = match job {
         Job::Layout { mut session, raw, size, select, reflow, caption, destination } => {
             let worker=context.clone();
@@ -447,8 +593,8 @@ pub async fn handle(
         job => job,
     };
     let (job, retime) = match job {
-        Job::Retime(active, raw, track, speed) => (
-            Job::Splices(active, Vec::new(), None, Vec::new()), Some((raw, track, speed))
+        Job::Retime(active, raw, track, speed, interval) => (
+            Job::Splices(active, Vec::new(), None, Vec::new()), Some((raw, track, speed, interval))
         ),
         other => (other, None),
     };
@@ -630,6 +776,10 @@ pub async fn handle(
     // this bundled source. Reuse the private project and verified import
     // transaction so a cancelled or failed sample never replaces a session.
     const SAMPLE: &[u8] = include_bytes!("../../../docs/media/hd.mp4");
+    // CC-61. The bundled bytes are immutable. Hash them once on the
+    // blocking executor and still verify each imported file independently.
+    static SAMPLE_DIGEST: std::sync::LazyLock<sha2::digest::Output<Sha256>> =
+        std::sync::LazyLock::new(|| Sha256::digest(SAMPLE));
     let sample = matches!(job, Job::Sample);
     let (job, take) = match job {
         Job::Sample => {
@@ -637,7 +787,7 @@ pub async fn handle(
                 use std::io::Write;
                 let data = SAMPLE;
                 let path = creator_resources::Settings::path()?
-                    .with_file_name(format!("Sample-{:x}.mp4", Sha256::digest(data)));
+                    .with_file_name(format!("Sample-{:x}.mp4", *SAMPLE_DIGEST));
                 let directory = path.parent().ok_or("No local sample directory.")?;
                 std::fs::create_dir_all(directory).map_err(|_| "Cannot access the sample directory.")?;
                 if !path.try_exists().map_err(|_| "Cannot check the sample.")? {
@@ -695,7 +845,7 @@ pub async fn handle(
         picked.first().cloned()
     };
     let target = match &job {
-        Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
+        Job::Sample | Job::Stems(_) | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
         Job::Import(Some(files), _) => {
             picked.clone_from(files);
             picked.first().cloned()
@@ -850,7 +1000,7 @@ pub async fn handle(
         };
         check()?;
         let mut active = match &job {
-            Job::Sample | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
+            Job::Sample | Job::Stems(_) | Job::SceneClip(..) | Job::Layer(..) | Job::Retime(..) | Job::Layout { .. } => unreachable!(),
             Job::Import(_, s) | Job::Take(_, s) | Job::Upload(_, s) | Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s)
             | Job::Snapshot(s, _) | Job::History(s) | Job::Restore(s, _)
             | Job::SceneRevision(s, _) | Job::DeleteMedia(s, _) | Job::Splices(s, ..) | Job::Undo(s) | Job::Redo(s)
@@ -941,7 +1091,7 @@ pub async fn handle(
             let mut asset = inspected.ok_or(unreadable)??;
             let (media, mut file) = media.map_err(|_| "Cannot verify the original. Check whether it changed during import.")?;
             let identity = (media.original.sha256, media.original.bytes);
-            if sample && identity != (Sha256::digest(SAMPLE).into(), SAMPLE.len() as u64) {
+            if sample && identity != ((*SAMPLE_DIGEST).into(), SAMPLE.len() as u64) {
                 return Err("The sample changed. Your current project is still open.".into());
             }
             if asset.identity.is_some_and(|stored| stored != identity) {
@@ -1398,8 +1548,25 @@ pub async fn handle(
                 use std::os::windows::fs::OpenOptionsExt;
                 options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
             }
-            let writer = options.open(lock_path)
-                .map_err(|_| "Cannot reserve this destination. Choose another name or retry.")?;
+            // CC-06. Check the volume actually selected by the picker.
+            // Do not start a packet transaction on a full or read-only drive.
+            use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+            use creator_contracts::domain::AccessDecision;
+            let writer = fs4::available_space(&parent).and_then(|space| {
+                options.open(lock_path).map(|file| (file, space))
+            });
+            let (writer, available) = match writer {
+                Ok((file, space)) => (Some(file), Ok(space)),
+                Err(error) => (None, Err(error)),
+            };
+            match evaluate_local_access(ctx, "Saving the project", LocalRequirement::Storage {
+                available, required: 1,
+            }).map_err(|_| "Save cancelled.")? {
+                AccessDecision::Available => {}
+                AccessDecision::NeedsPermission(reason) | AccessDecision::Deferred(reason)
+                | AccessDecision::NeedsDevice(reason) | AccessDecision::Unavailable(reason) => return Err(reason),
+            }
+            let writer = writer.ok_or("Cannot reserve this destination. Choose another name or retry.")?;
             writer.try_lock().map_err(|_| "Another process is saving this project. Retry later.")?;
             let locked = writer.metadata().map_err(|_| "Cannot verify the destination lock.")?;
             let named = lock_path.symlink_metadata().map_err(|_| "Cannot verify the destination lock.")?;
@@ -2196,46 +2363,6 @@ pub async fn handle(
 
         // Build the default edit from ordered metadata only. The three clocks
         // let soundtrack and graphics start at zero independently of video.
-        let originals = |items: &[Asset]| -> Option<Vec<Splice>> {
-            let mut ends = [0i64; 3];
-            let mut cuts = Vec::with_capacity(items.len());
-            for a in items {
-                let still = creator_probe::is_still(&a.format);
-                let sound = a.streams.iter().any(|s| s.kind == "audio");
-                let (index, lanes) = if still {
-                    (2, 4)
-                } else if a.width > 0 {
-                    (0, if sound { 3 } else { 1 })
-                } else if sound {
-                    (1, 2)
-                } else {
-                    return None;
-                };
-                let len = if still {
-                    240000
-                } else {
-                    i64::try_from(a.duration_ms).ok()?.checked_mul(48)?
-                };
-                if len <= 0 {
-                    return None;
-                }
-                cuts.push(Splice {
-                    id: cuts.len() as u64 + 1,
-                    source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
-                    start: ends[index],
-                    offset: 0,
-                    len,
-                    lanes,
-                    source_len: None,
-                    paired_audio: None,
-                    track: (lanes == 2).then_some(1),
-                    gain: None, mix: None,
-                });
-                ends[index] = ends[index].checked_add(len)?;
-            }
-            cuts.sort_by_key(|p| (p.start, p.id));
-            Some(cuts)
-        };
         if matches!(job, Job::SceneRevision(..) | Job::DeleteMedia(..) | Job::Splices(..)) {
             path = active.file.clone().ok_or("Open the project before editing audio.")?;
         }
@@ -2342,19 +2469,42 @@ pub async fn handle(
                     let mut snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
                         .map_err(|_| "Cannot read the timeline.")?
                         .project;
+                    // CC-142. Save review metadata without converting raw media
+                    // into a timeline or replacing a connected graph.
+                    if *active.shots!=snapshot.settings.intent.shots {
+                        if snapshot.revision!=expected || !pieces.is_empty() || combine.is_some()
+                            || !lineage.is_empty() || retime.is_some() || !additions.is_empty() {
+                            return Err("The project changed. Review the shot again.".into());
+                        }
+                        settings=snapshot.settings;
+                        settings.intent.shots=(*active.shots).clone();
+                        break 'edit EditAction::Settings(&settings);
+                    }
                     if snapshot.revision==expected && !snapshot.clips.is_empty() {
                         // CC-82. Project only the graph roots into the desktop's
                         // 48 kHz editing coordinates. CC-33 applies a single
                         // native edit and CC-29 resolves every dependent lane.
                         // A graph never acquires a parallel serialized timeline.
-                        if combine.is_some() || retime.is_some() || !additions.is_empty() {
+                        if combine.is_some() || !additions.is_empty() {
                             return Err("Finish the connected clip edit before placing new sources.".into());
                         }
                         let before=active.splices.as_deref().ok_or("No connected clips selected.")?;
+                        let timed;
+                        let pieces = if let Some((_, track, rate, interval)) = retime {
+                            if snapshot.maps.iter().any(|m| !matches!(m.segments.as_slice(), [s]
+                                if s.knots.is_empty() && s.from.ticks < s.to.ticks)) {
+                                return Err("This source has a hold, replay or variable time map. Choose a constant-speed clip.".into());
+                            }
+                            timed = creator_timeline::cc_087::retime_with_pitch_preservation(
+                                ctx, before, track, rate, true, interval, &mut descendants,
+                            ).map_err(|_|"This rate or range cannot preserve the connected media.")?;
+                            &timed
+                        } else { pieces };
                         if before==pieces {
                             // CC-213. Retain the connected graph when editing only a
                             // destination. An empty clip plan cannot carry its settings.
                             settings=snapshot.settings;
+                            settings.intent.buses=(*active.buses).clone();
                             settings.intent.layouts_v1=(*active.layouts_v1).clone();
                             settings.intent.frame_recipe=active.frame_recipe.clone();
                             if let Some(style)=&mut settings.intent.caption_style
@@ -2406,7 +2556,13 @@ pub async fn handle(
                             upsert.push(clip);
                         }
                         let removed=remaining.keys().map(|&id|snapshot.clips[id as usize-1].id).collect();
-                        plan=EditPlan{expected,media:vec![],removed,upsert,maps:vec![],links:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
+                        let maps = if retime.is_some() {
+                            upsert.iter().map(|clip| TimeMap { clip: clip.id, segments: vec![TimeSegment {
+                                sequence: clip.sequence, from: clip.original.start, to: clip.original.end_exclusive,
+                                knots: Vec::new(),
+                            }] }).collect()
+                        } else { Vec::new() };
+                        plan=EditPlan{expected,media:vec![],removed,upsert,maps,links:vec![],overlays:vec![],audio:vec![],warnings:vec![]};
                         break 'edit EditAction::Apply(&plan);
                     }
                     if snapshot.revision != expected
@@ -2426,9 +2582,9 @@ pub async fn handle(
                     if active.implicit && settings.intent.splices.is_none() {
                         settings.intent.splices = active.splices.as_deref().cloned();
                     }
-                    let mut result = if let Some((raw, track, rate)) = retime {
+                    let mut result = if let Some((raw, track, rate, interval)) = retime {
                         let cuts = settings.intent.splices.as_deref().unwrap_or(raw.as_slice());
-                        creator_timeline::cc_087::retime_with_pitch_preservation(ctx, cuts, track, rate, true)
+                        creator_timeline::cc_087::retime_with_pitch_preservation(ctx, cuts, track, rate, true, interval, &mut descendants)
                             .map_err(|err| match err {
                                 Failure::Cancelled(_) => "Speed change cancelled.",
                                 Failure::Invalid("Audio overlap") => "Speed change would overlap another audio clip. Move it first.",
@@ -2817,7 +2973,7 @@ pub async fn handle(
                                 Some((false, start, end, 48000, 360, None)),
                                 &mut inputs,
                             )?;
-                            capture(ctx, cmd, 1024, std::time::Duration::from_secs(86400), None)?;
+                            capture(ctx, cmd, 1024, std::time::Duration::from_secs(86400), Some((&|_| {}, None)))?;
                         }
                         check()?;
                         let asset = verified_source(&output, None)?;
@@ -2888,6 +3044,12 @@ pub async fn handle(
                     if !connected.is_empty(){
                         let index=result.iter().enumerate().map(|(i,p)|(p.id,i)).collect::<std::collections::BTreeMap<_,_>>();
                         let before=settings.intent.splices.iter().flatten().map(|p|(p.id,p)).collect::<std::collections::BTreeMap<_,_>>();
+                        let mut segments = std::collections::BTreeMap::<u64, Vec<usize>>::new();
+                        if retime.is_some() {
+                            for &(parent, child) in &descendants {
+                                segments.entry(parent).or_default().push(index[&child]);
+                            }
+                        }
                         for edge in connected {
                             check()?;
                             let child=edge.child.0 as u64;
@@ -2897,11 +3059,33 @@ pub async fn handle(
                                 let Some(&j)=index.get(&id) else{return Err(format!("Clip #{child} follows deleted anchor #{id}. Reassign or ungroup it before deleting."))};
                                 let old=before[&id];
                                 let now=result[j];
-                                if (old.start,old.len)!=(now.start,now.len) {
+                                if let Some(parts) = segments.get(&id) {
+                                    // CC-87. Resolve the original event anchor against the
+                                    // retained source interval, including a split suffix.
+                                    let offset = i128::from(edge.offset.ticks) * i128::from(old.source_len.unwrap_or(old.len)) / i128::from(old.len);
+                                    let source_tick = old.offset.checked_add(i64::try_from(offset).map_err(|_|"Invalid attachment offset.")?).ok_or("Invalid attachment offset.")?;
+                                    let mut anchor = now;
+                                    for &slot in parts {
+                                        let part = result[slot];
+                                        if part.offset <= source_tick && part.offset > anchor.offset { anchor = part; }
+                                    }
+                                    let span = anchor.source_len.unwrap_or(anchor.len);
+                                    let local = i128::from(source_tick - anchor.offset) * i128::from(anchor.len) / i128::from(span);
+                                    result[i].start = i64::try_from(i128::from(anchor.start) + local).map_err(|_|"Group outside timeline.")?;
+                                    settings.intent.connections.insert(child, anchor.id);
+                                } else if (old.start,old.len)!=(now.start,now.len) {
                                     let local=i128::from(edge.offset.ticks)*i128::from(now.len)/i128::from(old.len);
                                     result[i].start=i64::try_from(i128::from(now.start)+local).map_err(|_|"Group outside timeline.")?;
                                 }
                             }else{result[i].start=edge.offset.ticks;}
+                            if let Some(parts) = segments.get(&child) {
+                                let delta = result[i].start.checked_sub(before[&child].start).ok_or("Invalid linked time.")?;
+                                for &slot in parts {
+                                    let fragment = &mut result[slot];
+                                    fragment.start = fragment.start.checked_add(delta).ok_or("Linked time outside timeline.")?;
+                                    settings.intent.connections.insert(fragment.id, child);
+                                }
+                            }
                         }
                         result.sort_by_key(|p|(p.start,p.id));
                     }
@@ -2934,6 +3118,11 @@ pub async fn handle(
                     // journaling. Repeated uses of a source need independent
                     // effects and cues. There is no lookup by filename.
                     let intent = &mut settings.intent;
+                    intent.shots=(*active.shots).clone();
+                    intent.buses=(*active.buses).clone();
+                    intent.buses.retain(|track,_|*track<=active.audio_rows.saturating_add(1)
+                        && !matches!(intent.track_types.get(track).map(String::as_str), Some("Graphics"|"Video"))
+                        && !intent.layer_labels.get(&(u64::from(*track)+2)).is_some_and(String::is_empty));
                     intent.automation=(*active.reviews).clone();
                     intent.chapters=(*active.chapters).clone();
                     creator_graphics::cc_100::plan_cards_and_chapters(ctx,&result,&mut intent.chapters,&descendants)
@@ -3334,27 +3523,11 @@ pub async fn handle(
         active.connections=Arc::new(project.settings.intent.connections.clone());
         active.reviews=Arc::new(project.settings.intent.automation.clone());
         active.chapters=Arc::new(project.settings.intent.chapters.clone());
+        active.buses=Arc::new(project.settings.intent.buses.clone());
+        active.shots=Arc::new(project.settings.intent.shots.clone());
         active.splices = project.settings.intent.splices.clone().map(Arc::new);
         if active.splices.is_none() && !project.clips.is_empty() {
-            // IDs index the current revision only. Native IDs can be 128-bit.
-            let children=project.attachments.iter().filter(|a|a.parent.is_some()).map(|a|a.child.0)
-                .collect::<std::collections::BTreeSet<_>>();
-            let ticks=|v:Timestamp|->Option<i64>{
-                let d=i128::from(v.rate.numerator.get());
-                let n=(i128::from(v.ticks)*48000*i128::from(v.rate.denominator.get())+d/2)/d;
-                (0..=i128::from(i64::MAX/4)).contains(&n).then_some(n as i64)
-            };
-            let roots=project.clips.iter().enumerate().filter(|(_,c)|!children.contains(&c.id.0)).map(|(i,c)|{
-                let a=project.media.iter().find(|m|m.id==c.source)?;
-                let video=a.streams.iter().any(|s|s.index==c.stream && s.geometry.is_some());
-                let offset=ticks(c.original.start)?;
-                let start=ticks(c.sequence.start)?;
-                let len=ticks(c.sequence.end_exclusive)?-start;
-                let span=ticks(c.original.end_exclusive)?-offset;
-                (span>0 && len>0).then_some(Splice{id:i as u64+1,source:c.source.0,start,offset,len,
-                    lanes:if video{1}else{2},track:None,gain:None,mix:None,source_len:(span!=len).then_some(span),paired_audio:None})
-            }).collect::<Option<Vec<_>>>();
-            active.splices=roots.filter(|v|!v.is_empty()).map(Arc::new);
+            active.splices=project_roots(&project).map(Arc::new);
         }
         active.implicit = false;
         let mut rows = Vec::new();

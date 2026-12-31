@@ -235,8 +235,10 @@ pub fn publish_verified_output(
     #[cfg(windows)] { use std::os::windows::process::CommandExt; packets.creation_flags(0x0800_0000); }
     let mut child=packets.spawn().map_err(|_|"Cannot start the video timing check.")?;
     let pipe=child.stdout.take().ok_or("The video timing inspector returned no stream.")?;
-    let began=Instant::now();
+    // CC-06.03. Watch for stalled inspection without capping the length of a valid file.
+    let advanced = std::sync::atomic::AtomicU64::new(0);
     let split = std::thread::scope(|scope| -> Result<Option<(u64,String)>,String> {
+        let advanced = &advanced;
         let reader=scope.spawn(move || -> Result<Option<u64>,String> {
             let mut input=std::io::BufReader::new(pipe);
             let mut line=String::new();
@@ -276,6 +278,7 @@ pub fn publish_verified_output(
                     }
                 }
                 while pending.remove(&next) {next+=1;}
+                advanced.store(next, Ordering::Relaxed);
                 if can_split && field("flags=").is_some_and(|s|s.starts_with('K'))
                     && frame.abs_diff(target)<=planned_frames/8
                     && boundary.is_none_or(|old:u64|old.abs_diff(target)>frame.abs_diff(target)) {
@@ -287,7 +290,11 @@ pub fn publish_verified_output(
             }
             Ok(boundary)
         });
+        let mut last = 0;
+        let mut began = Instant::now();
         let status=loop {
+            let current = advanced.load(Ordering::Relaxed);
+            if current != last { last = current; began = Instant::now(); }
             if ctx.cancelled.load(Ordering::Acquire) || began.elapsed()>Duration::from_secs(3600) {
                 let _=child.kill(); let _=child.wait(); check()?;
                 return Err("Video timestamp inspection timed out.".into());
@@ -438,9 +445,11 @@ pub fn publish_verified_output(
         #[cfg(windows)]{use std::os::windows::process::CommandExt;command.creation_flags(0x0800_0000);}
         let mut child=command.spawn().map_err(|_|"Cannot start decoded audio inspection.")?;
         let pipe=child.stdout.take().ok_or("The audio inspector returned no stream.")?;
-        let began=Instant::now();
+        // CC-06.03. Watch for stalled inspection without capping the length of a valid file.
+        let advanced = std::sync::atomic::AtomicU64::new(0);
         let (first,last,samples,largest)=std::thread::scope(|scope|->Result<(f64,f64,u64,u64),String>{
-            let reader=scope.spawn(move||->Result<(f64,f64,u64,u64),String>{
+            let advanced = &advanced;
+            let reader=scope.spawn(move ||->Result<(f64,f64,u64,u64),String>{
                 let mut reader=std::io::BufReader::new(pipe);let mut first=None;let mut last=None;let mut samples=0u64;let mut largest=0u64;
                 loop{
                     check()?;let mut line=String::new();
@@ -453,11 +462,16 @@ pub fn publish_verified_output(
                     let end=pts+count as f64/sample_rate;
                     if !end.is_finite()||last.is_some_and(|previous:f64|(pts-previous).abs()>rounding){return Err("The decoded audio contains a discontinuity or invalid timing.".into());}
                     first.get_or_insert(pts);last=Some(end);samples=samples.checked_add(count).ok_or("Decoded audio length overflow.")?;largest=largest.max(count);
+                    advanced.store(samples, Ordering::Relaxed);
                 }
                 Ok((first.ok_or("The output has no decoded audio.")?,last.ok_or("The output has no decoded audio.")?,samples,largest))
             });
-            let status=loop{
-                if ctx.cancelled.load(Ordering::Acquire)||began.elapsed()>Duration::from_secs(3600){let _=child.kill();let _=child.wait();break Err("Audio validation cancelled or exceeded its time limit.".to_owned());}
+            let mut last = 0;
+            let mut began = Instant::now();
+            let status=loop {
+                let current = advanced.load(Ordering::Relaxed);
+                if current != last { last = current; began = Instant::now(); }
+                if ctx.cancelled.load(Ordering::Acquire) || began.elapsed()>Duration::from_secs(3600){let _=child.kill();let _=child.wait();break Err("Audio validation cancelled or exceeded its time limit.".to_owned());}
                 match child.try_wait(){Ok(Some(status))=>break if status.success(){Ok(())}else{Err("Independent decoded audio inspection failed.".into())},Ok(None)=>std::thread::sleep(Duration::from_millis(20)),Err(_)=>{let _=child.kill();let _=child.wait();break Err("Cannot monitor decoded audio inspection.".into());}}
             };
             let coverage=reader.join().map_err(|_|"Decoded audio inspection stopped.")??;status?;Ok(coverage)

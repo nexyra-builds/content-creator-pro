@@ -50,7 +50,7 @@ fn run() -> Result<(), String> {
     let cmd = args.next().ok_or("Missing analysis command.")?;
     if cmd == "--self-check" {
         println!(
-            "CCP-ANALYSIS/2 streaming=rgb24,f32le scenes=cpu optional=cuda,mlx speech=unavailable leased=1"
+            "CCP-ANALYSIS/3 streaming=rgb24,f32le scenes=cpu optional=cuda,mlx speech=unavailable leased=1"
         );
         return Ok(());
     }
@@ -110,9 +110,8 @@ fn run() -> Result<(), String> {
             for pass in 0..=samples.len() {
                 let start = Instant::now();
                 let planes = pool.convert(black_box(&frames))?;
-                for pair in planes.windows(2) {
-                    black_box(scorer.score(&pair[1], &pair[0]));
-                }
+                let planes=planes.iter().map(Vec::as_slice).collect::<Vec<_>>();
+                black_box(scorer.score(&planes));
                 let elapsed = start.elapsed().as_nanos() as u64;
                 if selected != scorer.route.selected {
                     // CC-135. Trigger a full, isolated CPU retry instead of

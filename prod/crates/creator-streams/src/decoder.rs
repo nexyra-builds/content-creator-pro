@@ -115,7 +115,9 @@ fn command(
             if !(1..=i32::MAX as u64).contains(&max_pixels) {
                 return Err("Invalid decoder surface budget.".into());
             }
-            cmd.arg("-max_pixels:v")
+            cmd.stderr(Stdio::piped())
+                .args(["-loglevel", "info"])
+                .arg("-max_pixels:v")
                 .arg(max_pixels.to_string())
                 .arg("-an");
         }
@@ -130,7 +132,8 @@ fn command(
             "0:V:0",
             "-an",
             "-vf",
-            "fps=4:round=up,scale=320:180:flags=fast_bilinear:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,format=rgb24",
+            "scale=320:180:flags=fast_bilinear:force_original_aspect_ratio=decrease:out_range=full,pad=320:180:(ow-iw)/2:(oh-ih)/2,format=rgb24,settb=1/1000000,showinfo=checksum=0",
+            "-fps_mode", "passthrough",
             "-c:v",
             "rawvideo",
             "-pix_fmt",
@@ -283,7 +286,7 @@ pub(super) fn stream(
     path: &Path,
     threads: usize,
     cancel: Arc<AtomicBool>,
-    receive: impl FnMut(&[u8]) -> Result<(), String>,
+    mut receive: impl FnMut(&[u8], i64) -> Result<(), String>,
 ) -> Result<(), String> {
     if cancel.load(Ordering::Acquire) {
         return Err(CANCELLED.into());
@@ -298,13 +301,76 @@ pub(super) fn stream(
         .stdout
         .take()
         .ok_or("Cannot open the decoder pipe.")?;
+    let timing = child.0.stderr.take();
     let flow = Flow::default();
     thread::scope(|scope| {
         let watchdog = thread::Builder::new()
             .name("ccp-decode-watch".into())
             .spawn_scoped(scope, || watch(child, &cancel, &flow))
             .map_err(|_| "Cannot start a media supervisor.")?;
-        let data = consume(pipe, kind, &cancel, &flow, receive);
+        let mut guard = AbortOnDrop(Some(&flow));
+        // CC-142. Pair each raw plane with the same decoder's presentation
+        // timestamp. Bound read-ahead and discard all other decoder logging.
+        let (tx, rx) = std::sync::mpsc::sync_channel(32);
+        let video = timing.is_some();
+        let reader = thread::Builder::new()
+            .name("ccp-frame-clock".into())
+            .spawn_scoped(scope, move || {
+                use std::io::{BufRead, BufReader};
+                let Some(log) = timing else { return Ok(()) };
+                let mut input = BufReader::new(log);
+                let mut line = Vec::with_capacity(512);
+                let mut ordinal = 0u64;
+                loop {
+                    line.clear();
+                    if input
+                        .by_ref()
+                        .take(8192)
+                        .read_until(b'\n', &mut line)
+                        .map_err(|_| "Cannot read frame times.")?
+                        == 0
+                    {
+                        break;
+                    }
+                    let Ok(text) = std::str::from_utf8(&line) else {
+                        continue;
+                    };
+                    if !text.starts_with("[Parsed_showinfo_") {
+                        continue;
+                    }
+                    let Some((prefix, rest)) = text.split_once(" pts:") else {
+                        continue;
+                    };
+                    let Some((_, index)) = prefix.rsplit_once(" n:") else {
+                        continue;
+                    };
+                    if index.trim().parse::<u64>() != Ok(ordinal) {
+                        return Err("Discontinuous frame metadata.");
+                    }
+                    let pts = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse::<i64>().ok())
+                        .ok_or("No timestamp on a decoded frame.")?;
+                    if tx.send(pts).is_err() {
+                        break;
+                    }
+                    ordinal += 1;
+                }
+                Ok(())
+            })
+            .map_err(|_| "Cannot start the frame clock.")?;
+        guard.0 = None;
+        let data = consume(pipe, kind, &cancel, &flow, |bytes| {
+            let pts = if video {
+                rx.recv_timeout(STALL)
+                    .map_err(|_| "Missing decoded frame time.")?
+            } else {
+                0
+            };
+            receive(bytes, pts)
+        });
+        drop(rx);
         watchdog.thread().unpark();
         let ok = watchdog
             .join()
@@ -312,6 +378,7 @@ pub(super) fn stream(
         if cancel.load(Ordering::Acquire) {
             return Err(CANCELLED.into());
         }
+        reader.join().map_err(|_| "Frame clock interrupted.")??;
         if !data? || !ok {
             return Err(match kind {
                 Kind::Video{..} => "No decodable video track, unsupported dimensions, or the decoder rejected the source.",

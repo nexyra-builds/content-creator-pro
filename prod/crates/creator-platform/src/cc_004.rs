@@ -286,7 +286,7 @@ pub fn supervise_worker(
             Service::Render if line == creator_probe::HEALTH => false,
             Service::Analysis
                 if line
-                    == "CCP-ANALYSIS/2 streaming=rgb24,f32le scenes=cpu optional=cuda,mlx speech=unavailable leased=1" =>
+                    == "CCP-ANALYSIS/3 streaming=rgb24,f32le scenes=cpu optional=cuda,mlx speech=unavailable leased=1" =>
             {
                 matches!(request.stage, Stage::SceneAnalysis)
             }

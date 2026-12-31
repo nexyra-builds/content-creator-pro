@@ -26,6 +26,8 @@ pub struct Live {
 }
 #[derive(Debug, Default)]
 pub struct Progress {
+    /// CC-06.08. A parked request still belongs to this generation.
+    pub waiting_for_space: AtomicBool,
     cancel: AtomicBool,
     live: Mutex<Live>,
     pub video: AtomicU64,

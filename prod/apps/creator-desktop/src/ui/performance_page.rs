@@ -477,6 +477,24 @@ pub(super) fn performance_page(e: &Editor, width: f32, height: f32) -> El<'_> {
                 )));
             }
         }
+        // CC-144. A cached report or a later calibration must never
+        // masquerade as a new measurement on the current project.
+        if let Some(last) = &f.last_analysis {
+            if let Some(ms) = last.video_wall_ms {
+                device = device.push(hint(format!(
+                    "Last video analysis · {} · {:.2} s", last.selected, ms as f64 / 1e3
+                )));
+            }
+            if let Some(ns) = last.warmup_ns {
+                device = device.push(hint(format!("MLX warm-up · {:.2} ms", ns as f64 / 1e6)));
+            }
+            if let Some(bytes) = last.mlx_peak_bytes {
+                device = device.push(hint(format!("MLX peak · {:.1} MiB", bytes as f64 / 1048576.)));
+            }
+            if let Some((start, end)) = last.battery_percent {
+                device = device.push(hint(format!("System battery · {start}% → {end}%")));
+            }
+        }
         // CC-49.03 / .05 / CC-133.05. The first, intrinsic-height card sets
         // the wide row's height. Accelerator details keep a compact, bounded
         // viewport with their own scroll position and gutter; flexible space

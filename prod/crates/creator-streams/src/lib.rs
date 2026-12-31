@@ -20,7 +20,7 @@ pub const AUDIO_RATE: usize = 16_000;
 pub const AUDIO_BYTES: usize = 4096 * 4;
 
 /// CC-43, CC-44, CC-142. Every callback borrows exactly one 320×180
-/// RGB24 image (172,800 bytes) in presentation order at four samples/s.
+/// RGB24 image (172,800 bytes) and its presentation time in microseconds.
 /// max_pixels bounds the admitted full-size coded frame before scaling.
 /// Discard provisional results on error, including a missing video track.
 pub fn video(
@@ -28,7 +28,7 @@ pub fn video(
     threads: usize,
     max_pixels: u64,
     cancel: Arc<AtomicBool>,
-    receive: impl FnMut(&[u8]) -> Result<(), String>,
+    receive: impl FnMut(&[u8], i64) -> Result<(), String>,
 ) -> Result<(), String> {
     decoder::stream(
         decoder::Kind::Video { max_pixels },
@@ -46,7 +46,9 @@ pub fn audio(
     path: &Path,
     threads: usize,
     cancel: Arc<AtomicBool>,
-    receive: impl FnMut(&[u8]) -> Result<(), String>,
+    mut receive: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
-    decoder::stream(decoder::Kind::Audio, path, threads, cancel, receive)
+    decoder::stream(decoder::Kind::Audio, path, threads, cancel, |data, _| {
+        receive(data)
+    })
 }

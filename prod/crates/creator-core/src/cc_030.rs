@@ -479,6 +479,18 @@ pub fn snapshot_project_v2(
         f.media.is_some()!=(f.kind==3) || f.media.is_some_and(|source|!project.media.iter().any(|m|m.id.0==source))) {
         return Err(INVALID);
     }
+    // CC-142. Each source time has at most one review decision.
+    if intent.shots.windows(2).any(|p|(p[0].0,p[0].1)>=(p[1].0,p[1].1)) {
+        return Err(INVALID);
+    }
+    // CC-41. A channel must refer to an actual audio row, never a picture lane.
+    for (&row,(role,_)) in &intent.buses {
+        if row>intent.audio_rows.saturating_add(1)
+            || matches!(intent.track_types.get(&row).map(String::as_str), Some("Graphics"|"Video"))
+            || !matches!(role.as_str(),"Audio"|"Narration"|"Music"|"Effects") {
+            return Err(INVALID);
+        }
+    }
     if !intent.poses.is_empty() {
         let mut seen=0;
         for p in intent.splices.iter().flatten() {

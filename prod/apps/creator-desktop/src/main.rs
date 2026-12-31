@@ -222,6 +222,9 @@ enum Message {
     ListenApply,
     ListenEnded(std::sync::Arc<AcousticMonitor>,Result<(),String>),
     Scrub(i64),
+    ShotSensitivity(u8),
+    ShotTime(u64,i64),
+    ShotDecision([u8;32],u64,bool,u64),
     PointerScrub(i64),
     ReleaseScrub,
     SetIn,
@@ -232,8 +235,17 @@ enum Message {
     MonitorOptions(MonitorMenu),
     PreviewQuality(Option<u32>),
     PreviewBackdrop(Option<u8>),
+    // CC-41. Track role and low-cut cleanup are one undoable edit.
+    AudioBus(u32,String,bool),
+    ExportStems,
+    CancelStems,
+    StemsDone(std::sync::Arc<creator_contracts::TaskContext>, session::Reply),
     SpeedInput(String),
-    ApplySpeed(u32, u32, u64),
+    ApplySpeed(u32, u32, u64, Option<(i64, i64, bool)>),
+    FindWaits(u32, u64, Option<(i64, i64)>),
+    WaitsReady(std::sync::Arc<creator_contracts::TaskContext>, u32, u64, Result<Vec<(i64, i64)>, String>),
+    SkipWait,
+    CancelWaitScan,
     AnimationToVideo(u64, u64),
     ChooseTransition(creator_contracts::domain::TransitionStyle),
     ReviewTransition(creator_contracts::domain::Transition, u64),
@@ -332,6 +344,7 @@ struct Viewer {
     controls_fade: Option<(Instant, creator_contracts::domain::MotionCurve)>,
     options: Option<MonitorMenu>,
     speed_input: String,
+    waits: Option<(u32, u64, Vec<(i64, i64)>)>,
     closed: bool,
     sequence: bool,
     // CC-81. One selection on the current generation. The mask and row
@@ -494,6 +507,10 @@ struct SceneEditor {
     studio: bool,
     render_after_save: bool,
     manual: bool,
+    // CC-147 / CC-157. Keep the disabled tab and its interactive tip adjacent.
+    chat_tab_hovered: bool,
+    chat_tip_hovered: bool,
+    manual_tools: bool,
     community: bool,
     edited_script: bool,
     shelf: bool,
@@ -557,7 +574,7 @@ struct SceneEditor {
     resources: std::collections::BTreeMap<String, String>,
     files: std::collections::BTreeMap<String, String>,
     file: String,
-    history: Vec<(String, String)>,
+    history: Vec<(String, String, bool)>,
     classes: Vec<String>,
     entry: Option<String>,
     diagnostic: Option<String>,
@@ -599,6 +616,8 @@ enum SceneJob {
 enum SceneAction {
     DismissRender,
     HoverRender(bool),
+    HoverChatTab(bool),
+    HoverChatTip(bool),
     FollowRecording(bool),
     Soundtrack(Option<[u8;32]>),
     OpenStudio,
@@ -649,6 +668,7 @@ enum SceneAction {
     Prompt(iced::widget::text_editor::Action),
     Edit(iced::widget::text_editor::Action),
     Template,
+    HarmonicDemo,
     Blank,
     SaveRevision,
     SelectClass(String),
@@ -683,6 +703,10 @@ struct SceneMovie {
     binding: creator_contracts::domain::SceneBinding,
     preview: Vec<iced::widget::image::Handle>,
     step: u64,
+    // CC-147. Session-only seek points for this verified movie, in output
+    // frames. Never carry a previous render's section times into an edit.
+    sections: Vec<u64>,
+    harmonic_demo: bool,
 }
 struct Editor {
     scene_reload: bool,
@@ -805,6 +829,8 @@ struct Editor {
     file_navigation: bool,
     /// CC-35 / CC-36. Cancellation belongs to this one file operation.
     import_progress: Option<std::sync::Arc<std::sync::Mutex<session::ImportProgress>>>,
+    wait_context: Option<(u64, std::sync::Arc<creator_contracts::TaskContext>)>,
+    stem_context: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     file_context: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     relink: Option<std::sync::Arc<session::RelinkPreview>>,
     portable: bool,
@@ -917,6 +943,8 @@ impl Default for Editor {
             busy: false,
             file_navigation: false,
             import_progress: None,
+            wait_context: None,
+            stem_context: None,
             file_context: None,
             relink: None,
             portable: false,
@@ -1038,6 +1066,9 @@ impl Editor {
         // validated replacement actually becomes the active editor session.
         self.first_undo_hint = false;
         if let Some(workspace) = &session.workspace { workspace.accept(); }
+        if let Some(context) = self.stem_context.take() {
+            context.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
         if let Some(old) = self.viewer.owner.take() {
             old.cancelled
                 .store(true, std::sync::atomic::Ordering::Release);
@@ -1074,6 +1105,9 @@ impl Editor {
         self.track_goal = 0.;
         self.track_motion = None;
         self.layers.clear();
+        self.perf.last_analysis = None;
+        self.perf.shots.clear();
+        self.perf.shot_time=None;
         self.perf.bars = Default::default();
         self.perf.covers = Default::default();
         self.media_row = 0;
@@ -1131,67 +1165,9 @@ impl Editor {
     /// CC-35 / CC-36. Give every async file command its own cancellation and
     /// expected revision. Opening a different project has no inherited owner.
     fn begin(&mut self, job: Job) -> Task<Message> {
-        self.file = false;
-        self.busy = true;
-        // CC-50 / CC-54. Display the selected filename only after any
-        // unsaved-changes decision, for the lifetime of this file operation.
-        self.opening_project = match &job {
-            Job::OpenPath(path) => Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned()),
-            _ => None,
-        };
-        self.file_navigation = matches!(&job,
-            Job::Save(_) | Job::SaveAs(_) | Job::AutoSave(_)
-                | Job::Snapshot(..) | Job::History(_));
-        self.info.clear();
-        self.file_operation = match &job {
-            Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
-            Job::SceneRevision(..) => Some("scene-revision"),
-            Job::SceneClip(..) => Some("scene-clip"),
-            Job::Retime(..) => Some("retime"),
-            Job::Splices(s,cuts,..) if s.audio_rows > self.session.audio_rows && cuts.iter().any(|p|
-                p.lanes==1 && p.track==s.audio_rows.checked_add(1) && s.scene_placements.contains_key(&p.id)) => Some("animation-video"),
-            Job::Splices(s,..) if s.acoustic != self.session.acoustic => Some("acoustic-edit"),
-            Job::Splices(s,..) if s.transitions != self.session.transitions => Some("transition-edit"),
-            Job::Layer(..) | Job::Layout { .. } | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
-            Job::Undo(_) => Some("undo-edit"),
-            Job::Redo(_) => Some("redo-edit"),
-            Job::ApplyRelink(..) => Some("media-relink"),
-            Job::New => Some("project-created"),
-            Job::Sample => Some("sample-project"),
-            Job::Restore(..) => Some("version-restoration"),
-            _ => None,
-        };
-        let op = chrono::Utc::now().timestamp_micros();
-        self.diagnostics.job = op;
-        self.diagnostics.last_failure = None;
-        let component = self.file_operation.map(|op|match op {
-            "scene-revision"=>"ManimGL source",
-            "scene-clip"=>"ManimGL placement",
-            _=>op,
-        }).unwrap_or(match &job {
-            Job::AutoSave(_) => "Auto save",
-            Job::Save(_) | Job::SaveAs(_) => "Project save",
-            Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) => "Project open",
-            Job::History(_) | Job::Snapshot(..) => "Version history",
-            _ => "Project worker",
-        });
-        self.diagnostics.operation = component;
-        diagnostic!(
-            self.diagnostics,
-            7,
-            1,
-            component,
-            "Editor::begin",
-            "JOB_STARTED",
-            op,
-            format!(
-                "Staging {component} on the file worker. The editor retains the current project until the worker returns an accepted change. Media count {}.",
-                self.session.items.len()
-            )
-        );
-        self.history.snapshot_in_flight = matches!(&job, Job::Snapshot(..));
-        self.history.loading = matches!(&job, Job::History(_));
-        self.history.restoring = matches!(&job, Job::Restore(..));
+        // CC-41. Export a frozen revision independently of editing and autosave.
+        // Reuse the parented chooser without taking the project mutation lock.
+        let stems = matches!(job, Job::Stems(_));
         let owner = if matches!(job, Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::Sample | Job::ResolvePortable(_) | Job::Restore(..)) {
             None
         } else {
@@ -1202,23 +1178,89 @@ impl Editor {
             revision: owner.map(|(_, revision)| revision),
             ..Default::default()
         });
-        self.file_context = Some(context.clone());
-        // CC-51 / CC-84. An unowned portal dialog can appear behind the
-        // maximized editor. Configure its native parent on the window thread,
-        // then continue the existing asynchronous import/save transaction.
-        self.import_progress = matches!(job, Job::Layer(..) | Job::Import(..) | Job::Take(..) | Job::Upload(..))
-            .then(Default::default);
-        // CC-50. An explicit document path needs no picker or window round trip.
-        // Portable bundles still need the parented destination dialog.
-        if let Job::OpenPath(path) = &job
-            && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccpro"))
-        {
-            return Task::perform(
-                session::handle(job, context, rfd::AsyncFileDialog::new(), None),
-                Message::Done,
+        let mut pending = if stems {
+            self.stem_context = Some(context.clone());
+            Some((job, context, None))
+        } else {
+            self.file = false;
+            self.busy = true;
+            // CC-50 / CC-54. Display the selected filename only after any
+            // unsaved-changes decision, for the lifetime of this file operation.
+            self.opening_project = match &job {
+                Job::OpenPath(path) => Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+                _ => None,
+            };
+            self.file_navigation = matches!(&job,
+                Job::Save(_) | Job::SaveAs(_) | Job::AutoSave(_)
+                    | Job::Snapshot(..) | Job::History(_));
+            self.info.clear();
+            self.file_operation = match &job {
+                Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
+                Job::SceneRevision(..) => Some("scene-revision"),
+                Job::SceneClip(..) => Some("scene-clip"),
+                Job::Retime(..) => Some("retime"),
+                Job::Splices(s,cuts,..) if s.audio_rows > self.session.audio_rows && cuts.iter().any(|p|
+                    p.lanes==1 && p.track==s.audio_rows.checked_add(1) && s.scene_placements.contains_key(&p.id)) => Some("animation-video"),
+                Job::Splices(s,..) if s.acoustic != self.session.acoustic => Some("acoustic-edit"),
+                Job::Splices(s,..) if s.transitions != self.session.transitions => Some("transition-edit"),
+                Job::Layer(..) | Job::Layout { .. } | Job::Splices(..) | Job::DeleteMedia(..) => Some("timeline-edit"),
+                Job::Undo(_) => Some("undo-edit"),
+                Job::Redo(_) => Some("redo-edit"),
+                Job::ApplyRelink(..) => Some("media-relink"),
+                Job::New => Some("project-created"),
+                Job::Sample => Some("sample-project"),
+                Job::Restore(..) => Some("version-restoration"),
+                _ => None,
+            };
+            let op = chrono::Utc::now().timestamp_micros();
+            self.diagnostics.job = op;
+            self.diagnostics.last_failure = None;
+            let component = self.file_operation.map(|op|match op {
+                "scene-revision"=>"ManimGL source",
+                "scene-clip"=>"ManimGL placement",
+                _=>op,
+            }).unwrap_or(match &job {
+                Job::AutoSave(_) => "Auto save",
+                Job::Save(_) | Job::SaveAs(_) => "Project save",
+                Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) => "Project open",
+                Job::History(_) | Job::Snapshot(..) => "Version history",
+                _ => "Project worker",
+            });
+            self.diagnostics.operation = component;
+            diagnostic!(
+                self.diagnostics,
+                7,
+                1,
+                component,
+                "Editor::begin",
+                "JOB_STARTED",
+                op,
+                format!(
+                    "Staging {component} on the file worker. The editor retains the current project until the worker returns an accepted change. Media count {}.",
+                    self.session.items.len()
+                )
             );
-        }
-        let mut pending = Some((job, context, self.import_progress.clone()));
+            self.history.snapshot_in_flight = matches!(&job, Job::Snapshot(..));
+            self.history.loading = matches!(&job, Job::History(_));
+            self.history.restoring = matches!(&job, Job::Restore(..));
+            self.file_context = Some(context.clone());
+            // CC-51 / CC-84. An unowned portal dialog can appear behind the
+            // maximized editor. Configure its native parent on the window thread,
+            // then continue the existing asynchronous import/save transaction.
+            self.import_progress = matches!(job, Job::Layer(..) | Job::Import(..) | Job::Take(..) | Job::Upload(..))
+                .then(Default::default);
+            // CC-50. An explicit document path needs no picker or window round trip.
+            // Portable bundles still need the parented destination dialog.
+            if let Job::OpenPath(path) = &job
+                && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccpro"))
+            {
+                return Task::perform(
+                    session::handle(job, context, rfd::AsyncFileDialog::new(), None),
+                    Message::Done,
+                );
+            }
+            Some((job, context, self.import_progress.clone()))
+        };
         window::get_oldest()
             .then(|id| match id {
                 Some(id) => window::run_with_handles(id, |handles| {
@@ -1228,9 +1270,13 @@ impl Editor {
             })
             .then(move |dialog| {
                 let Some((job, context, progress)) = pending.take() else { return Task::none(); };
+                let owner = context.clone();
+                let complete = move |result| if stems {
+                    Message::StemsDone(owner.clone(), result)
+                } else { Message::Done(result) };
                 match dialog {
-                    Ok(dialog) => Task::perform(session::handle(job, context, dialog, progress), Message::Done),
-                    Err(error) => Task::done(Message::Done(Err(error))),
+                    Ok(dialog) => Task::perform(session::handle(job, context, dialog, progress), complete),
+                    Err(error) => Task::done(complete(Err(error))),
                 }
             })
     }
@@ -1239,6 +1285,15 @@ impl Editor {
         match next {
             Intent::Quit => {
                 self.closing = true;
+                // CC-06. A capacity wait must not keep the runtime alive
+                // after the user has confirmed Quit.
+                let _ = self.export_action(export::Msg::Cancel);
+                if let Some((owner, _)) = &self.export.preparing {
+                    owner.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                }
+                if let Some(context) = self.stem_context.take() {
+                    context.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                }
                 if self.scene.owner.is_some(){let _=self.dispatch(Message::Scene(SceneAction::Stop));}
                 self.pending_documents.clear();
                 if let Some(active) = self.viewer.owner.take() {
@@ -1453,6 +1508,8 @@ impl Editor {
         }
         match result {
             Err(reason) => self.info = reason,
+            Ok(Change::Stems(path, credited)) => self.info=format!("Audio stems saved in {}{}", path.display(),
+                            if credited { " · Includes asset-credits.txt" } else { "" }),
             Ok(Change::Cancelled) => (),
             Ok(Change::History(session)) => {
                 // CC-32. Snapshot completion can give an untitled project its
@@ -1589,6 +1646,12 @@ impl Editor {
                     && matches!(operation, Some("timeline-edit" | "transition-edit" | "retime"
                         | "scene-clip" | "acoustic-edit" | "animation-video"));
                 self.first_undo_shown |= self.first_undo_hint;
+                if self.session.shots!=session.shots && self.session.items==session.items
+                    && self.session.splices==session.splices {
+                    self.session=session;
+                    self.info="Shot review saved. The timeline is unchanged.".into();
+                    return Task::none();
+                }
                 // Source revisions change no media, timing or viewer selection.
                 // Retain the highlighted interval for follow-up generation.
                 if self.session.animation != session.animation
@@ -1985,6 +2048,9 @@ impl Editor {
         let source_before = self.session.selected;
         let surfaces = (self.media_drawer,self.tools_drawer,self.panel,self.file,self.menu,self.perf.open);
 
+        let studio_tab = |s: &SceneEditor| if s.shelf { 2 } else { u8::from(s.manual) };
+        let old_tab = studio_tab(&self.scene);
+        let was_studio = self.scene.studio;
         let modal_waiting = self.modal.waiting;
         let changed = matches!(
             &message,
@@ -2083,7 +2149,7 @@ impl Editor {
         if std::mem::take(&mut self.scene_reload) {
             let scene = &mut self.scene;
             if scene.candidate.is_some() && self.session.animation.is_some() {
-                scene.history.push((scene.file.clone(), scene.editor.text()));
+                scene.history.push((scene.file.clone(), scene.editor.text(), scene.community));
             }
             if !scene.render_after_save {
                 scene.chat_source = None;
@@ -2339,6 +2405,11 @@ impl Editor {
                 }).discard()]);
             }
         }
+        if self.wait_context.as_ref().is_some_and(|(rev,_)| *rev != self.media_revision
+            || self.recorder.commands.is_some() || self.export.busy || self.closing)
+            && let Some((_,ctx)) = self.wait_context.take() {
+            ctx.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        }
         if self.panel!=Panel::Action(ACOUSTIC_TRACING,"CC-118") {
             self.tracker_drag=None;
             self.tracker_opened=None;
@@ -2353,6 +2424,41 @@ impl Editor {
         let open = self.scene.studio && !self.perf.open || self.recorder.challenge.is_some() || self.report_open || self.confirm.is_some() || self.relink.is_some()
             || self.portable || self.portable_review.is_some() || self.dependency_issues.is_some()
             || self.menu == Some("Shortcuts");
+        // CC-147. Preserve velocity when switching back mid-transition.
+        // CC-147 / CC-157. Losing the saved key or switching OpenAI off
+        // must leave the local editor and any proposed source available.
+        if self.scene.studio && !self.scene.manual
+            && (!self.scene.cloud || self.scene.saved_account.is_none())
+        {
+            self.scene.manual = true;
+            self.scene.manual_tools = self.scene.expanded || self.scene.candidate.is_some();
+            self.scene.expanded = true;
+            self.scene.chat_source = None;
+            self.scene.share_source = false;
+            self.scene.shared_frame = None;
+            self.scene.share_range = false;
+        }
+        if !self.scene.studio || self.perf.open || self.scene.cloud && self.scene.saved_account.is_some() {
+            self.scene.chat_tab_hovered = false;
+            self.scene.chat_tip_hovered = false;
+        }
+        let tab = studio_tab(&self.scene);
+        if !self.scene.studio || !was_studio || reduced {
+            self.modal.studio_motion = None;
+            self.modal.studio_highlight = f32::from(tab);
+        } else if old_tab != tab {
+            use creator_contracts::domain::{MotionCurve, MotionSample, Point};
+            let now = Instant::now();
+            let sample = |x| MotionSample { offset: Point { x, y: 0. }, scale: 1., opacity: 1. };
+            let initial = self.modal.studio_highlight;
+            let (start, curve) = self.modal.studio_motion.get_or_insert_with(|| (now,
+                MotionCurve { keys: vec![(Duration::ZERO, sample(initial))] }));
+            if curve.keys.len() >= 24 {
+                *start = now;
+                curve.keys = vec![(Duration::ZERO, sample(initial))];
+            }
+            curve.keys.push((now.saturating_duration_since(*start), sample(f32::from(tab))));
+        }
         // CC-58. Redirect the same spring on rapid panel changes. Only
         // decoration survives dismissal. Never retain text or stale inputs.
         let next = (self.media_drawer,self.tools_drawer,self.panel,self.file,self.menu,self.perf.open);
@@ -2468,7 +2574,7 @@ impl Editor {
                     return Task::none();
                 }
                 let navigating=matches!(action,A::CloseStudio|A::OpenStudio) && state.operation==Some(J::Render);
-                if !navigating && !matches!(action,A::DismissRender|A::HoverRender(_)|A::ToggleManimPrompt | A::CopyManimPrompt | A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
+                if !navigating && !matches!(action,A::DismissRender|A::HoverRender(_)|A::HoverChatTab(_)|A::HoverChatTip(_)|A::ToggleManimPrompt | A::CopyManimPrompt | A::Shelf | A::LibraryDone(..) | A::RenderPulse | A::Stop | A::Done(..) | A::Transform(..) | A::LoadedModel(..) | A::EstimateSaved(_) | A::SessionBudget(_) | A::BlendedRate(_))
                     && (matches!(self.file_operation,Some("scene-revision"|"scene-clip")) || state.owner.is_some()) {
                     return Task::none();
                 }
@@ -2537,12 +2643,13 @@ impl Editor {
                                     clear_preview(state,&mut self.viewer);
                                     let current=state.editor.text();
                                     if !current.is_empty() && current!=source {
-                                        state.history.push((state.file.clone(),current));
+                                        state.history.push((state.file.clone(), current, state.community));
                                     }
                                     state.editor=iced::widget::text_editor::Content::with_text(&source);
                                     state.community=community;
                                     state.shelf=false;
                                     state.manual=true;
+                                    state.manual_tools=false;
                                     state.expanded=true;
                                     state.share_range=false;
                                     state.entry=None;
@@ -2677,6 +2784,8 @@ impl Editor {
                         }
                     }
                     A::HoverRender(on)=>state.notice_hovered=on,
+                    A::HoverChatTab(on) => state.chat_tab_hovered = on,
+                    A::HoverChatTip(on) => state.chat_tip_hovered = on,
                     A::DismissRender=>{state.render_notice=None;state.notice_hovered=false;}
                     A::FollowRecording(on)=>state.follow_recording=on,
                     A::Soundtrack(key)=>state.soundtrack=key,
@@ -3124,6 +3233,7 @@ impl Editor {
                         state.community = community;
                         state.note.clear();
                     }
+                    A::Manual(false) if !state.cloud || state.saved_account.is_none() => return Task::none(),
                     A::Manual(manual) => {
                         if state.shelf && state.library_job.is_some() {return Task::none();}
                         if std::mem::take(&mut state.shelf) && manual==state.manual {
@@ -3134,6 +3244,7 @@ impl Editor {
                         }
                         if manual != state.manual {
                             state.manual = manual;
+                            state.manual_tools = manual && state.candidate.is_some();
                             state.expanded = manual;
                             state.share_source = false;
                             state.shared_frame=None;
@@ -3146,6 +3257,7 @@ impl Editor {
                             );
                         }
                     }
+                    A::Expand if state.manual => state.manual_tools = !state.manual_tools,
                     A::Expand => {
                         state.expanded = !state.expanded;
                         state.share_source = false;
@@ -3266,17 +3378,21 @@ impl Editor {
                         state.candidate = None;
                         state.note.clear();
                     }
-                    A::Template | A::Blank | A::Restore | A::Switch(_) => {
+                    A::Template | A::HarmonicDemo | A::Blank | A::Restore | A::Switch(_) => {
                         if state.candidate.is_some() {
                             state.note =
                                 "Use or discard the proposed code before changing scenes.".into();
                             return Task::none();
                         }
                         let current = state.editor.text();
-                        let replace = matches!(action, A::Blank | A::Template);
+                        let previous_engine = state.community;
+                        let replace = matches!(action, A::Blank | A::Template | A::HarmonicDemo);
                         let (name, code) = match action {
                             A::Restore => match state.history.pop() {
-                                Some(v) => v,
+                                Some((name, code, community)) => {
+                                    state.community = community;
+                                    (name, code)
+                                }
                                 None => return Task::none(),
                             },
                             A::Switch(name) => {
@@ -3287,6 +3403,16 @@ impl Editor {
                                     return Task::none();
                                 };
                                 (name, code.clone())
+                            }
+                            A::HarmonicDemo => {
+                                // Use the normal template history and local inspection path.
+                                state.manual = true;
+                                state.manual_tools = false;
+                                state.community = false;
+                                state.shelf = false;
+                                state.shared_frame = None;
+                                state.share_range = false;
+                                (state.file.clone(), include_str!("../../../assets/animation/harmonic_motion.py").to_owned())
                             }
                             A::Blank => (
                                 state.file.clone(),
@@ -3303,8 +3429,8 @@ impl Editor {
                         state.script_title.clear();
                         state.use_case.clear();
                         state.library_status.clear();
-                        if replace && current != code {
-                            state.history.push((state.file.clone(), current.clone()));
+                        if replace && (current != code || previous_engine != state.community) {
+                            state.history.push((state.file.clone(), current.clone(), previous_engine));
                         }
                         state.files.insert(state.file.clone(), current);
                         state.classes.clear();
@@ -3528,7 +3654,8 @@ impl Editor {
                             A::Start(job)=>(job,None),
                             _=>unreachable!(),
                         };
-                        if state.manual && matches!(job, J::Write | J::Cues) {
+                        if state.manual && matches!(job, J::Write | J::Cues)
+                            || job == J::Write && state.saved_account.is_none() {
                             return Task::none();
                         }
                         if !state.studio
@@ -3830,7 +3957,36 @@ impl Editor {
                                             inspected:true, identity:Some((binding.output_digest,size)),
                                             source_id:Some(binding.output_digest), sampled_sha256:None, unavailable:None,
                                         };
-                                        Ok(SceneResult::Movie(Arc::new(SceneMovie{asset,draft_for,community,staging,project,binding,preview,step,range})))
+                                        // CC-147. Build the navigation index once on the render
+                                        // worker. Section counts are native frames, so a fitted
+                                        // or resampled movie must fall back to output samples.
+                                        let mut sections = Vec::new();
+                                        let harmonic_demo = !community && range.is_none() && fps_denominator == 1
+                                            && count == 24 * u64::from(fps)
+                                            && tree.files.get(&tree.active).is_some_and(|code| {
+                                                code.trim_end() == include_str!("../../../assets/animation/harmonic_motion.py").trim_end()
+                                            });
+                                        if harmonic_demo {
+                                            // The bundled template also has chapters on single-worker renders.
+                                            sections.extend((0..4).map(|i| i * (count / 4)));
+                                        } else if range.is_none() && fps_denominator == 1
+                                            && let Ok(progress) = policy.progress.lock()
+                                            && progress.segments.len() > 1
+                                        {
+                                            let mut start = 0u64;
+                                            for part in &progress.segments {
+                                                if part.media.is_none() || part.frames == 0 { break; }
+                                                sections.push(start);
+                                                start = start.saturating_add(part.frames);
+                                            }
+                                            if start != count || sections.len() != progress.segments.len() {
+                                                sections.clear();
+                                            }
+                                        }
+                                        Ok(SceneResult::Movie(Arc::new(SceneMovie {
+                                            asset, draft_for, community, staging, project, binding,
+                                            preview, step, range, sections, harmonic_demo,
+                                        })))
                                     }).await.map_err(|_|"Scene render interrupted.")?;
                                 }
                                 if job == J::Cues {
@@ -6211,7 +6367,7 @@ impl Editor {
                 return self.begin(Job::Splices(session,cuts,None,Vec::new()));
             }
             ListenApply | ListenScope{..} | ChooseTransition(_) | SaveTransition(..) | Precision(..) | Show(Panel::Action("Split", "CC-82")) |
-            ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
+            FindWaits(..) | ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
                 use creator_contracts::domain::Splice;
                 use creator_timeline::{
                     cc_081::resolve_selection_drag, cc_082::plan_magnetic_trim, cc_085::plan_media_placement,
@@ -6735,12 +6891,128 @@ impl Editor {
                         self.sequence_cursor=t.start;
                         return self.begin(Job::Splices(session,current.to_vec(),None,Vec::new()));
                     }
-                    ApplySpeed(target, milli, revision) => {
+                    FindWaits(target, revision, selection) => {
+                        if revision != self.media_revision || self.wait_context.is_some() || self.export.busy
+                            || self.recorder.commands.is_some() || (!v.sequence && self.session.splices.is_some()) {
+                            self.info = "Pause other media jobs and select a current video layer.".into();
+                            return Task::none();
+                        }
+                        let (lo,hi) = selection.unwrap_or((0,latest));
+                        if lo < 0 || hi > latest || hi-lo < 48_000 {
+                            self.info = "Choose at least one second of video to check for waiting.".into();
+                            return Task::none();
+                        }
+                        let mut scan = self.session.clone();
+                        if !v.sequence { scan.splices = Some(std::sync::Arc::new(raw.into_iter().collect())); }
+                        scan.wait_scan = true;
+                        let ctx = std::sync::Arc::new(creator_contracts::TaskContext {
+                            project: scan.project.map(|p| p.0), revision: scan.project.map(|p| p.1), ..Default::default()
+                        });
+                        let owner = ctx.clone();
+                        let threads = self.perf.config.as_ref().map_or(1, |c| c.hw.budget(&c.settings).threads);
+                        self.wait_context = Some((revision, ctx.clone()));
+                        self.viewer.waits = None;
+                        self.info = "Looking for quiet, still video. You can keep editing.".into();
+                        return Task::perform(async move {
+                            tokio::task::spawn_blocking(move || -> Result<Vec<(i64,i64)>, String> {
+                                let cuts = scan.splices.clone().ok_or("No video selected.")?;
+                                let mut windows = cuts.iter().filter(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default()==target)
+                                    .map(|p|(lo.max(p.start), hi.min(p.start+p.len)))
+                                    .filter(|(a,b)| b-a>=48_000).collect::<Vec<_>>();
+                                windows.sort_unstable();
+                                if windows.is_empty() { return Ok(Vec::new()); }
+                                // Keep music beds out of speech detection. Never infer silence
+                                // from a muted narration, a solo button or a cleanup preset.
+                                let mut inputs: export::TimelineInputs = (tempfile::tempdir().map_err(|_|"Cannot stage the wait scan.")?, Default::default());
+                                let music = scan.rows.iter().filter_map(|(id,_,kind)| {
+                                    let track = id.checked_sub(2)? as u32;
+                                    (scan.buses.get(&track).map_or(*kind, |v|v.0.as_str())=="Music").then_some(track)
+                                }).collect::<std::collections::BTreeSet<_>>();
+                                let mut protect = scan.transitions.iter().map(|t| (t.start,t.end)).collect::<Vec<_>>();
+                                for p in cuts.iter() {
+                                    if p.lanes==4 || p.lanes&1!=0 && p.track.unwrap_or_default()>target || scan.focus.contains_key(&p.id)
+                                        || scan.scene_placements.contains_key(&p.id) {
+                                        protect.push((p.start,p.start+p.len));
+                                    }
+                                    if scan.connections.contains_key(&p.id) { protect.push((p.start,p.start+1)); }
+                                }
+                                for t in scan.chapters.iter().filter_map(|c|c.at) { protect.push((t,t.saturating_add(1))); }
+                                protect.sort_unstable();
+                                for visual in [true,false] {
+                                    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {return Err("Wait scan cancelled.".into());}
+                                    if !visual {
+                                        let audio = cuts.iter().filter(|p| p.lanes&2!=0 && p.start<hi && p.start+p.len>lo
+                                            && !music.contains(&p.track.unwrap_or_default())).map(|p|
+                                                Splice { gain:None, mix:None, lanes:2, ..*p }).collect::<Vec<_>>();
+                                        if audio.is_empty() { break; }
+                                        scan.splices=Some(std::sync::Arc::new(audio));
+                                        scan.acoustic.clear();
+                                        scan.buses=Default::default();
+                                        scan.trade_show=Default::default();
+                                    }
+                                    let (cmd,_) = export::render_splices(&ctx,&scan,None,threads,None,
+                                        Some((visual,lo,hi,48_000,540,None)),&mut inputs)?;
+                                    let data=creator_delivery::cc_214::capture(&ctx,cmd,4<<20,std::time::Duration::from_secs(3600),None)
+                                        .map_err(|_|"Cannot scan this range. Check source access or select a shorter range.")?;
+                                    let prefix=if visual {"lavfi.freezedetect.freeze_"} else {"lavfi.silence_"};
+                                    let mut open=None;
+                                    let mut quiet=Vec::new();
+                                    for line in String::from_utf8_lossy(&data).lines() {
+                                        let Some((kind,time))=line.strip_prefix(prefix).and_then(|s|s.split_once('=')) else {continue};
+                                        let stamp=time.parse::<f64>().ok().filter(|v|v.is_finite()).ok_or("Invalid wait timing.")?;
+                                        let tick=lo.saturating_add((stamp*48000.).round() as i64).clamp(lo,hi);
+                                        if kind=="start" {open=Some(tick);}
+                                        if kind=="end" && let Some(a)=open.take() {quiet.push((a,tick));}
+                                    }
+                                    if let Some(a)=open {quiet.push((a,hi));}
+                                    let mut overlap=Vec::new();
+                                    let mut j=0;
+                                    for (a,b) in windows {
+                                        while j<quiet.len() && quiet[j].1<=a {j+=1;}
+                                        for &(start,end) in quiet[j..].iter().take_while(|(s,_)|*s<b) {
+                                            let span=(start.max(a),end.min(b));
+                                            if span.1-span.0>=48_000 {overlap.push(span);}
+                                        }
+                                    }
+                                    windows=overlap;
+                                    if windows.is_empty(){break;}
+                                }
+                                // Preserve 250 ms on both sides of every action or word.
+                                let mut waits=Vec::new();
+                                let mut i=0;
+                                for (mut a,b) in windows {
+                                    while i<protect.len() && protect[i].1<=a {i+=1;}
+                                    for &(x,y) in protect[i..].iter().take_while(|(x,_)|*x<b) {
+                                        if x-a>=60_000 {waits.push((a+12_000,x-12_000));}
+                                        a=a.max(y);
+                                    }
+                                    if b-a>=60_000 {waits.push((a+12_000,b-12_000));}
+                                }
+                                waits.reverse();
+                                Ok(waits)
+                            }).await.unwrap_or_else(|_| Err("Wait analysis stopped.".into()))
+                        }, move |result| WaitsReady(owner.clone(),target,revision,result));
+                    }
+                    ApplySpeed(target, milli, revision, selection) => {
                         if revision != self.media_revision || self.export.busy || !(250..=4000).contains(&milli)
                             || (!v.sequence && self.session.splices.is_some())
                         {
                             self.info = "Select a video layer and a speed from 0.25× to 4×.".into();
                             return Task::none();
+                        }
+                        if let Some((start,end,shorten)) = selection {
+                            if start<0 || end<=start || end>latest { self.info="Reselect the speed range.".into(); return Task::none(); }
+                            if !shorten && !current.iter().any(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default()==target
+                                && p.start<end && p.start+p.len>start && i128::from(p.source_len.unwrap_or(p.len))*1000 != i128::from(milli)*i128::from(p.len)) {
+                                self.info="The selected picture is already at this speed.".into();
+                                return Task::none();
+                            }
+                            self.sequence_cursor=start;
+                            self.viewer.options=None;
+                            let rate = creator_contracts::domain::Rate {
+                                numerator: milli.try_into().unwrap(), denominator: 1000.try_into().unwrap()
+                            };
+                            return self.begin(Job::Retime(self.session.clone(), raw, target, rate, Some((start,end,shorten))));
                         }
                         // CC-87. Remain on the same original frame after the journal commit.
                         let mut shift = 0;
@@ -6763,7 +7035,7 @@ impl Editor {
                             numerator: milli.try_into().unwrap(),
                             denominator: 1000.try_into().unwrap(),
                         };
-                        return self.begin(Job::Retime(self.session.clone(), raw, target, rate));
+                        return self.begin(Job::Retime(self.session.clone(), raw, target, rate, None));
                     }
                     EditLayer(id, name) if v.sequence || self.session.splices.is_none() => {
                         if self.selected_layer.as_ref().map(|s| s.0) != Some(id) {
@@ -7615,6 +7887,7 @@ impl Editor {
                 return self.record_action(recording::Action::Access(3, true));
             }
             Show(p) => {
+                if p==Panel::Action("Shot suggestions","CC-142") {self.perf.shot_time=None;}
                 if p==Panel::Action("Transitions","CC-89") {
                     self.transition_style=None;
                     self.viewer.audition=None;
@@ -7749,6 +8022,33 @@ impl Editor {
                 v.speed_input.clear();
                 v.options = (v.options != Some(menu)).then_some(menu);
             }
+            WaitsReady(ctx, track, revision, result) => {
+                if self.wait_context.as_ref().is_some_and(|(_, current)| std::sync::Arc::ptr_eq(current, &ctx)) {
+                    self.wait_context = None;
+                    if revision == self.media_revision {
+                        match result {
+                            Ok(waits) => {
+                                self.info = if waits.is_empty() { "No quiet, still waits found.".into() }
+                                    else { format!("{} possible waits. Review them under Speed.", waits.len()) };
+                                self.viewer.waits = Some((track, revision, waits));
+                            }
+                            Err(reason) => self.info = reason,
+                        }
+                    }
+                }
+            }
+            CancelWaitScan => {
+                if let Some((_,ctx)) = self.wait_context.take() {
+                    ctx.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                    self.info = "Wait scan cancelled.".into();
+                }
+            }
+            SkipWait => {
+                if let Some((_,revision,waits)) = &mut self.viewer.waits && *revision == self.media_revision {
+                    waits.pop();
+                    self.info = "Wait retained at its current speed.".into();
+                }
+            }
             SpeedInput(value) => {
                 if value.len() <= 8 { self.viewer.speed_input = value; }
             }
@@ -7790,6 +8090,28 @@ impl Editor {
                 self.viewer.volume_open = !self.viewer.volume_open;
             }
             Volume(value) => self.volume.store(value.min(100), Ordering::Release),
+            ShotSensitivity(level) => {
+                self.perf.sensitivity=Some(level.min(100));
+                self.perf.shot_time=None;
+            }
+            ShotTime(time,tick) => {
+                self.perf.shot_time=Some(time);
+                return self.dispatch(Scrub(tick));
+            }
+            ShotDecision(id,time,approved,revision) => {
+                if self.busy || self.media_revision!=revision || !self.session.items.iter().any(|a|a.identity.is_some_and(|v|v.0==id))
+                    || !self.perf.shots.get(&id).is_some_and(|v|v.binary_search_by_key(&time,|s|s.0).is_ok()) {
+                    return Task::none();
+                }
+                let mut s=self.session.clone();
+                let decisions=std::sync::Arc::make_mut(&mut s.shots);
+                match decisions.binary_search_by_key(&(id,time),|s|(s.0,s.1)) {
+                    Ok(i) if decisions[i].2==approved=>return Task::none(),
+                    Ok(i)=>decisions[i].2=approved,
+                    Err(i)=>decisions.insert(i,(id,time,approved)),
+                }
+                return self.begin(Job::Splices(s,Vec::new(),None,Vec::new()));
+            }
             PointerScrub(tick) => {
                 self.viewer.resume_after_scrub |= self.viewer.playing;
                 return self.dispatch(Scrub(tick));
@@ -8142,6 +8464,39 @@ impl Editor {
                 pose.entrance_sound=target.map(|id|(id,0));
                 return self.begin(Job::Splices(session,cuts,None,Vec::new()));
             }
+            AudioBus(track,role,clean) => {
+                if self.busy || self.export.busy || self.closing || self.recorder.commands.is_some() {return Task::none();}
+                let mut session=self.session.clone();
+                let Some(cuts)=session.splices.as_ref() else{return Task::none()};
+                if !cuts.iter().any(|p|p.lanes&2!=0 && p.track.unwrap_or_default()==track){return Task::none();}
+                let value=(role,clean);
+                if session.buses.get(&track)==Some(&value) {return Task::none();}
+                std::sync::Arc::make_mut(&mut session.buses).insert(track,value);
+                let cuts=cuts.as_ref().clone();
+                return self.begin(Job::Splices(session,cuts,None,Vec::new()));
+            }
+            StemsDone(context, result) => {
+                if self.stem_context.as_ref().is_some_and(|v| std::sync::Arc::ptr_eq(v, &context)) {
+                    self.stem_context = None;
+                    self.info = match result {
+                        Ok(Change::Stems(path, credited)) => format!("Audio stems saved in {}{}", path.display(),
+                            if credited { " · Includes asset-credits.txt" } else { "" }),
+                        Ok(Change::Cancelled) => "Stem export cancelled.".into(),
+                        Err(_) if context.cancelled.load(std::sync::atomic::Ordering::Acquire) => "Stem export cancelled.".into(),
+                        Err(reason) => reason,
+                        _ => "Stem export returned no files.".into(),
+                    };
+                }
+            }
+            CancelStems => {
+                if let Some(context) = &self.stem_context {
+                    context.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                }
+            }
+            ExportStems if self.stem_context.is_none() && !self.busy && !self.export.busy && !self.closing && self.recorder.commands.is_none() => {
+                return self.begin(Job::Stems(self.session.clone()));
+            }
+            ExportStems=>(),
             CanvasEdit(id,key,n) => {
                 if self.busy || self.export.busy || self.closing || self.recorder.commands.is_some(){return Task::none();}
                 let mut session=self.session.clone();
@@ -9872,6 +10227,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = tokio::task::spawn_blocking(|| {
                     std::sync::LazyLock::force(&ui::WORDMARK);
                     std::sync::LazyLock::force(&ui::REPORT_THANK_YOU);
+                    // CC-147. Decode the bundled template still in the existing
+                    // artwork worker. Never run Python just to open Studio.
+                    if let Ok(image) = image::load_from_memory_with_format(
+                        include_bytes!("../../../assets/animation/harmonic_motion.jpg"), image::ImageFormat::Jpeg,
+                    ) {
+                        let rgba = image.into_rgba8();
+                        let _ = ui::WAVES_POSTER.set(iced::widget::image::Handle::from_rgba(
+                            rgba.width(), rgba.height(), rgba.into_raw(),
+                        ));
+                    }
                 }).await;
             }, |()| ()).discard();
             let ai_model = Task::perform(async {

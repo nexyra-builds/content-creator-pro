@@ -24,11 +24,26 @@ impl Scorer {
         };
         Self { engine, route }
     }
-    /// CC-135. A device error retries the current pair using immutable source planes.
-    pub fn score(&mut self, a: &[f32], b: &[f32]) -> f32 {
+    /// CC-135 / CC-144. Nothing leaves the batch until all scores are
+    /// valid. Fall back once using the same ordered planes.
+    pub fn score(&mut self, planes: &[&[f32]]) -> [f32; 32] {
+        let mut scores = [0.; 32];
+        if planes.len() < 2 {
+            return scores;
+        }
         if let Some(device) = self.engine.as_mut() {
-            match device.mean_abs_diff(a, b) {
-                Ok(score) => return score,
+            #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+            let result = device.mean_abs_diff_batch(planes).map(|(batch, peak)| {
+                self.route.mlx_peak_bytes = Some(peak);
+                scores[..batch.len()].copy_from_slice(&batch);
+            });
+            #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
+            let result = planes
+                .windows(2)
+                .zip(&mut scores)
+                .try_for_each(|(p, out)| device.mean_abs_diff(p[1], p[0]).map(|v| *out = v));
+            match result {
+                Ok(()) => return scores,
                 Err(reason) => {
                     self.route.reason =
                         format!("Device failed during analysis. CPU took over. {reason}");
@@ -37,7 +52,10 @@ impl Scorer {
                 }
             }
         }
-        delta(a, b)
+        for (pair, out) in planes.windows(2).zip(&mut scores) {
+            *out = delta(pair[1], pair[0]);
+        }
+        scores
     }
 }
 fn qualify(mode: Mode, budget: Budget, route: &mut Route) -> Result<Engine, String> {
@@ -51,19 +69,23 @@ fn qualify(mode: Mode, budget: Budget, route: &mut Route) -> Result<Engine, Stri
         .map(|n| ((31 * n) % 256) as f32 / 255.)
         .collect();
     let b: Vec<f32> = (0..SAMPLES)
-        .map(|n| ((97 * n + 3) % 256) as f32 / 255.)
+        .map(|n| ((97 * n + 3) % if cfg!(target_os = "macos") { 64 } else { 256 }) as f32 / 255.)
         .collect();
     let mut cpu = [0u64; 11];
-    for i in 0..12 {
-        let now = Instant::now();
-        black_box(delta(black_box(&a), black_box(&b)));
-        let host = now.elapsed().as_nanos() as u64;
-        if i > 0 {
-            cpu[i - 1] = host;
+    // CUDA submits one pair. The MLX probe below times the CPU on
+    // exactly the same overlapping batch used for the device measurement.
+    if !cfg!(target_os = "macos") {
+        for i in 0..12 {
+            let now = Instant::now();
+            black_box(delta(black_box(&a), black_box(&b)));
+            let host = now.elapsed().as_nanos() as u64;
+            if i > 0 {
+                cpu[i - 1] = host;
+            }
         }
+        cpu.sort_unstable();
+        route.cpu_ns = cpu[5];
     }
-    cpu.sort_unstable();
-    route.cpu_ns = cpu[5];
     let mut engine = Engine::open(SAMPLES)?;
     route.device = Some(engine.name());
     use creator_compute::cc_133::choose_stage_routes;
@@ -118,46 +140,92 @@ fn qualify(mode: Mode, budget: Budget, route: &mut Route) -> Result<Engine, Stri
         )
         .map_err(|_| "Cannot complete the local CUDA check.")?
     } else {
-        let older = Timestamp {
-            ticks: 0,
-            rate: profile.fps,
-        };
-        let newer = Timestamp {
-            ticks: 1,
-            rate: profile.fps,
-        };
-        let planes = [(older, b.as_slice()), (newer, a.as_slice())];
-        let reference = [
-            ShotScore {
-                pts: older,
-                difference: 0.,
-                suggested: false,
-            },
-            ShotScore {
-                pts: newer,
-                difference: delta(&a, &b),
-                suggested: false,
-            },
-        ];
-        let mut samples = [0u64; 11];
-        for i in 0..=samples.len() {
+        #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
+        return Err("MLX requires Apple silicon.".into());
+        #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+        {
+            // Include the same shared predecessor and materialization cost
+            // as a full analysis batch. Compare the steady-state per-pair median.
+            let gray_a: Vec<u8> = a.iter().map(|x| (x * 255.).round() as u8).collect();
+            let gray_b: Vec<u8> = b.iter().map(|x| (x * 255.).round() as u8).collect();
+            let mut planes = Vec::with_capacity(64);
+            let mut pixels = Vec::with_capacity(64);
+            let mut reference: Vec<ShotScore> = Vec::with_capacity(64);
+            let mut peaks = creator_compute::cc_142::Peaks::default();
+            let step = delta(&a, &b);
+            for ticks in 0..64 {
+                let pts = Timestamp {
+                    ticks,
+                    rate: profile.fps,
+                };
+                let (plane, rgb) = if (ticks / 8) % 2 == 0 {
+                    (b.as_slice(), gray_b.as_slice())
+                } else {
+                    (a.as_slice(), gray_a.as_slice())
+                };
+                let difference = if ticks != 0 && ticks % 8 == 0 {
+                    step
+                } else {
+                    0.
+                };
+                if peaks.push(difference, 0.6, rgb)
+                    && let Some(last) = reference.last_mut()
+                {
+                    last.suggested = true;
+                }
+                planes.push((pts, plane));
+                pixels.push(rgb);
+                reference.push(ShotScore {
+                    pts,
+                    difference,
+                    suggested: false,
+                });
+            }
+            let mut samples = [0u64; 11];
             creator_compute::cc_144::score_mlx_shot_changes(
                 &TaskContext::default(),
-                |current, previous| {
-                    let now = Instant::now();
-                    let value = engine.mean_abs_diff(current, previous)?;
-                    if i > 0 {
-                        samples[i - 1] = now.elapsed().as_nanos() as u64;
+                |run| {
+                    let mut values = Vec::new();
+                    let passes = if run.len() == 33 { samples.len() } else { 1 };
+                    for (pass, elapsed) in samples[..passes].iter_mut().enumerate() {
+                        let now = Instant::now();
+                        for pair in run.windows(2) {
+                            black_box(delta(black_box(pair[1]), black_box(pair[0])));
+                        }
+                        cpu[pass] = now.elapsed().as_nanos() as u64 / (run.len() - 1) as u64;
+                        let now = Instant::now();
+                        let (scores, peak) = engine.mean_abs_diff_batch(run)?;
+                        let wall = now.elapsed().as_nanos() as u64;
+                        if run.len() == 32 {
+                            route.warmup_ns = Some(wall);
+                        }
+                        *elapsed = wall / (run.len() - 1) as u64;
+                        route.mlx_peak_bytes = Some(peak);
+                        // Check every measured pass against the existing
+                        // reference rather than trusting only the last run.
+                        let first = if run.len() == 33 { 32 } else { 1 };
+                        if scores
+                            .iter()
+                            .zip(&reference[first..])
+                            .any(|(v, r)| (*v - r.difference).abs() > 0.00001)
+                        {
+                            return Err("MLX scores diverged during calibration.".into());
+                        }
+                        values = scores;
                     }
-                    Ok(value)
+                    Ok(values)
                 },
                 &planes,
                 &reference,
+                &pixels,
+                0.6,
             )
-            .map_err(|_| "MLX did not match the CPU reference.")?;
+            .map_err(|_| "MLX scene scores or markers did not match Rust.")?;
+            cpu.sort_unstable();
+            route.cpu_ns = cpu[5];
+            samples.sort_unstable();
+            measured(engine.name(), backend.clone(), samples[5])
         }
-        samples.sort_unstable();
-        measured(engine.name(), backend.clone(), samples[5])
     };
     match &device.status {
         ProbeStatus::Failed(msg) | ProbeStatus::Unavailable(msg) => return Err(msg.clone()),

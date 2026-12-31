@@ -3052,8 +3052,12 @@ pub fn request_render_buffers<'a>(
                                     .find(|g| g.0 == asset)
                                     .map(|g| g.4)
                                     .ok_or(Fault::MissingGrant)?;
-                                if image.color.primaries != primaries
-                                    || image.color.transfer != transfer
+                                // CC-07. Composite authored sRGB artwork on untagged
+                                // SDR footage without relabelling the source. Continue
+                                // to reject conflicting declared color spaces.
+                                let srgb = (image.color.primaries, image.color.transfer) == (1, 13);
+                                if (image.color.primaries != primaries && !(srgb && primaries == 2))
+                                    || (image.color.transfer != transfer && !(srgb && transfer == 2))
                                 {
                                     return Err(Fault::Unsupported);
                                 }

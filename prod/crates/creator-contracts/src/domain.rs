@@ -79,6 +79,8 @@ pub struct TimingReport {
 /// CC-06 · No entitlements, artificial quotas or plan gates.
 pub enum AccessDecision {
     Available,
+    /// CC-06.08. Retain the operation until resources return or the owner cancels.
+    Deferred(String),
     NeedsDevice(String),
     NeedsPermission(String),
     Unavailable(String),
@@ -414,6 +416,10 @@ pub struct AcousticEdit {
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TimelineInverse {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots:Vec<([u8;32],u64,bool)>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub buses: std::collections::BTreeMap<u32, (String, bool)>,
     #[serde(default)]
     pub chapters:Vec<Chapter>,
     #[serde(default)]
@@ -539,6 +545,8 @@ pub struct CanvasPose {
 /// provider account data have no representation in this contract.
 #[derive(Clone, Default, PartialEq)]
 pub struct ProjectIntent {
+    pub shots:Vec<([u8;32],u64,bool)>,
+    pub buses:std::collections::BTreeMap<u32,(String,bool)>,
     pub chapters:Vec<Chapter>,
     pub connections:std::collections::BTreeMap<u64,u64>,
     /// CC-31. Keep legacy titles separate from renderable splice graphics.

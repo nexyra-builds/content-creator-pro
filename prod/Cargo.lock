@@ -971,6 +971,7 @@ dependencies = [
 name = "creator-analysis"
 version = "0.3.0"
 dependencies = [
+ "core-foundation 0.10.1",
  "creator-accelerate",
  "creator-compute",
  "creator-contracts",
@@ -1082,6 +1083,7 @@ dependencies = [
  "crc32fast",
  "creator-contracts",
  "creator-ipc",
+ "creator-platform",
  "fs4",
  "futures-util",
  "libpulse-binding",
@@ -1107,6 +1109,7 @@ dependencies = [
  "creator-contracts",
  "creator-ipc",
  "creator-media",
+ "creator-platform",
  "serde_json",
  "sha2",
 ]

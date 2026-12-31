@@ -92,6 +92,11 @@ table! {
     free:mlx_array_free(Array)->i32,
     sub:mlx_subtract(*mut Array,Array,Array,Stream)->i32,
     abs:mlx_abs(*mut Array,Array,Stream)->i32,
+    slice:mlx_slice(*mut Array,Array,*const i32,usize,*const i32,usize,*const i32,usize,Stream)->i32,
+    mean_axis:mlx_mean_axis(*mut Array,Array,i32,bool,Stream)->i32,
+    floats:mlx_array_data_float32(Array)->*const f32,
+    strides:mlx_array_strides(Array)->*const usize,
+    peak:mlx_get_peak_memory(*mut usize)->i32,
     mean:mlx_mean(*mut Array,Array,bool,Stream)->i32,
     eval:mlx_array_eval(Array)->i32,
     scalar:mlx_array_item_float32(*mut f32,Array)->i32,
@@ -136,6 +141,7 @@ impl Drop for Owned {
 pub(super) struct Session {
     api: &'static Api,
     stream: Stream,
+    staging: Vec<f32>,
 }
 impl Session {
     pub(super) fn open(_capacity: usize) -> Result<Self, String> {
@@ -162,7 +168,11 @@ impl Session {
             if stream.0.is_null() {
                 return Err("No MLX GPU stream.".into());
             }
-            Ok(Self { api, stream })
+            Ok(Self {
+                api,
+                stream,
+                staging: Vec::new(),
+            })
         }
     }
     pub(super) fn name(&self) -> String {
@@ -178,6 +188,86 @@ impl Session {
             return Err("MLX input allocation failed.".into());
         }
         Ok(Owned(self.api, a))
+    }
+    /// CC-144. Pack the shared predecessor only once. Each slice spans
+    /// N rows of the same N+1 by 14400 normalized Float32 array.
+    pub(super) fn batch(&mut self, planes: &[&[f32]]) -> Result<(Vec<f32>, usize), String> {
+        const FLOAT32: i32 = 10;
+        let rows = planes.len() as i32;
+        let cols = planes[0].len() as i32;
+        let api = self.api;
+        self.staging.clear();
+        self.staging
+            .try_reserve_exact(planes.len() * planes[0].len())
+            .map_err(|_| "MLX staging allocation failed.")?;
+        for plane in planes {
+            self.staging.extend_from_slice(plane);
+        }
+        // SAFETY: Engine bounds both dimensions and all row lengths. MLX
+        // copies the shaped data. Owned handles outlive evaluation, GPU
+        // synchronization and the copy of the contiguous reduction result.
+        unsafe {
+            let input = Owned(
+                api,
+                (api.from_data)(
+                    self.staging.as_ptr().cast(),
+                    [rows, cols].as_ptr(),
+                    2,
+                    FLOAT32,
+                ),
+            );
+            if input.1.0.is_null() {
+                return Err("No MLX batch storage.".into());
+            }
+            let mut older = Owned(api, (api.new)());
+            let mut newer = Owned(api, (api.new)());
+            for (out, i) in [(&mut older, 0), (&mut newer, 1)] {
+                check((api.slice)(
+                    &mut out.1,
+                    input.1,
+                    [i, 0].as_ptr(),
+                    2,
+                    [rows - 1 + i, cols].as_ptr(),
+                    2,
+                    [1, 1].as_ptr(),
+                    2,
+                    self.stream,
+                ))?;
+            }
+            let mut delta = Owned(api, (api.new)());
+            let mut magnitude = Owned(api, (api.new)());
+            let mut output = Owned(api, (api.new)());
+            check((api.sub)(&mut delta.1, newer.1, older.1, self.stream))?;
+            check((api.abs)(&mut magnitude.1, delta.1, self.stream))?;
+            check((api.mean_axis)(
+                &mut output.1,
+                magnitude.1,
+                1,
+                false,
+                self.stream,
+            ))?;
+            check((api.eval)(output.1))?;
+            check((api.sync)(self.stream))?;
+            let count = planes.len() - 1;
+            if (api.size)(output.1) != count || (api.dtype)(output.1) != FLOAT32 {
+                return Err("Unexpected MLX reduction shape.".into());
+            }
+            let data = (api.floats)(output.1);
+            let stride = (api.strides)(output.1);
+            if data.is_null() || stride.is_null() || (count > 1 && *stride != 1) {
+                return Err("MLX batch did not materialize contiguous scores.".into());
+            }
+            let mut scores = std::slice::from_raw_parts(data, count).to_vec();
+            for v in &mut scores {
+                if !(0.0..=1.00001).contains(v) {
+                    return Err("Invalid MLX score.".into());
+                }
+                *v = v.min(1.);
+            }
+            let mut bytes = 0;
+            check((api.peak)(&mut bytes))?;
+            Ok((scores, bytes))
+        }
     }
     pub(super) fn score(&mut self, a: &[f32], b: &[f32]) -> Result<f32, String> {
         let api = self.api;

@@ -62,8 +62,16 @@ pub fn choose_stage_routes(
         Stage::Publish,
     ] {
         let matches = |p: &&Capability| p.stage == stage && p.profile == *profile;
-        if !probes.iter().any(|p| matches(&p)) {
+        // CC-06. Borrow just this stage's alternatives, including the
+        // independent CPU recovery path. Never reprobe or clone adapters.
+        use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+        let mut routes = probes.iter().filter(matches).peekable();
+        if routes.peek().is_none() {
             continue;
+        }
+        match evaluate_local_access(ctx, "Media processing", LocalRequirement::Routes(&mut routes))? {
+            AccessDecision::Available => {}
+            _ => return Err(Failure::Unavailable("CC-133")),
         }
         let usable = |p: &&Capability| {
             matches(p)

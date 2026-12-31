@@ -11,7 +11,9 @@ pub enum GuideContext<'a> {
     Editor {
         has_media: bool,
         ready: bool,
-        range: bool,
+        video: bool,
+        range_mask: Option<u8>,
+        whole: bool,
         first_edit: bool,
     },
 }
@@ -23,18 +25,22 @@ pub enum GuideContext<'a> {
 /// A beginner can select a range, apply an effect, preview it and undo it unaided.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-61.01` Offer Record a demo and Import a video plus a deliberately selected sample only, never implicit media.
-/// - [ ] `CC-61.02` Explain select a moment, choose a contextual action and Preview selection.
-/// - [ ] `CC-61.03` After the first successful edit point out Undo once without obscuring the timeline or stealing keyboard focus.
-/// - [ ] `CC-61.04` Use editing vocabulary and move model or codec details into contextual setup.
+/// - [x] `CC-61.01` Offer Record a demo and Import a video plus a deliberately selected sample only, never implicit media.
+/// - [x] `CC-61.02` Explain select a moment, choose a contextual action and Preview selection.
+/// - [x] `CC-61.03` After the first successful edit point out Undo once without obscuring the timeline or stealing keyboard focus.
+/// - [x] `CC-61.04` Use editing vocabulary and move model or codec details into contextual setup.
 /// - [ ] `CC-61.05` Observe novice tasks for sidebar focus, name protection, false-start removal, quiet snap, PiP positioning and vertical export with transcript.
 /// - [ ] `CC-61.06` Record completion, time to first correct file, wrong scope and recovery using keyboard and reduced motion too.
-/// - [ ] `CC-61.07` Use the actual Nexyra asset on cold start and File → New.
-/// - [ ] `CC-61.08` Open a separate example only after Try the sample.
-/// - [ ] `CC-61.09` Wait until a destination choice affects the edit before offering LinkedIn or YouTube defaults.
-/// - [ ] `CC-61.10` Keep the onboarding dismissal in user preferences across sessions and use an explicit help command to replay it.
-/// - [ ] `CC-61.11` Explain model size and purpose before any optional download. Let a user decline and complete manual edits.
-/// - [ ] `CC-61.12` Preserve the prior document if sample import is cancelled.
+/// - [x] `CC-61.07` Use the actual Nexyra asset on cold start and File → New.
+/// - [x] `CC-61.08` Open a separate example only after Try the sample.
+/// - [x] `CC-61.09` Wait until a destination choice affects the edit before offering LinkedIn or YouTube defaults.
+/// - [x] `CC-61.10` Keep the onboarding dismissal in user preferences across sessions and use an explicit help command to replay it.
+/// - [x] `CC-61.11` Explain model size and purpose before any optional download. Let a user decline and complete manual edits.
+/// - [x] `CC-61.12` Preserve the prior document if sample import is cancelled.
+///
+/// CC-61.05–06 require observed user sessions. A successful command alone
+/// cannot establish that a first-time user achieved their intended result.
+/// CC-61.11 is conditional. There are no optional local model downloads.
 ///
 /// # Required behavior and failure handling
 /// Dismiss guidance and restart, then run an uncoached task session. A failed task remains a documented issue even when the underlying command ran successfully. Test a fresh profile. Skip guidance, choose an example explicitly, return to New and restart. Assert empty tracks and no automatic webcam or sample opening.
@@ -64,17 +70,29 @@ pub fn suggest_next_edit(
     };
     let session = match state {
         GuideContext::Snapshot(session) => session,
-        GuideContext::Editor { has_media, ready, range, first_edit } => {
+        GuideContext::Editor { has_media, ready, video, range_mask, whole, first_edit } => {
             return notice(if first_edit {
-                "Use Undo in the top bar to reverse your edit."
+                if range_mask.is_some() {
+                    "Preview selection to check the change. Use Undo in the top bar to reverse it."
+                } else {
+                    "Use Undo in the top bar to reverse your edit."
+                }
             } else if !has_media {
                 "Record a demo, import a video or open the sample in a separate project."
             } else if !ready {
-                "Choose a video in Project to start editing."
-            } else if range {
-                "Open Transitions and try a card. Choose Apply to timeline, then Preview selection."
+                "Choose a video in Media to start editing."
+            } else if whole {
+                "The whole video is selected. Drag a shorter range to change just one part."
+            } else if range_mask == Some(2) {
+                "You selected sound. Use Preview selection to listen, or select a video row to try a transition."
+            } else if range_mask.is_some_and(|mask| mask & 1 == 0) {
+                "You selected a layer. Preview selection to check it, or drag a range on a video row."
+            } else if !video {
+                "Select a video in Media to try a transition. You can also drag a range to preview the sound."
+            } else if range_mask.is_some() {
+                "Open Transitions and choose a card to preview it. Choose Apply to timeline, then Preview selection."
             } else {
-                "Click a moment on the timeline. Use Select range to drag across part of the video."
+                "Drag across a moment on a video row, or pause and press F6 to enter a range."
             });
         }
     };
@@ -99,7 +117,7 @@ pub fn suggest_next_edit(
         return notice(if project.media.is_empty() {
             "Record a demo or import a video to begin."
         } else {
-            "Choose a clip in Project media and add it to the timeline."
+            "Choose a clip in Media and add it to the timeline."
         });
     }
     // A selection is always explicit. Never expand an invalid selection

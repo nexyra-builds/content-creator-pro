@@ -4,6 +4,14 @@
 
 use creator_contracts::{Failure, TaskContext, domain::*};
 
+/// CC-06. Reuse measurements from the worker that owns the resource.
+/// No synthetic hardware probes for local or storage-only operations.
+pub enum LocalRequirement<'a> {
+    Local,
+    Routes(&'a mut dyn Iterator<Item = &'a Capability>),
+    Storage { available: std::io::Result<u64>, required: u64 },
+}
+
 /// CC-06 · Enforce free local operation without artificial quotas
 ///
 /// Maintain the existing free application policy as a regression contract across every included tool and package.
@@ -30,7 +38,7 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 pub fn evaluate_local_access(
     ctx: &TaskContext,
     operation: &str,
-    capabilities: &[Capability],
+    requirement: LocalRequirement<'_>,
 ) -> Result<AccessDecision, Failure> {
     use std::sync::atomic::Ordering;
 
@@ -44,9 +52,33 @@ pub fn evaluate_local_access(
     // CC-06.01–03, .05–07, .10. The operation names a local action, never
     // an entitlement. A local action without hardware requirements (such as
     // reading notices or choosing a title style) needs no device probe.
-    if capabilities.is_empty() {
-        return Ok(AccessDecision::Available);
-    }
+    let capabilities = match requirement {
+        LocalRequirement::Local => return Ok(AccessDecision::Available),
+        LocalRequirement::Routes(routes) => routes,
+        LocalRequirement::Storage { available, required } => {
+            use std::io::ErrorKind;
+            return Ok(match available {
+                Ok(bytes) if bytes >= required => AccessDecision::Available,
+                Ok(bytes) => AccessDecision::Deferred(format!(
+                    "{operation} needs {} more MiB. Free space or choose another folder.",
+                    (required - bytes).div_ceil(1 << 20)
+                )),
+                Err(error) => match error.kind() {
+                    ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem =>
+                        AccessDecision::NeedsPermission(format!(
+                            "{operation} needs write access. Choose a writable folder or grant access and retry."
+                        )),
+                    ErrorKind::StorageFull | ErrorKind::QuotaExceeded =>
+                        AccessDecision::Deferred(format!(
+                            "{operation} needs more disk space. Free space or choose another folder."
+                        )),
+                    _ => AccessDecision::Unavailable(format!(
+                        "{operation} cannot access storage. Reconnect the drive or choose another folder."
+                    )),
+                },
+            });
+        }
+    };
 
     // CC-06.04, .08–09. Inspect the alternatives supplied for this operation.
     // A failed optional accelerator must not hide an available CPU path.
@@ -54,34 +86,32 @@ pub fn evaluate_local_access(
     // Validate the complete list before returning the first available
     // route. A successful probe for another stage or format cannot grant
     // this operation, even when it appears before the applicable failure.
-    let scope = &capabilities[0];
-    for candidate in capabilities {
-        if ctx.cancelled.load(Ordering::Acquire) {
-            return Err(Failure::Cancelled("CC-06"));
-        }
-        if candidate.stage != scope.stage
-            || candidate.profile != scope.profile
-            || (matches!(candidate.status, ProbeStatus::Measured)
-                && (candidate.adapter.trim().is_empty()
-                    || !candidate.median_ns.is_some_and(|t| t > 0)))
-        {
-            return Err(Failure::Invalid("CC-06"));
-        }
-    }
+    let Some(scope) = capabilities.next() else {
+        return Err(Failure::Invalid("CC-06"));
+    };
+    let mut available = false;
     let mut pressure = false;
     let mut busy = false;
     let mut untested = false;
     let mut cpu_present = false;
     let mut failure = None;
     let mut unavailable = None;
-    for candidate in capabilities {
+    for candidate in std::iter::once(scope).chain(capabilities) {
         if ctx.cancelled.load(Ordering::Acquire) {
             return Err(Failure::Cancelled("CC-06"));
+        }
+        if candidate.stage != scope.stage
+            || candidate.profile != scope.profile
+            || (matches!(candidate.status, ProbeStatus::Verified(_) | ProbeStatus::Measured)
+                && (candidate.adapter.trim().is_empty() || candidate.median_ns == Some(0)))
+            || (matches!(candidate.status, ProbeStatus::Measured) && candidate.median_ns.is_none())
+        {
+            return Err(Failure::Invalid("CC-06"));
         }
         cpu_present |= candidate.backend == Backend::Cpu;
         match &candidate.status {
             ProbeStatus::Verified(_) | ProbeStatus::Measured if candidate.headroom_ok => {
-                return Ok(AccessDecision::Available);
+                available = true;
             }
             ProbeStatus::Verified(_) | ProbeStatus::Measured => pressure = true,
             ProbeStatus::Busy => busy = true,
@@ -95,15 +125,18 @@ pub fn evaluate_local_access(
         }
     }
 
+    if available {
+        return Ok(AccessDecision::Available);
+    }
     // Prefer recovery on an existing route to a permanent device warning.
     if pressure {
-        return Ok(AccessDecision::Unavailable(
+        return Ok(AccessDecision::Deferred(
             "Insufficient resources. Free memory or storage and retry when capacity returns."
                 .into(),
         ));
     }
     if busy {
-        return Ok(AccessDecision::Unavailable(
+        return Ok(AccessDecision::Deferred(
             "Processing resources are busy. Retry when the current work finishes.".into(),
         ));
     }

@@ -84,8 +84,12 @@ impl Default for State {
 }
 impl State {
     pub fn configuration(&self)->Result<(DeliveryProfile,EncodingOptions),String> {
-        if !self.still_duration.parse::<f64>().is_ok_and(|v|v.is_finite() && (0.1..=86400.).contains(&v)){
-            return Err("Choose a still duration between 0.1 seconds and 24 hours.".into());
+        // CC-06.03. The still clock stores signed millisecond ticks.
+        if !self.still_duration.parse::<f64>().is_ok_and(|v| {
+            let ticks = (v * 1000.).round();
+            ticks >= 1. && ticks < i64::MAX as f64
+        }) {
+            return Err("Choose a positive still duration that fits the millisecond timeline.".into());
         }
         let parse=|value:&str,label:&str|value.trim().parse::<u64>().map_err(|_|format!("Enter a valid {label}."));
         let rate=if let Some((n,d))=self.fps.trim().split_once('/') {
@@ -120,7 +124,7 @@ impl State {
         }
         let Ok(video)=options.video_bitrate(profile,seconds)else{return "The target size is too small for these settings.".into()};
         let audio=options.audio_bitrate(profile);
-        let bytes=((video+audio)as f64*seconds/8.*1.03).ceil();
+        let bytes=(video.saturating_add(audio) as f64*seconds/8.*1.03).ceil();
         format!("Estimated {:.1} MiB · {bytes:.0} bytes · actual size may vary",bytes/1048576.)
     }
 }
@@ -275,7 +279,7 @@ impl Editor {
                 // Playback and analysis use independent grants. Freeze this revision
                 // and verify it again on disk in the delivery worker.
                 let (profile,options)=match self.export.configuration(){Ok(config)=>config,Err(error)=>{self.export.error=error;return Task::none();}};
-                let still=match self.export.still_duration.parse::<f64>(){Ok(value) if value.is_finite()&&(0.1..=86_400.).contains(&value)=>value,_=>{self.export.error="Choose a still-image duration between 0.1 seconds and 24 hours.".into();return Task::none();}};
+                let Ok(still) = self.export.still_duration.parse::<f64>() else { return Task::none(); };
                 let session=self.session.clone();let original_owner=session.project;
                 let preparation = self.export.preparing.take();
                 self.export.preview_file=None;
@@ -290,7 +294,7 @@ impl Editor {
                     (Arc::new(TaskContext{project:Some(project),revision:Some(revision),job:Some(u128::from(epoch)+1),..Default::default()}),None)
                 };
                 self.export.owner=Some(owner.clone());self.export.busy=true;self.export.error.clear();self.export.output=None;self.export.progress=0.;self.export.remaining=None;self.export.status="Preparing export…".into();
-                let budget=self.perf.config.as_ref().map(|config|config.hw.budget(&config.settings));
+                let settings=self.perf.config.as_ref().map(|config|config.settings).unwrap_or_default();
                 let name=session.document.as_ref().or(session.file.as_ref()).and_then(|p|p.file_stem()).and_then(|s|s.to_str()).unwrap_or("Untitled project");
                 let filename=format!("{name}.{}",profile.container);
                 // CC-51 / CC-213. The native save chooser belongs to the
@@ -312,12 +316,12 @@ impl Editor {
                     && session.sequence_seconds.is_none() && session.selected.and_then(|i|session.items.get(i))
                         .is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
                 let recent=self.export.recent.clone();
-                let mut request=Some((session,profile,options,owner,budget,filename,recent,pending));
+                let mut request=Some((session,profile,options,owner,settings,filename,recent,pending));
                 return iced::window::get_oldest().then(|id|match id{
                     Some(id)=>iced::window::run_with_handles(id,|handles|rfd::AsyncFileDialog::new().set_parent(&handles)).map(Ok),
                     None=>Task::done(Err("The application window is unavailable. Retry export.".to_owned())),
                 }).then(move|dialog|{
-                    let Some((session,profile,options,owner,budget,filename,recent,pending))=request.take() else{return Task::none();};
+                    let Some((session,profile,options,owner,settings,filename,recent,pending))=request.take() else{return Task::none();};
                     let dialog=match dialog{Ok(dialog)=>dialog,Err(error)=>return Task::done(Message::Export(Msg::Finished(epoch,original_owner,Err(error))))};
                     Task::stream(iced::stream::channel(8,move|mut output|async move{
                     use iced::futures::SinkExt;
@@ -398,16 +402,14 @@ impl Editor {
                         let final_steps = std::sync::Mutex::new(output.clone());
                         let progress=std::sync::Mutex::new(output.clone());
                         tokio::task::spawn_blocking(move||{
-                            let available=budget.unwrap_or_else(||creator_resources::Hardware::detect().budget(&creator_resources::Settings::default()));
-                            let budget=ResourceBudget{ram_bytes:available.memory_bytes,gpu_bytes:0,scratch_bytes:0,threads:available.threads};
-                            run_export(&owner,session,profile,options,budget,selected.path().to_owned(),still,mode,high_quality,match_recording,recent,pending,false,&|done,total,elapsed,route|{
+                            run_export(&owner,session,profile,options,settings,selected.path().to_owned(),still,mode,high_quality,match_recording,recent,pending,false,&|done,total,elapsed,route|{
                                 if let Ok(mut sender)=progress.try_lock(){let _=sender.try_send(Message::Export(Msg::Progress(epoch,done,total,elapsed,route)));}
                             }, &|step, detail, done, total| {
                                 let update = Message::Export(Msg::Writing(epoch, step, detail, done, total));
                                 if let Ok(mut sender) = final_steps.lock() {
-                                    if total == 0 {
-                                        // Reserve a slot for each phase change. Intermediate
-                                        // frame counters may be dropped under UI pressure.
+                                    if total == 0 && !detail.starts_with("Export queued") {
+                                        // Reserve a slot for each phase change. Repeated
+                                        // capacity notices share the bounded progress lane.
                                         let _ = sender.clone().try_send(update);
                                     } else {
                                         let _ = sender.try_send(update);
@@ -439,7 +441,7 @@ impl Editor {
             }
             Msg::Cancel=>{if let Some(owner)=&self.export.owner{owner.cancelled.store(true,Ordering::Release);self.export.status="Cancelling export…".into();}}
             Msg::Writing(epoch, step, detail, done, total) if epoch == self.export.epoch && self.export.busy => {
-                self.export.writing = true;
+                self.export.writing = !detail.starts_with("Export queued") && detail != "Resuming export";
                 self.export.file_step = detail;
                 self.export.remaining = None;
                 self.export.progress = (step as f32 + done.min(total) as f32 / total.max(1) as f32) / 7.;
@@ -524,14 +526,7 @@ impl Editor {
             && let Ok((profile, options)) = self.export.configuration()
             && self.export.duration.is_some_and(|d| d > 0.)
         {
-            let available = config.hw.budget(&config.settings);
-            let budget = ResourceBudget {
-                ram_bytes: available.memory_bytes,
-                gpu_bytes: 0,
-                scratch_bytes: 0,
-                // Leave capacity for interaction during speculative preparation.
-                threads: available.threads.saturating_sub(1).max(1),
-            };
+            let settings = config.settings;
             let mode = if self.export.rate_control == "Advanced CRF" {
                 creator_resources::Mode::Cpu
             } else {
@@ -586,7 +581,7 @@ impl Editor {
                         session,
                         profile,
                         options,
-                        budget,
+                        settings,
                         dest,
                         still,
                         mode,
@@ -633,7 +628,7 @@ impl Editor {
 
 /// CC-213 / CC-214 / CC-216 / CC-221. Hold the complete session workspace
 /// through encoding, validate authorized bytes, and publish only a verified output.
-fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,budget:ResourceBudget,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32],bool,Vec<String>),String>{
+fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,settings:creator_resources::Settings,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32],bool,Vec<String>),String>{
     use sha2::{Digest as _,Sha256};use std::{fs::File,io::{Read,Seek},sync::Mutex};
     let check=||if ctx.cancelled.load(Ordering::Acquire){Err("Export cancelled.".to_owned())}else{Ok(())};
     check()?;
@@ -693,6 +688,8 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             connections:(*session.connections).clone(),
             automation:(*session.reviews).clone(),
             chapters:(*session.chapters).clone(),
+            buses:(*session.buses).clone(),
+            shots:(*session.shots).clone(),
             transitions: session.transitions.clone(),
             trade_show: (*session.trade_show).clone(),
             splices: snapshot.settings.intent.splices.clone(),
@@ -725,7 +722,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     }
     let fallback=!spliced && snapshot.clips.is_empty();
     let simple=fallback && snapshot.settings.layouts.is_empty() && snapshot.dependencies.is_empty()
-        && snapshot.dependency_versions.is_empty() && snapshot.settings.intent==ProjectIntent { animation:snapshot.settings.intent.animation.clone(),animation_media:snapshot.settings.intent.animation_media.clone(),scene_placements:snapshot.settings.intent.scene_placements.clone(), stream_info:snapshot.settings.intent.stream_info.clone(), trade_show:snapshot.settings.intent.trade_show.clone(), ..Default::default() };
+        && snapshot.dependency_versions.is_empty() && snapshot.settings.intent==ProjectIntent { shots:snapshot.settings.intent.shots.clone(), animation:snapshot.settings.intent.animation.clone(),animation_media:snapshot.settings.intent.animation_media.clone(),scene_placements:snapshot.settings.intent.scene_placements.clone(), stream_info:snapshot.settings.intent.stream_info.clone(), trade_show:snapshot.settings.intent.trade_show.clone(), ..Default::default() };
     let selected_id=selected.map(|asset|asset.source_id.or(asset.identity.map(|id|id.0))).flatten();
     let mut required=std::collections::BTreeSet::new();
     if fallback{required.insert(selected_id.ok_or("The selected source identity is unavailable.")?);}else{
@@ -893,28 +890,28 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     // Verify the selected MOV/WebM combination before any output, including
     // cached copies and timelines which bypass the regular scene compiler.
     if spliced || matches!(profile.container.as_str(), "mov"|"webm") {
-        if budget.threads == 0 || budget.ram_bytes < u64::from(video.width)*u64::from(video.height)*32 {
-            return Err("The Performance budget cannot accommodate this output resolution.".into());
-        }
         if let Review::Blocked(reasons) = creator_delivery::cc_216::review_mov_webm_profiles(
             ctx, std::slice::from_ref(&profile), &options, &[],
         ).map_err(|_| "The timeline profile check was cancelled or invalid.")? {
             return Err(reasons.join(" "));
         }
     }
-    let compiled = if spliced {
-        None
+    let (view, pins) = if spliced {
+        (None, None)
     } else {
-        Some(creator_media_scene(ctx, &snapshot, &layout)?)
+        let (view, pins) = creator_media_scene(ctx, &snapshot, &layout)?;
+        (Some(view), Some(pins))
     };
     let (content, credits) = creator_platform::cc_007::isolate_delivery_layers(
-        ctx, &snapshot, compiled.as_ref().map(|(view, _)| view),
+        ctx, &snapshot, view,
     ).map_err(|error| match error {
         creator_contracts::Failure::Cancelled(_) => "Export cancelled.",
         creator_contracts::Failure::Invalid("CC-07 credits") => "Check the author, license and source of the project assets before exporting.",
+        creator_contracts::Failure::Invalid("CC-07 captions") => "Burn-in requires one aligned caption track, the default text style and a consistent video canvas. No output was replaced.",
+        creator_contracts::Failure::Invalid("CC-07 composition") => "Export stopped because the rendered layers differ from the project. Reopen the saved edit and retry.",
         _ => "Cannot export the current scene. Check the project revision and retry.",
     })?;
-    let scene = content.zip(compiled.map(|(_, pins)| pins));
+    let scene = content.zip(pins);
     let estimates = creator_delivery::cc_213::estimate_delivery_variants(
         ctx, &snapshot, std::slice::from_ref(&profile), &[],
     )
@@ -926,7 +923,40 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         if !meta.is_file(){return Err("The destination is not a regular file.".into());}
         let mut file=File::open(&destination).map_err(|_|"Cannot read the existing output.")?;let mut hash=Sha256::new();let mut bytes=0;let mut buffer=[0u8;65_536];loop{check()?;let n=file.read(&mut buffer).map_err(|_|"Cannot verify the existing output.")?;if n==0{break;}hash.update(&buffer[..n]);bytes+=n as u64;}Some((hash.finalize().into(),bytes))
     },Err(error)if error.kind()==std::io::ErrorKind::NotFound=>None,Err(_)=>return Err("Cannot inspect the output destination.".into())};
-    let temp=tempfile::Builder::new().prefix(".ccpro-export-").tempdir_in(&parent).map_err(|_|"Cannot reserve export staging space.")?;
+    // CC-06.08. Retain this frozen request and its original destination
+    // identity on the blocking owner. Speculative previews never wait.
+    use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+    let admit = |required, mut available| -> Result<bool, String> {
+        let mut parked = false;
+        loop {
+            check()?;
+            match evaluate_local_access(ctx, "Export", LocalRequirement::Storage {
+                available, required,
+            }).map_err(|_| "Export cancelled.")? {
+                AccessDecision::Available => {
+                    if parked { writing(0, "Resuming export", 0, 0); }
+                    return Ok(parked);
+                }
+                AccessDecision::Deferred(_) if !preparing => {
+                    writing(0, "Export queued · Free disk space to resume or cancel and change folders", 0, 0);
+                    parked = true;
+                    for _ in 0..10 {
+                        check()?;
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    available = fs4::available_space(&parent);
+                }
+                AccessDecision::Deferred(reason) | AccessDecision::NeedsPermission(reason)
+                | AccessDecision::Unavailable(reason) | AccessDecision::NeedsDevice(reason) => return Err(reason),
+            }
+        }
+    };
+    let temp = loop {
+        match tempfile::Builder::new().prefix(".ccpro-export-").tempdir_in(&parent) {
+            Ok(dir) => break dir,
+            Err(error) => { admit(1, Err(error))?; }
+        }
+    };
     // Freeze the canonical authored document using the existing serializer,
     // including graphics, gains, source digests and timing. No partial UI hash
     // can stand in for a complete project revision.
@@ -966,7 +996,6 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         .chain_update(format!("{mode:?}/{high_quality}"))
         .finalize()
         .into();
-    let limit = (budget.ram_bytes / 32).min(256 << 20);
     // Capture the destination identity before waiting. A concurrent edit,
     // changed Performance policy or replacement file cannot slip through.
     let mut prepared = None;
@@ -983,6 +1012,10 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
             }
         }
     }
+    // CC-06.08. A long chooser or preparation can outlive the startup
+    // hardware sample. Recheck on this worker using the requested policy.
+    let mut available = creator_resources::Hardware::detect().budget(&settings);
+    let mut limit = (available.memory_bytes / 32).min(256 << 20);
     let hit = recent.lock().ok().and_then(|mut entries| {
         while entries
             .iter()
@@ -999,9 +1032,46 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         Some(data)
     });
     let cached = hit.is_some();
+    if !cached && prepared.is_none() {
+        // Quality mode has no exact rate. Do not reject a valid output on
+        // the basis of a guessed compression ratio.
+        let bytes = if options.rate_control == "Quality" { 1 } else {
+            let seconds = duration.as_secs_f64();
+            let rate = options.video_bitrate(&profile, seconds)?
+                .saturating_add(options.audio_bitrate(&profile));
+            (rate as f64 * seconds / 8.).ceil() as u64
+        };
+        if admit(bytes.max(1), fs4::available_space(&parent))? {
+            available = creator_resources::Hardware::detect().budget(&settings);
+        }
+        // Use the same eight RGBA surfaces as the CPU fallback. Keep
+        // explicit user ceilings distinct from transient memory pressure.
+        let required = (u64::from(video.width) * u64::from(video.height)).saturating_mul(32);
+        let mut parked = false;
+        while available.memory_bytes < required {
+            if preparing || available.requested_bytes < required {
+                return Err("Raise the RAM budget in Settings → Performance or choose a smaller resolution.".into());
+            }
+            writing(0, "Export queued · Free memory to resume", 0, 0);
+            parked = true;
+            for _ in 0..10 {
+                check()?;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            available = creator_resources::Hardware::detect().budget(&settings);
+        }
+        if parked { writing(0, "Resuming export", 0, 0); }
+        limit = (available.memory_bytes / 32).min(256 << 20);
+    }
+    let budget = ResourceBudget {
+        ram_bytes: available.memory_bytes,
+        threads: available.threads.saturating_sub(usize::from(preparing)).max(1),
+        ..Default::default()
+    };
     let mut encoded=None;
     if let Some((data, digest))=hit.filter(|_|prepared.is_none()) {
         use std::io::Write;
+        admit(data.len() as u64, fs4::available_space(&parent))?;
         progress(0, 1, Duration::ZERO, "Verified cache");
         writing(0, "Writing cached media", 0, 0);
         let mut file=File::create_new(&staged).map_err(|_|"Cannot stage a cached export.")?;
@@ -1016,6 +1086,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         writing(0, "Writing prepared media", 0, 0);
         if std::fs::rename(&record.path, &staged).is_err() {
             // Independent volumes cannot share a rename. Stream bounded blocks.
+            admit(record.bytes, fs4::available_space(&parent))?;
             use std::io::Write;
             let mut src = File::open(&record.path).map_err(|_| "Cannot open prepared video.")?;
             let mut dst = File::create_new(&staged).map_err(|_| "Cannot stage prepared video.")?;
@@ -1666,8 +1737,10 @@ pub(super) fn render_splices(
         let reserve = (threads / 3).clamp(1, 4) + 1;
         decode_threads = (threads.saturating_sub(reserve) / cursors).clamp(1, 8);
     }
-    if let Some((profile, opts, encoder, device, _)) = delivery {
+    if delivery.is_some() || (output.is_some() && !session.wait_scan) {
         cmd.args(["-nostats", "-stats_period", "0.2", "-progress", "pipe:1"]);
+    }
+    if let Some((profile, opts, encoder, device, _)) = delivery {
         if let Some(node) = device {
             cmd.arg("-vaapi_device").arg(node);
         }
@@ -1682,11 +1755,18 @@ pub(super) fn render_splices(
     let mut graph = Vec::new();
     // Absolute boundaries prevent rounding drift across fractional frame cuts.
     let frame = |ticks: i64| (ticks as u128 * u128::from(num)).div_ceil(48000 * u128::from(den));
-    let tracks: BTreeSet<_> = pieces
-        .iter()
-        .filter(|p| p.lanes & 2 != 0)
-        .map(|p| p.track.unwrap_or_default())
-        .collect();
+    // CC-41. Index the already trimmed window once. Preserve the edit order
+    // within each return, even for linked audio and picture occurrences.
+    let mut routed = std::collections::BTreeMap::new();
+    for piece in &pieces {
+        if lanes & piece.lanes & 1 != 0 {
+            routed.entry((1, 0)).or_insert_with(Vec::new).push(piece);
+        }
+        if audio && lanes & piece.lanes & 2 != 0 {
+            routed.entry((2, piece.track.unwrap_or_default())).or_insert_with(Vec::new).push(piece);
+        }
+    }
+    let tracks: Vec<_> = routed.keys().filter_map(|&(lane, track)| (lane == 2).then_some(track)).collect();
     let mut graphics: Vec<_> = pieces.iter().filter(|p| p.lanes == 4).collect();
     graphics.sort_by_key(|p|session.poses.get(&p.id).map_or(p.track.unwrap_or_default() as i32,|v|v.z));
     let mut framing=format!("scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p");
@@ -1696,6 +1776,13 @@ pub(super) fn render_splices(
             let [l,t,r,b]=f.crop;
             framing=format!("crop=iw*{}/100:ih*{}/100:iw*{l}/100:ih*{t}/100:exact=1,{framing}",100-l-r,100-t-b);
         }
+    }
+    // CC-41. Resolve named subroles once per graph, using the same stable
+    // row IDs as the editor. Only a Narration assignment can feed the key.
+    let mut buses=std::collections::BTreeMap::new();
+    for &(id,_,kind) in session.rows.iter().filter(|r|r.0>=2) {
+        let track=(id-2) as u32;
+        buses.insert(track,session.buses.get(&track).map_or((kind,false),|(role,clean)|(role.as_str(),*clean)));
     }
     let mut mix = Vec::new();
     for (mask, kind, track) in [(1, "v", 0)].into_iter().chain(
@@ -1714,9 +1801,7 @@ pub(super) fn render_splices(
         let mut cursor = 0;
         let mut parts = Vec::new();
         let mut outgoing:Option<String>=None;
-        for piece in pieces
-            .iter()
-            .filter(|p| p.lanes & mask != 0 && (mask == 1 || p.track.unwrap_or_default() == track))
+        for piece in routed.get(&(mask, track)).into_iter().flatten().copied()
             .map(Some)
             .chain([None])
         {
@@ -1822,11 +1907,12 @@ pub(super) fn render_splices(
                         } else {
                             String::new()
                         };
+                        let rumble=if buses.get(&track).is_some_and(|v|v.1) {",highpass=f=80"}else{""};
                         let mix = p.mix.unwrap_or_default();
                         let level = if mix.muted || (solo && !mix.solo) { 0. }
                             else { f64::from(p.gain.unwrap_or(100)) / 100. };
                         let mut audio = format!(
-                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean}{tempo},volume={level:.2}"
+                            "{label}aresample=48000,{start}aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS{clean}{rumble}{tempo},volume={level:.2}"
                         );
                         // CC-119.06. This graph is shared by timeline audio and
                         // final delivery. Skip per-sample evaluation at unity.
@@ -2226,7 +2312,35 @@ pub(super) fn render_splices(
     if !fades.is_empty() {
         graph.push(format!("[scene]settb=1/48000,setpts=N*48000*{den}/{num}+{begin}{fades},settb={den}/{num},setpts=N[video]"));
     }
-    if !mix.is_empty() {
+    if !stems && !mix.is_empty() {
+        let mut voice=Vec::new();
+        let mut music=Vec::new();
+        for (slot,track) in tracks.iter().enumerate() {
+            match buses.get(track).map(|v|v.0) {
+                Some("Narration")=>voice.push(slot),
+                Some("Music")=>music.push(slot),
+                _=>{}
+            }
+        }
+        if !voice.is_empty() && !music.is_empty() {
+            // Split after the editable lane processing. The control signal
+            // never reaches the master as an additional audible channel.
+            let mut keys=String::new();
+            for &i in &voice {
+                graph.push(format!("{}asplit=2[voice{i}][key{i}]",mix[i]));
+                mix[i]=format!("[voice{i}]");
+                keys.push_str(&format!("[key{i}]"));
+            }
+            let sum=if voice.len()>1 {format!("amix=inputs={}:normalize=0:dropout_transition=0,",voice.len())}else{String::new()};
+            let taps=music.iter().map(|i|format!("[tap{i}]")).collect::<String>();
+            graph.push(format!("{keys}{sum}asplit={}{taps}",music.len()));
+            for i in music {
+                graph.push(format!("{}[tap{i}]sidechaincompress=threshold=0.05:ratio=4:attack=10:release=200:link=maximum:detection=rms,apad,atrim=end_sample={duration},asetpts=N/SR/TB[bed{i}]",mix[i]));
+                mix[i]=format!("[bed{i}]");
+            }
+        }
+    }
+    if !mix.is_empty() && !session.export_stems {
         let sum = if mix.len() > 1 {
             format!("amix=inputs={}:normalize=0:dropout_transition=0,", mix.len())
         } else {
@@ -2269,6 +2383,15 @@ pub(super) fn render_splices(
     } else {
         "[video]"
     };
+    // CC-87. Decode the authorized timeline through the normal clock.
+    // Send only interval metadata to the worker, never raw frames to the UI.
+    if session.wait_scan {
+        graph.push(if lanes == 1 {
+            "[video]freezedetect=n=0.000000001:d=1,metadata=mode=print:file=-[events]"
+        } else {
+            "[audio]silencedetect=n=-60dB:d=1,ametadata=mode=print:file=-[events]"
+        }.to_owned());
+    }
     let script = scratch.path().join(if lanes == 2 {
         "audio.ffgraph"
     } else {
@@ -2289,6 +2412,9 @@ pub(super) fn render_splices(
         let file=scratch.path().join("chapters.ffmeta");
         std::fs::write(&file,data).map_err(|_|"Cannot stage chapter metadata.")?;
         cmd.args(["-f","ffmetadata","-i"]).arg(file).arg("-map_chapters").arg(inputs.to_string());
+    } else if delivery.is_some() {
+        // Never inherit unrelated source chapters when no chapters were authored.
+        cmd.args(["-map_chapters", "-1"]);
     }
     cmd.arg("-filter_complex_script").arg(script);
     if let Some((visual, _, _, _, _, _)) = playback {
@@ -2309,7 +2435,16 @@ pub(super) fn render_splices(
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        if let Some(path) = output {
+        if session.wait_scan {
+            cmd.args(["-map", "[events]", "-threads", "1", "-f", "null", "-"]);
+        } else if session.export_stems {
+            let dir=output.ok_or("Choose a stem destination.")?;
+            cmd.arg("-n");
+            for (track,label) in tracks.iter().zip(&mix) {
+                cmd.args(["-map",label,"-map_metadata","-1","-map_chapters","-1","-threads","1","-ac","2","-ar","48000","-c:a","pcm_f32le",
+                    "-rf64","auto","-f","wav"]).arg(dir.join(format!("track-{}.wav",track+1)));
+            }
+        } else if let Some(path) = output {
             cmd.args([
                 "-map",
                 "[audio]",

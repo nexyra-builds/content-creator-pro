@@ -138,6 +138,12 @@ pub struct State {
     pub live: creator_analysis::Live,
     // CC-51. Reuse reduced covers, never full playback frames.
     pub covers: Arc<std::collections::BTreeMap<[u8;32], image::Handle>>,
+    // CC-144. Calibration and analysis are different workloads. Keep
+    // observed telemetry separate from the currently selected slider point.
+    pub last_analysis: Option<Route>,
+    pub shots: std::collections::BTreeMap<[u8;32],Arc<[(u64,u8)]>>,
+    pub sensitivity: Option<u8>,
+    pub shot_time: Option<u64>,
     pub bars: Arc<std::collections::BTreeMap<[u8;32],creator_analysis::Live>>,
     pub analyzing: Option<[u8;32]>,
     pub chunks: Arc<creator_ui::cc_052::ChunkMap>,
@@ -209,6 +215,8 @@ impl State {
         let seconds = progress.audio.load(Ordering::Relaxed) as f64 / 16000.;
         Some(if progress.cancelled() {
             "Stopping analysis…".into()
+        } else if progress.waiting_for_space.load(Ordering::Relaxed) {
+            "Analysis queued · Free space on the project drive to resume.".into()
         } else {
             format!("Analyzing   ·   {frames} frames   ·   {seconds:.1} s audio")
         })
@@ -736,7 +744,57 @@ impl Editor {
             if p.cancelled() {
                 return Err(CANCELLED.into());
             }
-            let submitted = queue(JobAction::Submit(&spec))?;
+            // CC-06.08. A queued owner has no lease to expire. Do not
+            // decode a source until its bounded report can be staged.
+            // A verified cache hit needs no additional report space.
+            use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+            use creator_contracts::domain::AccessDecision;
+            const RGB_BYTES: u64 = 320 * 180 * 3;
+            const REPORT_LIMIT: u64 = MIB + RGB_BYTES;
+            let wait_for_space = |required, queued| -> Result<(), String> {
+                loop {
+                    if p.cancelled() {
+                        if queued {
+                            let _ = queue(JobAction::CancelQueued(&spec));
+                        }
+                        return Err(CANCELLED.into());
+                    }
+                    let available = fs4::available_space(&staging);
+                    match evaluate_local_access(&ctx, "Analysis", LocalRequirement::Storage {
+                        available, required,
+                    }).map_err(|_| CANCELLED)? {
+                        AccessDecision::Available => {
+                            p.waiting_for_space.store(false, Ordering::Relaxed);
+                            return Ok(());
+                        }
+                        AccessDecision::Deferred(_) => {
+                            p.waiting_for_space.store(true, Ordering::Relaxed);
+                            // No database lock or active decoder while parked.
+                            for _ in 0..10 {
+                                if p.cancelled() { break; }
+                                thread::sleep(Duration::from_millis(100));
+                            }
+                        }
+                        AccessDecision::NeedsPermission(reason) | AccessDecision::NeedsDevice(reason)
+                        | AccessDecision::Unavailable(reason) => return Err(reason),
+                    }
+                }
+            };
+            let submitted = loop {
+                match queue(JobAction::Submit(&spec)) {
+                    Ok(row) => break row,
+                    Err(_) if !p.cancelled() && fs4::available_space(&staging)
+                        .is_ok_and(|bytes| bytes < REPORT_LIMIT) => {
+                        // Even the queue transaction may need more disk.
+                        // Keep the original idempotent request in this worker.
+                        wait_for_space(REPORT_LIMIT, false)?;
+                    }
+                    Err(reason) => return Err(reason),
+                }
+            };
+            if matches!(submitted.state, JobState::Queued | JobState::Failed | JobState::Cancelled) {
+                wait_for_space(REPORT_LIMIT, submitted.state == JobState::Queued)?;
+            }
             if p.cancelled() {
                 if submitted.state == JobState::Queued {
                     queue(JobAction::CancelQueued(&spec))?;
@@ -808,8 +866,6 @@ impl Editor {
                 }
                 Ok(file)
             };
-            const RGB_BYTES: u64 = 320 * 180 * 3;
-            const REPORT_LIMIT: u64 = MIB + RGB_BYTES;
             if claim.state == JobState::Completed {
                 let output = claim.result.as_ref().ok_or(CHANGED)?;
                 let report = if output.bytes <= REPORT_LIMIT {
@@ -1035,12 +1091,39 @@ impl Editor {
                     .packed()
                     .filter(|d| d.len() as u64 <= REPORT_LIMIT)
                     .ok_or("Could not prepare the analysis result.")?;
-                // A restarted attempt always writes to its own stage.
-                let mut file = open_stage(&path, true, 0)?;
-                file.write_all(&data)
-                    .and_then(|()| file.sync_all())
-                    .map_err(|_| "Could not store the analysis result. Check free space.")?;
-                drop(file);
+                // CC-06.08. A different process can consume disk space
+                // after admission. Retain only the bounded packed report.
+                // Never publish through an expired or superseded lease.
+                loop {
+                    if p.cancelled() { return Err(CANCELLED.into()); }
+                    let mut file = open_stage(&path, true, 0)?;
+                    match file.write_all(&data).and_then(|()| file.sync_all()) {
+                        Ok(()) => break,
+                        Err(error) if matches!(error.kind(),
+                            std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded) => {
+                            file.set_len(0).map_err(|_| CHANGED)?;
+                            drop(file);
+                            // Filesystem metadata can need space beyond
+                            // the payload. Back off even if free space is
+                            // reported before the next physical write.
+                            p.waiting_for_space.store(true, Ordering::Relaxed);
+                            for _ in 0..10 {
+                                if p.cancelled() { return Err(CANCELLED.into()); }
+                                thread::sleep(Duration::from_millis(100));
+                            }
+                            wait_for_space(data.len() as u64, false)?;
+                            if lease.expires <= SystemTime::now() {
+                                let fresh = queue(JobAction::Claim {
+                                    spec: &spec, owner: "Analysis", staging: &staging,
+                                })?;
+                                if fresh.state != JobState::Running { return Err(STALE.into()); }
+                                lease = fresh.lease.ok_or(STALE)?;
+                                path = fresh.staging.ok_or(CHANGED)?;
+                            }
+                        }
+                        Err(_) => return Err("Cannot save the analysis. Check project folder permissions and retry.".into()),
+                    }
+                }
                 let output = FileRecord {
                     path,
                     bytes: data.len() as u64,
@@ -1217,6 +1300,9 @@ impl Editor {
                     Ok(view) => {
                         let out = &view.output;
                         let report = &out.report;
+                        if !out.hit && let Some(video) = &report.video {
+                            f.last_analysis = Some(video.route.clone());
+                        }
                         if !out.hit
                             && let Some(config) = &mut f.config
                             && let Some(v) = &report.video
@@ -1247,6 +1333,9 @@ impl Editor {
                             )
                         };
                         if let Some(digest) = f.analyzing.take() {
+                            if let Some(video)=&report.video {
+                                f.shots.insert(digest,video.shots.as_slice().into());
+                            }
                             if let Some(cover) = view.cover.clone() {
                                 let covers = Arc::make_mut(&mut f.covers);
                                 if covers.len() >= 128 { covers.pop_first(); }

@@ -247,6 +247,14 @@ were observed. Manual reopen, historical restore and multi-layer audio
 alignment still require human verification. Speed applies to current
 occurrences on the selected row. Empty rows have no saved speed default.
 
+CC-87 selected ranges and accepted waiting edits reuse those same splice
+fields, split occurrence IDs, linked sound, source markers and connection
+records. Connected graph projects use occurrence spans and CC-28 time maps.
+Save, Save As, Auto-save, historical snapshots and restore use the existing
+CC-32 paths. No extra assets or schema migration are required. Wait scan
+metadata, candidate ranges and dismissed suggestions are transient. Keeping
+a suggestion leaves the original media and stored timeline unchanged.
+
 Quality, the neutral surround, hover, decoder state and temporary MP4
 segments are session-only. Save, Auto-save and historical snapshots omit
 them. Restore can regenerate segments from approved media. Help keeps its
@@ -338,6 +346,22 @@ packet starts its own history. It does not carry the live undo stack.
 Linux desktop checks covered Undo, Redo, automatic saving and reopening the
 mixed packet. Separate Save As and historical restore were not exercised
 with the new WAV.
+
+### CC-41 · Audio routing and stem export
+
+Combine stores row overrides in the optional project intent field `buses_v1`.
+Keys are decimal audio track numbers (layer ID minus two). Each value holds
+the role (Audio, Music, Narration or Effects) and an 80 Hz high-pass flag.
+An absent field or entry uses the original layer type with the filter off.
+The existing layer label supplies the subrole name. The serialized timeline
+inverse stores the previous `buses` map and defaults to an empty map for older
+inverses. Changes invalidate the mix, including affected music returns.
+
+Save, Save As, Auto-save and historical snapshots share the CC-32 intent
+encoder. Opening or restoring a head reloads the map. No media migration
+is required. The destination, export job, external 48 kHz stereo float WAVs
+and `mix.json` routing and recombination manifest stay outside the project.
+Restore does not recreate external exports. Native round trips await UAT.
 
 ### Right-click layer placement and narration · 2026-12-27
 
@@ -1279,3 +1303,16 @@ Decisions use existing automation target, operation key, model/version, choice a
 ### CC-156
 
 Scene audio and attachment use the existing splices_v1, connections_v1 and canvas_v1, referencing verified project media. Journal, packet, autosave and snapshot restores use those same fields. Pending options, notification, cached previews and active jobs stay in memory for the open project only.
+
+### CC-142 · Shot review
+
+The project intent field `shots_v1` stores sorted triples of source content
+digest (32 bytes), source presentation time in microseconds and approval
+(true for approved, false for rejected). Missing or empty means unreviewed.
+Save, autosave, historical snapshots and journal restore use the same project
+settings. A timeline inverse carries the previous decisions for a spliced
+project. No new media file is required. Decisions follow the same original
+through trimming and constant-speed edits without modifying speech or video.
+The sensitivity slider and current suggestion are session controls. Candidate
+scores are derived data in analysis cache version 3 and regenerate from
+the approved source on a cache miss. Native round trips await human UAT.

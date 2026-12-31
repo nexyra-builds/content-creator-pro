@@ -8,6 +8,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+# CC-06. Shared local capacity and permission decisions.
+creator-platform = { path = "../creator-platform" }
 creator-media = {path="../creator-media"}
 creator-contracts = { path = "../creator-contracts" }
 creator-ipc = { path = "../creator-ipc" }

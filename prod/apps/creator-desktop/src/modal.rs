@@ -15,6 +15,9 @@ pub(super) struct State {
     pub blur_prepared: bool,
     pub progress: f32,
     pub drawer: f32,
+    // CC-58 / CC-147. Only the tab highlight moves, never its hit targets.
+    pub studio_highlight: f32,
+    pub studio_motion: Option<(Instant, MotionCurve)>,
     pub dismissal: f32,
     pub decoration: Option<(Instant, MotionCurve)>,
     pub waiting: bool,
@@ -200,6 +203,18 @@ impl State {
             self.capturing = None;
             self.progress = 1.;
         }
+        if let Some((start, curve)) = &self.studio_motion {
+            let elapsed = now.saturating_duration_since(*start);
+            let (at, target) = curve.keys.last().unwrap();
+            if self.reduced || elapsed.saturating_sub(*at) >= Duration::from_millis(220) {
+                self.studio_highlight = target.offset.x;
+                self.studio_motion = None;
+            } else {
+                self.studio_highlight = creator_ui::cc_058::sample_liquid_motion(
+                    &Default::default(), curve, elapsed, false,
+                ).map_or(target.offset.x, |sample| sample.offset.x.clamp(0., 2.));
+            }
+        }
         if let Some((start, curve)) = &self.decoration {
             let elapsed = now.saturating_duration_since(*start);
             let goal = curve.keys.last().map_or(0.,|k| k.1.offset.x);
@@ -237,6 +252,6 @@ impl State {
     }
 
     pub fn animating(&self) -> bool {
-        self.decoration.is_some() || self.open && self.started.is_some()
+        self.studio_motion.is_some() || self.decoration.is_some() || self.open && self.started.is_some()
     }
 }

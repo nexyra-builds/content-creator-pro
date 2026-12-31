@@ -30,7 +30,7 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 pub fn isolate_delivery_layers(
     ctx: &TaskContext,
     snapshot: &ProjectSnapshot,
-    view: Option<&ScenePlan>,
+    view: Option<ScenePlan>,
 ) -> Result<(Option<RenderPlan>, Vec<u8>), Failure> {
     use std::{collections::BTreeSet, fmt::Write, sync::atomic::Ordering};
 
@@ -47,7 +47,9 @@ pub fn isolate_delivery_layers(
             .revision
             .is_some_and(|revision| revision != snapshot.revision.0)
         || view.is_none() != snapshot.settings.intent.splices.is_some()
-        || view.is_some_and(|scene| scene.content.revision != snapshot.revision)
+        || view
+            .as_ref()
+            .is_some_and(|scene| scene.content.revision != snapshot.revision)
     {
         return Err(Failure::Invalid("CC-07"));
     }
@@ -93,157 +95,175 @@ pub fn isolate_delivery_layers(
     }
     // The validated splice graph contains only authored timeline pieces.
     // Never synthesize a viewer scene or append a credit roll to it.
-    let Some(view) = view else {
+    let Some(ScenePlan { mut content, .. }) = view else {
         return Ok((None, credits.into_bytes()));
     };
-    let content = &view.content;
-    let copy_rect = |rect: &Rect| Rect {
-        origin: Point {
-            x: rect.origin.x,
-            y: rect.origin.y,
-        },
-        width: rect.width,
-        height: rect.height,
-    };
-    let copy_layers = |layers: &[Overlay]| -> Result<Vec<Overlay>, Failure> {
-        let mut result = Vec::with_capacity(layers.len());
-        for layer in layers {
-            if ctx.cancelled.load(Ordering::Acquire) {
-                return Err(Failure::Cancelled("CC-07"));
-            }
-            let mut motion = Vec::with_capacity(layer.motion.len());
-            for curve in &layer.motion {
-                let mut keys = Vec::with_capacity(curve.keys.len());
-                for (at, value) in &curve.keys {
-                    if ctx.cancelled.load(Ordering::Acquire) {
-                        return Err(Failure::Cancelled("CC-07"));
-                    }
-                    keys.push((
-                        *at,
-                        MotionSample {
-                            offset: Point {
-                                x: value.offset.x,
-                                y: value.offset.y,
-                            },
-                            scale: value.scale,
-                            opacity: value.opacity,
-                        },
-                    ));
-                }
-                motion.push(MotionCurve { keys });
-            }
-            result.push(Overlay {
-                id: layer.id,
-                placement: Region {
-                    range: layer.placement.range,
-                    bounds: copy_rect(&layer.placement.bounds),
-                },
-                layer: layer.layer,
-                text: layer.text.clone(),
-                source: layer.source,
-                motion,
-            });
-        }
-        Ok(result)
-    };
 
-    // CC-07.03–04. Keep the two authored layer stacks distinct and in their
-    // existing order, including any selected captions and animated titles.
-    let style = &content.layout.style;
-    let layout = LayoutVariant {
-        aspect: content.layout.aspect,
-        crop: copy_rect(&content.layout.crop),
-        style: FrameStyle {
-            background: match &style.background {
-                Background::None => Background::None,
-                Background::Solid(color) => Background::Solid(*color),
-                Background::Gradient(colors) => Background::Gradient(colors.clone()),
-                Background::Image(source) => Background::Image(*source),
-                Background::Wallpaper(name) => Background::Wallpaper(name.clone()),
-            },
-            padding: style.padding,
-            radius: style.radius,
-            blur: style.blur,
-            shadow: style.shadow,
-        },
-        layers: copy_layers(&content.layout.layers)?,
-    };
-    let graphics = copy_layers(&content.graphics)?;
-    let mut clips = Vec::with_capacity(content.clips.len());
+    // CC-39 sorts clips and maps, and stably orders graphics by layer.
+    // Compare the actual edit, including time handles, without duplicating
+    // strings, envelopes, or animated keyframes to discard the guide stack.
+    let invalid = Failure::Invalid("CC-07 composition");
+    if content.clips.len() != snapshot.clips.len()
+        || content.maps.len() != snapshot.maps.len()
+        || content.mix.sample_rate != snapshot.settings.audio_rate
+        || content.mix.delay_samples != 0
+        || content.mix.trade_show != snapshot.settings.intent.trade_show
+        || content.mix.tracks.len() != snapshot.audio.len()
+    {
+        return Err(invalid);
+    }
+    let mut clips: std::collections::BTreeMap<_, _> =
+        snapshot.clips.iter().map(|c| (c.id.0, c)).collect();
     for clip in &content.clips {
         if ctx.cancelled.load(Ordering::Acquire) {
             return Err(Failure::Cancelled("CC-07"));
         }
-        clips.push(Occurrence {
-            id: clip.id,
-            source: clip.source,
-            stream: clip.stream,
-            original: clip.original,
-            sequence: clip.sequence,
-        });
+        if clips.remove(&clip.id.0) != Some(clip) {
+            return Err(invalid);
+        }
     }
-    let mut maps = Vec::with_capacity(content.maps.len());
+    let mut maps: std::collections::BTreeMap<_, _> =
+        snapshot.maps.iter().map(|m| (m.clip.0, m)).collect();
     for map in &content.maps {
-        let mut segments = Vec::with_capacity(map.segments.len());
-        for segment in &map.segments {
+        if maps.remove(&map.clip.0) != Some(map) {
+            return Err(invalid);
+        }
+    }
+    for (route, track) in content.mix.tracks.iter().zip(&snapshot.audio) {
+        // CC-41 normalizes subrole whitespace and envelope key order.
+        let same_role = match (&route.role, &track.role) {
+            (AudioRole::Subrole(a), AudioRole::Subrole(b)) => a == b.trim(),
+            (a, b) => a == b,
+        };
+        if route.source != track.source
+            || route.stream != track.stream
+            || route.scope != track.scope
+            || route.muted != track.muted
+            || !same_role
+        {
+            return Err(invalid);
+        }
+    }
+    let matches_layers = |layers: &[Overlay], authored: &[Overlay]| {
+        if layers == authored {
+            return true;
+        }
+        if layers.len() != authored.len() {
+            return false;
+        }
+        let mut ordered: Vec<_> = authored.iter().collect();
+        ordered.sort_by_key(|layer| layer.layer);
+        layers.iter().eq(ordered)
+    };
+    if !matches_layers(&content.graphics, &snapshot.graphics) {
+        return Err(invalid);
+    }
+    // Output dimensions and the destination crop may differ. Artwork may not.
+    if let Some(layout) = snapshot.settings.layouts.first() {
+        if content.layout.style != layout.style
+            || !matches_layers(&content.layout.layers, &layout.layers)
+        {
+            return Err(invalid);
+        }
+    } else if !content.layout.layers.is_empty()
+        || !matches!(
+            content.layout.style.background,
+            Background::None | Background::Solid([0, 0, 0, 255])
+        )
+    {
+        return Err(invalid);
+    }
+    // CC-07.04. Only a requested burn can add a caption to the clean
+    // composition. Use the same timed text renderer as authored titles.
+    // No transcript, automatic credit roll or translated copy is inferred.
+    let intent = &snapshot.settings.intent;
+    if intent.burn_in {
+        let unsupported = Failure::Invalid("CC-07 captions");
+        let [track] = intent.captions.as_slice() else {
+            return Err(unsupported);
+        };
+        if intent.caption_style.is_some() || track.cues.is_empty() {
+            return Err(unsupported);
+        }
+        let mut ids = content
+            .clips
+            .iter()
+            .map(|c| c.id.0)
+            .chain(
+                content
+                    .graphics
+                    .iter()
+                    .chain(&content.layout.layers)
+                    .map(|o| o.id.0),
+            )
+            .collect::<BTreeSet<_>>();
+        let mut id = u128::MAX;
+        // The shared compositor positions text in source-surface pixels
+        // inside the destination aspect. Use a consistent canvas.
+        let aspect = content.layout.aspect.numerator.get() as f32
+            / content.layout.aspect.denominator.get() as f32;
+        let mut canvas = None;
+        let streams = snapshot
+            .media
+            .iter()
+            .flat_map(|m| {
+                m.streams
+                    .iter()
+                    .filter_map(move |s| s.geometry.as_ref().map(|g| ((m.id.0, s.index), g)))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for clip in &content.clips {
+            let Some(g) = streams.get(&(clip.source.0, clip.stream)) else {
+                return Err(unsupported);
+            };
+            let size = (
+                g.width.min(g.height * aspect),
+                g.height.min(g.width / aspect),
+            );
+            if canvas.replace(size).is_some_and(|prior| prior != size) {
+                return Err(unsupported);
+            }
+        }
+        let Some((w, h)) = canvas else {
+            return Err(unsupported);
+        };
+        let [x, y] = match intent.layouts_v1.caption {
+            [0, 0] => [50, 88],
+            position => position,
+        };
+        for cue in &track.cues {
             if ctx.cancelled.load(Ordering::Acquire) {
                 return Err(Failure::Cancelled("CC-07"));
             }
-            segments.push(TimeSegment {
-                sequence: segment.sequence,
-                from: segment.from,
-                to: segment.to,
-                knots: segment.knots.clone(),
+            let Some(range) = cue.scope else {
+                return Err(unsupported);
+            };
+            if cue.needs_alignment || cue.text.trim().is_empty() {
+                return Err(unsupported);
+            }
+            while !ids.insert(id) {
+                id -= 1;
+            }
+            let height = (0.06 * cue.text.lines().count() as f32).min(0.3);
+            content.layout.layers.push(Overlay {
+                id: ClipId(id),
+                placement: Region {
+                    range,
+                    bounds: Rect {
+                        origin: Point {
+                            x: (f32::from(x) / 100. - 0.45).clamp(0., 0.1) * w,
+                            y: (f32::from(y) / 100. - height / 2.).clamp(0., 1. - height) * h,
+                        },
+                        width: 0.9 * w,
+                        height: height * h,
+                    },
+                },
+                layer: i32::MAX,
+                text: Some(cue.text.clone()),
+                source: None,
+                motion: Vec::new(),
             });
         }
-        maps.push(TimeMap {
-            clip: map.clip,
-            segments,
-        });
     }
-
-    // CC-07.02, .04–05, .10. Audio-only work has no video prerequisite.
-    // Preserve the mix without a spoken mark. Credits are separate delivery
-    // data (CC-218), never an extra sound, graphic or leading/trailing clip.
-    let mut tracks = Vec::with_capacity(content.mix.tracks.len());
-    for track in &content.mix.tracks {
-        if ctx.cancelled.load(Ordering::Acquire) {
-            return Err(Failure::Cancelled("CC-07"));
-        }
-        tracks.push(AudioTrack {
-            source: track.source,
-            stream: track.stream,
-            scope: track.scope,
-            role: match &track.role {
-                AudioRole::Voice => AudioRole::Voice,
-                AudioRole::System => AudioRole::System,
-                AudioRole::Music => AudioRole::Music,
-                AudioRole::Effect => AudioRole::Effect,
-                AudioRole::Subrole(name) => AudioRole::Subrole(name.clone()),
-            },
-            gain: GainEnvelope {
-                points: track.gain.points.clone(),
-            },
-            muted: track.muted,
-        });
-    }
-    if ctx.cancelled.load(Ordering::Acquire) {
-        return Err(Failure::Cancelled("CC-07"));
-    }
-    Ok((
-        Some(RenderPlan {
-            revision: content.revision,
-            layout,
-            clips,
-            graphics,
-            mix: MixPlan {
-                trade_show: content.mix.trade_show.clone(),
-                sample_rate: content.mix.sample_rate,
-                delay_samples: content.mix.delay_samples,
-                tracks,
-            },
-            maps,
-        }),
-        credits.into_bytes(),
-    ))
+    Ok((Some(content), credits.into_bytes()))
 }

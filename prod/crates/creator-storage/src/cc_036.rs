@@ -1022,6 +1022,8 @@ pub fn consolidate_portable_project(
                 }
                 i.connections=previous.connections.clone();
                 i.chapters=previous.chapters.clone();
+                i.buses=previous.buses.clone();
+                i.shots=previous.shots.clone();
                 i.splices = previous.splices.clone();
                 i.captions = previous.captions.clone();
                 i.effects = previous.effects.clone();

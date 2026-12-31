@@ -898,13 +898,14 @@ def stage(args):
     # Gate the actual capture, proxy, voice, animation and export routes.
     # Hardware encoders are optional. Every software route must be present.
     required_encoders = ("libx264", "libx265", "libvpx-vp9", "aac", "libopus", "libvorbis",
-                         "pcm_s16le", "pcm_s24le", "alac", "qtrle", "mjpeg", "rawvideo")
+                         "pcm_s16le", "pcm_s24le", "pcm_f32le", "alac", "qtrle", "mjpeg", "rawvideo")
     for encoder in required_encoders:
         if not re.search(r"\s" + re.escape(encoder) + r"\s", encoders):
             raise RuntimeError(f"Media runtime lacks the existing export encoder {encoder}")
     filters = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-filters")
     required = ("color", "anullsrc", "afftdn", "agate", "alimiter", "highpass", "lowpass", "equalizer",
                 "aresample", "apad", "atrim", "asetpts", "arnndn", "amix", "asplit",
+                "sidechaincompress", "join", "freezedetect", "silencedetect", "metadata", "ametadata",
                 "volume", "pan", "atempo", "fps", "colorspace", "scale", "format", "pad",
                 "setpts", "settb", "trim", "tpad", "select", "overlay", "setparams", "showinfo",
                 # CC-82/92/95-99/101-102/213. Check the shared timeline graph, including
@@ -932,7 +933,7 @@ def stage(args):
                       "gif", "apng", "png_pipe", "jpeg_pipe", "webp_pipe", "tiff_pipe", "bmp_pipe",
                       "mjpeg", "h264", "hevc", "av1", "dnxhd", "wav", "concat", "f32le", "rawvideo")
                      + captures[system]),
-        ("muxers", ("mp4", "mov", "webm", "wav", "f32le", "rawvideo")),
+        ("muxers", ("null", "mp4", "mov", "webm", "wav", "f32le", "rawvideo")),
     ):
         available = run(str(output / ("ffmpeg" + suffix)), "-hide_banner", "-" + option)
         names = {name for row in re.findall(r"(?m)^[ \t]*[A-Z.]+[ \t]+(?:d[ \t]+)?(\S+)[ \t]", available)

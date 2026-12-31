@@ -13,6 +13,9 @@ Follow the user's [standing JIRA implementation directive](PROMPT.md) for future
 - Apply HPC methods where relevant to the assigned implementation: concurrency, parallelization, streaming, OpenMP, MMAP and advanced caching. Keep their use within the ticket's scope and existing architecture, with correct resource ownership, bounded work and hardware-aware CPU/platform behavior.
 - Do not pursue speculative improvements, unrelated refactoring, broad research, new acceptance criteria or other detours. Resolve documented implementation choices from the ticket and function comments without unnecessary questions. Keep real blockers visible instead of fabricating completion.
 - Defer all installer work, builds and publication on every platform, including Linux and Debian, until implementation is 100% complete. This supersedes the 2026-12-13 installer authorization.
+- For local Ubuntu desktop UAT, refresh the preview executable after UI changes with `(cd prod && cargo build --locked --profile preview -p creator-desktop --target-dir target)`. Always launch from the repository root with `(cd prod && ./target/preview/creator-desktop --dev-unlimited-reports)`. Verify the executable is current before reporting it ready.
+- Preserve existing features, commands and working runtime files during UI changes. Compare the affected controls and their handlers before and after edits. Do not remove features unless explicitly requested.
+- Treat installed runtime packs as read-only. Use the app's isolated renderer for demos or a disposable copy with Python `-IB` and writable output and cache paths outside the pack. Never run standalone scripts in the installed pack, bypass verification or regenerate its approved hashes to accommodate a change.
 - Retain the per-ticket status-delta, implementation description and honest performance reporting below. Performance numbers must come from actual measurements; do not create tests or expand scope to manufacture a comparison.
 - For every feature that introduces or changes project-owned state, update [docs/PROJECT_STATE_PERSISTENCE.md](docs/PROJECT_STATE_PERSISTENCE.md) with all required files and metadata, their serialization/schema and migration path, and actual Save, Auto-save, historical-snapshot and restore coverage. Record omissions explicitly; do not claim complete restoration while authored fields or required assets remain session-only or untracked.
 
@@ -58,6 +61,15 @@ Only populate numeric performance results from actual comparable measurements. I
 5. Update the selected workspace's headerless `planning/progress.tsv` with real tab separators: ticket, delivered behavior, remaining implementation, workspace-relative evidence path, optional status. `CodeComplete` and `UAT` require `None` for remaining implementation; UAT also requires human sign-off evidence. Update `entrypoints.tsv` when a mapped location changes.
 6. From that workspace, run `cargo run --locked -p creator-plan -- --write` after progress/mapping changes and review the generated register, checklist and ownership map. The planner validates local records; it neither certifies behavior nor updates a remote Jira instance.
 7. Deliver the description, status-delta table and performance report above after each task, even when several tasks are handled in one work session.
+
+## Required checklist after each ticket
+
+Complete this checklist immediately after implementing one ticket and before starting another. Record the outcome for each item in the ticket report. Fix implementation gaps before marking the ticket code complete. Identify any outstanding native qualification separately.
+
+- [ ] Trace the changed paths for repeated computation, decoding, copies and I/O. Reuse valid results and indexes, including across preview and export, with correct revision and cache invalidation.
+- [ ] Check responsiveness under the existing hardware and Performance budgets. Keep expensive work off the UI thread, bound memory and concurrency, and apply sharding, parallel execution, streaming, memory mapping or caching where useful. Check cancellation and CPU fallback. Report measured latency only when comparable measurements exist.
+- [ ] Reconcile the affected commands and shortcuts with Settings → How-to Guide. Check portable runtime dependencies, locks, bundled libraries, helpers and capabilities on every supported platform. Review cumulative changes over the latest ten tickets for missed requirements.
+- [ ] Check the latest official platform and vendor documentation for any affected APIs or SDKs, including those introduced in the latest ten tickets. Verify Ubuntu and Windows with optional NVIDIA or AMD acceleration, and Apple silicon with optional MLX. Review macOS App Sandbox access and helper inheritance, Microsoft Store packaging constraints and Snap confinement where applicable. Record relevant sources and unresolved native checks. Keep installer builds and publication deferred.
 
 ## Product direction retained from the supplied project notes
 

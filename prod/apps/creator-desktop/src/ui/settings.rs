@@ -22,7 +22,7 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
-        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use ChatGPT, Manual or Script library. Deploy to a new Video layer for transitions, or select an existing video to position and resize a transparent Graphics overlay."),
+        ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use Manual or Script library locally. ChatGPT requires OpenAI enabled and a saved API key in Settings → AI. Deploy to a new Video layer for transitions, or select an existing video for a transparent Graphics overlay."),
         ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
         ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
         ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
@@ -62,8 +62,9 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("gesture-range", "Shift+Drag", "Select range", "Draw a new range", "Drag inside the yellow selection to move it. Hold Shift and drag to start a new range there. Use the ruler for all layers."),
         ("gesture-snap", "Alt+Drag", "Snap", "Bypass snapping", "Hold the modifier while moving a clip or adjusting a range. Release it to use your usual snap setting."),
         ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel an overlay drag, cancel a clip move or restore the previous range."),
-        ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field."),
-        ("gesture-speed", "Enter", "Play", "Apply custom speed", "Hover over the picture or playback bar for Speed, Resolution and Background. Enter 0.25 to 4 under Speed. Editor speed affects export. Studio speed affects only the preview."),
+        ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field. Choose Preview selection to watch that range. Help → First edit tips shows how to apply and undo an edit."),
+        ("gesture-shots", "F6", "Focus", "Review shot suggestions", "Press F6 and choose Shot suggestions. Adjust sensitivity, then use Show frame, Previous or Next to inspect a change. Approve or reject the suggestion without cutting the clip or its audio. Settings → Performance shows the backend and time for the last uncached video analysis in this project."),
+        ("gesture-speed", "Enter", "Play", "Apply custom speed", "Hover over the picture or playback bar for Speed, Resolution and Background. Select a video range or clip, then enter 0.25 to 4 under Speed. Without a selection the whole video row changes. Speed up waiting finds quiet still intervals to keep, shorten or accelerate. Editor speed affects export. Studio speed affects only the preview."),
         ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
         ("gesture-pin", "Enter", "Record", "Confirm recording access", "Type the displayed PIN and confirm. Press Esc to dismiss the request."),
         ("gesture-background", "Enter", "Video", "Save a background name", "In Settings → Devices, edit the selected camera background’s name and confirm."),
@@ -1431,30 +1432,50 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
             .style(quiet),
         );
     }
+    // CC-49 / CC-56 / CC-57. Use the actual available width after UI
+    // scaling. Keep both selectors and display actions under Appearance.
+    let language = column![
+        text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Interface language"))
+            .map_or("Interface language".to_owned(), |v| v.1.clone())).size(14),
+        w::pick_list(creator_ui::cc_057::LANGUAGES,
+            creator_ui::cc_057::LANGUAGES.get(prefs.language as usize).copied(),
+            |code| M::Appearance(Action::Language(creator_ui::cc_057::LANGUAGES.iter()
+                .position(|v|*v==code).unwrap_or(0) as u8)))
+            .width(Fill).text_size(14).padding(8),
+        hint("Settings navigation only. Caption and speech languages stay unchanged.")
+    ].spacing(7).width(Fill);
+    let layout = column![
+        text("Workspace layout").size(14),
+        w::pick_list(["Simple", "Detailed"],
+            Some(if prefs.detailed[[1024.,1600.].partition_point(|w|*w<=e.window_size.width)] {"Detailed"} else {"Simple"}),
+            |mode| M::Appearance(Action::Detailed(mode=="Detailed")))
+            .width(Fill).text_size(14).padding(8),
+        hint("Detailed adds search in Tools. Layout and divider positions are saved per display and window size.")
+    ].spacing(7).width(Fill);
+    let viewer = column![
+        w::checkbox("Show viewer on a second display", prefs.secondary)
+            .size(17).text_size(14).spacing(8)
+            .on_toggle_maybe(e.appearance.output.map(|_| |on| M::Appearance(Action::SecondViewer(on)))),
+        hint(if e.appearance.output.is_some() {"The second viewer shares playback and closes during recording."}
+            else {"Connect another display to use the second viewer."})
+    ].spacing(7).width(Fill);
+    let reset = button(text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Reset workspace"))
+        .map_or("Reset workspace".to_owned(), |v| v.1.clone())).size(13))
+        .padding([9, 12]).style(|t, status| style(t, 1, status))
+        .on_press(M::Appearance(Action::ResetWorkspace));
+    contrast = contrast.push(w::horizontal_rule(1));
+    if inside >= 330. {
+        contrast = contrast.push(row![language, layout].spacing(14))
+            .push(row![viewer, reset].spacing(14).align_y(Center));
+    } else {
+        contrast = contrast.push(language).push(layout).push(viewer).push(reset);
+    }
     let color_card = container(contrast).padding(pad).width(card).style(panel);
     let mut page = column![
         text("Accessibility").size((width * 0.028).clamp(24., 32.)),
-        hint("Adjust the reading size and contrast on this device. Your videos stay unchanged."),
-        text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Interface language")).map_or("Interface language".to_owned(),|v|v.1.clone())),
-        w::pick_list(creator_ui::cc_057::LANGUAGES,
-            creator_ui::cc_057::LANGUAGES.get(e.appearance.draft.language as usize).copied(),
-            |code| M::Appearance(Action::Language(creator_ui::cc_057::LANGUAGES.iter().position(|v|*v==code).unwrap_or(0) as u8))).width(180),
-        hint("Settings navigation only. Other labels use English. Caption and speech languages are unchanged."),
-        text("Workspace layout"),
-        w::pick_list(["Simple", "Detailed"],
-            Some(if e.appearance.draft.detailed[[1024.,1600.].partition_point(|w|*w<=e.window_size.width)] {"Detailed"} else {"Simple"}),
-            |mode|M::Appearance(Action::Detailed(mode=="Detailed"))).width(180),
-        hint("Detailed adds command search in Tools. Each display setup remembers your layout and divider positions for compact, standard and wide windows."),
-        w::checkbox("Show viewer on a second display",e.appearance.draft.secondary)
-            .on_toggle_maybe(e.appearance.output.map(|_| |on|M::Appearance(Action::SecondViewer(on)))),
-        hint(if e.appearance.output.is_some() {"The second viewer shares playback and closes during recording."}
-            else {"Connect another display to use the second viewer."}),
-        button(text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Reset workspace")).map_or("Reset workspace".to_owned(),|v|v.1.clone())))
-            .on_press(M::Appearance(Action::ResetWorkspace)),
+        hint("Adjust text, appearance and workspace settings on this device. Your videos stay unchanged."),
         Space::with_height(3.)
-    ]
-    .spacing(10)
-    .width(width);
+    ].spacing(10).width(width);
     if large {
         page = page.push(row![text_card, color_card].spacing(gap));
     } else {

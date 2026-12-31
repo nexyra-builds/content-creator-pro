@@ -66,6 +66,17 @@ impl Engine {
     pub fn name(&self) -> String {
         self.session.name()
     }
+    /// CC-144. One ordered run of 1–32 comparisons with shared overlap.
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    pub fn mean_abs_diff_batch(&mut self, planes: &[&[f32]]) -> Result<(Vec<f32>, usize), String> {
+        if !(2..=33).contains(&planes.len())
+            || self.capacity != 160 * 90
+            || planes.iter().any(|p| p.len() != self.capacity)
+        {
+            return Err("Invalid MLX thumbnail batch.".into());
+        }
+        self.session.batch(planes)
+    }
     /// CC-142 / CC-144. Score two equally sized, normalized luma planes. Both
     /// inputs remain valid until the backend returns its synchronized scalar.
     /// Callers validate normalized source data during luma conversion.

@@ -91,6 +91,10 @@ pub fn encode_cpu_mp4(
     for clip in &plan.clips { clocks.extend([clip.sequence.start.rate.numerator.get(), clip.sequence.end_exclusive.rate.numerator.get()]); }
     for lane in &plan.mix.tracks { clocks.extend([lane.scope.start.rate.numerator.get(), lane.scope.end_exclusive.rate.numerator.get()]); }
     for map in &plan.maps {for segment in &map.segments{clocks.extend([segment.sequence.start.rate.numerator.get(),segment.sequence.end_exclusive.rate.numerator.get()]);}}
+    for layer in plan.graphics.iter().chain(&plan.layout.layers) {
+        let range = layer.placement.range;
+        clocks.extend([range.start.rate.numerator.get(), range.end_exclusive.rate.numerator.get()]);
+    }
     for n in clocks {
         let (mut a, mut b) = (clock, n);
         while b != 0 { (a, b) = (b, a % b); }
@@ -165,6 +169,38 @@ pub fn encode_cpu_mp4(
             let picture_plan = RenderPlan { revision: plan.revision, layout: plan.layout.clone(),
                 clips: plan.clips.clone(), graphics: plan.graphics.clone(), maps: plan.maps.clone(),
                 mix: MixPlan { trade_show: Default::default(), sample_rate: plan.mix.sample_rate, tracks: vec![], delay_samples: 0 } };
+            // CC-07. Resolve only the authored image sources, once per export.
+            // Keep each grant alive for the shared compositor and its final
+            // identity check. The compositor counts these pixels in its budget.
+            let mut artwork = std::collections::BTreeMap::new();
+            let mut image_room = render_budget.ram_bytes;
+            for source in plan.graphics.iter().chain(&plan.layout.layers).filter_map(|o| o.source) {
+                check()?;
+                let std::collections::btree_map::Entry::Vacant(slot) = artwork.entry(source.0) else {continue};
+                let identity = pins.2.binary_search_by_key(&source.0, |m| m.id.0)
+                    .map_err(|_| "Relink the graphic before exporting.")?;
+                let media = &pins.2[identity];
+                let info = media.metadata.as_ref().filter(|m| creator_probe::is_still(&m.format))
+                    .ok_or("The selected graphic needs a supported still image.")?;
+                let grant = grants.get(&source.0).ok_or("The graphic is not authorized.")?;
+                let bytes = u64::from(info.width).checked_mul(u64::from(info.height))
+                    .and_then(|n| n.checked_mul(4)).filter(|&n| n <= image_room / 2)
+                    .ok_or("The Performance memory budget cannot hold the selected graphics.")?;
+                let mut input = grant.lock().map_err(|_| "The graphic is unavailable.")?;
+                let pixels = creator_probe::decode_still(&mut input, &creator_probe::MediaInfo {
+                    duration_ms: 0, width: info.width, height: info.height,
+                    format: info.format.clone(), streams: vec![],
+                }, &ctx.cancelled)?;
+                image_room -= bytes;
+                slot.insert((source, media.original.sha256, grant, VideoResult {
+                    seek_generation: 1, pts: 0, duration_ticks: NonZeroU32::MIN,
+                    width: NonZeroU32::new(info.width).ok_or("Invalid graphic width.")?,
+                    height: NonZeroU32::new(info.height).ok_or("Invalid graphic height.")?,
+                    stride_bytes: info.width as usize * 4, pixel_format: PixelFormat::Rgba8,
+                    color: ColorTags {primaries: 1, transfer: 13, matrix: 0, full_range: true},
+                    alpha: AlphaMode::Straight, pixels: pixels.into_boxed_slice(),
+                }));
+            }
             let mut last_notice = Instant::now();
             let mut still_cache:Option<([u8;32],Vec<u8>)>=None;
             for index in 0..frames {
@@ -191,7 +227,7 @@ pub fn encode_cpu_mp4(
                         || plan.layout.crop.height!=1.
                     {return Err("Still-image export with authored crop, graphics or framing needs the shared still compositor. Simplify that image layout before exporting.".into());}
                     if still_cache.as_ref().is_none_or(|(id,_)|*id!=media.id.0) {
-                        if u64::from(info.width)*u64::from(info.height)*12+output_bytes*4>budget.ram_bytes {
+                        if u64::from(info.width)*u64::from(info.height)*12>image_room {
                             return Err("The Performance memory budget cannot hold this source image and output frame.".into());
                         }
                         let mut original=file.lock().map_err(|_|"The still-image grant is unavailable.")?;
@@ -216,13 +252,21 @@ pub fn encode_cpu_mp4(
                     layout_id: 1, source_policy: SourcePolicy::Original, quality: Quality::Delivery,
                     output_profile: 1, seek_generation: 1 };
                 let live = RwLock::new(Request { envelope: env, payload: message.clone() });
+                let origin = (!artwork.is_empty()).then(|| Request { envelope: env, payload: message.clone() });
                 let pending = sender.submit(Request { envelope: env, payload: message }, Instant::now() + Duration::from_secs(120))
                     .map_err(|_| "The render queue is unavailable.")?;
                 let job = WorkerRequest { class: WorkClass::Background, demand: render_budget, generation: 1, version: PROTOCOL_VERSION,
                     worker: WorkerKind::Render, job: JobHandle { project_id: project_id.to_string(), revision: plan.revision, job_id: job_id.to_string() },
                     deadline: SystemTime::now() + Duration::from_secs(120), stage: Stage::Compose };
+                let mut images = Vec::with_capacity(artwork.len());
+                if let Some(origin) = &origin {
+                    for (source, digest, grant, image) in artwork.values_mut() {
+                        image.pts = position;
+                        images.push((*source, *digest, *grant, origin, &*image));
+                    }
+                }
                 request_render_buffers(ctx, &job, &picture_plan, receiver.try_recv().map_err(|_| "The render queue disconnected.")?,
-                    &live, RenderGrants{source:media,original:Some(file),audio:&[],delivery:Some(&delivery)}, None, Some((pins, &pins.3, &[])), &mut slots)
+                    &live, RenderGrants{source:media,original:Some(file),audio:&[],delivery:Some(&delivery)}, None, Some((pins, &pins.3, &images)), &mut slots)
                     .map_err(|fault| format!("The shared compositor could not render this frame: {fault:?}."))?;
                 let pair = pending.poll(env).ok_or("The compositor did not return this frame.")?.result
                     .map_err(|fault| format!("The shared compositor rejected this frame: {fault:?}."))?;
@@ -361,9 +405,9 @@ pub type ScenePins = (String, Revision, Vec<MediaSource>, Vec<DependencyVersion>
 /// CC-214.01. Export shares the authored scene compiler with preview.
 pub fn compile_scene(ctx: &TaskContext, snapshot: &ProjectSnapshot, layout: &LayoutVariant) -> Result<(ScenePlan, ScenePins), String> {
     let intent=&snapshot.settings.intent;
-    if intent.effects.iter().any(|effect|effect.enabled)||intent.ducking.is_some()
-        ||(intent.burn_in&&!intent.captions.is_empty()) {
-        return Err("This project contains enabled effects, custom ducking or caption burn-in that the shared delivery evaluator cannot yet reproduce. No output was replaced.".into());
+    // CC-07 applies approved timed captions after verifying both clean layer stacks.
+    if intent.effects.iter().any(|effect|effect.enabled)||intent.ducking.is_some() {
+        return Err("This project contains enabled effects or custom ducking that the shared delivery evaluator cannot yet reproduce. No output was replaced.".into());
     }
     creator_media::cc_039::compile_shared_scene(ctx, snapshot, layout, &[], &[])
         .map_err(|fault| format!("The project cannot be compiled for delivery: {fault:?}."))
@@ -463,6 +507,10 @@ pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,ti
     let mut child=command.spawn().map_err(|_|"Cannot start the installed media tool.")?;
     let output=child.stdout.take().ok_or("The media tool opened no output pipe.")?;
     let large=AtomicBool::new(false);let start=Instant::now();
+    // CC-06.03. Full exports time out on inactivity, never elapsed
+    // programme length. Short probes keep their hard deadlines.
+    let last_advance = std::sync::atomic::AtomicU64::new(0);
+    let long_export = timeout == Duration::from_secs(86400) || matches!(frames, Some((_, Some(_))));
     std::thread::scope(|scope| {
         let diagnostics = child.stderr.take().map(|pipe| scope.spawn(move || {
             use std::io::{BufRead, BufReader};
@@ -507,12 +555,20 @@ pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,ti
                 use std::io::{BufRead, BufReader};
                 let mut pipe = BufReader::new(output);
                 let mut line = String::new();
+                let mut last_time = 0u64;
                 loop {
                     line.clear();
                     if Read::take(&mut pipe, 4097).read_line(&mut line)? == 0 { break; }
                     if line.len() > 4096 {
                         large.store(true, Ordering::Release);
                         break;
+                    }
+                    if long_export
+                        && let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<u64>().ok())
+                        && us > last_time
+                    {
+                        last_time = us;
+                        last_advance.store(start.elapsed().as_secs(), Ordering::Relaxed);
                     }
                     if let Some(n) = line.strip_prefix("frame=").and_then(|v| v.trim().parse().ok()) {
                         notify(n);
@@ -527,7 +583,8 @@ pub fn capture(ctx:&TaskContext,mut command:std::process::Command,limit:usize,ti
             Ok(bytes)
         });
         let result=loop {
-            if ctx.cancelled.load(Ordering::Acquire)||start.elapsed()>timeout||large.load(Ordering::Acquire){let _=child.kill();let _=child.wait();break Err(if ctx.cancelled.load(Ordering::Acquire){"Export cancelled."}else{"The media tool exceeded its output or time limit."}.to_owned());}
+            let idle = start.elapsed().saturating_sub(Duration::from_secs(last_advance.load(Ordering::Relaxed)));
+            if ctx.cancelled.load(Ordering::Acquire)||idle>timeout||large.load(Ordering::Acquire){let _=child.kill();let _=child.wait();break Err(if ctx.cancelled.load(Ordering::Acquire){"Export cancelled."}else{"The media tool exceeded its output or time limit."}.to_owned());}
             match child.try_wait() {
                 Ok(Some(status)) => {
                     let (log, checked, valid) = diagnostics.and_then(|reader| reader.join().ok()?.ok()).unwrap_or_default();
@@ -1231,6 +1288,7 @@ pub fn encode_accelerated_mp4(
         // Drain in parallel with progress. Never expose raw paths or
         // infinite stderr to the UI. Unknown errors stop the job.
         let diagnostics = child.stderr.take();
+        let last_frame = std::sync::atomic::AtomicU64::new(0);
         let result = std::thread::scope(|scope| -> Result<_, String> {
             let errors = diagnostics.map(|mut pipe| scope.spawn(move || {
                 let mut retained = Vec::new();
@@ -1241,6 +1299,7 @@ pub fn encode_accelerated_mp4(
                 }
                 String::from_utf8_lossy(&retained).to_ascii_lowercase()
             }));
+            let last_frame = &last_frame;
             let monitor = scope.spawn(move || {
                 let mut count = 0;
                 let mut first = None;
@@ -1250,6 +1309,9 @@ pub fn encode_accelerated_mp4(
                         .strip_prefix("frame=")
                         .and_then(|s| s.trim().parse::<u64>().ok())
                     {
+                        if !sample && f > count {
+                            last_frame.store(start.elapsed().as_secs(), Ordering::Relaxed);
+                        }
                         count = f;
                         if sample { delivered = start.elapsed(); }
                         if sample && f > 0 && f <= sample_frames / 2 && first.is_none() {
@@ -1264,7 +1326,8 @@ pub fn encode_accelerated_mp4(
             });
             loop {
                 if ctx.cancelled.load(Ordering::Acquire)
-                    || start.elapsed() > Duration::from_secs(if !sample { 86400 }
+                    || start.elapsed().saturating_sub(Duration::from_secs(last_frame.load(Ordering::Relaxed)))
+                        > Duration::from_secs(if !sample { 86400 }
                         else if scale == Scale::Nvdec && resize { 30 }
                         else if scale == Scale::Cuda { 3 } else { 12 })
                     // Look downstream first. If the MLX helper exits, the

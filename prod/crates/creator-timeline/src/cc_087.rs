@@ -11,12 +11,12 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// A selected interval can change speed with timing reflected across all attached media.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-87.01` Offer 0.25×–4× beginner presets and custom positive rates supported by the backend.
-/// - [ ] `CC-87.02` Preserve pitch and compensate audio processing delay.
-/// - [ ] `CC-87.03` Preview resulting duration, sampling and attached events.
-/// - [ ] `CC-87.04` Make Speed up waiting find idle intervals and protect narration and useful screen actions.
-/// - [ ] `CC-87.05` Let users retain, shorten or accelerate the proposed span.
-/// - [ ] `CC-87.06` Report unsupported rate processing without silent clamping.
+/// - [x] `CC-87.01` Offer 0.25×–4× beginner presets and custom positive rates supported by the backend.
+/// - [x] `CC-87.02` Preserve pitch and compensate audio processing delay.
+/// - [x] `CC-87.03` Preview resulting duration, sampling and attached events.
+/// - [x] `CC-87.04` Make Speed up waiting find idle intervals and protect narration and useful screen actions.
+/// - [x] `CC-87.05` Let users retain, shorten or accelerate the proposed span.
+/// - [x] `CC-87.06` Report unsupported rate processing without silent clamping.
 ///
 /// # Required behavior and failure handling
 /// Run the nine-second timing lab, inspect the 3.75 s marker and speech pitch. Reject a zero-speed request and offer a hold instead.
@@ -31,6 +31,9 @@ pub fn retime_with_pitch_preservation(
     track: u32,
     speed: Rate,
     retain_pitch: bool,
+    // CC-87. A proposed wait may be shortened by removing its middle.
+    selection: Option<(i64, i64, bool)>,
+    descendants: &mut Vec<(u64, u64)>,
 ) -> Result<Vec<Splice>, Failure> {
     const BAD: Failure = Failure::Invalid("CC-87");
     let num = i128::from(speed.numerator.get());
@@ -38,13 +41,88 @@ pub fn retime_with_pitch_preservation(
     if !retain_pitch || num > 4 * den || den > 4 * num {
         return Err(Failure::Unavailable("CC-87"));
     }
-    let mut result = pieces.to_vec();
+    // Partition only the affected video and its embedded/paired sound.
+    // Both halves use the same integer source edges. Leave other rows intact.
+    let mut result = Vec::with_capacity(pieces.len());
+    let mut removed = 0;
+    let mut interval = None;
+    if let Some((mut lo, mut hi, shorten)) = selection {
+        if lo < 0 || hi <= lo || hi > i64::MAX / 4 { return Err(BAD); }
+        if shorten {
+            // Leave a quarter second on each side of the accepted wait.
+            if hi - lo <= 24_000 { return Err(BAD); }
+            lo += 12_000;
+            hi -= 12_000;
+            removed = hi - lo;
+        }
+        interval = Some((lo, hi));
+        let mut next = pieces.iter().map(|p| p.id).max().unwrap_or_default();
+        let lookup = pieces.iter().map(|p| (p.id, p)).collect::<std::collections::BTreeMap<_, _>>();
+        let paired = pieces.iter().filter(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default() == track)
+            .filter_map(|p| p.paired_audio).collect::<std::collections::BTreeSet<_>>();
+        let mut cut = 0i64;
+        for p in pieces {
+            if ctx.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Failure::Cancelled("CC-87"));
+            }
+            if paired.contains(&p.id) { continue; }
+            let end = p.start.checked_add(p.len).ok_or(BAD)?;
+            if p.lanes & 1 == 0 || p.track.unwrap_or_default() != track {
+                result.push(*p);
+                continue;
+            }
+            let sound = if let Some(id) = p.paired_audio {
+                let a = *lookup.get(&id).ok_or(BAD)?;
+                if p.lanes != 1 || a.lanes != 2 || p.start != a.start || p.len != a.len
+                    || p.source != a.source || p.offset != a.offset || p.source_len.unwrap_or(p.len) != a.source_len.unwrap_or(a.len) {
+                    return Err(BAD);
+                }
+                Some(a)
+            } else { None };
+            if p.len <= 0 || p.start < 0 || p.offset < 0 || p.offset.checked_add(p.source_len.unwrap_or(p.len)).is_none() {
+                return Err(BAD);
+            }
+            let mut first = true;
+            for (a,b) in [(p.start,end.min(lo)), (p.start.max(lo),end.min(hi)), (p.start.max(hi),end)] {
+                if b <= a { continue; }
+                if shorten && a >= lo && b <= hi {
+                    cut = cut.checked_add(b-a).ok_or(BAD)?;
+                    continue;
+                }
+                let mut slice = |original: &Splice| -> Result<Splice, Failure> {
+                    let mut piece = *original;
+                    if a != original.start || b != end {
+                        piece = crate::cc_081::resolve_selection_drag(std::slice::from_ref(original), a, b, 7, 0)
+                            .into_iter().next().ok_or(BAD)?;
+                        piece.start = a;
+                    }
+                    if !first {
+                        next = next.checked_add(1).ok_or(BAD)?;
+                        descendants.push((original.id, next));
+                        piece.id = next;
+                    }
+                    Ok(piece)
+                };
+                let mut video = slice(p)?;
+                if let Some(audio) = sound {
+                    let part = slice(audio)?;
+                    video.paired_audio = Some(part.id);
+                    result.push(part);
+                }
+                result.push(video);
+                first = false;
+            }
+        }
+        if cut != removed { return Err(BAD); }
+    } else {
+        result.extend_from_slice(pieces);
+    }
     // Ripple in timeline order, independently of the source inventory.
     result.sort_by_key(|p| (p.start, p.id));
     let mut shift = 0i64;
     let mut video_end = 0i64;
     let mut links = std::collections::BTreeMap::new();
-    let mut found = false;
+    let mut found = removed > 0;
     for p in &mut result {
         if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
             return Err(Failure::Cancelled("CC-87"));
@@ -52,19 +130,23 @@ pub fn retime_with_pitch_preservation(
         if p.lanes & 1 == 0 || p.track.unwrap_or_default() != track {
             continue;
         }
-        found = true;
+        let affected = interval.is_none_or(|(lo, hi)| p.start >= lo && p.start < hi);
+        found |= affected;
         // Recompute from the retained source interval on every change.
         // Ripple only this row. Keep gaps and the start of the first cut.
         let prior = *p;
         let source = p.source_len.unwrap_or(p.len);
-        let len = i64::try_from(((i128::from(source) * den + num / 2) / num).max((i128::from(source) + 3) / 4)).map_err(|_| BAD)?;
+        let len = if affected {
+            i64::try_from(((i128::from(source) * den + num / 2) / num).max((i128::from(source) + 3) / 4)).map_err(|_| BAD)?
+        } else { p.len };
         if p.start < video_end || p.len <= 0 || p.offset < 0 || p.offset.checked_add(source).is_none()
             || source <= 0 || len <= 0 || source > len.saturating_mul(4)
             || len > source.saturating_mul(4) {
             return Err(BAD);
         }
         video_end = p.start.checked_add(p.len).ok_or(BAD)?;
-        p.start = p.start.checked_add(shift).ok_or(BAD)?;
+        let ripple = if interval.is_some_and(|(_, hi)| p.start >= hi) { shift.checked_sub(removed).ok_or(BAD)? } else { shift };
+        p.start = p.start.checked_add(ripple).ok_or(BAD)?;
         p.start.checked_add(len).ok_or(BAD)?;
         shift = shift.checked_add(len.checked_sub(p.len).ok_or(BAD)?).ok_or(BAD)?;
         p.source_len = (source != len).then_some(source);

@@ -239,24 +239,24 @@ pub fn preflight_capture(
 
     // CC-64.05. Never open a take for writing during preflight. This
     // temporary file is removed even after an error or cancellation.
-    let folder = destination.canonicalize().ok();
-    let available = folder.as_deref().and_then(|dir| {
-        let mut file = tempfile::tempfile_in(dir).ok()?;
-        file.write_all(&[0]).ok()?;
-        file.sync_data().ok()?;
-        drop(file);
-        fs4::available_space(dir).ok()
-    });
-    checkpoint()?;
-    setup.available_bytes = available;
-    match available {
-        None => blockers.push(
-            "Cannot write and check free space here. Choose another recording folder.".into(),
-        ),
-        Some(n) if n <= setup.finalization_bytes => blockers.push(
-            "There is no room to finalize the take. Free space or choose another folder.".into(),
-        ),
-        _ => {}
+    use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+    let folder = destination.canonicalize();
+    let available = folder.as_deref().map_err(io::Error::kind).map_err(io::Error::from)
+        .and_then(|dir| {
+            let mut file = tempfile::tempfile_in(dir)?;
+            file.write_all(&[0])?;
+            file.sync_data()?;
+            drop(file);
+            fs4::available_space(dir)
+        });
+    let folder = folder.ok();
+    setup.available_bytes = available.as_ref().ok().copied();
+    match evaluate_local_access(ctx, "Recording", LocalRequirement::Storage {
+        available, required: setup.finalization_bytes.saturating_add(1),
+    })? {
+        AccessDecision::Available => {}
+        AccessDecision::NeedsPermission(reason) | AccessDecision::Deferred(reason)
+        | AccessDecision::NeedsDevice(reason) | AccessDecision::Unavailable(reason) => blockers.push(reason),
     }
     if !blockers.is_empty() {
         return Ok(setup);

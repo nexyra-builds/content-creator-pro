@@ -271,6 +271,8 @@ pub(super) static REPORT_THANK_YOU: std::sync::LazyLock<w::image::Handle> =
             Err(_) => w::image::Handle::from_bytes(bytes.as_slice()),
         }
     });
+// CC-147. One shared still for the editable template, never a project frame.
+pub(super) static WAVES_POSTER: std::sync::OnceLock<w::image::Handle> = std::sync::OnceLock::new();
 // CC-51 / CC-55. Shape these fixed labels once. Button bounds and flyout
 // anchors share the same font size, widths, inset and 10-logical-pixel gaps.
 const MENU_INSET: f32 = 10.;
@@ -884,20 +886,23 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
     let mut body = column![heading].spacing(if height < 420. { 7 } else { 10 });
     if guide {
         use creator_ui::cc_061::{GuideContext, suggest_next_edit};
+        let asset = loaded(e).filter(|asset| asset.inspected && asset.unavailable.is_none());
         let ready = e.viewer.duration.is_some_and(|duration| duration > 0)
-            && e.session.selected.is_some_and(|i| e.session.items.get(i)
-                .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()));
-        let range = ready && e.viewer.selection_revision == Some(e.media_revision)
-            && e.viewer.range.is_some_and(|(a,b,_)| a >= 0 && b > a && b <= e.viewer.duration.unwrap_or(0));
+            && (e.viewer.sequence || asset.is_some());
+        let range = e.viewer.range.filter(|&(a,b,_)| ready
+            && e.viewer.selection_revision == Some(e.media_revision)
+            && a >= 0 && b > a && b <= e.viewer.duration.unwrap_or(0));
         let state = GuideContext::Editor {
             has_media: !e.session.items.is_empty(),
             ready,
-            range: range && e.viewer.range.is_some_and(|(_,_,mask)| mask & 1 != 0),
+            video: e.viewer.sequence || asset.is_some_and(|a| a.width > 0),
+            range_mask: range.map(|r| r.2),
+            whole: range.is_some_and(|(a,b,mask)| a == 0 && Some(b) == e.viewer.duration && mask == 7),
             first_edit: e.first_undo_hint,
         };
         if let Ok(note) = suggest_next_edit(&Default::default(), state, None) {
             let mut help = column![hint(note.message_key)].spacing(4);
-            if range {
+            if range.is_some() {
                 help = help.push(pill("Preview selection", M::PreviewSelection, 1)
                     .on_press_maybe((!e.busy).then_some(M::PreviewSelection)).width(Fill));
             } else if e.session.items.is_empty() {
@@ -1311,6 +1316,10 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         let job = e.perf.preparation.as_ref()?;
         let counters = e.perf.active.as_ref()?;
         use std::sync::atomic::Ordering::Relaxed;
+        if counters.waiting_for_space.load(Relaxed) {
+            return Some(("Queued", "Free disk space to resume".into(), job.ordinal,
+                job.count, job.finished_ms as f64 / job.total_ms.max(1) as f64, None, "disk"));
+        }
         let duration = job.current_ms.max(1) as f64;
         let video_ms = counters.video.load(Relaxed) as f64 * 1000. / creator_analysis::VIDEO_FPS as f64;
         let audio_ms = counters.audio.load(Relaxed) as f64 * 1000. / creator_analysis::AUDIO_RATE as f64;
@@ -1346,6 +1355,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                 let secs = seconds.ceil().max(1.) as u64;
                 format!("~{}:{:02} {scope}", secs / 60, secs % 60)
             }
+            None if scope == "disk" => "Low disk".to_owned(),
             None if fraction >= 0.99 => "Finishing…".to_string(),
             None => "Estimating…".to_string(),
         };
@@ -1646,6 +1656,7 @@ fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width:
         let cuts = if studio { &[][..] } else { e.session.splices.as_deref().map(Vec::as_slice).unwrap_or(&[]) };
         let track = match view.options {
             Some(Speed(track, _)) => track,
+            _ if !studio && view.range.is_some_and(|(_,_,mask)| mask & 1 != 0 && mask != 7) => view.range_track,
             _ => e.selected_layer.as_ref().and_then(|(id, _)| {
                 e.session.rows.iter().find(|r| r.0 == *id && r.2 == "Video")
                     .map(|r| r.0.saturating_sub(2) as u32)
@@ -1663,16 +1674,32 @@ fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width:
         let mut current = None;
         let mut mixed = false;
         let mut source_ticks = 0i64;
+        let mut selected_ticks = 0i64;
+        let mut attached = 0usize;
+        let selected = (!studio).then(|| view.range.filter(|r| r.2 & 1 != 0 && (r.2==7 || view.range_track==track))
+            .map(|r| (r.0,r.1)).or_else(||view.piece.and_then(|id|cuts.iter()
+                .find(|p|p.id==id && p.lanes&1!=0 && p.track.unwrap_or_default()==track).map(|p|(p.start,p.start+p.len))))
+            .or_else(||(view.start>0 || view.end>0).then_some((view.start, if view.end>0 {view.end}else{duration}))))
+            .flatten();
         for p in cuts.iter().filter(|p| p.lanes & 1 != 0 && p.track.unwrap_or_default() == track) {
-            let source = p.source_len.unwrap_or(p.len);
-            let rate = (source as f64 * 1000. / p.len as f64).round() as u32;
+            let span = p.source_len.unwrap_or(p.len);
+            let (a,b) = selected.unwrap_or((0,duration));
+            let lo = p.start.max(a);
+            let hi = (p.start+p.len).min(b);
+            if hi<=lo {continue;}
+            let edge = |at:i64| (i128::from(at-p.start)*i128::from(span)/i128::from(p.len)) as i64;
+            let source = (edge(hi)-edge(lo)).max(1);
+            selected_ticks = selected_ticks.saturating_add(hi-lo);
+            attached += usize::from(p.lanes&2!=0 || p.paired_audio.is_some());
+            let rate = (span as f64 * 1000. / p.len as f64).round() as u32;
             mixed |= current.is_some_and(|old| old != rate);
             current = Some(rate);
             source_ticks = source_ticks.saturating_add(source);
         }
         if studio || !view.sequence {
             mixed = false;
-            source_ticks = duration;
+            source_ticks = selected.map_or(duration, |(lo,hi)| hi-lo);
+            selected_ticks = source_ticks;
             current = Some(if studio { view.studio_rate.unwrap_or(1000) } else { 1000 });
         }
         let factor = |rate: u32| format!("{}×", rate as f64 / 1000.);
@@ -1760,14 +1787,19 @@ fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width:
                 }
                 Speed(track, revision) => {
                     let apply_rate = |rate| if studio { M::StudioRate(rate) }
-                        else { M::ApplySpeed(track, rate, revision) };
+                        else { M::ApplySpeed(track, rate, revision, selected.map(|(a,b)|(a,b,false))) };
                     let heading = if studio { "Preview speed".to_string() }
                         else { format!("Playback speed · {row_name}") };
                     choices = choices.push(text(heading).size(14).color(Color::WHITE));
+                    let gap_ticks = selected.map_or(0, |(a,b)| (b-a).saturating_sub(selected_ticks).max(0));
+                    let projected = |rate:u32| ((source_ticks as f64 * 1000. / rate as f64).round() as i64).saturating_add(gap_ticks);
                     for group in [250, 500, 750, 1000, 1250, 1500, 2000, 3000, 4000].chunks(3) {
                         let mut line = row![].spacing(5);
                         for &rate in group {
-                            line = line.push(chip(factor(rate), !mixed && current == Some(rate),
+                            let label = if studio {factor(rate)} else {
+                                format!("{} · {:.2}s",factor(rate),projected(rate) as f64 / 48000.)
+                            };
+                            line = line.push(chip(label, !mixed && current == Some(rate),
                                 Some(apply_rate(rate))));
                         }
                         choices = choices.push(line);
@@ -1782,16 +1814,39 @@ fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width:
                         chip("Apply".into(), false, apply)
                     ].align_y(Center).spacing(5));
                     let detail = if !view.speed_input.is_empty() && custom.is_none() {
-                        "Use 0.25–4 with up to 3 decimals.".to_string()
+                        if view.speed_input.trim().parse::<f64>() == Ok(0.) {
+                            "Zero is a freeze frame. Use a hold instead of a speed change.".into()
+                        } else { "Unsupported speed. Use 0.25–4 with up to 3 decimals.".into() }
                     } else if studio {
                         "Preview only · Sound muted at speeds other than 1×".into()
                     } else if let Some(rate) = custom.or(current.filter(|_| !mixed)) {
-                        let ticks = (source_ticks as f64 * 1000. / rate as f64).round() as i64;
-                        format!("{} of video · Applies to export", clock((ticks / 48) as u64))
+                        let ticks = projected(rate);
+                        let scope = if selected.is_some() {"Selection"} else {"Video row"};
+                        format!("{scope} · {} · ~{ticks} samples at 48 kHz", clock((ticks / 48) as u64))
                     } else {
                         "Applies to this layer and export".into()
                     };
                     choices = choices.push(text(detail).size(11).color(Color::WHITE));
+                    if !studio {
+                        let (a,b)=selected.unwrap_or((0,duration));
+                        let links=e.session.connections.keys().filter(|id| e.session.occurrence_index.get(id)
+                            .and_then(|&i| cuts.get(i)).is_some_and(|p|p.start>=a && p.start<b)).count();
+                        let markers=e.session.chapters.iter().filter(|c| c.source.is_some() && c.at.is_some_and(|t|t>=a && t<b)).count();
+                        choices=choices.push(text(format!("Pitch preserved · {attached} audio pairs · {links} links · {markers} markers")).size(11).color(Color::WHITE));
+                        if e.wait_context.is_some() {
+                            choices=choices.push(chip("Scanning for waits · Cancel".into(),true,Some(M::CancelWaitScan)));
+                        } else if let Some((_,_,waits))=view.waits.as_ref().filter(|(t,r,_)|*t==track && *r==revision)
+                            && let Some(&(lo,hi))=waits.last() {
+                            choices=choices.push(text(format!("Quiet, still interval   {} – {}",clock((lo/48) as u64),clock((hi/48) as u64))).size(12).color(CYAN))
+                                .push(row![
+                                    chip("Keep".into(),false,Some(M::SkipWait)),
+                                    chip("Cut to 0.5 s".into(),false,Some(M::ApplySpeed(track,1000,revision,Some((lo,hi,true))))),
+                                    chip("Speed to 4×".into(),false,Some(M::ApplySpeed(track,4000,revision,Some((lo,hi,false)))))
+                                ].spacing(4));
+                        } else {
+                            choices=choices.push(chip("Speed up waiting".into(),false,Some(M::FindWaits(track,revision,selected))));
+                        }
+                    }
                 }
             }
             controls = controls.push(scrollable(choices).height(iced::Length::Shrink)
@@ -2177,10 +2232,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .push(pill("Select range", M::ApplyRange, 2).width(Fill))
                     .push(pill("Whole video", M::SetSelection(0,duration,7,0), 1).width(Fill))
                     .push(pill("Precision edits", open("Precision edits","CC-83"),1).width(Fill));
+                // CC-61.02. Keep the same bounded playback action available
+                // after tips are dismissed, including with the media pane closed.
+                if v.selection_revision == Some(e.media_revision)
+                    && v.range.is_some_and(|(a,b,_)| a >= 0 && a < b && b <= duration)
+                {
+                    list = list.push(pill("Preview selection", M::PreviewSelection, 1)
+                        .on_press_maybe((!e.busy).then_some(M::PreviewSelection)).width(Fill));
+                }
                 if !e.session.transcript.is_empty() {
                     list = list.push(pill("Transcript",open("Transcript","CC-81"),1).width(Fill));
                 }
             }
+            list=list.push(pill("Shot suggestions",open("Shot suggestions","CC-142"),1).width(Fill));
             for (s, id) in actions {
                 list = list.push(
                     pill(
@@ -2198,6 +2262,58 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .width(Fill),
                 );
             }
+        }
+        P::Action("Shot suggestions","CC-142") => {
+            let level=e.perf.sensitivity.unwrap_or(60);
+            list=list.push(title("Shot suggestions"))
+                .push(hint("Review scene changes without cutting picture or speech."))
+                .push(hint(format!("Sensitivity · {level}%")))
+                .push(w::slider(0u8..=100,level,M::ShotSensitivity));
+            let item=if v.sequence {
+                picked.filter(|p|p.lanes&1!=0).or_else(||pieces.iter().find(|p|
+                    p.lanes&1!=0 && p.start<=v.position && v.position<p.start+p.len))
+                    .and_then(|p| {
+                        let asset=e.session.items.get(*e.session.source_index.get(&p.source)?)?;
+                        Some((asset.identity?.0,p.offset,p.source_len.unwrap_or(p.len),p.start,p.len))
+                    })
+            } else {
+                loaded(e).filter(|a|a.width>0).and_then(|a| {
+                    let len=i64::try_from(a.duration_ms).ok()?.checked_mul(48)?;
+                    Some((a.identity?.0,0,len,0,len))
+                })
+            };
+            if let Some((id,offset,span,start,len))=item.filter(|i|i.2>0 && i.4>0) {
+                if let Some(all)=e.perf.shots.get(&id) {
+                    let ticks=|us:u64| ((i128::from(us)*48+500)/1000) as i64;
+                    let lo=all.partition_point(|s|ticks(s.0)<offset);
+                    let hi=all.partition_point(|s|ticks(s.0)<offset.saturating_add(span));
+                    let shots=&all[lo..hi];
+                    let cursor=shots.partition_point(|s|s.0<e.perf.shot_time.unwrap_or(0));
+                    let eligible=|s:&&(u64,u8)|s.1<=level;
+                    if let Some(&(us,_))=shots[cursor..].iter().find(eligible)
+                        .or_else(||shots[..cursor].iter().find(eligible)) {
+                        let index=shots.partition_point(|s|s.0<us);
+                        let at=|us| start+((i128::from(ticks(us)-offset)*i128::from(len))/i128::from(span)) as i64;
+                        let prev=shots[..index].iter().rev().chain(shots[index..].iter().rev()).find(eligible);
+                        let next=shots[index+1..].iter().chain(shots[..=index].iter()).find(eligible);
+                        let status=match e.session.shots.binary_search_by_key(&(id,us),|s|(s.0,s.1)) {
+                            Ok(i) if e.session.shots[i].2=>"Approved",
+                            Ok(_)=>"Rejected",
+                            Err(_)=>"Awaiting review",
+                        };
+                        list=list.push(hint(format!("{} · {status}",time(at(us)))))
+                            .push(pill("Show frame",M::ShotTime(us,at(us)),2).width(Fill));
+                        if let (Some(&(a,_)),Some(&(b,_)))=(prev,next) && a!=us {
+                            list=list.push(row![pill("Previous",M::ShotTime(a,at(a)),1).width(Fill),
+                                pill("Next",M::ShotTime(b,at(b)),1).width(Fill)].spacing(5));
+                        }
+                        list=list.push(row![pill("Approve",M::ShotDecision(id,us,true,e.media_revision),2).width(Fill),
+                            pill("Reject",M::ShotDecision(id,us,false,e.media_revision),1).width(Fill)].spacing(5));
+                    } else {list=list.push(hint("No peaks in this clip at this sensitivity."));}
+                } else if e.perf.failed {
+                    list=list.push(hint(e.perf.note.clone())).push(pill("Retry analysis",M::Performance(Perf::Retry),1));
+                } else {list=list.push(hint("Waiting for video analysis. You can keep editing."));}
+            } else {list=list.push(hint("Select a video clip or move the playhead over video."));}
         }
         P::Record => {
             use crate::recording::Action as A;
@@ -2434,6 +2550,26 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             }
         }
         P::Action("Combine", "CC-119") => {
+            // CC-41. Subrole names come from the editable layer labels.
+            list = list.push(title("Audio routing · 48 kHz stereo"))
+                .push(hint("Only Narration lowers Music. Choose Audio for system sound or to keep a voice out of the trigger."));
+            let tracks=e.session.splices.iter().flat_map(|v|v.iter()).filter(|p|p.lanes&2!=0)
+                .map(|p|p.track.unwrap_or_default()).collect::<std::collections::BTreeSet<_>>();
+            for &(id,ref name,kind) in e.session.rows.iter().filter(|(id,_,_)|*id>=2 && tracks.contains(&((*id-2) as u32))) {
+                let track=(id-2) as u32;
+                let (role,clean)=e.session.buses.get(&track).map_or((kind,false),|(r,c)|(r.as_str(),*c));
+                let selected=role.to_owned();
+                list=list.push(text(name.as_str()).size(14))
+                    .push(w::pick_list(["Audio","Narration","Music","Effects"],Some(role),move|v|M::AudioBus(track,v.into(),clean)).width(Fill))
+                    .push(w::checkbox("Remove low rumble",clean).on_toggle(move|on|M::AudioBus(track,selected.clone(),on)));
+            }
+            if e.stem_context.is_some() {
+                list = list.push(hint("Exporting the original mix in the background. You can keep editing."))
+                    .push(pill("Cancel stem export", M::CancelStems, 1).width(Fill));
+            } else if !tracks.is_empty(){
+                list=list.push(pill("Export pre-master stems",M::ExportStems,2).width(Fill))
+                    .push(hint("One float WAV per layer. Mix once at unity, then limit the sum.")).push(w::horizontal_rule(1));
+            }
             list = list.push(title("Combine layers"));
             let v = &e.viewer;
             if !v.sequence {
@@ -2983,10 +3119,81 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             use crate::{SceneAction as A, SceneJob as J};
             let s = &e.scene;
             let busy=s.owner.is_some() || matches!(e.file_operation,Some("scene-revision"|"scene-clip"));
+            // CC-157. Use the saved connection reference, never inspect a secret
+            // or contact the provider in response to pointer movement.
+            let chat_status = match (s.cloud, s.saved_account.is_some()) {
+                (false, false) => Some("ChatGPT is off. No API key is saved."),
+                (false, true) => Some("ChatGPT is off."),
+                (true, false) => Some("ChatGPT needs an OpenAI API key."),
+                (true, true) => None,
+            };
+            // The assistant has a single dark surface, including its editors.
+            // Alternate palettes continue to own contrast and focus indicators.
+            let compact = height < 610. || width < 960.;
+            let inset = if compact { 12. } else { 18. };
+            let side = (width * 0.315).clamp(284., 498.);
+            let stage_width = (width - side - 3. * inset).max(1.);
+            let edit_style = |t: &Theme, status: w::text_editor::Status| {
+                let mut field = w::text_editor::default(t, status);
+                if !mono(t) && t.palette().primary != RED {
+                    field.background = iced::color!(0x061724).into();
+                    field.value = INK;
+                    field.placeholder = SUB;
+                    field.selection = iced::color!(0x275b90);
+                    field.border = Border::default().rounded(12).width(1.).color(match status {
+                        w::text_editor::Status::Focused => CYAN,
+                        w::text_editor::Status::Hovered => iced::color!(0x417495),
+                        _ => LINE,
+                    });
+                }
+                field
+            };
+            let input_style = |t: &Theme, status: text_input::Status| {
+                let mut field = text_input::default(t, status);
+                if !mono(t) && t.palette().primary != RED {
+                    field.background = iced::color!(0x061724).into();
+                    field.value = INK;
+                    field.placeholder = SUB;
+                    field.border = Border::default().rounded(10).width(1.).color(
+                        if matches!(status, text_input::Status::Focused) { CYAN } else { LINE });
+                }
+                field
+            };
+            let select_style = |t: &Theme, status: w::pick_list::Status| {
+                let mut field = w::pick_list::default(t, status);
+                if !mono(t) && t.palette().primary != RED {
+                    field.background = PALE.into();
+                    field.text_color = INK;
+                    field.placeholder_color = SUB;
+                    field.handle_color = INK;
+                    field.border = Border::default().rounded(10).width(1.).color(
+                        if matches!(status, w::pick_list::Status::Active) { LINE } else { CYAN });
+                }
+                field
+            };
             let control = |name, action: A, mode| {
                 pill(name, M::Scene(action.clone()), mode)
                     .on_press_maybe((!busy).then_some(M::Scene(action)))
                     .width(Fill)
+                    .style(move |theme, status| {
+                        if matches!(status, button::Status::Disabled) && !mono(theme) && theme.palette().primary != RED {
+                            let mut base = style(theme, 1, status);
+                            base.text_color = SUB;
+                            return base;
+                        }
+                        style(theme, mode, status)
+                    })
+            };
+            // CC-147. Manual and Advanced share the working tree and the
+            // same inspection guard. Own only the path that is actually picked.
+            let file_selector = || {
+                let mut paths = s.files.keys().map(String::as_str).collect::<Vec<_>>();
+                if !s.files.contains_key(&s.file) {
+                    paths.push(&s.file);
+                }
+                w::pick_list(paths, Some(s.file.as_str()), |name: &str| {
+                    M::Scene(A::Switch(name.to_owned()))
+                }).style(select_style).text_size(13).width(Fill)
             };
             let scale=s.scale.unwrap_or(100);
             let anchor=s.movie.as_ref().and_then(|m|m.range).map_or(s.anchor,|r|r.0);
@@ -2997,17 +3204,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             let video=s.target.is_some();
             let origin=if video {anchor} else {0};
             let elapsed=(v.position-origin).clamp(0,duration);
+            let current_frame = s.movie.as_ref().map_or(0, |movie| {
+                let b = &movie.binding;
+                (elapsed as u64 * u64::from(b.fps) / (48000 * u64::from(b.fps_denominator))).min(b.frames - 1)
+            });
             let preview=s.movie.as_ref().filter(|_|s.deploy.is_none()).map(|movie|{
                 if !video && let Some(frame) = &v.picture {
                     return frame.clone();
                 }
-                let b=&movie.binding;
-                let n=(elapsed as u64*u64::from(b.fps)/(48000*u64::from(b.fps_denominator))).min(b.frames-1);
-                movie.preview[(n/movie.step) as usize].clone()
+                movie.preview[(current_frame / movie.step) as usize].clone()
             });
             let mut footer = column![].spacing(6);
-            if !s.note.is_empty() {
-                footer = footer.push(hint(s.note.clone()));
+            if !s.note.is_empty() && (preview.is_some() || s.live.is_some()) {
+                footer = footer.push(scroll_area(hint(s.note.clone())).height(iced::Length::Fixed(38.)));
             }
             if s.owner.is_some() {
                 footer = footer.push(pill("Stop", M::Scene(A::Stop), 2).width(Fill));
@@ -3017,25 +3226,23 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             if !s.library_status.is_empty() && (s.manual || s.expanded || s.shelf) {
                 list=list.push(hint(s.library_status.clone()));
             }
-            if !s.shelf && !s.expanded {
-                list=list.push(title(if updating {"What would you like to change?"}else{"What would you like to show?"}));
-            }
-            if !s.shelf && !s.manual {
-                list=list.push(w::text_editor(&s.prompt).height(112).size(14)
-                    .placeholder(if updating {"Make the arrows blue and slow down the last step…"}
-                        else {"Describe your animation, for example a three-step approval process…"})
-                    .on_action(|a|M::Scene(A::Prompt(a))));
-            }
+            let has_source = (s.shelf || !s.expanded || s.manual && preview.is_none() && !busy)
+                && s.editor.lines().any(|line| !line.trim().is_empty());
+            let prompt = || w::text_editor(&s.prompt).padding(12).style(edit_style)
+                .height(if compact {102.} else {136.}).size(14)
+                .placeholder(if updating {"Make the arrows blue and slow down the last step…"}
+                    else {"Describe your animation, for example a three-step approval process…"})
+                .on_action(|a|M::Scene(A::Prompt(a)));
             if s.shelf {
                 let ready=!busy && s.library_job.is_none() && s.candidate.is_none();
                 if s.candidate.is_some() {
                     list=list.push(hint("Accept or discard the pending ChatGPT draft before opening a script."));
-                } else if s.editor.lines().any(|line|!line.trim().is_empty()) {
+                } else if has_source {
                     list=list.push(title("Save current script"))
                         .push(hint("Title"))
-                        .push(text_input("Name your animation",&s.script_title).padding(9).on_input(|v|M::Scene(A::LibraryTitle(v))))
+                        .push(text_input("Name your animation",&s.script_title).style(input_style).padding(9).on_input(|v|M::Scene(A::LibraryTitle(v))))
                         .push(hint("Use case"))
-                        .push(text_input("When would you use this animation?",&s.use_case).padding(9).on_input(|v|M::Scene(A::UseCase(v))))
+                        .push(text_input("Describe a use case",&s.use_case).style(input_style).padding(9).on_input(|v|M::Scene(A::UseCase(v))))
                         .push(control("Save to library",A::LibrarySave(false),2)
                             .on_press_maybe(ready.then_some(M::Scene(A::LibrarySave(false)))))
                         .push(w::horizontal_rule(1));
@@ -3053,11 +3260,13 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         .align_y(Center).spacing(10)).padding(12).width(Fill).style(quiet));
                 }
             } else if !s.expanded {
-                let existing=!updating && (s.candidate.is_some() || s.editor.lines().any(|line| !line.trim().is_empty()));
+                let existing = !updating && (s.candidate.is_some() || has_source);
+                let question = if updating {"What would you like to change?"} else {"What would you like to show?"};
+                let mut composer = column![title(question), prompt()].spacing(10).width(Fill);
                 if existing {
-                    list=list.push(control("Use current animation",A::UseAnimation,1));
+                    composer=composer.push(control("Use current animation",A::UseAnimation,1));
                 } else if s.cloud {
-                    list=list.push(control(if updating {"Update & preview"}else{"Create & preview"}, A::Start(J::Write),2)
+                    composer=composer.push(control(if updating {"Update & preview"}else{"Create & preview"}, A::Start(J::Write),2)
                         .on_press_maybe((!busy && s.prompt.lines().any(|line|!line.trim().is_empty())).then_some(M::Scene(A::Start(J::Write)))))
                         .push(hint(if updating {
                             "Sends your changes and this animation’s source to OpenAI, including any error details. API charges apply."
@@ -3065,7 +3274,14 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             "Only your description goes to OpenAI. API charges apply separately from ChatGPT."
                         }));
                 } else {
-                    list=list.push(w::checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    composer=composer.push(w::checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
+                }
+                // Pin the prompt while reviewing earlier turns. Short windows
+                // keep one scroll region so the render controls stay reachable.
+                if !s.conversation.is_empty() && height >= 700. && side >= 350. {
+                    footer = column![composer, footer].spacing(8);
+                } else {
+                    list = list.push(composer);
                 }
                 if updating && s.cloud && !busy {
                     list=list.push(hint("Source included with your changes"))
@@ -3084,24 +3300,32 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 list=list.push(row![control("AI settings", A::OpenSettings, 1),
                     control("Advanced",A::Expand,1)].spacing(8));
                 if !s.conversation.is_empty() {
-                    list=list.push(w::horizontal_rule(1)).push(title("Conversation"));
-                    for (prompt,_) in s.conversation.iter().rev() {
-                        list=list.push(container(text(prompt).size(14)).padding(10).width(Fill).style(quiet));
+                    for (request, response) in s.conversation.iter().rev() {
+                        list = list.push(container(text(request).size(14)).padding(12).width(Fill)
+                            .style(|t|surface(t, PALE, LINE, 13., 1., true)));
+                        if !response.is_empty() {
+                            list = list.push(text("ChatGPT").size(13).style(|t| text::Style { color: Some(tone(t, CYAN)) }))
+                                .push(text(response).size(14));
+                        }
                     }
                 }
-            } else if s.manual {
+            } else if s.manual && !s.manual_tools && s.candidate.is_none() {
                 let engine = if s.community {"Manim Community"} else {"ManimGL"};
-                list = list.push(row![title("Python script"), horizontal_space(),
+                list = list.push(row![
+                        control("Waves demo", A::HarmonicDemo, 1).width(104)
+                            .on_press_maybe((!busy && s.candidate.is_none()).then_some(M::Scene(A::HarmonicDemo))),
+                        horizontal_space(),
                         w::pick_list(["ManimGL", "Manim Community"], Some(engine),
-                            |name| M::Scene(A::Community(name=="Manim Community")))]
-                    .align_y(Center).spacing(8))
-                    .push(hint("Paste Python only. Preview locally, then deploy at project quality."));
-                if s.candidate.is_some() {
-                    list=list.push(hint("Review or discard the pending suggestion in ChatGPT → Advanced first."));
-                } else {
-                    list=list.push(w::text_editor(&s.editor)
-                        .placeholder("Paste a scene here…")
-                        .height((height*0.48).clamp(190.,760.))
+                            |name| M::Scene(A::Community(name=="Manim Community"))).style(select_style).text_size(13)
+                            .width((side - 2. * inset - 130.).min(174.))]
+                    .align_y(Center).spacing(8));
+                {
+                    if s.files.len() > 1 || !s.files.is_empty() && !s.files.contains_key(&s.file) {
+                        list = list.push(file_selector());
+                    }
+                    list=list.push(w::text_editor(&s.editor).padding(11).style(edit_style)
+                        .placeholder("Paste a Python scene here…")
+                        .height((height*0.46).clamp(155.,760.))
                         .font(iced::Font::MONOSPACE).size(13)
                         .on_action(|a| M::Scene(A::Edit(a))));
                     if !s.history.is_empty() {
@@ -3109,24 +3333,38 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     }
                     if s.classes.len()>1 {
                         list=list.push(w::pick_list(s.classes.clone(),s.entry.clone(),|name|M::Scene(A::SelectClass(name)))
-                            .placeholder("Choose a scene").width(Fill));
+                            .style(select_style).placeholder("Choose a scene").width(Fill));
                     }
                     if let Some(video)=e.export.configuration().ok().and_then(|(p,_)|p.video)
                         && video.fps.denominator.get()!=1 {
                         list=list.push(w::checkbox("Conform to the project frame rate",s.conform==Some(video.fps))
                             .on_toggle(|v|M::Scene(A::Conform(v))));
                     }
-                    footer=footer.push(control("Render preview",A::SavePreview,2));
+                    list = list.push(row![
+                        control("Import .py", A::Start(J::Import), 1),
+                        control("Import folder", A::Start(J::Folder), 1)
+                    ].spacing(8)).push(control("Advanced", A::Expand, 1));
+                    if !busy {
+                        let ready = (has_source || preview.is_some()) && (s.classes.len() <= 1 || s.entry.is_some());
+                        footer = footer.push(control("Render preview", A::SavePreview, 2)
+                            .on_press_maybe(ready.then_some(M::Scene(A::SavePreview))));
+                    }
                 }
             } else {
-                list=list.push(control("Back to chat",A::Expand,1))
-                    .push(control("AI settings", A::OpenSettings, 1))
-                    .push(w::checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
-                if s.cloud {
+                if s.manual {
+                    if s.candidate.is_none() {
+                        list = list.push(control("Back to script", A::Expand, 1));
+                    }
+                } else {
+                    list=list.push(prompt()).push(control("Back to chat",A::Expand,1))
+                        .push(control("AI settings", A::OpenSettings, 1))
+                        .push(w::checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
+                }
+                if !s.manual && chat_status.is_none() {
                     list = list
                         .push(hint("OpenAI API billing is separate from ChatGPT."))
                         .push(hint(creator_broker::cc_157::OPENAI_URL))
-                        .push(text_input("Model ID", &s.model).on_input(|v| M::Scene(A::Model(v))))
+                        .push(text_input("Model ID", &s.model).style(input_style).padding(9).on_input(|v| M::Scene(A::Model(v))))
                         .push(hint(
                             "OpenAI receives your prompt and the items you select below.",
                         ));
@@ -3189,7 +3427,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         .push(title("Proposed code"));
                     if !s.classes.is_empty() {
                         list = list.push(w::pick_list(s.classes.clone(), s.entry.clone(), |v| M::Scene(A::SelectClass(v)))
-                            .placeholder("Choose a scene").width(Fill));
+                            .style(select_style).placeholder("Choose a scene").width(Fill));
                     }
                     list = list
                         .push(
@@ -3209,7 +3447,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .push(w::horizontal_rule(1)).push(title("Scene files"))
                     .push(row![
                         control("Blank scene", A::Blank, 1),
-                        control("Title", A::Template, 1)
+                        control("Title", A::Template, 1),
+                        control("Waves", A::HarmonicDemo, 1)
                     ].spacing(6))
                     .push(
                         row![
@@ -3223,7 +3462,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let ids=e.session.scene_placements.keys().copied().collect::<Vec<_>>();
                     let clip=s.clip.filter(|id|ids.contains(id));
                     list=list.push(hint("Animation clip on timeline"))
-                        .push(w::pick_list(ids,clip,|id|M::Scene(A::Clip(id))).placeholder("Choose clip number").width(Fill));
+                        .push(w::pick_list(ids,clip,|id|M::Scene(A::Clip(id))).style(select_style).placeholder("Choose clip number").width(Fill));
                     if let Some(id)=clip {
                         list=list.push(control("Reopen clip source",A::ReopenSource,1));
                         if e.session.splices.iter().flat_map(|v|v.iter()).any(|p|p.id==id && p.lanes==4) {
@@ -3240,21 +3479,11 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     list=list.push(hint(format!("{} project images · resolve relative to __file__",s.resources.len())));
                     list=list.push(w::scrollable(w::column(s.resources.keys().map(|path|hint(path.clone()).into()))).height(65));
                 }
-                let mut names = s.files.keys().cloned().collect::<Vec<_>>();
-                if !names.contains(&s.file) {
-                    names.push(s.file.clone());
-                }
-                list = list
-                    .push(
-                        w::pick_list(names, Some(s.file.clone()), |name| {
-                            M::Scene(A::Switch(name))
-                        })
-                        .width(Fill),
-                    );
+                list = list.push(file_selector());
                 {
                     list = list
                         .push(
-                            w::text_editor(&s.editor)
+                            w::text_editor(&s.editor).padding(11).style(edit_style)
                                 .placeholder("Paste your ManimGL script here…")
                                 .height(235)
                                 .font(iced::Font::MONOSPACE)
@@ -3274,7 +3503,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if s.candidate.is_none() {
                     if !s.classes.is_empty() {
                         list = list.push(w::pick_list(s.classes.clone(), s.entry.clone(), |v| M::Scene(A::SelectClass(v)))
-                            .placeholder("Choose a scene").width(Fill));
+                            .style(select_style).placeholder("Choose a scene").width(Fill));
                     }
                     list = list.push(row![control("Save revision",A::SaveRevision,1),
                         control("Render preview",A::SavePreview,2)].spacing(6));
@@ -3282,7 +3511,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if let Some((a,b,_))=v.range {
                     list=list.push(hint(format!("{}–{} · Fit to whole frames inside the range",time(a),time(b))))
                         .push(w::pick_list(["Authored duration","Retime to range","Trim end to range","Hold last frame"],
-                            Some(s.fit.unwrap_or("Authored duration")),|value|M::Scene(A::Fit(value))).width(Fill));
+                            Some(s.fit.unwrap_or("Authored duration")),|value|M::Scene(A::Fit(value))).style(select_style).width(Fill));
                 }
                 if let Some(video)=e.export.configuration().ok().and_then(|(p,_)|p.video)
                     && video.fps.denominator.get()!=1 {
@@ -3310,26 +3539,41 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             let target=w::pick_list(destinations,selected.clone(),move|label|{
                 let i=choices.iter().position(|n|n==&label).unwrap_or(0);
                 M::Scene(A::Target(rows[i]))
-            }).placeholder("Choose a layer").width(Fill);
-            let header=row![glyph("Animation studio").width(28).height(28),title("Animation studio"),
-                horizontal_space(),hint(format!("Timeline   {}",time(anchor))),
-                if s.operation==Some(J::Render){pill("Run in background",M::Scene(A::CloseStudio),1).width(166).into()}
-                else{El::from(horizontal_space().width(0))},
-                tool("Close",M::Scene(A::CloseStudio),false,32.)].align_y(Center).spacing(12);
-            let mut stage=column![].spacing(12);
-            if preview.is_some() {
-                stage=stage.push(row![title("Preview"),horizontal_space(),container(target).width((width*0.30).min(350.))]
-                    .spacing(12).align_y(Center));
+            }).placeholder("Choose a layer").style(select_style).text_size(13).width(Fill);
+            let rendering = s.operation==Some(J::Render);
+            let mut header = row![text("Animation Studio").size(if compact {17} else {19})]
+                .align_y(Center).spacing(12.);
+            if width >= 790. && let Some(name) = s.entry.as_deref() {
+                header = header.push(hint(short(name, 30)));
+            }
+            header = header.push(horizontal_space());
+            if width >= 600. {
+                header = header.push(hint(format!("Timeline  {}", time(anchor))));
+            }
+            header = header.push(button(row![glyph("Back").width(15).height(15),
+                    text(if rendering {"Run in background"} else {"Back to timeline"}).size(13)]
+                    .spacing(8).align_y(Center)).padding([8,14])
+                .style(|t, status| style(t, 1, status))
+                .on_press_maybe((!busy || rendering).then_some(M::Scene(A::CloseStudio))));
+            let mut stage=column![].spacing(if compact {8.} else {12.});
+            let mut target = Some(target);
+            if preview.is_some() && stage_width < 460. {
+                stage = stage.push(target.take().unwrap());
             }
             let meter=|| {
                 let mut pane=column![].spacing(10).align_x(Center).width(Fill);
                 // Snapshot the worker counters before formatting or laying out widgets.
                 let Some((phase,frames,expected,copied,started,route,parts,ready,units))=s.progress.as_ref().and_then(|p|{
-                    let p=p.lock().ok()?;
-                    let parts=p.segments.len();
-                    let ready=p.segments.iter().filter(|s|s.media.is_some()).count();
-                    let units=p.segments.iter().map(|s|if s.media.is_some(){1000}
-                        else if s.expected>0 {(s.frames*1000/s.expected).min(999)}else{0}).sum::<u64>();
+                    let p = p.try_lock().ok()?;
+                    let parts = p.segments.len();
+                    let (ready, units) = p.segments.iter().fold((0usize, 0u64), |(ready, units), segment| {
+                        if segment.media.is_some() {
+                            (ready + 1, units + 1000)
+                        } else {
+                            let drawn = (segment.frames * 1000).checked_div(segment.expected).unwrap_or(0);
+                            (ready, units + drawn.min(999))
+                        }
+                    });
                     let route=if p.workers>0 {
                         let mut info=format!("{}  ·  {} render worker{}",p.renderer,p.workers,if p.workers==1{""}else{"s"});
                         if parts>0 { info.push_str(&format!("  ·  {ready}/{parts} verified  ·  {} reused",p.reused)); }
@@ -3389,15 +3633,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if measured {
                     pane=pane.push(w::progress_bar(0.0..=1.0,fraction as f32).height(8));
                 } else {
-                    // Activity only. The host has no total for startup, verification or commit.
-                    use iced::Length::FillPortion;
-                    let offset=((started.elapsed().as_millis()/250%16) as u16).abs_diff(8);
-                    pane=pane.push(stack![
-                        w::progress_bar(0.0..=1.0,0.).height(8),
-                        row![horizontal_space().width(FillPortion(offset+1)),
-                            w::progress_bar(0.0..=1.0,1.).height(8).width(FillPortion(2)),
-                            horizontal_space().width(FillPortion(9-offset))].width(Fill)
-                    ].height(8).width(Fill));
+                    // Redraw only the indicator while the worker has no reliable total.
+                    pane = pane.push(modal_card::loading_bar(e.modal.reduced));
                 }
                 let eta=if measured && value>=12 && seconds>=1. && (parts==0 || ready>0) {
                     format!("About {} {work}",clock((seconds*(1./fraction-1.)).ceil() as u64))
@@ -3468,16 +3705,76 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     backdrop.map_or_else(||quiet(t),|color|face(color, LINE, 10., 1.)));
                 let bar=row![tool(if playing {"Pause"}else{"Play"},M::PlayPause,true,34.),
                     seek,hint(format!("{}  /  {}",time(elapsed),time(duration)))].spacing(12).align_y(Center);
-                stage=stage.push(monitor(e, stack![picture], bar.into(), width*0.6, elapsed, duration, true, true));
+                stage=stage.push(monitor(e, stack![picture], bar.into(), stage_width, elapsed, duration, true, true));
+                // CC-147. Link the filmstrip to the same verified movie and
+                // transport as the viewer. Scrolling or seeking needs no second
+                // decoder. Keep a bounded number of stationary hit targets.
+                if height >= (if video { 740. } else { 570. }) && movie.preview.len() > 1 && stage_width >= 320. {
+                    let timed = !movie.sections.is_empty();
+                    let count = if timed { movie.sections.len() } else { movie.preview.len() };
+                    let limit = ((stage_width / 130.) as usize).clamp(3, 6);
+                    let slots = count.min(if movie.harmonic_demo { 4 } else { limit });
+                    let active = if timed {
+                        movie.sections.partition_point(|&frame| frame <= current_frame).saturating_sub(1)
+                    } else {
+                        (current_frame / movie.step) as usize
+                    };
+                    let labels = ["Two waves", "Phase shift", "Harmonic knot", "Final orbit"];
+                    let captions = height >= (if video { 810. } else { 660. }) && stage_width / slots as f32 >= 122.;
+                    let mut strip = row![].spacing(7);
+                    for i in 0..slots {
+                        let first = i * count / slots;
+                        let next = (i + 1) * count / slots;
+                        let start = if timed { movie.sections[first] } else { first as u64 * movie.step };
+                        let end = if timed {
+                            movie.sections.get(next).copied().unwrap_or(movie.binding.frames)
+                        } else {
+                            (next as u64 * movie.step).min(movie.binding.frames)
+                        };
+                        let tick = (start * 48000 * u64::from(movie.binding.fps_denominator))
+                            .div_ceil(u64::from(movie.binding.fps)) as i64;
+                        let selected = (first..next).contains(&active);
+                        let label = if duration < 10 * 48000 {
+                            format!("{:.2}s", tick as f64 / 48000.)
+                        } else {
+                            format!("{:02}:{:02}", tick / 2_880_000, tick / 48000 % 60)
+                        };
+                        // Avoid using the blank first frame of a fade as its
+                        // poster. Clicks always seek to the start, even when
+                        // the displayed sample is from inside the section.
+                        let sample = if timed { (start + (end - start) / 2) / movie.step }
+                            else { first as u64 };
+                        let thumb = w::image(movie.preview[sample as usize].clone()).width(Fill)
+                            .height(if compact {36.} else if captions {64.} else {50.})
+                            .content_fit(iced::ContentFit::Cover);
+                        let mut card = column![stack![thumb, container(container(text(label).size(11))
+                            .padding([2,5]).style(quiet)).padding(4)]].width(Fill);
+                        if captions && timed {
+                            let caption = if movie.harmonic_demo { labels[first].to_owned() }
+                                else if first + 1 == next { format!("Section {}", first + 1) }
+                                else { format!("Sections {}–{next}", first + 1) };
+                            card = card.push(container(text(caption).size(12)).padding([4, 6]));
+                        }
+                        strip = strip.push(button(card)
+                            .width(Fill).padding(3)
+                            .style(move |theme, status| {
+                                let mut base = style(theme, 1, status);
+                                let line = if selected || matches!(status, button::Status::Pressed) {tone(theme, CYAN)}
+                                    else if matches!(status,button::Status::Hovered) {tone(theme, SUB)}
+                                    else {tone(theme, LINE)};
+                                base.border = Border::default().rounded(9).color(line).width(if selected {2.} else {1.});
+                                base
+                            }).on_press(M::Scrub(origin + tick.min(duration-1))));
+                    }
+                    stage=stage.push(strip);
+                }
                 if video {
                     stage=stage.push(row![hint(format!("Size   {scale}%")),w::slider(10u16..=200,scale,move|n|M::Scene(A::Transform(position,n))),
                         pill("Reset",M::Scene(A::Transform([0,0],100)),1)].spacing(12).align_y(Center));
                 }
-                stage=stage.push(hint(v.status.unwrap_or(if video {
-                    "Drag to move or resize. The overlay goes on a Graphics layer above the selected video."
-                } else {
-                    "Full frame on a new Video layer. Existing clips and sound stay in place."
-                })));
+                if let Some(status) = v.status.or(video.then_some("Drag to move or resize the overlay.")) {
+                    stage=stage.push(hint(status));
+                }
                 if video {
                     stage=stage.push(w::checkbox("Attach to recording · follow its timing and zoom",s.follow_recording)
                         .on_toggle(|on|M::Scene(A::FollowRecording(on))));
@@ -3491,12 +3788,38 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     stage=stage.push(row![hint("Separate audio · trim to scene"),w::pick_list(labels,selected,move|name:String|{
                         let key=name.split_whitespace().next().and_then(|i|i.parse::<usize>().ok()).and_then(|i|sounds.get(i)).and_then(|v|v.1);
                         M::Scene(A::Soundtrack(key))
-                    })].spacing(10));
+                    }).style(select_style).text_size(13)].spacing(10));
                 }
                 let add=control("Deploy to timeline",place,2)
                     .on_press_maybe((!busy && s.candidate.is_none() && s.movie.as_ref().is_some_and(|m|
                         !s.edited_script && s.community==m.community && e.session.project.is_some_and(|p|p.0==m.project) && e.session.animation.as_deref()==Some(&m.binding.sources))).then_some(M::Scene(A::Place(video))));
-                stage=stage.push(add);
+                if let Some(target)=target {
+                    stage=stage.push(row![container(target).width(Fill),add.width(179)].spacing(12).align_y(Center));
+                } else {
+                    stage=stage.push(add);
+                }
+            } else if !busy && !s.shelf && (!s.expanded || s.manual) && !has_source
+                && s.candidate.is_none() && s.note.is_empty() && s.diagnostic.is_none()
+                && let Some(poster) = WAVES_POSTER.get()
+            {
+                // CC-147. A template is intentionally distinct from a verified
+                // movie. Opening the example only loads the editable script.
+                let still = w::image(poster.clone()).width(Fill).height(Fill)
+                    .content_fit(iced::ContentFit::Contain);
+                let badge = container(text("ManimGL demo").size(12))
+                    .padding([5, 10]).style(quiet);
+                let cover = stack![still, container(badge).padding(12)];
+                let label = column![text("Harmonic motion").size(if compact {16} else {19}),
+                    hint("4 chapters  ·  24 seconds")].spacing(3).width(Fill);
+                let open = control("Open waves demo", A::HarmonicDemo, 2).width(152);
+                let caption: El = if stage_width >= 350. {
+                    row![label, open].spacing(12).align_y(Center).into()
+                } else {
+                    column![label, open].spacing(8).into()
+                };
+                stage = stage.push(container(column![cover, container(caption).padding([8, 12])].spacing(4))
+                    .width(Fill).height(Fill).padding(8)
+                    .style(|t| surface(t, iced::color!(0x060d21), LINE, 16., 1., false)));
             } else {
                 let (heading, detail)=if busy {
                     (if s.deploy.is_some() {"Preparing timeline animation"}else{"Preparing your preview"},s.note.clone())
@@ -3507,25 +3830,92 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 } else if s.manual || s.expanded {
                     ("Local preview", "Select Render preview to check your script and play the animation here.".into())
                 } else {
-                    ("Your animation will appear here", "Describe it in chat, then preview and adjust it before adding it to the timeline.".into())
+                    ("Preview", "Describe an idea or open a Python script.".into())
                 };
-                stage=stage.push(container(container(column![glyph("Animation studio").width(54).height(54),
-                    title(heading),hint(detail).align_x(Center),meter()]
-                    .spacing(12).align_x(Center)).max_width(390)).center_x(Fill).center_y(Fill).style(quiet));
+                let mut empty=column![glyph("Animation studio").width(46).height(46),
+                    title(heading)].spacing(12).align_x(Center);
+                if !detail.is_empty() {
+                    empty = empty.push(hint(detail).align_x(Center));
+                }
+                if busy {
+                    empty = empty.push(meter());
+                } else if !s.shelf && !s.expanded && !has_source && s.candidate.is_none() && s.note.is_empty() {
+                    empty = empty.push(control("Open waves demo",A::HarmonicDemo,1).width(170));
+                }
+                stage=stage.push(container(scroll_area(container(container(empty).max_width(450)).padding(16).center_x(Fill)))
+                    .center_x(Fill).center_y(Fill).style(|t|surface(t,iced::color!(0x071825),LINE,16.,1.,false)));
             }
-            let modes = row![
-                pill("ChatGPT", M::Scene(A::Manual(false)), if !s.shelf && !s.manual {2} else {1}).width(Fill)
-                    .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(false)))),
-                pill("Manual", M::Scene(A::Manual(true)), if !s.shelf && s.manual {2} else {1}).width(Fill)
-                    .on_press_maybe((!busy && (!s.shelf || s.library_job.is_none())).then_some(M::Scene(A::Manual(true)))),
-                pill("Script library", M::Scene(A::Shelf), if s.shelf {2} else {1}).width(Fill)
-                    .on_press_maybe(s.library_job.is_none().then_some(M::Scene(A::Shelf)))
-            ].spacing(8);
-            let chat=column![modes,scroll_area(list.padding(iced::Padding::new(0.).right(10)))
-                .id(w::scrollable::Id::new("animation-authoring")).height(Fill),
-                container(scroll_area(footer)).max_height(height*0.17)].spacing(10).width((width*0.32).clamp(280.,510.));
-            return container(column![header,w::horizontal_rule(1),row![chat,w::vertical_rule(1),stage.width(Fill).height(Fill)].spacing(16)]
-                .spacing(12)).padding(20).width(width).height(height).style(panel).into();
+            let current=if s.shelf {2} else {usize::from(s.manual)};
+            let tab = |name, i: usize, action: A, enabled: bool| {
+                pill(name, M::Scene(action.clone()),0).width(Fill)
+                    .on_press_maybe(enabled.then_some(M::Scene(action)))
+                    .style(move |t, status| {
+                        if mono(t) || t.palette().primary==RED {
+                            return style(t,if i==current {2} else {0},status);
+                        }
+                        let mut base=style(t,0,status);
+                        base.background=match status {
+                            button::Status::Pressed=>Some(Color::BLACK.scale_alpha(0.2).into()),
+                            button::Status::Hovered=>Some(Color::WHITE.scale_alpha(0.08).into()),
+                            _=>None,
+                        };
+                        base.border=Border::default().rounded(20.);
+                        base.text_color=if i==current {Color::WHITE} else if enabled {INK} else {SUB};
+                        base
+                    })
+            };
+            let can_switch=!busy && (!s.shelf || s.library_job.is_none());
+            let chat_tab = w::mouse_area(tab("ChatGPT", 0, A::Manual(false), can_switch && chat_status.is_none()))
+                .on_enter(M::Scene(A::HoverChatTab(true)))
+                .on_exit(M::Scene(A::HoverChatTab(false)));
+            let modes=row![
+                chat_tab,
+                tab("Manual",1,A::Manual(true),can_switch),
+                tab(if side < 340. {"Library"} else {"Script library"},2,A::Shelf,s.library_job.is_none())
+            ];
+            let cell=(side - 2.*inset - 10.) / 3.;
+            let x=e.modal.studio_highlight*cell;
+            let track=container(container(Space::new(Fill,33)).width(cell).style(|t| {
+                if mono(t) || t.palette().primary==RED {return container::Style::default();}
+                face(blend(iced::color!(0x6170ff), iced::color!(0x0fa5fa)),Color::TRANSPARENT,20.,0.)
+            })).padding(iced::Padding::new(0.).left(x)).width(Fill);
+            let tabs=container(stack![track,modes]).padding(4)
+                .style(|t|surface(t,iced::color!(0x061724),LINE,24.,1.,false));
+            let spacing = if compact {10.} else {14.};
+            let mut heading = row![glyph("Animation studio").width(19).height(19),
+                text("Animation assistant").size(16)].spacing(9).align_y(Center);
+            if chat_status.is_some() {
+                // Keep the settings destination accessible without hover.
+                heading = heading.push(horizontal_space())
+                    .push(control("AI settings", A::OpenSettings, 0).width(80));
+            }
+            let mut content = stack![column![tabs,
+                scroll_area(list.padding(iced::Padding::new(0.).right(6)))
+                    .id(w::scrollable::Id::new("animation-authoring")).height(Fill),
+                footer
+            ].spacing(spacing).width(Fill).height(Fill)];
+            if let Some(reason) = chat_status && (s.chat_tab_hovered || s.chat_tip_hovered) {
+                // The tab starts after 4 px of padding and is 33 px tall.
+                // No dead space between hover targets. The real link receives
+                // pointer events without moving the script editor underneath.
+                let link = button(row![text("Open AI settings").size(13),
+                    glyph("Go to").width(14).height(14)].spacing(7).align_y(Center))
+                    .padding([6, 10]).style(|t, status| style(t, 1, status))
+                    .on_press_maybe((!busy).then_some(M::Scene(A::OpenSettings)));
+                let tip = container(column![text(reason).size(14), link].spacing(8))
+                    .width(Fill).max_width(280).padding(12)
+                    .style(|t| surface(t, PANEL, tone(t, CYAN), 12., 1., true));
+                let hover = w::mouse_area(opaque(tip))
+                    .on_enter(M::Scene(A::HoverChatTip(true)))
+                    .on_exit(M::Scene(A::HoverChatTip(false)));
+                content = content.push(container(hover).padding(iced::Padding::new(0.).top(37.)));
+            }
+            let chat = column![heading, content].spacing(spacing).width(Fill).height(Fill);
+            let assistant=container(chat).padding(inset).width(side).height(Fill)
+                .style(|t|surface(t,iced::color!(0x0a1e30),LINE,16.,1.,false));
+            let body=row![assistant,stage.width(Fill).height(Fill)].spacing(inset).height(Fill);
+            return container(column![header,body].spacing(inset)).padding(inset)
+                .width(width).height(height).style(panel).into();
         }
         // CC-53. Every chooser destination leads to an editor or an
         // explicit draft. No action commits the proposed scope on entry.
@@ -3938,6 +4328,8 @@ struct Tracks(
     std::sync::Arc<std::collections::BTreeSet<u128>>, bool,
     std::sync::Arc<std::collections::BTreeMap<u64,Vec<usize>>>,
     std::sync::Arc<std::collections::BTreeMap<[u8;32],usize>>,
+    std::sync::Arc<Vec<([u8;32],u64,bool)>>,
+    u8,
 );
 // CC-49. The timeline is independent of the cursor and of editor controls.
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
@@ -4383,6 +4775,7 @@ impl canvas::Program<M> for Tracks {
                 && self.10 == old.10 && self.12 == old.12 && self.13 == old.13
                 && (self.4.as_ref().map(Arc::as_ptr) == old.4.as_ref().map(Arc::as_ptr)
                     || (self.4.as_ref().is_some_and(|p| p.len() == 1) && self.4 == old.4))
+                && Arc::ptr_eq(&self.29,&old.29) && self.30==old.30
                 && Arc::ptr_eq(&self.9, &old.9)
                 && Arc::ptr_eq(&self.8, &old.8)
                 && self.1.as_ref().map(Arc::as_ptr) == old.1.as_ref().map(Arc::as_ptr)
@@ -4535,6 +4928,22 @@ impl canvas::Program<M> for Tracks {
                     else {
                         continue;
                     };
+                    // CC-142. Draw approved markers from immutable review
+                    // data even before the analysis cache has warmed up.
+                    if piece.lanes&1!=0 && let Some((id,_))=a.identity
+                        && let Some(row)=row_for(1,piece.track.unwrap_or_default()) {
+                        let ticks=|us:u64|((i128::from(us)*48+500)/1000) as i64;
+                        let span=piece.source_len.unwrap_or(piece.len).max(1);
+                        let lo=self.29.partition_point(|s| (s.0,ticks(s.1))<(id,piece.offset));
+                        for &(key,us,ok) in &self.29[lo..] {
+                            let delta=ticks(us)-piece.offset;
+                            if key!=id || delta>=span {break;}
+                            if ok {
+                                let t=piece.start as f64+delta as f64*piece.len as f64/span as f64;
+                                bar(left+(t*scale) as f32,top(row)+2.,2.,line-4.,iced::color!(0x55f6ac));
+                            }
+                        }
+                    }
                     let Some(data) = a.identity.and_then(|id| {
                         self.9.get(&id.0).or_else(|| (self.20 == Some(id.0)).then_some(&self.2))
                     }) else {
@@ -4621,9 +5030,11 @@ impl canvas::Program<M> for Tracks {
                             iced::color!(0x26b7c3),
                         );
                     }
-                    for &mark in video.map(|v| v.markers.as_slice()).unwrap_or_default() {
+                    let duration=self.0.unwrap_or_default().max(1) as f64*1000.;
+                    for &(us,threshold) in video.map(|v|v.shots.as_slice()).unwrap_or_default() {
+                        if threshold>self.30 {continue;}
                         bar(
-                            left + mark as f32 * w,
+                            left + (us as f64/duration) as f32 * available,
                             top - 3.,
                             2.,
                             line * 0.7 + 6.,
@@ -4948,6 +5359,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             if sequence {e.session.transitions.clone()} else {Vec::new()},
             e.session.locked_clips.clone(), e.session.audio_locked,
             e.session.row_index.clone(), e.session.source_index.clone(),
+            e.session.shots.clone(),e.perf.sensitivity.unwrap_or(60),
         ))
         .width(Fill)
         .height(Fill),
@@ -6823,8 +7235,9 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         // playback or a later edit replaces the transient status message.
         let status = e.session.caption_review_ms.map(|ms|
             format!("Review captions at {} · {}", clock(ms), e.info))
-            .or_else(|| (e.first_edit_help && e.first_undo_hint && !can_dock_media && !media_drawer)
-                .then(|| format!("Undo reverses your edit · {}", e.info)));
+            .or_else(|| (e.first_edit_help && e.first_undo_hint
+                && (e.library || e.rail != 0 || (!can_dock_media && !media_drawer)))
+                .then(|| format!("Undo in the top bar reverses your edit · {}", e.info)));
         let content = column![
             middle, divider,
             timeline(e, content_w, t),
@@ -6993,7 +7406,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         layers = layers.push(backdrop);
         if !e.modal.waiting {
             if studio {
-                let card=inspector(e,content_size.width*0.90,content_size.height*0.90,true);
+                let card=inspector(e,content_size.width*0.95,content_size.height*0.94,true);
                 layers=layers.push(opaque(container(modal_card::card(card,0.98+0.02*e.modal.progress)).center_x(Fill).center_y(Fill)));
             } else {
                 layers = layers.push(opaque(prompt(e, content_size, size, 4., 0.)));

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="1280" viewBox="0 0 1280 1280" role="img" aria-labelledby="label">
+  <title id="label">Content Creator Pro by Nexyra</title>
+  <defs>
+    <linearGradient id="spectrum" x1="0" x2="1" y1=".44" y2=".54">
+      <stop stop-color="#0042fa"/>
+      <stop offset=".28" stop-color="#2c1cf2"/>
+      <stop offset=".56" stop-color="#7110f7"/>
+      <stop offset=".8" stop-color="#be11ef"/>
+      <stop offset="1" stop-color="#ed20c4"/>
+    </linearGradient>
+    <radialGradient id="aqua" cx=".04" cy="1.03" r=".90">
+      <stop stop-color="#00e4ed"/>
+      <stop offset=".47" stop-color="#039bfd" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#005aff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rose" cx="1.01" cy="-.03" r=".76">
+      <stop stop-color="#ff375d"/>
+      <stop offset=".56" stop-color="#f322b5" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#eb04fc" stop-opacity="0"/>
+    </radialGradient>
+    <rect id="screen" x="96" y="242.75" width="1088" height="941.25"/>
+    <path id="chevron" d="M0 64H78.203125L167.578125 153.375L78.203125 242.75H0L89.375 153.375Z"/>
+    <path id="initial" d="M296 69L245 105C226 76 199 60 162 60C106 60 65 100 65 159C65 217 107 257 162 257C198 257 226 240 245 210L297 244C267 291 220 317 160 317C69 317 0 249 0 159C0 69 69 0 160 0C220 0 267 24 296 69Z"/>
+  </defs>
+  <rect id="shell" x="64" y="64" width="1152" height="1152" rx="80" ry="80" fill="#1e2833"/>
+  <g id="clapper" fill="#fbfaf8">
+    <use xlink:href="#chevron" x="160.3375"/>
+    <use xlink:href="#chevron" x="424.253125"/>
+    <use xlink:href="#chevron" x="688.16875"/>
+    <use xlink:href="#chevron" x="952.084375"/>
+    <path d="M64 153.375H1216" fill="none" stroke="#141d26" stroke-width="4"/>
+  </g>
+  <g id="gradient">
+    <use xlink:href="#screen" fill="url(#spectrum)"/>
+    <use xlink:href="#screen" fill="url(#aqua)"/>
+    <use xlink:href="#screen" fill="url(#rose)"/>
+  </g>
+  <!-- Center (540,676.25). The group is 110% of revision 5. -->
+  <g id="cc-pro-lockup" transform="translate(191.52 327.77) scale(0.968)">
+    <rect id="backing" width="720" height="720" fill="#222936" fill-opacity="0.5"/>
+    <!-- The initials and chip share one left edge, with 2 px extra letter spacing at 1024 px after scaling. -->
+    <g id="CC" fill="#ffffff" transform="translate(126.68 109.06) scale(0.76)">
+      <use xlink:href="#initial"/>
+      <use xlink:href="#initial" x="320.39821661592"/>
+    </g>
+    <g id="PRO" fill="#00eef4" transform="translate(126.68 456.1845454546) scale(0.73656)">
+      <rect x="7" y="7" width="413" height="178" stroke="#00eef4" stroke-width="14" stroke-linejoin="miter" fill="#1e2833"/>
+      <g fill-rule="evenodd" transform="translate(63 47)">
+        <path d="M0 0H46C70 0 84 13 84 34S70 69 46 69H22V98H0ZM22 19V50H45C56 50 62 44 62 34C62 24 56 19 45 19Z"/>
+        <path d="M101 0H146C171 0 185 12 185 33C185 48 177 59 163 64L188 98H162L140 68H123V98H101ZM123 19V49H145C156 49 163 44 163 34C163 24 156 19 145 19Z"/>
+        <path d="M249 -2A52 51 0 1 1 249 100A52 51 0 1 1 249 -2ZM249 18A30 31 0 1 0 249 80A30 31 0 1 0 249 18Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

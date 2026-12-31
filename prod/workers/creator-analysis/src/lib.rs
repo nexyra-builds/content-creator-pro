@@ -5,11 +5,11 @@
 mod contain;
 mod supervisor;
 use creator_resources::Budget;
-use serde::{Deserialize, Serialize};
 pub use creator_streams::{AUDIO_RATE, VIDEO_FPS};
+use serde::{Deserialize, Serialize};
 pub use supervisor::{Client, Live, Outcome, Progress, calibrate, probe};
 pub const BINS: usize = 640;
-pub const WIRE: &str = "ccp-analysis/2";
+pub const WIRE: &str = "ccp-analysis/3";
 pub const MIB: u64 = 1024 * 1024;
 /// CC-45. Reserve decoder surfaces first. Budget changes govern future requests.
 pub fn cache_limit(b: Budget) -> usize {
@@ -22,6 +22,14 @@ pub struct Route {
     pub reason: String,
     pub cpu_ns: u64,
     pub device_ns: Option<u64>,
+    #[serde(default)]
+    pub warmup_ns: Option<u64>,
+    #[serde(default)]
+    pub mlx_peak_bytes: Option<usize>,
+    #[serde(default)]
+    pub battery_percent: Option<(u8, u8)>,
+    #[serde(default)]
+    pub video_wall_ms: Option<u64>,
 }
 /// CC-45 / CC-132 / CC-142. Times cover equal RGB conversion and ordered
 /// scene-scoring batches, not decoding, playback, or the user's project.
@@ -45,6 +53,8 @@ pub struct Audio {
 pub struct Video {
     pub frames: u64,
     pub motion: Vec<f32>,
+    /// Source microseconds and first matching sensitivity percentage.
+    pub shots: Vec<(u64, u8)>,
     pub markers: Vec<u16>,
     pub changes: u64,
     pub pool: String,
@@ -121,6 +131,9 @@ impl Report {
                 v.frames > 0
                     && series(&v.motion)
                     && v.cover.len() == 320 * 180 * 3
+                    && v.shots.len() <= BINS * 16
+                    && v.shots.iter().all(|&(_, s)| s <= 100)
+                    && v.shots.windows(2).all(|pair| pair[0].0 < pair[1].0)
                     && v.markers.len() <= BINS
                     && v.markers.iter().all(|&p| (p as usize) < BINS)
             })

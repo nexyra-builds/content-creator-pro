@@ -648,6 +648,7 @@ pub fn commit_reversible_edit(
     let next = &candidate.settings.intent;
     let settings_changed = project.settings != candidate.settings;
     let audio_changed = project.settings.audio_rate != candidate.settings.audio_rate
+        || saved.buses != next.buses
         || saved.ducking != next.ducking
         || saved.trade_show != next.trade_show
         || saved.audio_rows != next.audio_rows
@@ -831,6 +832,14 @@ pub fn commit_reversible_edit(
     // CC-30.02–03. Delivery-only choices and locks do not repaint frames.
     // Cover both the old and new presentation, including removed captions.
     if settings_changed {
+        if saved.buses != next.buses {
+            // A narration change affects the music return as well.
+            for p in next.splices.iter().flatten().filter(|p|p.lanes&2!=0) {
+                check()?;
+                let rate=Rate{numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap()};
+                include(TimeSpan{start:Timestamp{ticks:p.start,rate},end_exclusive:Timestamp{ticks:p.start+p.len,rate}})?;
+            }
+        }
         if saved.acoustic != next.acoustic {
             let rate = Rate { numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap() };
             for intent in [saved,next] {
@@ -986,7 +995,7 @@ pub fn commit_reversible_edit(
                 saved.focus!=intent.focus || saved.frame_recipe!=intent.frame_recipe ||
                 saved.scene_placements!=intent.scene_placements;
             intent.timeline_inverse = (matches!(request.action, EditAction::Settings(_))
-                && (layout_changed || saved.automation!=intent.automation || saved.connections!=intent.connections || saved.chapters!=intent.chapters || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
+                && (layout_changed || saved.automation!=intent.automation || saved.connections!=intent.connections || saved.chapters!=intent.chapters || saved.buses!=intent.buses || saved.shots!=intent.shots || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
                 .then(|| Box::new(TimelineInverse {
                     composition:layout_changed.then(||(saved.layouts_v1.clone(),CompositionLayout { variant:saved.layouts_v1.variant,
                         delivery:saved.layouts_v1.delivery.clone(),size:saved.layouts_v1.size,caption:saved.layouts_v1.caption,frame:saved.frame_recipe.clone(),
@@ -996,6 +1005,8 @@ pub fn commit_reversible_edit(
                     transitions: saved.transitions.clone(),
                     connections:saved.connections.clone(),
                     chapters:saved.chapters.clone(),
+                    buses:saved.buses.clone(),
+                    shots:saved.shots.clone(),
                     splices: saved.splices.clone(),
                     captions: saved.captions.clone(),
                     effects: saved.effects.clone(),

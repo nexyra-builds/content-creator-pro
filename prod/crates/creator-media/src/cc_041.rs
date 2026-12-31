@@ -14,12 +14,12 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 /// The user hears the finished voice, system, music and effects mix in the editor and can export its stems.
 ///
 /// # Implementation checklist
-/// - [ ] `CC-41.01` Convert streams into float project-rate buffers starting at 48 kHz.
-/// - [ ] `CC-41.02` Route roles and subroles to named buses and declared channel layouts.
-/// - [ ] `CC-41.03` Apply independent cleanup, gain above unity, mute, solo, pan, fades, ducking and final limiting in a fixed order.
-/// - [ ] `CC-41.04` Use only selected narration to duck music by default.
-/// - [ ] `CC-41.05` Compensate filter latency and preallocate realtime buffers.
-/// - [ ] `CC-41.06` Export pre-master stems with metadata and a documented nonlinear master recombination policy.
+/// - [x] `CC-41.01` Convert streams into float project-rate buffers starting at 48 kHz.
+/// - [x] `CC-41.02` Route roles and subroles to named buses and declared channel layouts.
+/// - [x] `CC-41.03` Apply independent cleanup, gain above unity, mute, solo, pan, fades, ducking and final limiting in a fixed order.
+/// - [x] `CC-41.04` Use only selected narration to duck music by default.
+/// - [x] `CC-41.05` Compensate filter latency and preallocate realtime buffers.
+/// - [x] `CC-41.06` Export pre-master stems with metadata and a documented nonlinear master recombination policy.
 ///
 /// # Required behavior and failure handling
 /// Test 150 percent gain, music, spoken words, a loud system tone and a finger snap. Only narration may duck music. Recombine stems and verify no doubled channels, clipping or silent route.
@@ -224,8 +224,8 @@ pub fn compile_audio_mix(
         // CC-41.02. Two equivalent time bases must not accidentally
         // send the same enabled channel to the same bus twice.
         let subrole = match &lane.role {
-            AudioRole::Subrole(name) if name.trim().is_empty() => return Err(INVALID),
-            AudioRole::Subrole(name) => Some(name.as_str()),
+            AudioRole::Subrole(name) if name.trim().is_empty() || name.chars().any(char::is_control) => return Err(INVALID),
+            AudioRole::Subrole(name) => Some(name.trim()),
             _ => None,
         };
         if !lane.muted
@@ -267,7 +267,7 @@ pub fn compile_audio_mix(
             source: lane.source,
             stream: lane.stream,
             scope: lane.scope,
-            role: lane.role.clone(),
+            role: subrole.map_or_else(||lane.role.clone(), |name|AudioRole::Subrole(name.to_owned())),
             gain: GainEnvelope { points },
             muted: lane.muted,
         });
