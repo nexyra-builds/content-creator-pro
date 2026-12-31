@@ -1,3 +1,5 @@
+<img src="assets/Nexyra_Content_Creator_Pro_Feature_Banner.svg" width="100%" alt="Nexyra Content Creator Pro">
+
 <p align="center">
   <img src="prod/assets/brand/cc-pro-v7.png" width="96" alt="Content Creator Pro icon">
 </p>
