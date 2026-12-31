@@ -1,8 +1,9 @@
 # Content Creator Pro on the Snap Store
 
-Each successful [main installer run](../../.github/workflows/installers.yml) calls
-[Publish Nexyra Snap](../../.github/workflows/publish-snap.yml) after the GitHub
-release is public. It sends the same strictly confined AMD64 package to
+The [installer workflow](../../.github/workflows/installers.yml) publishes the
+Snap to GitHub Releases without requiring Snap Store credentials. Run
+[Publish Nexyra Snap](../../.github/workflows/publish-snap.yml) separately
+to send the same strictly confined AMD64 package to
 `nexyra` on `latest/beta`. New packages use `grade: stable` with strict
 confinement. This makes them eligible for promotion later. The publishing
 credential remains restricted to beta.
@@ -29,11 +30,11 @@ including releases that predate setup. An identical live revision is skipped.
 Keep credentials out of Git, logs and chat. Repeat setup before expiry or after
 revocation.
 
-## Recover a failed upload
+## Publish or retry a release
 
 Open [Publish Nexyra Snap](https://github.com/nexyra-builds/content-creator-pro/actions/workflows/publish-snap.yml),
 choose **Run workflow** on **main**, and enter the published tag, for example
-`v0.0.3`. You can also rerun just the failed job in the installer workflow.
+`v0.0.3`.
 Check pending Store reviews before retrying an interrupted upload.
 
 The workflow checks the tag, release manifest, asset digest and embedded metadata.
