@@ -52,4 +52,16 @@ snapcraft export-login --snaps=nexyra --channels=latest/beta \
   --acls=package_access,package_push,package_update,package_release "$work/login"
 [[ -s "$work/login" ]]
 gh secret set SNAPCRAFT_STORE_CREDENTIALS --repo "$repo" --env "$environment" < "$work/login"
+rm -- "$work/login"
 echo "Configured nexyra latest/beta for $repo on main."
+
+# Releases published before setup never fired a Store job. Use the same checked
+# publisher for initial sync and rotations, including its duplicate/rollback guard.
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+tag=$(GITHUB_REPOSITORY="$repo" python3 -B "$root/tools/ci/update_readme.py" latest --snap-tag)
+if [[ -z $tag ]]; then
+  echo "No published preview yet. The first successful release will publish automatically."
+else
+  echo "Syncing latest/beta with $tag via GitHub Actions."
+  gh workflow run publish-snap.yml --repo "$repo" --ref main -f release_tag="$tag"
+fi

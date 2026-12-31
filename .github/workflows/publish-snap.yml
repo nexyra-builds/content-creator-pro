@@ -117,22 +117,47 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
-            echo "::error::Run bash app_stores/snap/setup-credentials.sh locally, then rerun the failed job."
+            echo "::error::Run bash app_stores/snap/setup-credentials.sh locally to configure the secret and sync beta."
             exit 1
           fi
           /snap/bin/snapcraft upload --release=latest/beta nexyra.snap
+
+      - name: Confirm the public AMD64 beta version
+        id: live
+        if: steps.check.outputs.upload == 'true'
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..20}; do
+            if revision=$(curl -fsS --max-time 20 -H 'Snap-Device-Series: 16' \
+              https://api.snapcraft.io/v2/snaps/info/nexyra | jq -er --arg version "${TAG#v}" '
+                .["channel-map"][] | select(.channel.track == "latest" and .channel.risk == "beta"
+                  and .channel.architecture == "amd64" and .version == $version)
+                | .revision | numbers'); then
+              echo "revision=$revision" >> "$GITHUB_OUTPUT"
+              echo "Confirmed nexyra $TAG revision $revision on latest/beta."
+              exit 0
+            fi
+            echo "Waiting for $TAG to appear in the public Store ($attempt/20)."
+            sleep 30
+          done
+          echo "::error::Upload finished but the public beta is unconfirmed. Check Store review before retrying."
+          exit 1
 
       - name: Record Store result
         if: always()
         env:
           TAG: ${{ inputs.release_tag }}
           UPLOAD: ${{ steps.check.outputs.upload }}
+          REVISION: ${{ steps.live.outputs.revision }}
           RESULT: ${{ job.status }}
         run: |
           if [[ "$RESULT" != success ]]; then
             echo 'Snap publication unconfirmed. Check the failed step and Store review status before retrying.'
           elif [[ "$UPLOAD" == true ]]; then
-            echo "Submitted nexyra $TAG to latest/beta. Store review and propagation may take time."
+            echo "Confirmed nexyra $TAG revision $REVISION on the public AMD64 latest/beta channel."
           else
             echo "The identical nexyra $TAG is already on latest/beta."
           fi >> "$GITHUB_STEP_SUMMARY"

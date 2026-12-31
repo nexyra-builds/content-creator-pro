@@ -1,10 +1,10 @@
 name: nexyra
 base: core22
-version: '@VERSION@'
+version: git
 summary: Record and edit video with Content Creator Pro
 description: |
   Nexyra Content Creator Pro is a desktop recording and video editing application.
-grade: devel
+grade: stable
 confinement: strict
 architectures: [amd64]
 license: GPL-3.0-or-later

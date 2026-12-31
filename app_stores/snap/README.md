@@ -3,7 +3,9 @@
 Each successful [main installer run](../../.github/workflows/installers.yml) calls
 [Publish Nexyra Snap](../../.github/workflows/publish-snap.yml) after the GitHub
 release is public. It sends the same strictly confined AMD64 package to
-`nexyra` on `latest/beta`. Stable and candidate stay unchanged.
+`nexyra` on `latest/beta`. New packages use `grade: stable` with strict
+confinement. This makes them eligible for promotion later. The publishing
+credential remains restricted to beta.
 
 ## Set up or rotate credentials
 
@@ -22,8 +24,10 @@ The helper restricts the GitHub environment `snap-store-beta` to the `main` bran
 It exports a Snapcraft login limited to `nexyra` and `latest/beta`, sends it to
 the environment secret `SNAPCRAFT_STORE_CREDENTIALS` through standard input and
 removes the private temporary directory on exit. Only the upload step uses the
-secret. Keep credentials out of Git, logs and chat. Repeat setup before expiry
-or after revocation.
+secret. Setup also starts a sync of the newest published preview to beta,
+including releases that predate setup. An identical live revision is skipped.
+Keep credentials out of Git, logs and chat. Repeat setup before expiry or after
+revocation.
 
 ## Recover a failed upload
 

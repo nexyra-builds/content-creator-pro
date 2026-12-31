@@ -81,7 +81,7 @@ jobs:
           pathlib.Path('dist').mkdir()
           subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=content-creator-pro/',
                           '-o', f'dist/content-creator-pro-{version}-source.tar.gz', 'HEAD',
-                          'prod', 'tools/ci', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
+                          'prod', 'tools/ci', 'snapcraft.yaml', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
           PY
       - name: Generate SPDX inventory for the release source
         if: steps.identity.outputs.version != ''
@@ -232,25 +232,9 @@ jobs:
       (needs.publish.result == 'success' || needs.candidate.outputs.published != '')
     permissions:
       contents: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Refresh README downloads from published assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.candidate.outputs.published || needs.candidate.outputs.version }}
-        run: |
-          set -euo pipefail
-          for delay in 0 10 30; do
-            sleep "$delay"
-            if python3 -u tools/ci/update_readme.py "$VERSION" --write; then
-              exit 0
-            fi
-          done
-          exit 1
+    uses: ./.github/workflows/readme.yml
+    with:
+      version: ${{ needs.candidate.outputs.published || needs.candidate.outputs.version }}
 
   # Keep store identities, entitlements and outputs isolated from direct downloads.
   store:

@@ -440,7 +440,8 @@ jobs:
           mkdir -p candidate/snap/gui candidate/payload/opt dist
           cp -a /usr/lib/content-creator-pro/ubuntu-22.04 candidate/payload/opt/nexyra
           cmp candidate/payload/opt/nexyra/runtime-manifest.json packages/runtime-linux.json
-          sed "s/@VERSION@/$VERSION/" tools/ci/snapcraft.yaml > candidate/snap/snapcraft.yaml
+          sed "s/^version: git$/version: '$VERSION'/" snapcraft.yaml > candidate/snap/snapcraft.yaml
+          grep -Fxq "version: '$VERSION'" candidate/snap/snapcraft.yaml
           cat > candidate/snap/gui/nexyra.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
