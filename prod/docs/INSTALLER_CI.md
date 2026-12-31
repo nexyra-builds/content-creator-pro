@@ -85,7 +85,10 @@ and the [Mac packager details](../../tools/ci/README-macos.md).
   build in [media-lock.json](../../tools/ci/media-lock.json). Upstream retains
   month-end builds for two years; refresh the lock before November 2028.
 - macOS uses FFmpeg and FFprobe built from the pinned vcpkg revision for
-  macOS 14. The disk image preserves the staged app signature. Packaging
+  macOS 14. For Cairo, the [Pixman port patch](../../tools/ci/pixman-release.patch)
+  pins the official 0.46.4 archive to its [published SHA-512](https://www.cairographics.org/releases/pixman-0.46.4.tar.gz.sha512).
+  When updating vcpkg, check whether the upstream port still needs this patch.
+  The disk image preserves the staged app signature. Packaging
   validates the relocated bundle after copying and ejecting the image.
 - FFmpeg and FFprobe must expose the `fd` protocol; explicit nonfree builds
   and missing core H.264/HEVC/VP9/AAC/Opus encoders fail staging. Optional codec

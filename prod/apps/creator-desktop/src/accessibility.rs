@@ -54,6 +54,8 @@ struct Layout {
     display: u64,
     detailed: [bool; 3],
     dividers: [Option<u16>; 3],
+    #[serde(default)]
+    media_widths: [Option<u16>; 3],
     divider: Option<u16>,
     secondary: bool,
 }
@@ -80,6 +82,11 @@ pub struct Preferences {
     pub detailed: [bool; 3],
     #[serde(default)]
     pub dividers: [Option<u16>; 3],
+    #[serde(default)]
+    pub media_widths: [Option<u16>; 3],
+    // New window sizes and display setups inherit the last manual resize.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_media_width: Option<u16>,
     pub font_percent: u16,
     pub ultra_dark: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -101,6 +108,8 @@ impl Default for Preferences {
             language: 0,
             detailed: [false; 3],
             dividers: [None; 3],
+            media_widths: [None; 3],
+            default_media_width: None,
             font_percent: 80,
             ultra_dark: false,
             red_light: false,
@@ -336,7 +345,7 @@ impl Editor {
                         let index = layouts.iter().position(Option::is_none).unwrap_or(layouts.len()-1);
                         layouts[..=index].rotate_right(1);
                         layouts[0]=Some(Layout {
-                            display:old.display, detailed:old.detailed, dividers:old.dividers,
+                            display:old.display, detailed:old.detailed, dividers:old.dividers, media_widths:old.media_widths,
                             divider:old.divider, secondary:old.secondary,
                         });
                     }
@@ -344,6 +353,7 @@ impl Editor {
                         if old.display != 0 {
                             prefs.detailed=restored.map_or([false;3],|p|p.detailed);
                             prefs.dividers=restored.map_or([None;3],|p|p.dividers);
+                            prefs.media_widths=restored.map_or([None;3],|p|p.media_widths);
                             prefs.divider=restored.and_then(|p|p.divider);
                             prefs.secondary=restored.is_some_and(|p|p.secondary);
                         }
@@ -445,7 +455,9 @@ impl Editor {
                 match result {
                     Ok(settings) => {
                         state.active.dividers = settings.dividers;
+                        state.active.media_widths = settings.media_widths;
                         state.draft.dividers = settings.dividers;
+                        state.draft.media_widths = settings.media_widths;
                         state.active.divider = settings.divider;
                         state.draft.divider = settings.divider;
                     }
@@ -490,6 +502,8 @@ impl Editor {
                 state.draft.secondary = false;
                 state.draft.divider = None;
                 state.draft.dividers = [None; 3];
+                state.draft.media_widths = [None; 3];
+                state.draft.default_media_width = None;
                 state.draft.detailed = [false; 3];
             }
             Action::Size(percent) => {

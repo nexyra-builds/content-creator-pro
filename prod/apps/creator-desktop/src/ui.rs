@@ -1,15 +1,19 @@
 //! CC-47–CC-54 / CC-81. Interactive workspace structure and honest availability states.
 //! Timeline navigation operates on the selected container duration, never sample clips.
 mod acoustic;
+mod locale;
+use locale::{text, text_input, checkbox, pick_list};
+pub(crate) use locale::{translate, LOCALE};
 mod performance_page;
 mod export_page;
 mod modal_card;
 mod settings;
 use super::performance::Msg as Perf;
 use super::{ACOUSTIC_TRACING, Editor, Intent, Message as M, Panel as P, icons::glyph, launch};
+use iced::advanced::text::Shaping;
 use iced::widget::{
     self as w, Space, button, canvas, column, container, horizontal_space, opaque, row, scrollable,
-    stack, svg, text, text_input, tooltip, vertical_space,
+    stack, svg, tooltip, vertical_space,
 };
 use iced::{
     Background, Border, Center, Color, Degrees, Element, Fill, Point, Rectangle, Renderer, Size,
@@ -278,21 +282,7 @@ pub(super) static WAVES_POSTER: std::sync::OnceLock<w::image::Handle> = std::syn
 const MENU_INSET: f32 = 10.;
 const MENU_GAP: f32 = 10.;
 const MENU_TEXT_SIZE: f32 = 12.;
-static MENU_WIDTHS: std::sync::LazyLock<[f32; 3]> = std::sync::LazyLock::new(|| {
-    use iced::advanced::text::Paragraph as _;
-    ["File", "State Manager", "Help"].map(|content| {
-        let paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
-            iced::advanced::text::Text {
-                content, bounds: Size::new(f32::INFINITY, f32::INFINITY),
-                size: iced::Pixels(MENU_TEXT_SIZE), line_height: Default::default(), font: super::UI_FONT,
-                horizontal_alignment: iced::alignment::Horizontal::Left,
-                vertical_alignment: iced::alignment::Vertical::Top,
-                shaping: iced::advanced::text::Shaping::Basic,
-                wrapping: iced::advanced::text::Wrapping::None,
-            });
-        paragraph.min_width().ceil()
-    })
-});
+static MENU_WIDTHS: [std::sync::OnceLock<[f32; 3]>; 18] = [const { std::sync::OnceLock::new() }; 18];
 pub const RAIL: [&str; 8] = [
     "Media",
     "Text",
@@ -384,12 +374,12 @@ fn quiet(t: &Theme) -> container::Style {
     surface(t, iced::color!(0x091b2a), LINE, 8., 1., false)
 }
 fn hint<'a>(s: impl Into<String>) -> w::Text<'a> {
-    text(s.into()).size(12.5).style(|t| text::Style {
+    text(s.into()).size(12.5).style(|t| w::text::Style {
         color: Some(tone(t, SUB)),
     })
 }
 fn title<'a>(s: &'static str) -> w::Text<'a> {
-    text(s).size(15).style(|t| text::Style {
+    text(s).size(15).style(|t| w::text::Style {
         color: Some(tone(t, INK)),
     })
 }
@@ -708,17 +698,17 @@ fn header(e: &Editor, h: f32, width: f32) -> El<'static> {
         .into()
 }
 fn rail(e: &Editor, width: f32, h: f32) -> El<'static> {
-    // CC-51.03. Icon-only tools with hover labels. Give new tools
-    // scroll space rather than shrinking their hit areas below 30px.
+    // CC-51.03. Only the gaps flex. Additional tools scroll at full size.
     let count = RAIL.len() as f32;
-    let side = (width - 10.).min(46.).min(((h - 14.) / count).max(30.));
-    let gap = ((h - 14. - side * count) / (count - 1.).max(1.)).max(0.);
+    let side = 46.;
+    let visible = ((h - 14. + 4.) / (side + 4.)).floor().clamp(1., count);
+    let gap = ((h - 14. - side * visible) / (visible - 1.).max(1.)).max(4.);
     let mut list = w::Column::new().align_x(Center).width(Fill).spacing(gap);
     for (i, id) in RAIL.iter().enumerate() {
         list = list.push(tool(id, M::Rail(i), i == e.rail, side));
     }
     container(scrollable(list).height(Fill).direction(scrollable::Direction::Vertical(
-        scrollable::Scrollbar::new().width(0).scroller_width(0))))
+        scrollable::Scrollbar::new().width(3).scroller_width(3))))
         .width(width)
         .height(Fill)
         .padding([7, 0])
@@ -727,131 +717,258 @@ fn rail(e: &Editor, width: f32, h: f32) -> El<'static> {
 }
 /// CC-35 / CC-51 / CC-84. Never insert fake source clips or duration labels.
 fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
-    // CC-51 / CC-84. Analysis progress, menu actions and inspector changes
-    // must not rebuild every media card. Styles read the active theme at draw time.
-    // CC-49 / CC-51. Materialize only the visible pages plus overscan.
-    let dependencies = (
-        (e.media_revision, e.session.project, std::sync::Arc::as_ptr(&e.session.items)),
-        e.session.selected, e.library, std::sync::Arc::as_ptr(&e.library_cards),
-        e.library_note.as_str(), e.search.as_str(), width.to_bits(), height.to_bits(),
-        std::sync::Arc::as_ptr(&e.perf.covers), e.media_row,
-    );
-    let tiles = w::lazy(dependencies, move |_| {
-        use creator_contracts::{TaskContext,domain::AssetLibrary};
-        let owner = e.session.project;
-        let ctx = TaskContext { project: owner.map(|p| p.0), revision: owner.map(|p| p.1), ..Default::default() };
-        let mut tiles = w::Column::new().width(Fill);
-        let hits = creator_ui::cc_051::search_asset_browser(&ctx, owner,
-            if e.library { AssetLibrary::Local } else { AssetLibrary::Project }, &e.search,
-            e.session.items.iter().map(|a| (a.name().into(), a.format.as_str())),
-            e.library_cards.iter().map(|a| (a.title.as_str().into(),
-                a.summary.as_ref().map_or("", |m| m.0.as_str()))));
-        let Ok(hits) = hits else { return tiles.push(hint("Media search unavailable.")); };
-        if hits.is_empty() {
-            return tiles.push(hint(if !e.search.is_empty() { "No matches" }
-                else if e.library { "No library assets" } else { "Drop media here" }));
+    use super::MediaPopup as Pop;
+    use iced::advanced::{
+        Clipboard, Layout, Renderer as _, Shell, Widget, layout, renderer,
+        widget::{Operation, Tree, operation::Focusable, tree},
+    };
+
+    const LINE: Color = iced::color!(0x294858);
+    const DOCK: Color = iced::color!(0x102537);
+    const MENU: Color = iced::color!(0x193547);
+    // The hit target overlays the thumbnail without changing row measurements.
+    #[derive(Default)]
+    struct Focus {
+        active: bool,
+        touch: bool,
+    }
+    impl Focusable for Focus {
+        fn is_focused(&self) -> bool {
+            self.active
         }
-        let sources: std::collections::HashMap<_, _> = e.session.items.iter()
-            .enumerate().rev().filter_map(|(i, a)| a.source_id.or_else(|| a.identity.map(|s|s.0)).map(|id| (id, i))).collect();
-        let rows = hits.len().div_ceil(2);
-        let first = e.media_row.min(rows.saturating_sub(1)).saturating_sub(4);
-        let last = (first + (height/118.).ceil() as usize + 12).min(rows);
-        tiles = tiles.push(Space::with_height(first as f32 * 118.));
-        for pair in hits[first*2..(last*2).min(hits.len())].chunks(2) {
-            let mut row = w::Row::new().spacing(5).height(118);
-            for &index in pair {
-                let local = e.library.then(|| &e.library_cards[index]);
-                let selected = local.map_or(Some(index), |c| sources.get(&c.source_id).copied());
-                let asset = selected.map(|i| &e.session.items[i]);
-                let (name, metadata, state, id) = if let Some(c) = local {
-                    (c.title.clone(), c.summary.clone(), c.state, Some(c.source_id))
-                } else {
-                    let a = &e.session.items[index];
-                    let status = a.unavailable.unwrap_or_else(|| {
-                        if a.format.is_empty() || (a.width == 0 && a.streams.is_empty()) { "Unsupported" }
-                        else if !a.inspected { "Verify" }
-                        else if e.session.splices.as_ref().is_some_and(|v| v.iter().any(|p| Some(p.source)==a.source_id)) { "On timeline" }
-                        else { "Ready" }
-                    });
-                    (a.name(), Some((a.format.clone(),a.duration_ms,a.width)), status, a.source_id.or_else(|| a.identity.map(|s|s.0)))
-                };
-                let still = metadata.as_ref().is_some_and(|m| creator_probe::is_still(&m.0));
-                let icon = if still { "Background" } else if metadata.as_ref().is_some_and(|m| m.2 > 0) { "Video" } else { "Audio" };
-                let caption = if still { "Still".to_owned() } else { metadata.as_ref().map_or("—".to_owned(), |m| clock(m.1)) };
-                let cover: El<'static> = if let Some(handle) = id.and_then(|id| e.perf.covers.get(&id)) {
-                    w::image(handle.clone()).height(32).width(Fill).content_fit(iced::ContentFit::Contain).into()
-                } else { container(glyph(icon)).center_x(Fill).center_y(32).into() };
-                let revision = e.media_revision;
-                let mut top = row![cover].align_y(Center);
-                if !e.library {
-                    top = top.push(w::pick_list(["Delete"], None::<&str>, move |_| M::DeleteMedia(index, revision))
-                        .placeholder("•••").handle(w::pick_list::Handle::None)
-                        .width(30).padding([1, 2]).text_size(12).style(|theme: &Theme, status| w::pick_list::Style {
-                            background: Color::TRANSPARENT.into(), border: Border::default(),
-                            placeholder_color: theme.palette().text, ..w::pick_list::default(theme, status)
-                        }));
-                }
-                let active = selected.is_some() && selected == e.session.selected;
-                let status = if asset.is_some_and(|a| a.unavailable.is_some()) { "Relink" } else { state };
-                let mut card = button(column![top, text(short(&name, ((width-52.) / 15.).max(4.) as usize)).size(12),
-                    hint(caption.clone()), text(status).size(11)].spacing(4))
-                    .width((width-37.)/2.).height(112).padding(5)
-                    .style(move |t,s| button::Style {
-                        border: Border::default().rounded(8).width(1).color(if active { tone(t,CYAN) } else { LINE }),
-                        ..style(t,1,s)
-                    });
-                if let Some(i) = selected { card = card.on_press(M::Select(i)); }
-                let star = if local.is_some_and(|c| c.favorite) { " · Favorite" } else { "" };
-                // CC-51 / CC-84. Baked pixels cannot be independently selected.
-                let mut detail = format!("{name} · {caption} · {state}{star}");
-                if let Some(a) = asset {
-                    if a.width > 0 && !still {
-                        detail.push_str("\nFlattened video · embedded camera and cursor are part of the picture");
+        fn focus(&mut self) {
+            self.active = true
+        }
+        fn unfocus(&mut self) {
+            self.active = false
+        }
+    }
+    struct Key {
+        action: M,
+        menu: Option<M>,
+        selected: bool,
+        load: Option<M>,
+    }
+    impl Widget<M, Theme, Renderer> for Key {
+        fn tag(&self) -> tree::Tag {
+            tree::Tag::of::<Focus>()
+        }
+        fn state(&self) -> tree::State {
+            tree::State::new(Focus::default())
+        }
+        fn size(&self) -> Size<iced::Length> {
+            Size::new(Fill, Fill)
+        }
+        fn layout(&self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+            layout::Node::new(limits.max())
+        }
+        fn operate(&self, tree: &mut Tree, _: Layout<'_>, _: &Renderer, op: &mut dyn Operation) {
+            op.focusable(tree.state.downcast_mut::<Focus>(), None);
+        }
+        fn on_event(
+            &mut self,
+            tree: &mut Tree,
+            event: iced::Event,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            _: &Renderer,
+            _: &mut dyn Clipboard,
+            shell: &mut Shell<'_, M>,
+            viewport: &Rectangle,
+        ) -> iced::event::Status {
+            use iced::{
+                event::Status::*,
+                keyboard::{Event as Keys, Key::Named, key::Named::*},
+            };
+            let state = tree.state.downcast_mut::<Focus>();
+            let b = layout.bounds();
+            match event {
+                iced::Event::Window(iced::window::Event::RedrawRequested(_)) => {
+                    if let Some(msg) = self.load.take() {
+                        shell.publish(msg);
                     }
-                    for stream in &a.streams {
-                        detail.push_str(&format!("\n#{} · {}", stream.index, stream.codec));
-                        if stream.kind == "video" {
-                            detail.push_str(&format!(" · {}×{}", stream.width, stream.height));
-                            if stream.frame_rate_num > 0 && stream.frame_rate_den > 0 {
-                                detail.push_str(&format!(" · {:.3} fps", stream.frame_rate_num as f64 / stream.frame_rate_den as f64));
-                            }
-                            if stream.rotation != 0 { detail.push_str(&format!(" · {}°", stream.rotation)); }
-                            if stream.alpha { detail.push_str(match stream.premultiplied {
-                                Some(true) => " · Premultiplied alpha",
-                                Some(false) => " · Straight alpha",
-                                None => " · Alpha",
-                            }); }
-                        } else if stream.sample_rate != 0 {
-                            detail.push_str(&format!(" · {} Hz · {} ch", stream.sample_rate, stream.channels));
+                }
+                iced::Event::Keyboard(Keys::KeyPressed {
+                    key: Named(key @ (Enter | Space | ContextMenu)),
+                    modifiers,
+                    ..
+                }) if state.active && b.intersects(viewport) => {
+                    let options = key == ContextMenu || modifiers.shift();
+                    shell.publish(
+                        if options {
+                            self.menu.as_ref().unwrap_or(&self.action)
+                        } else {
+                            &self.action
                         }
+                        .clone(),
+                    );
+                    return Captured;
+                }
+                iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+                | iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+                    let pos = match event {
+                        iced::Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
+                            state.touch = true;
+                            Some(position)
+                        }
+                        _ => cursor.position(),
+                    };
+                    if let Some(msg) = &self.menu
+                        && pos.is_some_and(|p| {
+                            b.contains(p)
+                                && viewport.contains(p)
+                                && (p.x > b.x + b.width - 36. && p.y < b.y + 36.
+                                    || matches!(
+                                        event,
+                                        iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+                                    ))
+                        })
+                    {
+                        shell.publish(msg.clone());
+                        return Captured;
                     }
                 }
-                row = row.push(tooltip(card, text(detail).size(12),
-                    tooltip::Position::Top).padding(6).style(quiet));
+                _ => (),
             }
-            tiles = tiles.push(row);
+            Ignored
         }
-        tiles.push(Space::with_height((rows - last) as f32 * 118.))
-    });
-    let tabs = row![
-        pill("Project", M::Library(false), if e.library { 0 } else { 2 }).width(Fill),
-        pill("Library", M::Library(true), if e.library { 2 } else { 0 }).width(Fill)
-    ]
-    .spacing(2);
-    let search = text_input("Search media", &e.search)
+        fn draw(
+            &self,
+            tree: &Tree,
+            r: &mut Renderer,
+            t: &Theme,
+            _: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            let b = layout.bounds();
+            let state = tree.state.downcast_ref::<Focus>();
+            let hover = cursor.is_over(b) && cursor.is_over(*viewport);
+            let accent = tone(t, CYAN);
+            if state.active || self.selected || self.menu.is_some() && hover {
+                r.fill_quad(
+                    renderer::Quad {
+                        bounds: b,
+                        border: Border::default()
+                            .rounded(6.)
+                            .width(2.)
+                            .color(if state.active || self.selected {
+                                accent
+                            } else {
+                                accent.scale_alpha(0.6)
+                            }),
+                        ..Default::default()
+                    },
+                    Color::TRANSPARENT,
+                );
+            }
+            if self.menu.is_some() && (state.active || state.touch || hover || self.selected) {
+                let p = Point::new(b.x + b.width - 33., b.y + 5.);
+                r.fill_quad(
+                    renderer::Quad {
+                        bounds: Rectangle::new(p, Size::new(28., 27.)),
+                        border: Border::default().rounded(6.).width(1.).color(LINE),
+                        ..Default::default()
+                    },
+                    MENU,
+                );
+                for dx in [7., 12.5, 18.] {
+                    r.fill_quad(
+                        renderer::Quad {
+                            bounds: Rectangle::new(Point::new(p.x + dx, p.y + 12.), Size::new(3., 3.)),
+                            border: Border::default().rounded(2.),
+                            ..Default::default()
+                        },
+                        Color::WHITE,
+                    );
+                }
+            }
+        }
+    }
+    let dependencies = (
+        (
+            e.media_revision,
+            e.session.project,
+            std::sync::Arc::as_ptr(&e.session.items),
+        ),
+        e.session.selected,
+        e.library,
+        std::sync::Arc::as_ptr(&e.library_cards),
+        e.library_note.as_str(),
+        e.search.as_str(),
+        width.to_bits(),
+        height.to_bits(),
+        std::sync::Arc::as_ptr(&e.perf.covers),
+        (
+            e.media_row / 128,
+            e.browser.popup,
+            e.browser.selected,
+            e.appearance.active.language,
+            e.browser.collapsed,
+            e.browser.generation,
+            e.modal.reduced,
+            e.browser.background,
+            e.browser.properties,
+            drawer,
+            e.rail,
+            (
+                e.first_edit_help,
+                e.busy,
+                e.auto_save_pending,
+                e.viewer.range,
+                e.first_undo_hint,
+                e.import_progress.is_some(),
+                e.spotlight.is_some(),
+            ),
+        ),
+    );
+    w::lazy(dependencies,move |_| ->El<'static>{
+    let control=|base:El<'static>,action:M,menu:Option<M>,selected,load|->El<'static>{
+        stack![button(base).padding(0).on_press(action.clone()).style(|t,s|button::Style{
+            text_color:tone(t,INK),border:Border::default().rounded(6.),
+            background:matches!(s,button::Status::Hovered|button::Status::Pressed).then_some(tone(t,CYAN).scale_alpha(0.08).into()),
+            ..Default::default()
+        }),Element::new(Key{action,menu,selected,load})].into()
+    };
+    let margin=if width>=380.{17.}else if width>=300.{13.}else{9.};
+    let inner=width-2.*margin;
+    let top=34.+12.+38.+12.+36.+12.;
+    let revision=e.media_revision;
+    let popup=e.browser.popup.filter(|p|p.1==revision).map(|p|p.0);
+    let close=M::MediaPopupOpen(None);
+    let open=|p|M::MediaPopupOpen(Some(p));
+    let button_text=|label:&'static str,msg:M|->El<'static>{
+        control(container(text(label).size(13)).padding([0,10]).width(Fill).center_y(35).into(),msg,None,false,None)
+    };
+    let pop_style=|t:&Theme|container::Style{shadow:iced::Shadow{color:Color::BLACK.scale_alpha(0.42),
+        offset:iced::Vector::new(0.,5.),blur_radius:15.},..surface(t,MENU,LINE,8.,1.,false)};
+    let heading= row![text("Media").size(17).font(iced::Font{weight:iced::font::Weight::Bold,..Default::default()}),horizontal_space(),
+        control(container(row![text("+").size(16),text("Add").size(14),svg(svg::Handle::from_memory(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2 4L6 8L10 4" stroke="white" fill="none" stroke-width="1.5"/></svg>"#.as_slice())).width(12).height(12)].spacing(6).align_y(Center)).center_x(80).center_y(34).style(|t|surface(t,MENU,tone(t,CYAN),6.,1.,false)).into(),open(Pop::Add),None,false,None),
+        control(container(text("•••").size(11)).center_x(30).center_y(32).into(),open(Pop::Options),None,false,None)]
+        .spacing(4).align_y(Center).push_maybe(drawer.then(||tool("Close",M::ToggleMedia,false,24.)));
+    let tab=|label:&'static str,library| {
+        let active=e.library==library;
+        control(column![container(text(label).size(14)).center_y(36).style(move |t|container::Style::default().color(tone(t,if active{INK}else{SUB}))),
+            container(Space::with_height(2)).width(Fill).style(move |t|container::Style::default().background(if active{tone(t,CYAN)}else{LINE}))]
+            .width(if library{48.}else{50.}).into(),M::Library(library),None,false,None)
+    };
+    let tabs=stack![container(container(Space::with_height(1)).width(Fill).style(|_|container::Style::default().background(LINE))).align_bottom(38).width(Fill),
+        row![tab("Project",false),tab("Library",true)].spacing(20)];
+        let search = text_input("Search media", &e.search)
         .id("media-search")
         .on_input(M::Search)
         .size(13)
-        .padding(9)
-        .style(|t, s| text_input::Style {
+        .padding(iced::Padding::new(8.).left(34.))
+        .style(|t, s| w::text_input::Style {
             background: if mono(t) {
                 Color::BLACK
             } else {
                 iced::color!(0x081b2b)
             }
             .into(),
-            border: Border::default().rounded(18).width(if matches!(s,text_input::Status::Focused) {2.} else {1.}).color(
-                if matches!(s, text_input::Status::Focused) {
+            border: Border::default().rounded(6).width(if matches!(s,w::text_input::Status::Focused) {2.} else {1.}).color(
+                if matches!(s, w::text_input::Status::Focused) {
                     tone(t, CYAN)
                 } else if t.palette().primary == RED {
                     RED_EDGE
@@ -872,19 +989,271 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                 iced::color!(0x2159b9)
             },
         });
-    let mut heading = row![title(RAIL[e.rail]), horizontal_space()].align_y(Center);
-    if drawer {
-        heading = heading.push(tool("Close", M::ToggleMedia, false, 26.));
+
+    let search=stack![container(search).height(36),container(glyph("Search").width(16).height(16)).padding([0,10]).center_y(36)];
+    let mut body=column![heading,tabs,locate!(e,"search",search)].spacing(12);
+    let guide=e.first_edit_help && !e.library && e.rail==0 && e.search.is_empty();
+            use creator_contracts::{TaskContext,domain::AssetLibrary};
+        let owner = e.session.project;
+        let ctx = TaskContext { project: owner.map(|p| p.0), revision: owner.map(|p| p.1), ..Default::default() };
+        let mut tiles = w::Column::new().width(Fill);
+        let hits = creator_ui::cc_051::search_asset_browser(&ctx, owner,
+            if e.library { AssetLibrary::Local } else { AssetLibrary::Project }, &e.search,
+            e.session.items.iter().map(|a| (a.name().into(), a.format.as_str())),
+            e.library_cards.iter().map(|a| (a.title.as_str().into(),
+                a.summary.as_ref().map_or("", |m| m.0.as_str()))));
+        let hits=hits.unwrap_or_default();
+        let sources: std::collections::HashMap<_, _> = e.session.items.iter()
+            .enumerate().rev().filter_map(|(i, a)| a.source_id.or_else(|| a.identity.map(|s|s.0)).map(|id| (id, i))).collect();
+        // CC-51. Preserve search order within each group. Headers participate
+        // in the same virtual list so jumping between groups never loses a row.
+        let placed:std::collections::HashSet<_>=e.session.splices.iter().flat_map(|v|v.iter()).map(|p|p.source).collect();
+        let mut groups:[Vec<usize>;4]=Default::default();
+        for index in hits {
+            let kind=if e.library { e.library_cards[index].summary.as_ref().map(|m|(m.0.as_str(),m.2)) }
+                else {let a=&e.session.items[index]; Some((a.format.as_str(),a.width))};
+            let group=match kind {
+                Some((format,_)) if creator_probe::is_still(format)=>1,
+                Some((_,w)) if w>0=>0,
+                Some((format,_)) if !format.is_empty()=>2,
+                _=>3,
+            };
+            groups[group].push(index);
+        }
+
+    let mut menu=Vec::new();
+    let menu_w=inner.min(190.);
+    let mut menu_x=inner-menu_w;
+    let mut menu_y=38.;
+    let mut preview:Option<El<'static>>=None;
+    let missing=e.session.items.iter().position(|a|a.unavailable.is_some());
+    match popup {
+        Some(Pop::Add)=>{
+            menu_x=(inner-menu_w-34.).max(0.);
+            menu.push(button_text("Import files…",M::Import(None)));
+            menu.push(control(container(column![text("Record…").size(13),hint("Available in the editor")]).padding([0,10]).width(Fill).center_y(44).into(),M::Show(P::Record),None,false,None));
+            match e.rail {
+                4=>menu.push(button_text("Add graphic",M::Upload("image"))),
+                5=>menu.push(button_text("Insert clip",M::Show(P::Action("Insert clip","CC-85")))),
+                6=>menu.push(button_text("Add sound",M::Upload("audio"))),
+                _=>(),
+            };
+            if missing.is_some(){menu.push(button_text("Locate missing media…",open(Pop::Locate)));}
+        }
+        Some(Pop::Locate)=>{
+            if let Some(i)=missing {
+                menu.push(button_text("Locate file…",M::Select(e.session.selected.filter(|&k|e.session.items.get(k).is_some_and(|a|a.unavailable.is_some())).unwrap_or(i))));
+            menu.push(button_text("Search folder…",M::RelinkFolder));
+            }
+        }
+        Some(Pop::Options)=>{
+            menu.push(button_text("Collapse groups",M::MediaGroup(None,true)));
+            menu.push(button_text("Expand groups",M::MediaGroup(None,false)));
+            if e.library && e.session.project.is_some(){
+                menu.push(button_text("Refresh library",M::LibraryRefresh(false)));
+            menu.push(button_text("Add selected",M::LibraryRefresh(true)));
+            }
+        }
+        _=>()
     }
-    // CC-61. Keep guidance in the existing media panel. It never
-    // takes focus or covers the timeline. Help can replay it on demand.
-    let guide = e.first_edit_help && !e.library && e.rail == 0;
-    let compact = height < if guide { 620. } else { 408. };
-    let tiles = scroll_area(tiles).id(scrollable::Id::new("asset-cards"))
-        .on_scroll(|v| M::MediaScroll((v.absolute_offset().y / 118.) as usize))
-        .height(if compact { iced::Length::Fixed(140.) } else { Fill });
-    let mut body = column![heading].spacing(if height < 420. { 7 } else { 10 });
-    if guide {
+    // Same neutral squares for both views. Composite source alpha at draw time.
+    static CHECKS:std::sync::OnceLock<w::image::Handle>=std::sync::OnceLock::new();
+    let picture=|handle:Option<w::image::Handle>,icon:&'static str,background:u8,pw:f32,ph:f32|->El<'static>{
+        let base:El<'static>=if background==0 {
+            // Fit the texture inside its tile. An oversized, cropped image
+            // creates a second clip layer outside the scroll viewport.
+            static LARGE:std::sync::OnceLock<w::image::Handle>=std::sync::OnceLock::new();
+            let (slot,w,h)=if pw>260.{(&LARGE,384,216)}else{(&CHECKS,176,96)};
+            let checks=slot.get_or_init(||{
+                let pixels=(0..w*h).flat_map(|n|if ((n%w)/8+n/w/8)%2==0{[33,55,68,255]}else{[37,61,77,255]}).collect::<Vec<u8>>();
+                w::image::Handle::from_rgba(w,h,pixels)
+            });
+            w::image(checks.clone()).width(pw).height(ph).content_fit(iced::ContentFit::Fill)
+                .filter_method(w::image::FilterMethod::Nearest).into()
+        }else{
+            container(Space::new(pw,ph)).style(move |_|face(if background==1{iced::color!(0xe9eff2)}else{iced::color!(0x071622)},LINE,6.,0.)).into()
+        };
+        let image:El<'static>=if let Some(handle)=handle {
+            w::image(handle).width(pw).height(ph).content_fit(iced::ContentFit::Contain).into()
+        }else{container(glyph(icon).width(28).height(28)).center_x(pw).center_y(ph).into()};
+        stack![base,image,container(Space::new(pw,ph)).style(|_|face(Color::TRANSPARENT,LINE,6.,1.))].into()
+    };
+    let mut y=0.;
+    let count=groups.iter().map(Vec::len).sum::<usize>();
+    if count==0 && e.search.is_empty() {
+        tiles=tiles.push(hint(if e.library{"No library assets"}else{"Drop media here"}));
+    }
+    let viewport=(height-top-2.*margin).max(1.);
+    // Reuse this overscanned window between boundaries, including fractional scrolls.
+    let scroll=(e.media_row / 128 * 128) as f32;
+    let mut preload=0;
+    let mut issued=e.browser.loading.is_some();
+    for (g,indices) in groups.iter().enumerate(){
+        if indices.is_empty() && !(count==0 && !e.search.is_empty() && g==1){continue;}
+        let collapsed=e.search.is_empty() && e.browser.collapsed[e.library as usize][g];
+        let arrow=svg::Handle::from_memory(if collapsed{br#"<svg width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M5 3L9 7L5 11" stroke="white" fill="none" stroke-width="1.5"/></svg>"#.as_slice()}
+            else{br#"<svg width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M3 5L7 9L11 5" stroke="white" fill="none" stroke-width="1.5"/></svg>"#.as_slice()});
+        let header=row![svg(arrow).width(14).height(14),text(["Videos","Images","Audio","Other"][g]).size(14),hint(indices.len().to_string())].spacing(7).align_y(Center);
+        tiles=tiles.push(control(container(header).width(Fill).center_y(32).into(),M::MediaGroup(Some(g),!collapsed),None,false,None));
+        y+=32.;
+        if indices.is_empty(){tiles=tiles.push(container(hint("No matching media.")).center_y(52));continue;}
+        if collapsed{continue;}
+        let cols=if g==1 && inner>=250.{2}else{1};
+        let cw=(inner-10.*(cols-1) as f32)/cols as f32;
+        let ph=if g==1{(cw/1.8).round()}else{56.};
+        let stride=ph+if g==1{36.}else{16.};
+        let rows=indices.len().div_ceil(cols);
+        let first=(((scroll-y-viewport)/stride).floor() as usize).min(rows);
+        let end=(((scroll-y+2.*viewport+128.)/stride).ceil() as usize).min(rows).max(first);
+        tiles=tiles.push(Space::with_height(first as f32*stride));
+        for n in first..end {
+            let mut line=w::Row::new().spacing(10).height(stride);
+            for (col,&index) in indices[n*cols..((n+1)*cols).min(indices.len())].iter().enumerate(){
+                                let local = e.library.then(|| &e.library_cards[index]);
+                let selected = local.map_or(Some(index), |c| sources.get(&c.source_id).copied());
+                let asset = selected.map(|i| &e.session.items[i]);
+                let (name, metadata, state, id) = if let Some(c) = local {
+                    (c.title.clone(), c.summary.clone(), c.state, Some(c.source_id))
+                } else {
+                    let a = &e.session.items[index];
+                    let status = a.unavailable.unwrap_or_else(|| {
+                        if a.format.is_empty() || (a.width == 0 && a.streams.is_empty()) { "Unsupported" }
+                        else if !a.inspected { "Verify" }
+                        else if a.source_id.is_some_and(|id|placed.contains(&id)) { "On timeline" }
+                        else { "Ready" }
+                    });
+                    (a.name(), Some((a.format.clone(),a.duration_ms,a.width)), status, a.source_id.or_else(|| a.identity.map(|s|s.0)))
+                };
+                let still = metadata.as_ref().is_some_and(|m| creator_probe::is_still(&m.0));
+                let icon = if still { "Background" } else if metadata.as_ref().is_some_and(|m| m.2 > 0) { "Video" } else { "Audio" };
+                let caption = if still { "Still".to_owned() } else { metadata.as_ref().map_or("—".to_owned(), |m| clock(m.1)) };
+                let on_timeline=id.is_some_and(|id|placed.contains(&id)) ||
+                    (e.session.splices.is_none() && selected.is_some() && e.session.items.len()==1);
+                let status=if asset.is_some_and(|a|a.unavailable.is_some()){"Relink"}else{state};
+                let format=metadata.as_ref().map_or_else(String::new,|m|m.0.to_uppercase());
+                let dimensions=asset.filter(|a|a.width>0 && a.height>0)
+                    .map(|a|format!("{} × {}",a.width,a.height))
+                    .or_else(||asset.and_then(|a|a.streams.iter().find(|s|s.sample_rate>0))
+                        .map(|s|format!("{} Hz",s.sample_rate))).unwrap_or_default();
+
+                let active=e.browser.selected==Some((e.library,index,revision));
+                let key=asset.and_then(|a|a.identity.map(|v|v.0)).or(id);
+                let cached=key.and_then(|k|e.browser.thumbs.iter().find(|entry|entry.0==k));
+                let pictures=cached.and_then(|entry|entry.1.as_ref());
+                let cover=pictures.map(|pair|pair.0.clone()).or_else(||
+                    id.and_then(|k|e.perf.covers.get(&k)).or_else(||key.and_then(|k|e.perf.covers.get(&k))).cloned());
+                let eligible=still || g==0;
+                if eligible {preload+=1;}
+                let load=selected.filter(|_|!issued && eligible && preload<=40 && cached.is_none() && cover.is_none()
+                    && asset.is_some_and(|a|a.inspected && a.width>0 && a.height>0 && a.unavailable.is_none() && a.identity.is_some()
+                        && (e.session.project.is_none() || e.session.approved.get(&a.path)==a.identity.as_ref())))
+                    .map(|i|M::MediaThumbnail(i,revision));
+                issued |= load.is_some();
+                let card=Some(Pop::Card(index));
+                if active && popup==Some(Pop::Options) && let Some(i)=selected {
+                    if on_timeline {menu.push(button_text("Show in timeline",M::Select(i)));}
+                    if !e.library {menu.push(button_text("Delete",M::DeleteMedia(i,revision)));}
+                }
+                if popup==card {
+                    menu_x=(col as f32*(cw+10.)+cw-menu_w-4.).max(0.);
+                    menu_y=top+y+n as f32*stride-e.media_row as f32+37.;
+                    menu.push(button_text("Preview",open(Pop::Preview(index))));
+                    if e.library && state=="Available" {
+                        menu.push(button_text("Add to timeline",M::MediaCheckout(index,revision)));
+                    }
+                    if let Some(i)=selected {
+                        if on_timeline{
+                            menu.push(button_text("Remove from timeline",M::MediaPlacement(i,revision,true)));
+
+                        }else if !e.library && status!="Unsupported" && status!="Relink"{
+                            menu.push(button_text("Add to timeline",M::MediaPlacement(i,revision,false)));
+                        }
+                        if status=="Relink"{menu.push(button_text("Locate file…",M::Select(i)));}
+
+                    }
+                }
+                if popup==Some(Pop::Preview(index)){
+                                    let star = if local.is_some_and(|c| c.favorite) { " · Favorite" } else { "" };
+                // CC-51 / CC-84. Baked pixels cannot be independently selected.
+                let mut detail = format!("{name} · {caption} · {}{}", translate(state), translate(star));
+                if let Some(a) = asset {
+                    if a.width > 0 && !still {
+                        detail.push('\n');
+                        detail.push_str(&translate("Flattened video · embedded camera and cursor are part of the picture"));
+                    }
+                    for stream in &a.streams {
+                        detail.push_str(&format!("\n#{} · {}", stream.index, stream.codec));
+                        if stream.kind == "video" {
+                            detail.push_str(&format!(" · {}×{}", stream.width, stream.height));
+                            if stream.frame_rate_num > 0 && stream.frame_rate_den > 0 {
+                                detail.push_str(&format!(" · {:.3} fps", stream.frame_rate_num as f64 / stream.frame_rate_den as f64));
+                            }
+                            if stream.rotation != 0 { detail.push_str(&format!(" · {}°", stream.rotation)); }
+                            if stream.alpha { detail.push_str(match stream.premultiplied {
+                                Some(true) => " · Premultiplied alpha",
+                                Some(false) => " · Straight alpha",
+                                None => " · Alpha",
+                            }); }
+                        } else if stream.sample_rate != 0 {
+                            detail.push_str(&format!(" · {} Hz · {} ch", stream.sample_rate, stream.channels));
+                        }
+                    }
+                }
+
+                    if let Some(path)=asset.map(|a|&a.path).or_else(||local.map(|a|&a.path)){detail.push_str(&format!("\n{}",path.display()));}
+                    let pw=inner-24.;
+                    let ph=(pw*2./3.).min((height-2.*margin-125.).max(60.));
+                    let summary=if dimensions.is_empty(){format.clone()}else{format!("{dimensions} · {}",if asset.is_some_and(|a|a.streams.iter().any(|s|s.alpha)){"RGBA"}else{&format})};
+                    let mut content=column![row![container(w::text(name.clone()).shaping(Shaping::Advanced).size(13).wrapping(w::text::Wrapping::None)).width(Fill).clip(true),
+                        control(container(text("×").size(20)).center_x(30).center_y(30).into(),close.clone(),None,false,None)].align_y(Center),
+                        picture(pictures.map(|pair|pair.1.clone()).or_else(||cover.clone()),icon,if still{e.browser.background}else{2},pw,ph)].spacing(10);
+                    let mut footer=row![control(container(hint(summary)).center_y(32).width(Fill).into(),M::MediaProperties,None,false,load.clone())].align_y(Center);
+                    if still {
+                        footer=footer.push(control(container(text("Background").size(12)).padding([0,9]).center_y(32).style(|t|surface(t,MENU,LINE,6.,1.,true)).into(),M::MediaBackground,None,false,None));
+                    }
+                    content=content.push(footer);
+                    if e.browser.properties{content=content.push(w::text(detail).shaping(Shaping::Advanced).size(12));}
+                    preview=Some(container(content).padding(12).width(inner).style(move |t|container::Style{background:Some(if mono(t){Color::BLACK}else{DOCK}.into()),..pop_style(t)}).into());
+                }
+                let stem=std::path::Path::new(&name).file_stem().and_then(|s|s.to_str()).unwrap_or(&name);
+                let mut label=if let Some((number,title))=stem.split_once('_') && number.len()==2 && number.bytes().all(|v|v.is_ascii_digit()){
+                    let title=title.replace("_percent","%").replace('_'," · ");
+                    let mut chars=title.chars();
+                    chars.next().map(|v|format!("{}{}",v.to_uppercase(),chars.as_str())).unwrap_or_default()
+                }else{name.clone()};
+                let poster_width=(cw*0.35).min(100.);
+                let limit=((if still{cw}else{cw-poster_width-13.})/7.).max(8.) as usize;
+                if label.chars().count()>limit {
+                    let tail=label.chars().count()-limit/2;
+                    label=format!("{}…{}",label.chars().take(limit/2-1).collect::<String>(),label.chars().skip(tail).collect::<String>());
+                }
+                let label=w::text(label).size(13).shaping(Shaping::Advanced).wrapping(w::text::Wrapping::None);
+                let mut caption_label=None;
+                let base:El<'static>=if still{
+                    let mut thumb=stack![picture(cover,icon,0,cw,ph)];
+                    if on_timeline{
+                        thumb=thumb.push(container(container(text("Used").size(11)).padding([2,5]).style(|t|surface(t,DOCK,LINE,4.,0.,false))).padding(5).align_bottom(ph).width(cw));
+                    }
+                    caption_label=Some(label);thumb.into()
+                }else{
+                    let mut info=column![label,hint(if on_timeline{format!("{caption} · {}",translate("Used"))}else{caption})].spacing(3);
+                    if status=="Relink" || status=="Unsupported" || state.contains("Missing"){info=info.push(hint(status));}
+                    else if g==0 && cover.is_some() {info=info.push(hint("Poster preview"));}
+                    row![picture(cover,icon,2,poster_width,ph),info].spacing(11).align_y(Center).width(cw).height(ph).into()
+                };
+                let item=control(base,M::MediaChoose(index),Some(open(Pop::Card(index))),active,load);
+                let mut tile=column![item].width(cw).spacing(5);
+                if let Some(label)=caption_label {tile=tile.push(container(label).width(cw).clip(true));}
+                line=line.push(tile);
+            }
+            tiles=tiles.push(line);
+        }
+        tiles=tiles.push(Space::with_height((rows-end) as f32*stride));
+        y+=rows as f32*stride;
+    }
+    tiles=tiles.push(container(Space::with_height(1)).width(Fill).style(|_|container::Style::default().background(LINE)))
+        .push(container(hint(format!("{count} {}",translate(if count==1{"asset"}else{"assets"})))).padding([10,0]));
+        if guide {
         use creator_ui::cc_061::{GuideContext, suggest_next_edit};
         let asset = loaded(e).filter(|asset| asset.inspected && asset.unavailable.is_none());
         let ready = e.viewer.duration.is_some_and(|duration| duration > 0)
@@ -909,62 +1278,39 @@ fn assets<'a>(e: &'a Editor, width: f32, height: f32, drawer: bool) -> El<'a> {
                 help = help.push(pill("Try the sample", M::Intent(Intent::Sample), 1)
                     .on_press_maybe((!e.busy).then_some(M::Intent(Intent::Sample))).width(Fill));
             }
-            body = body.push(help.push(pill("Dismiss tips", M::DismissFirstEdit, 0)
+            tiles = tiles.push(help.push(pill("Dismiss tips", M::DismissFirstEdit, 0)
                 .on_press_maybe((!e.auto_save_pending).then_some(M::DismissFirstEdit)).width(Fill)));
         }
     }
-    let mut body = body.push(column![
-        locate!(e, "search", search),
-        tabs,
-        tiles,
-        match e.rail {
-            4 => pill("Add graphic", M::Upload("image"), 2).width(Fill),
-            5 => pill("Insert clip", M::Show(P::Action("Insert clip","CC-85")), 2).width(Fill),
-            6 => pill("Add sound", M::Upload("audio"), 2).width(Fill),
-            _ if guide && e.session.items.is_empty() => act("Import", "Import a video", M::Import(None), 2).width(Fill),
-            _ => act("Import", "Import", M::Import(None), 2).width(Fill),
-        },
-        act("Record", if guide && e.session.items.is_empty() { "Record a demo" } else { "Record" }, M::Show(P::Record), 1).width(Fill)
-    ]
-    .spacing(if height < 420. { 7 } else { 10 }));
     if e.import_progress.is_some() {
-        body = body.push(hint("Importing…"));
+        tiles = tiles.push(hint("Importing…"));
     }
-    if e.library && e.session.project.is_some() {
-        body = body.push(
-            row![
-                pill("Refresh library", M::LibraryRefresh(false), 1).width(Fill),
-                pill("Add selected", M::LibraryRefresh(true), 1).width(Fill),
-            ].spacing(5),
-        );
-        if !e.library_note.is_empty() {
-            body = body.push(hint(e.library_note.clone()));
+    if e.library && e.session.project.is_some() && !e.library_note.is_empty() {
+        tiles = tiles.push(hint(e.library_note.clone()));
+    }
+
+    body=body.push(scroll_area(tiles).id(scrollable::Id::new("asset-cards")).on_scroll(|v| M::MediaScroll(v.absolute_offset().y as usize)).height(Fill));
+    let panel:El<'static>=container(body).width(width).height(Fill).padding(margin)
+        .style(|t|surface(t,DOCK,LINE,12.,1.,false)).into();
+    let mut layers=stack![if popup.is_some(){modal_card::inert(panel,e.browser.backdrop.is_none())}else{modal_card::card(panel,1.)}];
+    if let Some(kind)=popup {
+        let is_preview=matches!(kind,Pop::Preview(_));
+        if is_preview && let Some(image)=&e.browser.backdrop {
+            layers=layers.push(w::image(image.clone()).width(Fill).height(Fill).content_fit(iced::ContentFit::Fill));
         }
+        layers=layers.push(w::mouse_area(container(Space::new(Fill,Fill)).style(move |_|face(
+            if is_preview{iced::color!(0x071625).scale_alpha(0.68)}else{Color::TRANSPARENT},Color::TRANSPARENT,12.,0.))).on_press(close));
+        let (content,mx,my)=if let Some(preview)=preview{
+            (preview,0.,63.)
+        }else{
+            let menu_h=menu.len() as f32*35.+10.;
+            (container(w::Column::with_children(menu).width(Fill).padding(5)).style(pop_style).width(menu_w).into(),menu_x,menu_y.min(height-2.*margin-menu_h).max(0.))
+        };
+        let pad=iced::Padding::new(margin).top((margin+my).min((height-2.*margin-inner*2./3.-95.).max(margin)).max(if is_preview{margin}else{my+margin})).left(margin+mx);
+        layers=layers.push(container(opaque(scroll_area(content).width(if is_preview{inner}else{menu_w}).height(iced::Length::Shrink))).padding(pad));
     }
-    if e.session.project.is_some() && !e.library {
-        // CC-35.02. Locate uses the selected source; folder search previews
-        // every project source without modifying an original reference.
-        body = body.push(
-            row![
-                pill("Relink", M::Locate, 1).width(Fill),
-                pill("Relink folder", M::RelinkFolder, 1).width(Fill),
-            ]
-            .spacing(5),
-        );
-    }
-    let content: El<'a> = if compact {
-        scroll_area(body.padding(iced::Padding::new(0.).right(9)))
-            .height(Fill)
-            .into()
-    } else {
-        body.into()
-    };
-    container(content)
-        .width(width)
-        .height(Fill)
-        .padding(11)
-        .style(panel)
-        .into()
+    container(layers).id(container::Id::new("media-browser")).into()
+    }).into()
 }
 fn clock(n: u64) -> String {
     let secs = n / 1000;
@@ -1023,7 +1369,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
     });
     // CC-52.04. A focus target on a stable, paused frame is a viewer
     // gesture only. A pending seek or missing input takes precedence.
-    let picking = matches!(e.panel, P::Action(_, "CC-92")) && !e.pan
+    let picking = matches!(e.panel, P::Action(_, "CC-92")) && !e.pan && view.aiming
         && !view.playing && view.owner.is_none() && view.status.is_none()
         && video.is_some() && handle.is_some();
     let center: El = match (video, handle) {
@@ -1048,13 +1394,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             // viewport. Expand the inner image symmetrically in logical pixels
             // without copying, resampling or altering the source frame.
             let (zoom, pan) = (view.zoom.max(1.), view.pan);
-            let picture = w::image(handle.clone())
-                .width(Fill)
-                .height(Fill)
-                .content_fit(iced::ContentFit::Contain);
-            let image: El = if zoom == 1. {
-                picture.into()
-            } else {
+            let image: El = {
                 let handle = handle.clone();
                 w::responsive(move |size| {
                     let source = match &handle {
@@ -1070,21 +1410,50 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                     let max_y = ((zoom * fitted.height - size.height) * 0.5).max(0.);
                     let x = pan.x.clamp(-max_x, max_x);
                     let y = pan.y.clamp(-max_y, max_y);
+                    let inset = iced::Padding {
+                        top: -half_y + y,
+                        bottom: -half_y - y,
+                        left: -half_x + x,
+                        right: -half_x - x,
+                    };
+                    // CC-48 / CC-52. Only shade the perimeter. The software
+                    // renderer allocates a blur buffer for each shadow's bounds.
+                    let edge = |width, height| {
+                        container(Space::new(width, height)).style(|_| {
+                            container::Style::default().shadow(iced::Shadow {
+                                color: Color::BLACK.scale_alpha(0.46),
+                                offset: iced::Vector::new(0., 3.),
+                                blur_radius: 10.,
+                            })
+                        })
+                    };
+                    let thin = iced::Length::Fixed(2.);
+                    // A panned axis is already cropped to the viewport.
+                    let mut sides = row![Space::new(Fill, Fill)];
+                    if max_x == 0. {
+                        sides = row![edge(thin, Fill), Space::new(Fill, Fill), edge(thin, Fill)];
+                    }
+                    let rim = if max_y == 0. {
+                        column![edge(Fill, thin), sides, edge(Fill, thin)]
+                    } else {
+                        column![sides]
+                    };
+                    let backdrop = container(
+                        rim.width((fitted.width * zoom).min(size.width))
+                            .height((fitted.height * zoom).min(size.height)),
+                    )
+                    .center_x(Fill)
+                    .center_y(Fill);
                     let pixels = container(
                         w::image(handle.clone())
                             .width(Fill)
                             .height(Fill)
                             .content_fit(iced::ContentFit::Contain),
                     )
-                    .padding(iced::Padding {
-                        top: -half_y + y,
-                        bottom: -half_y - y,
-                        left: -half_x + x,
-                        right: -half_x - x,
-                    })
+                    .padding(inset)
                     .width(Fill)
                     .height(Fill);
-                    stack![Space::new(Fill, Fill), pixels].into()
+                    stack![backdrop, pixels].into()
                 })
                 .into()
             };
@@ -1094,30 +1463,24 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
                         Some(Size::new(*width as f32, *height as f32)),
                     _ => None,
                 };
-                let focus_bounds=view.focus_bounds;
+                let camera=view.camera.clone();
+                let captioned=view.sequence && !e.session.band.is_empty();
                 let target = w::responsive(move |size| {
-                    let fit = iced::ContentFit::Contain.fit(source.unwrap_or(size), size);
-                    let mut layer=stack![Space::new(Fill,Fill)];
-                    if let Some([l,t,r,b])=focus_bounds {
-                        let axis=|coord:u16,extent:f32,fitted:f32,pan:f32| {
-                            let shown=fitted*zoom;
-                            let max=((shown-extent)*0.5).max(0.);
-                            (extent*0.5+pan.clamp(-max,max)+(coord as f32/10000.-0.5)*shown).clamp(0.,extent)
-                        };
-                        let x=|p|axis(p,size.width,fit.width,pan.x);
-                        let y=|p|axis(p,size.height,fit.height,pan.y);
-                        layer=layer.push(container(container(Space::new(Fill,Fill))
-                            .width(x(r)-x(l)).height(y(b)-y(t)).style(|_|face(CYAN.scale_alpha(0.08),CYAN,2.,2.)))
-                            .padding(iced::Padding::ZERO.left(x(l)).top(y(t))));
+                    let fit=iced::ContentFit::Contain.fit(source.unwrap_or(size),size);
+                    let offset=|extent:f32,fitted:f32,pan:f32| {
+                        let room=(extent-fitted*zoom)*0.5;
+                        room+pan.clamp(room.min(0.),(-room).max(0.))
+                    };
+                    let mut rect=Rectangle{x:offset(size.width,fit.width,pan.x),y:offset(size.height,fit.height,pan.y),
+                        width:fit.width*zoom,height:fit.height*zoom};
+                    if captioned {
+                        rect.height*=17./18.;
+                        rect.x+=rect.width/36.;
+                        rect.width*=17./18.;
                     }
-                    w::mouse_area(layer.width(Fill).height(Fill))
-                        .interaction(mouse::Interaction::Crosshair)
-                        .on_move(move |p| M::TargetCursor(Some((p, size, fit))))
-                        .on_exit(M::TargetCursor(None))
-                        .on_press(M::FocusDrag(true)).on_release(M::FocusDrag(false))
-                        .into()
+                    canvas(CameraGuide{camera:camera.clone(),rect}).width(Fill).height(Fill).into()
                 });
-                stack![image, target].into()
+                stack![image,target].into()
             } else if e.pan && zoom > 1. {
                 // Avoid sending motion events until a hand drag is armed.
                 let hand = w::mouse_area(image)
@@ -1138,6 +1501,10 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
     };
 
     let mut stage = stack![container(center).center_x(Fill).center_y(Fill)];
+    // CC-52 / CC-92 / CC-95. All direct picture tools share this gate.
+    // Keep the transport available below the canvas throughout an edit.
+    let mut editing = picking || view.canvas_move.is_some() || (e.pan && view.zoom > 1.)
+        || matches!(e.panel, P::Action(_, "CC-102") | P::Action("Position", "CC-96"));
     let session=&e.session;
     let [w,h]=session.layouts_v1.size;
     let shape=if h==0{Size::new(16.,9.)}else{Size::new(w as f32,h as f32)};
@@ -1156,6 +1523,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             session.poses.get(&p.id).map_or(p.track.unwrap_or_default() as i32,|v|v.z),
             session.occurrence_index.get(&p.id).copied()));
         for p in objects {
+            editing |= view.piece == Some(p.id);
             let (x,y,z)=e.session.scene_placements.get(&p.id).map_or((0.,0.,1.),|(_,x,y,z,_)|(*x as f32/100.,*y as f32/100.,*z as f32/100.));
             let aspect=session.source_index.get(&p.source).and_then(|&i|session.items.get(i)).filter(|a|a.height>0).map_or(1.,|a|a.width as f32/a.height as f32*if session.layouts_v1.size[1]>0{session.layouts_v1.size[1] as f32/session.layouts_v1.size[0] as f32}else{9./16.});
             let (w,h)=(z*aspect.min(1.),z*aspect.recip().min(1.));
@@ -1217,7 +1585,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             }
         })
     });
-    if let Some(reason) = status.filter(|_|!view.closed) {
+    if let Some(reason) = status.filter(|_| !view.closed && (!editing || view.status.is_some())) {
         // Keep range feedback in the overlay so setting an endpoint never
         // moves the scrubber beneath the pointer, even in a narrow drawer.
         let detail = if reason == "Scrubbing…"
@@ -1268,7 +1636,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
             .style(quiet);
         stage = stage.push(container(chip).padding(6));
     }
-    if video.is_some() && handle.is_some() {
+    if video.is_some() && handle.is_some() && !editing {
         // CC-52.03. These controls affect this viewer only. Fit resets pan.
         let scale = view.zoom.max(1.);
         let magnifier = row![
@@ -1539,7 +1907,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         let label = text(format!("{}  /  {total}", stamp(cursor)))
             .font(iced::Font::MONOSPACE).size(11)
             .width(154. + 16. * total.len().saturating_sub(9) as f32)
-            .wrapping(text::Wrapping::None);
+            .wrapping(w::text::Wrapping::None);
         let seek = w::slider(
             0.0..=(end - start) as f64,
             (cursor - start) as f64,
@@ -1623,7 +1991,7 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
         .padding([6, 9])
         .width(Fill)
         .style(|t| surface(t, iced::color!(0x0d2132), LINE, 15., 0., true));
-    let inner = monitor(e, stage, bar.into(), inner_width, cursor, duration, adjustable, false);
+    let inner = monitor(e, stage, bar.into(), inner_width, cursor, duration, adjustable, false, editing);
     let backdrop = video.and(e.preview_backdrop);
     container(inner)
         .width(width)
@@ -1648,7 +2016,9 @@ fn viewer(e: &Editor, width: f32, height: f32) -> El<'static> {
 // CC-52 / CC-87 / CC-156. Both surfaces share one hover scope and
 // transport. A studio speed change must never commit a video layer edit.
 fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width: f32,
-    cursor: i64, duration: i64, adjustable: bool, studio: bool) -> El<'a> {
+    cursor: i64, duration: i64, adjustable: bool, studio: bool, editing: bool) -> El<'a> {
+    // Do not even install the hover hit area while the canvas owns the pointer.
+    let adjustable = adjustable && !editing;
     let view = &e.viewer;
     let alpha = view.controls_alpha;
     if adjustable && alpha > 0. && (studio || !view.volume_open) {
@@ -1863,6 +2233,88 @@ fn monitor<'a>(e: &Editor, mut stage: w::Stack<'a, M>, bar: El<'a>, inner_width:
     let area = area.on_enter(M::MonitorHover(true)).on_exit(M::MonitorHover(false));
     // Iced can retain its pointer state across an asset or viewer replacement.
     if view.hovering { area } else { area.on_move(|_| M::MonitorHover(true)) }.into()
+}
+
+// CC-92/93. Hit-test and draw in the same fitted picture, excluding the letterbox.
+struct CameraGuide{
+    camera:creator_contracts::domain::CameraMove,
+    rect:Rectangle,
+}
+impl canvas::Program<M> for CameraGuide{
+    type State=Option<usize>;
+    fn mouse_interaction(&self,drag:&Self::State,b:Rectangle,c:mouse::Cursor)->mouse::Interaction{
+        if drag.is_some() || c.position_in(b).is_some_and(|p|self.rect.contains(p)){mouse::Interaction::Crosshair}
+        else{mouse::Interaction::default()}
+    }
+    fn update(&self,drag:&mut Self::State,event:canvas::Event,b:Rectangle,c:mouse::Cursor)
+        ->(canvas::event::Status,Option<M>){
+        use canvas::event::Status::{Captured,Ignored};
+        use mouse::Event::*;
+        let r=self.rect;
+        let point=|p:Point|[((p.x-r.x)/r.width),((p.y-r.y)/r.height)].map(|x|(10000.*x.clamp(0.,1.)).round() as u16);
+        match event {
+            canvas::Event::Mouse(ButtonPressed(mouse::Button::Left))=>{
+                let Some(p)=c.position_in(b).filter(|p|r.contains(*p)) else{return (Ignored,None)};
+                let m=&self.camera;
+                let i=if m.mode==creator_contracts::domain::CameraMode::Focus {0}else{
+                    m.points.iter().position(|q|p.distance(Point::new(r.x+r.width*q[0] as f32/10000.,r.y+r.height*q[1] as f32/10000.))<10.)
+                        .unwrap_or(m.points.len())
+                };
+                *drag=Some(i);
+                (Captured,Some(M::CameraPoint(i,point(p))))
+            }
+            canvas::Event::Mouse(CursorMoved{position}) if drag.is_some_and(|i| i < self.camera.points.len())=>
+                (Captured,Some(M::CameraPoint(drag.unwrap(),point(Point::new(position.x-b.x,position.y-b.y))))),
+            canvas::Event::Mouse(ButtonReleased(mouse::Button::Left)) if drag.take().is_some()=>(Captured,None),
+            _=>(Ignored,None)
+        }
+    }
+    fn draw(&self,drag:&Self::State,renderer:&Renderer,_:&Theme,b:Rectangle,c:mouse::Cursor)->Vec<canvas::Geometry>{
+        use creator_contracts::domain::{CameraShape as Shape,CameraMode};
+        let mut f=canvas::Frame::new(renderer,b.size());
+        let r=self.rect;
+        let m=&self.camera;
+        let project=|x:f64,y:f64|Point::new(r.x+r.width*x.clamp(0.,1.) as f32,r.y+r.height*y.clamp(0.,1.) as f32);
+        let pts:Vec<_>=m.points.iter().map(|p|project(p[0] as f64/10000.,p[1] as f64/10000.)).collect();
+        let stroke=canvas::Stroke::default().with_color(CYAN).with_width(2.);
+        if let Some(&p)=pts.last() {
+            if m.mode==CameraMode::Focus {
+                let short=r.width.min(r.height);
+                let dim=if m.shape==Shape::Rectangle{[r.width,r.height]}else{[short;2]};
+                let w=dim[0]*m.size[0] as f32/10000.;
+                let h=if m.shape==Shape::Rectangle{dim[1]*m.size[1] as f32/10000.}else{w};
+                if m.shape!=Shape::None {
+                    let outline=if m.shape==Shape::Circle{canvas::Path::circle(p,w/2.)}
+                        else{canvas::Path::rectangle(Point::new(p.x-w/2.,p.y-h/2.),Size::new(w,h))};
+                    let [a,b,c]=m.ink;
+                    f.stroke(&outline,stroke.with_color(Color::from_rgb8(a,b,c)));
+                }
+            }else{
+                if pts.len()>1 && let Ok(legs)=creator_graphics::cc_093::plan_live_pan(&Default::default(),m,(r.width/r.height) as f64){
+                    let path=canvas::Path::new(|path|{
+                        path.move_to(pts[0]);
+                        for (_,_,x,y) in legs {
+                            for n in 1..=16 {
+                                let t=n as f64/16.;
+                                let eval=|[a,b,c,d]:[f64;4]|a+t*(b+t*(c+t*d));
+                                path.line_to(project(eval(x),eval(y)));
+                            }
+                        }
+                    });
+                    f.stroke(&path,stroke.clone());
+                }
+                if drag.is_none() && pts.len()<64 && let Some(q)=c.position_in(b).filter(|q|r.contains(*q)){
+                    f.stroke(&canvas::Path::line(p,q),stroke.with_color(CYAN.scale_alpha(0.65)));
+                }
+            }
+            for (i,p) in pts.iter().enumerate(){
+                f.fill(&canvas::Path::circle(*p,10.),CYAN);
+                f.fill_text(canvas::Text{position:*p,content:(i+1).to_string(),size:12.into(),color:Color::BLACK,
+                    horizontal_alignment:iced::alignment::Horizontal::Center,vertical_alignment:iced::alignment::Vertical::Center,..Default::default()});
+            }
+        }
+        vec![f.into_geometry()]
+    }
 }
 
 /// CC-53, CC-63, CC-78. A single inspector owns the nested navigation stack.
@@ -2090,10 +2542,13 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
     match if studio {P::Action("Create animation","CC-147")}else{e.panel} {
         P::Tools => {
             let profile = [1024., 1600.].partition_point(|w| *w <= e.window_size.width);
+            let mut extra_commands = None;
             if e.appearance.active.detailed[profile] {
                 let tr=|label:&'static str|e.appearance.catalog.as_ref()
                     .and_then(|c|c.entries.iter().find(|(k,_)|k==label)).map_or(label,|v|v.1.as_str());
-                list=list.push(text_input(tr("Search commands"),&e.tools_query).padding(7).on_input(M::CommandQuery));
+                list = list.spacing(space.min(8.)).push(text_input(tr("Search commands"), &e.tools_query)
+                    .size(13).padding(6).on_input(M::CommandQuery));
+                let mut commands = w::Column::new().spacing(space).width(Fill);
                 let query=e.tools_query.trim().to_lowercase();
                 let mut found=false;
                 for (name,action) in [
@@ -2108,13 +2563,19 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     ("More",M::Show(P::More)),
                 ] {
                     if name=="Create animation" && query.is_empty(){continue}
-                    let label=name.to_lowercase();
+                    let label=format!("{} {}",name,translate(name)).to_lowercase();
                     if query.split_whitespace().all(|word|label.contains(word)){
-                        list=list.push(pill(name,action,1).width(Fill));
+                        commands = commands.push(pill(name,action,1).width(Fill));
                         found=true;
                     }
                 }
-                if !found {list=list.push(hint(tr("No matches")));}
+                if query.is_empty() {
+                    extra_commands = Some(commands);
+                } else if found {
+                    list = list.push(commands);
+                } else {
+                    list = list.push(hint(tr("No matches")));
+                }
             }
             let d = ((width - 42.) / 5.).min(39.);
             let mut elements = w::Row::new().spacing(0);
@@ -2179,7 +2640,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 .push(hint("Export aspect"))
                 .push(ratios)
                 .push(swatch("Background", DEEP, "Viewer", "CC-101"))
-                .push(swatch("Stroke", INK, "Graphic", "CC-96"));
+                .push(swatch("Stroke", INK, "Graphic", "CC-96"))
+                .push_maybe(extra_commands);
         }
         P::Chooser | P::More => {
             // CC-53.03–04. Display the actual selection rather than silently
@@ -2407,7 +2869,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     w::pick_list(labels,current,move |label:String| {
                         let i=label.split('.').next().and_then(|n|n.parse::<usize>().ok()).unwrap_or(1);
                         M::Record(A::Select(index,i.saturating_sub(1)))
-                    }).text_size(12).width(Fill).padding(7)
+                    }).text_shaping(Shaping::Advanced).text_size(12).width(Fill).padding(7)
                 };
                 list=list.push(title("Record screen"));
                 if !r.note.is_empty(){list=list.push(hint(&r.note));}
@@ -2419,7 +2881,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         ("Webcam · PiP",&r.sources.cameras)
                     ].into_iter().enumerate(){
                         let checked=r.enabled[i];
-                        let control=w::checkbox(label,checked)
+                        let control=checkbox(label,checked)
                             .on_toggle_maybe((!devices.is_empty()).then_some(move|v|M::Record(A::Enable(i,v))))
                             .size(17).text_size(13)
                             .icon(w::checkbox::Icon{font:super::UI_FONT,code_point:' ',size:None,line_height:Default::default(),shaping:Default::default()});
@@ -2448,7 +2910,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         pill("60 fps",M::Record(A::Fps(true)),if r.fps60{2}else{1}).width(Fill)
                     ].spacing(4)).push(hint("Countdown"));
                     if cfg!(target_os="linux"){
-                        list=list.push(w::checkbox("Save pointer positions",r.pointer_metadata)
+                        list=list.push(checkbox("Save pointer positions",r.pointer_metadata)
                             .on_toggle(|on|M::Record(A::PointerMetadata(on))))
                             .push(hint("Separate cursor data may leave the video without a visible arrow. Embedded pointers stay in the video. Clicks are not recorded."));
                     } else {
@@ -2470,10 +2932,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     && view.presenter_notes.is_some() {
                 list=list.push(title("Private preparation"))
                     .push(hint("Notes stay in this session. During capture they appear only when the editor is excluded."))
-                    .push(w::text_editor(&r.notes).placeholder("Presenter notes…").height(view.viewport.height)
+                    .push(w::text_editor(&r.notes).placeholder(translate("Presenter notes…")).height(view.viewport.height)
                         .on_action(|a|M::Record(A::Notes(a))));
                 for (i,item) in ["Close private windows","Check microphone and camera","Review the sharing area"].into_iter().enumerate(){
-                    list=list.push(w::checkbox(item,r.prepared[i]).on_toggle(move |on|M::Record(A::Prepared(i,on))));
+                    list=list.push(checkbox(item,r.prepared[i]).on_toggle(move |on|M::Record(A::Prepared(i,on))));
                 }
                 }
                 list = list.push(hint("Manage recording access in Settings → Security."));
@@ -2541,7 +3003,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         list = list.push(w::pick_list(labels, current, |label: String| {
                             let i = label.split('.').next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
                             M::Record(A::Select(1, i.saturating_sub(1)))
-                        }).text_size(12).width(Fill).padding(7))
+                        }).text_shaping(Shaping::Advanced).text_size(12).width(Fill).padding(7))
                         .push(pill("Start narration", M::Record(A::Test(Check::Narration)), 2).width(Fill))
                         .push(hint("Stop and add replaces overlapping narration. Undo restores it."));
                     }
@@ -2560,8 +3022,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let (role,clean)=e.session.buses.get(&track).map_or((kind,false),|(r,c)|(r.as_str(),*c));
                 let selected=role.to_owned();
                 list=list.push(text(name.as_str()).size(14))
-                    .push(w::pick_list(["Audio","Narration","Music","Effects"],Some(role),move|v|M::AudioBus(track,v.into(),clean)).width(Fill))
-                    .push(w::checkbox("Remove low rumble",clean).on_toggle(move|on|M::AudioBus(track,selected.clone(),on)));
+                    .push(pick_list(["Audio","Narration","Music","Effects"],Some(role),move|v|M::AudioBus(track,v.into(),clean)).width(Fill))
+                    .push(checkbox("Remove low rumble",clean).on_toggle(move|on|M::AudioBus(track,selected.clone(),on)));
             }
             if e.stem_context.is_some() {
                 list = list.push(hint("Exporting the original mix in the background. You can keep editing."))
@@ -2632,7 +3094,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         };
                     }
                     list = list.push(
-                        w::checkbox(
+                        checkbox(
                             format!("{name}  ·  {count} {}", if count == 1 { "clip" } else { "clips" }),
                             selected,
                         )
@@ -2915,10 +3377,64 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             }
         }
         P::Action(_, "CC-112") => {
-            list = list.push(title("Captions"));
-            if e.session.transcript.is_empty() {
-                list = list.push(hint("No timed words in this project. Automatic transcription is unavailable."));
-            } else {
+            use creator_ui::cc_057::LABELS;
+            list=list.push(title("Captions"));
+            let tracks:std::collections::BTreeSet<_>=e.session.splices.iter().flat_map(|v|v.iter())
+                .filter(|p|p.lanes&2!=0).map(|p|p.track.unwrap_or_default()).collect();
+            let name=|n:u32|e.session.rows.iter().find(|r|r.0==2+u64::from(n)).map_or("Audio",|r|r.1.as_str());
+            let chosen=e.caption_track.filter(|n|tracks.contains(n))
+                .or_else(||tracks.iter().copied().find(|&n|name(n)=="Narration")).or_else(||tracks.first().copied());
+            let online=e.scene.cloud && e.scene.saved_account.is_some() && !e.scene.model.trim().is_empty();
+            if !e.caption_note.is_empty(){list=list.push(hint(e.caption_note.clone()));}
+            if e.caption_owner.is_some(){
+                list=list.push(pill("Stop",M::CaptionStop,1).width(Fill));
+            }else{
+                if !online {
+                    list=list.push(hint("Enable OpenAI, save your API key and select a model to transcribe or translate."))
+                        .push(pill("AI settings",M::Scene(crate::SceneAction::OpenSettings),1).width(Fill));
+                }
+                if let Some(track)=chosen {
+                    let option=|n:u32|format!("{} · {}",n+1,name(n));
+                    list=list.push(hint("Narration track")).push(pick_list(
+                        tracks.into_iter().map(option).collect::<Vec<_>>(),Some(option(track)),|v:String|
+                        M::CaptionTrack(v.split_whitespace().next().and_then(|n|n.parse::<u32>().ok()).unwrap_or(1).saturating_sub(1))
+                    ).text_size(13).width(Fill));
+                    if online {list=list.push(pill("Transcribe",M::CaptionRequest(track,false),2).width(Fill));}
+                }else{list=list.push(hint("Add narration to the timeline first."));}
+                if e.caption_draft.as_ref().is_some_and(|d|d.2!=e.media_revision) {
+                    list=list.push(hint("Timeline changed. Transcribe the current revision again."))
+                        .push(pill("Discard draft",M::CaptionReset,1).width(Fill));
+                }else{
+                    let lines=e.caption_draft.as_ref().map_or(&e.session.band,|v|&v.0);
+                    if !lines.is_empty(){
+                        let page=e.caption_page.min((lines.len()-1)/5);
+                        for (i,(a,b,line)) in lines.iter().enumerate().skip(page*5).take(5){
+                            list=list.push(hint(format!("{} – {}",time(*a),time(*b))))
+                                .push(text_input("Caption",line).on_input(move|v|M::CaptionEdit(i,v)).size(14).padding(7));
+                        }
+                        if lines.len()>5 {
+                            list=list.push(row![pill("Previous",M::CaptionPage(page.saturating_sub(1)),1).width(Fill),
+                                hint(format!("{}/{}",page+1,lines.len().div_ceil(5))),
+                                pill("Next",M::CaptionPage(page+1),1).width(Fill)].spacing(6).align_y(Center));
+                        }
+                        if e.caption_draft.is_some(){
+                            list=list.push(pill("Apply captions",M::CaptionApply(false),2).width(Fill))
+                                .push(pill("Discard draft",M::CaptionReset,1).width(Fill));
+                        }
+                        if online {
+                            list=list.push(hint("Caption language"))
+                                .push(w::pick_list(LABELS,LABELS.get(e.caption_target).copied(),|label|
+                                    M::CaptionTarget(LABELS.iter().position(|&v|v==label).unwrap_or(0)))
+                                    .text_shaping(Shaping::Advanced).text_size(12).width(Fill))
+                                .push(pill("Translate captions",M::CaptionRequest(chosen.unwrap_or_default(),true),1).width(Fill));
+                        }
+                    }
+                }
+                if !e.session.band_locale.is_empty(){
+                    list=list.push(pill("Remove captions",M::CaptionApply(true),1).width(Fill));
+                }
+            }
+            if !e.session.transcript.is_empty() {
                 list = list.push(pill("Select spoken words",open("Transcript","CC-81"),1).width(Fill));
             }
         }
@@ -2940,9 +3456,9 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     format!("{} · {name}",n+1)
                 }).collect();
                 let current=options.iter().zip(&tracks).find(|(_,n)|**n==track).map(|(s,_)|s.clone());
-                let choose=w::pick_list(options,current,move |name:String|M::ListenScope{
+                let choose=pick_list(options,current,move |name:String|M::ListenScope{
                     track:name.split_whitespace().next().and_then(|x|x.parse::<u32>().ok()).unwrap_or(1).saturating_sub(1),
-                    whole,play:false,proxy:None}).placeholder("Choose track").width(Fill).text_size(12).padding(6);
+                    whole,play:false,proxy:None}).placeholder(translate("Choose track")).width(Fill).text_size(12).padding(6);
                 let range=pill("Highlight",M::ListenScope{track,whole:false,play:false,proxy:None},if !whole{2}else{1}).width(Fill);
                 let range=if v.range.is_none(){button(text("Highlight").size(12)).width(Fill).height(33).style(|t,s|style(t,1,s))}else{range};
                 if let Some(a)=e.acoustic.as_ref().filter(|a|a.proxy.is_some()) {
@@ -2960,7 +3476,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let detected=a.monitor.detected.load(Ordering::Acquire);
                     let rows=(0..sources).chain((8..11).filter(|i|detected&(1<<i)!=0));
                     let count=rows.clone().filter(|&i|!a.muted[i] && a.gains[i]>0).count();
-                    let status=if scanning {
+                    let status=if a.scrub.is_some() {"Seeking…".into()} else if a.monitor.buffering.load(Ordering::Acquire) {"Buffering…".into()} else if scanning {
                         format!("Analyzing · {}%",a.monitor.analyzed.load(Ordering::Acquire)*100/(a.end-a.start) as u64)
                     } else if a.spike.is_some() && a.proxy.is_none() {"Event preview".into()} else if stale {"Refresh highlight".into()}else if a.error.is_some(){"Unavailable".into()}
                         else if a.tracking && a.monitor.turns.get().is_none() && a.spike.is_none() {
@@ -2989,14 +3505,14 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     ].align_y(Center).spacing(8));
                     }
                     let lane_height=if a.tracking {48}else{33};
-                    let chart_h=(height-270.).max((67+rows.clone().count()*lane_height).max(211) as f32);
-                    let mut brand=row![].align_y(Center).spacing(9);
+                    let chart_h=(height-302.).max((67+rows.clone().count()*lane_height).max(211) as f32);
+                    let mut brand=row![].align_y(Center).spacing(10);
                     if width>=485. {
                         brand=brand.push(text("N E X Y R A").size(13).color(Color::WHITE))
-                            .push(text("│").size(16).color(SUB));
+                            .push(text("|").size(16).color(SUB));
                     }
                     brand=brand.push(text(ACOUSTIC_TRACING).size(15).color(Color::WHITE))
-                        .push(horizontal_space()).push(text(status).size(12).color(iced::color!(0x76f6ca)));
+                        .push(text(status).size(12).color(iced::color!(0x76f6ca)));
                     let plot=w::Canvas::new(acoustic::Plot::Chart(a)).width(Fill).height(chart_h);
                     let legend=if a.spike.is_some() {"Highlighted event only"}else if a.proxy.is_some() && a.tracking {"Click a speaker to keep only their voice."}
                         else if a.proxy.is_some() {"Use the dots to remove or restore signals."}else if stale {"Click Highlight to load your new selection."}
@@ -3030,15 +3546,34 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         border:iced::Border{color:iced::color!(0x324352),width:1.,radius:10.into()},..Default::default()
                     }));
                     }
-                    let button_text=if a.done{"Replay"}else if playing{"Pause"}else{"Listen"};
+                    let button_text=if a.done || a.monitor.ended.load(Ordering::Acquire){"Replay"}else if playing{"Pause"}else{"Listen"};
                     let mut apply=button(container(text(if a.proxy.is_some(){"Add to timeline"}else if whole{"Apply to track"}else{"Apply to range"}).size(12))
                         .center_x(Fill).center_y(Fill)).height(33).width(Fill).style(|t,s|style(t,2,s));
-                    if ready && !scanning && !stale && !a.compare && !e.busy && a.error.is_none() && a.proxy.is_none_or(|(_,mask)|mask!=0) {
+                    let editable=ready && !scanning && !stale && !a.compare && !e.busy && !e.export.busy && a.error.is_none();
+                    if editable && a.marked.is_none() && (a.proxy.is_none_or(|(_,mask)|mask!=0) || !a.snips.is_empty()) {
                         apply=apply.on_press(M::ListenApply);
+                    }
+                    if a.spike.is_none() && !a.levels_open {
+                        let mut tools=row![].spacing(5).align_y(Center);
+                        if let Some((slot,l,r))=a.marked {
+                            let name=if slot==0 && a.tracking {"Unresolved"}else{acoustic::NAMES[slot]};
+                            let mut snip=button(text("Snip").size(12)).style(|t,s|style(t,2,s)).padding([5,14]);
+                            if editable { snip=snip.on_press(M::ListenSnip); }
+                            tools=tools.push(text(format!("{name} · {} – {}",time(l),time(r))).size(12).width(Fill).color(iced::color!(0xffdf3d)))
+                                .push(pill("Clear",M::ListenMark(None),1).width(62).height(28))
+                                .push(tooltip(snip,text("Silence this part of the trace in the preview"),w::tooltip::Position::Top));
+                        } else {
+                            tools=tools.push(text(if a.zoom>1. {"Drag to pan · Shift-drag a trace to snip"}else{"Drag the white line to seek · Space to play/pause · Shift-drag to snip"}).size(12).width(Fill));
+                            if !a.snips.is_empty() && editable {
+                                tools=tools.push(pill("Undo snip",M::ListenUndoSnip,1).width(94).height(28));
+                            }
+                        }
+                        footer=footer.push(tools.height(30));
                     }
                     if let Some(err)=&a.error {footer=footer.push(hint(err.clone()));}
                     else if scanning {footer=footer.push(hint("Finishing audio analysis before Apply. Close to cancel."));}
                     else if a.monitor.underruns.load(Ordering::Relaxed)>0 {footer=footer.push(hint("Output buffer ran low. Replay to check this section."));}
+                    else if !a.snips.is_empty() {footer=footer.push(hint(format!("{} {} staged · {}.",a.snips.len(),if a.snips.len()==1 {"snip"}else{"snips"},if a.compare {"Listening without snips"} else {"Commit the preview to keep these edits"})));}
                     else if a.proxy.is_some_and(|(_,mask)|mask==0) {footer=footer.push(hint("All signals restored. No changes to add."));}
                     else if a.spike.is_some() && a.proxy.is_none() {footer=footer.push(hint("Listen for speech before removing this burst."));}
                     else if a.spike.is_some() {footer=footer.push(hint("One event removed · Compare with Before or discard to restore."));}
@@ -3148,14 +3683,14 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 }
                 field
             };
-            let input_style = |t: &Theme, status: text_input::Status| {
-                let mut field = text_input::default(t, status);
+            let input_style = |t: &Theme, status: w::text_input::Status| {
+                let mut field = w::text_input::default(t, status);
                 if !mono(t) && t.palette().primary != RED {
                     field.background = iced::color!(0x061724).into();
                     field.value = INK;
                     field.placeholder = SUB;
                     field.border = Border::default().rounded(10).width(1.).color(
-                        if matches!(status, text_input::Status::Focused) { CYAN } else { LINE });
+                        if matches!(status, w::text_input::Status::Focused) { CYAN } else { LINE });
                 }
                 field
             };
@@ -3193,7 +3728,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 }
                 w::pick_list(paths, Some(s.file.as_str()), |name: &str| {
                     M::Scene(A::Switch(name.to_owned()))
-                }).style(select_style).text_size(13).width(Fill)
+                }).text_shaping(Shaping::Advanced).style(select_style).text_size(13).width(Fill)
             };
             let scale=s.scale.unwrap_or(100);
             let anchor=s.movie.as_ref().and_then(|m|m.range).map_or(s.anchor,|r|r.0);
@@ -3230,8 +3765,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 && s.editor.lines().any(|line| !line.trim().is_empty());
             let prompt = || w::text_editor(&s.prompt).padding(12).style(edit_style)
                 .height(if compact {102.} else {136.}).size(14)
-                .placeholder(if updating {"Make the arrows blue and slow down the last step…"}
-                    else {"Describe your animation, for example a three-step approval process…"})
+                .placeholder(translate(if updating {"Make the arrows blue and slow down the last step…"}
+                    else {"Describe your animation, for example a three-step approval process…"}))
                 .on_action(|a|M::Scene(A::Prompt(a)));
             if s.shelf {
                 let ready=!busy && s.library_job.is_none() && s.candidate.is_none();
@@ -3252,7 +3787,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     list=list.push(hint("Paste Python in Manual or Advanced to save it here automatically."));
                 }
                 for (id,name,description) in &s.library {
-                    let mut item=column![text(name.clone()).size(16)].spacing(4).width(Fill);
+                    let mut item=column![w::text(name.clone()).shaping(Shaping::Advanced).size(16)].spacing(4).width(Fill);
                     if !description.is_empty(){item=item.push(hint(description.clone()));}
                     let open=A::LibraryOpen(*id);
                     list=list.push(container(row![item,pill("Open",M::Scene(open.clone()),1)
@@ -3274,7 +3809,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             "Only your description goes to OpenAI. API charges apply separately from ChatGPT."
                         }));
                 } else {
-                    composer=composer.push(w::checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
+                    composer=composer.push(checkbox("Use OpenAI for this session",false).on_toggle(|v|M::Scene(A::Cloud(v))));
                 }
                 // Pin the prompt while reviewing earlier turns. Short windows
                 // keep one scroll region so the render controls stay reachable.
@@ -3285,7 +3820,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 }
                 if updating && s.cloud && !busy {
                     list=list.push(hint("Source included with your changes"))
-                        .push(scroll_area(text(s.candidate.clone().unwrap_or_else(||s.editor.text()))
+                        .push(scroll_area(w::text(s.candidate.clone().unwrap_or_else(||s.editor.text())).shaping(Shaping::Advanced)
                             .font(iced::Font::MONOSPACE).size(12)).height(108));
                     if let Some(issue)=&s.diagnostic {
                         list=list.push(hint(issue.clone()));
@@ -3304,7 +3839,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         list = list.push(container(text(request).size(14)).padding(12).width(Fill)
                             .style(|t|surface(t, PALE, LINE, 13., 1., true)));
                         if !response.is_empty() {
-                            list = list.push(text("ChatGPT").size(13).style(|t| text::Style { color: Some(tone(t, CYAN)) }))
+                            list = list.push(text("ChatGPT").size(13).style(|t| w::text::Style { color: Some(tone(t, CYAN)) }))
                                 .push(text(response).size(14));
                         }
                     }
@@ -3324,7 +3859,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         list = list.push(file_selector());
                     }
                     list=list.push(w::text_editor(&s.editor).padding(11).style(edit_style)
-                        .placeholder("Paste a Python scene here…")
+                        .placeholder(translate("Paste a Python scene here…"))
                         .height((height*0.46).clamp(155.,760.))
                         .font(iced::Font::MONOSPACE).size(13)
                         .on_action(|a| M::Scene(A::Edit(a))));
@@ -3333,11 +3868,11 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     }
                     if s.classes.len()>1 {
                         list=list.push(w::pick_list(s.classes.clone(),s.entry.clone(),|name|M::Scene(A::SelectClass(name)))
-                            .style(select_style).placeholder("Choose a scene").width(Fill));
+                            .text_shaping(Shaping::Advanced).style(select_style).placeholder(translate("Choose a scene")).width(Fill));
                     }
                     if let Some(video)=e.export.configuration().ok().and_then(|(p,_)|p.video)
                         && video.fps.denominator.get()!=1 {
-                        list=list.push(w::checkbox("Conform to the project frame rate",s.conform==Some(video.fps))
+                        list=list.push(checkbox("Conform to the project frame rate",s.conform==Some(video.fps))
                             .on_toggle(|v|M::Scene(A::Conform(v))));
                     }
                     list = list.push(row![
@@ -3358,7 +3893,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 } else {
                     list=list.push(prompt()).push(control("Back to chat",A::Expand,1))
                         .push(control("AI settings", A::OpenSettings, 1))
-                        .push(w::checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
+                        .push(checkbox("Use OpenAI in the cloud",s.cloud).on_toggle(|v|M::Scene(A::Cloud(v))));
                 }
                 if !s.manual && chat_status.is_none() {
                     list = list
@@ -3376,17 +3911,17 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         ));
                     }
                     list = list.push(
-                        w::checkbox(if s.candidate.is_some() { "Include proposed code" } else { "Include current code" }, s.share_source)
+                        checkbox(if s.candidate.is_some() { "Include proposed code" } else { "Include current code" }, s.share_source)
                             .on_toggle(|v| M::Scene(A::ShareSource(v))),
                     );
                     if s.vision && e.session.project.is_some() && s.verified_model.as_deref()==Some(s.model.trim())
                         && let Some(frame@w::image::Handle::Rgba{..})=s.shared_frame.as_ref().or_else(||s.parked.as_deref().unwrap_or(v).picture.as_ref()) {
-                        list=list.push(w::checkbox("Include this frame once",s.shared_frame.is_some())
+                        list=list.push(checkbox("Include this frame once",s.shared_frame.is_some())
                             .on_toggle(|on|M::Scene(A::ShareFrame(on))))
                             .push(w::image(frame.clone()).height(124).width(Fill).content_fit(iced::ContentFit::Contain));
                     }
                     if s.share_source {
-                        list=list.push(scroll_area(text(s.candidate.clone().unwrap_or_else(||s.editor.text()))
+                        list=list.push(scroll_area(w::text(s.candidate.clone().unwrap_or_else(||s.editor.text())).shaping(Shaping::Advanced)
                             .font(iced::Font::MONOSPACE).size(12)).height(128));
                     }
                     if s.share_source && let Some(name) = &s.entry {
@@ -3398,7 +3933,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     {
                         list = list
                             .push(
-                                w::checkbox("Include range and output settings", s.share_range)
+                                checkbox("Include range and output settings", s.share_range)
                                     .on_toggle(|v| M::Scene(A::ShareRange(v))),
                             )
                             .push(hint(format!(
@@ -3427,12 +3962,12 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         .push(title("Proposed code"));
                     if !s.classes.is_empty() {
                         list = list.push(w::pick_list(s.classes.clone(), s.entry.clone(), |v| M::Scene(A::SelectClass(v)))
-                            .style(select_style).placeholder("Choose a scene").width(Fill));
+                            .text_shaping(Shaping::Advanced).style(select_style).placeholder(translate("Choose a scene")).width(Fill));
                     }
                     list = list
                         .push(
                             column![hint("– – – – – – – – – – – – – – – – – –"),
-                                scroll_area(text(candidate).font(iced::Font::MONOSPACE).size(13)).height(240),
+                                scroll_area(w::text(candidate).shaping(Shaping::Advanced).font(iced::Font::MONOSPACE).size(13)).height(240),
                                 hint("– – – – – – – – – – – – – – – – – –")].spacing(3),
                         )
                         .push(
@@ -3462,7 +3997,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let ids=e.session.scene_placements.keys().copied().collect::<Vec<_>>();
                     let clip=s.clip.filter(|id|ids.contains(id));
                     list=list.push(hint("Animation clip on timeline"))
-                        .push(w::pick_list(ids,clip,|id|M::Scene(A::Clip(id))).style(select_style).placeholder("Choose clip number").width(Fill));
+                        .push(w::pick_list(ids,clip,|id|M::Scene(A::Clip(id))).style(select_style).placeholder(translate("Choose clip number")).width(Fill));
                     if let Some(id)=clip {
                         list=list.push(control("Reopen clip source",A::ReopenSource,1));
                         if e.session.splices.iter().flat_map(|v|v.iter()).any(|p|p.id==id && p.lanes==4) {
@@ -3484,7 +4019,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     list = list
                         .push(
                             w::text_editor(&s.editor).padding(11).style(edit_style)
-                                .placeholder("Paste your ManimGL script here…")
+                                .placeholder(translate("Paste your ManimGL script here…"))
                                 .height(235)
                                 .font(iced::Font::MONOSPACE)
                                 .size(13)
@@ -3503,20 +4038,20 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 if s.candidate.is_none() {
                     if !s.classes.is_empty() {
                         list = list.push(w::pick_list(s.classes.clone(), s.entry.clone(), |v| M::Scene(A::SelectClass(v)))
-                            .style(select_style).placeholder("Choose a scene").width(Fill));
+                            .text_shaping(Shaping::Advanced).style(select_style).placeholder(translate("Choose a scene")).width(Fill));
                     }
                     list = list.push(row![control("Save revision",A::SaveRevision,1),
                         control("Render preview",A::SavePreview,2)].spacing(6));
                 }
                 if let Some((a,b,_))=v.range {
                     list=list.push(hint(format!("{}–{} · Fit to whole frames inside the range",time(a),time(b))))
-                        .push(w::pick_list(["Authored duration","Retime to range","Trim end to range","Hold last frame"],
+                        .push(pick_list(["Authored duration","Retime to range","Trim end to range","Hold last frame"],
                             Some(s.fit.unwrap_or("Authored duration")),|value|M::Scene(A::Fit(value))).style(select_style).width(Fill));
                 }
                 if let Some(video)=e.export.configuration().ok().and_then(|(p,_)|p.video)
                     && video.fps.denominator.get()!=1 {
                     let native=(video.fps.numerator.get() as f64/video.fps.denominator.get() as f64).round();
-                    list=list.push(w::checkbox(format!("Conform {native} fps to {}/{} fps",video.fps.numerator,video.fps.denominator),s.conform==Some(video.fps))
+                    list=list.push(checkbox(format!("Conform {native} fps to {}/{} fps",video.fps.numerator,video.fps.denominator),s.conform==Some(video.fps))
                         .on_toggle(|v|M::Scene(A::Conform(v))));
                 }
                 list=list.push(hint("Silent local preview. Deployment renders at project quality."));
@@ -3536,10 +4071,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
             }
             let selected=rows.iter().position(|r|*r==s.target).map(|i|destinations[i].clone());
             let choices=destinations.clone();
-            let target=w::pick_list(destinations,selected.clone(),move|label|{
+            let target=pick_list(destinations,selected.clone(),move|label|{
                 let i=choices.iter().position(|n|n==&label).unwrap_or(0);
                 M::Scene(A::Target(rows[i]))
-            }).placeholder("Choose a layer").style(select_style).text_size(13).width(Fill);
+            }).placeholder(translate("Choose a layer")).style(select_style).text_size(13).width(Fill);
             let rendering = s.operation==Some(J::Render);
             let mut header = row![text("Animation Studio").size(if compact {17} else {19})]
                 .align_y(Center).spacing(12.);
@@ -3561,6 +4096,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 stage = stage.push(target.take().unwrap());
             }
             let meter=|| {
+                // CC-147. Center the widgets, keeping each text origin at its
+                // left edge so partial redraws include the whole status line.
                 let mut pane=column![].spacing(10).align_x(Center).width(Fill);
                 // Snapshot the worker counters before formatting or laying out widgets.
                 let Some((phase,frames,expected,copied,started,route,parts,ready,units))=s.progress.as_ref().and_then(|p|{
@@ -3603,9 +4140,9 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     let mut steps=row![].spacing(8);
                     for (i,name) in ["Prepare","Render","Verify","Place"].into_iter().enumerate() {
                         let active=i+1==step;
-                        let label=text(format!("{}  {name}",i+1)).size(13).align_x(Center).width(Fill)
-                            .style(move |t|text::Style{color:Some(tone(t,if active {iced::color!(0x5ce4e3)}else{SUB}))});
-                        steps=steps.push(column![label,w::progress_bar(0.0..=1.0,if i<step {1.}else{0.}).height(3)].spacing(6).width(Fill));
+                        let label=text(format!("{}  {name}",i+1)).size(13)
+                            .style(move |t|w::text::Style{color:Some(tone(t,if active {iced::color!(0x5ce4e3)}else{SUB}))});
+                        steps=steps.push(column![label,w::progress_bar(0.0..=1.0,if i<step {1.}else{0.}).height(3)].spacing(6).align_x(Center).width(Fill));
                     }
                     pane=pane.push(steps).push(vertical_space().height(8));
                 }
@@ -3626,10 +4163,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let fraction=value as f64/total.max(1) as f64;
                 let heading=if measured && step==2 && parts>0 {format!("{phase}  ·  {}% of sections verified",ready*100/parts)}
                     else if measured {format!("{phase}  ·  {}%",(fraction*100.) as u32)}else{phase.into()};
-                pane=pane.push(text(heading).size(if s.deploy.is_some(){21}else{15}).align_x(Center)
-                    .style(|t|text::Style{color:Some(tone(t,iced::color!(0x5ce4e3)))}));
-                if s.deploy.is_some() {pane=pane.push(hint(description).align_x(Center));}
-                if let Some(info)=route {pane=pane.push(hint(info).align_x(Center));}
+                pane=pane.push(text(heading).size(if s.deploy.is_some(){21}else{15})
+                    .style(|t|w::text::Style{color:Some(tone(t,iced::color!(0x5ce4e3)))}));
+                if s.deploy.is_some() {pane=pane.push(hint(description));}
+                if let Some(info)=route {pane=pane.push(hint(info));}
                 if measured {
                     pane=pane.push(w::progress_bar(0.0..=1.0,fraction as f32).height(8));
                 } else {
@@ -3642,7 +4179,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 else if step==2 && measured {"Measuring render speed…".into()}
                 else {String::new()};
                 let time=format!("{} elapsed",clock(elapsed));
-                pane.push(hint([detail,eta,time].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("  ·  ")).align_x(Center))
+                pane.push(hint([detail,eta,time].into_iter().filter(|v|!v.is_empty()).collect::<Vec<_>>().join("  ·  ")))
             };
             if let Some(intent)=s.deploy {
                 let destination=match intent {
@@ -3657,10 +4194,10 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     format!("{w} × {h}  ·  {fps:.2} fps")
                 }).unwrap_or_default();
                 let content=column![glyph("Animation studio").width(52).height(52),
-                    text("Deploying to timeline").size(24).align_x(Center),
-                    hint(format!("{destination}  ·  {format}")).align_x(Center),
+                    text("Deploying to timeline").size(24),
+                    hint(format!("{destination}  ·  {format}")),
                     vertical_space().height(6),meter()].spacing(14).align_x(Center);
-                stage=stage.push(container(container(content).max_width(560)).padding(18)
+                stage=stage.push(container(scroll_area(container(container(content).max_width(560)).padding(18).center_x(Fill)))
                     .center_x(Fill).center_y(Fill).style(quiet));
             } else if let Some((index,_))=&s.live {
                 let status=if v.playing {"Playing verified preview"}else{"Buffering next section"};
@@ -3705,7 +4242,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     backdrop.map_or_else(||quiet(t),|color|face(color, LINE, 10., 1.)));
                 let bar=row![tool(if playing {"Pause"}else{"Play"},M::PlayPause,true,34.),
                     seek,hint(format!("{}  /  {}",time(elapsed),time(duration)))].spacing(12).align_y(Center);
-                stage=stage.push(monitor(e, stack![picture], bar.into(), stage_width, elapsed, duration, true, true));
+                stage=stage.push(monitor(e, stack![picture], bar.into(), stage_width, elapsed, duration, true, true, video && !playing));
                 // CC-147. Link the filmstrip to the same verified movie and
                 // transport as the viewer. Scrolling or seeking needs no second
                 // decoder. Keep a bounded number of stationary hit targets.
@@ -3776,7 +4313,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     stage=stage.push(hint(status));
                 }
                 if video {
-                    stage=stage.push(w::checkbox("Attach to recording · follow its timing and zoom",s.follow_recording)
+                    stage=stage.push(checkbox("Attach to recording · follow its timing and zoom",s.follow_recording)
                         .on_toggle(|on|M::Scene(A::FollowRecording(on))));
                 }
                 let sounds=std::iter::once(("Silent".to_owned(),None)).chain(e.session.items.iter()
@@ -3788,7 +4325,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     stage=stage.push(row![hint("Separate audio · trim to scene"),w::pick_list(labels,selected,move|name:String|{
                         let key=name.split_whitespace().next().and_then(|i|i.parse::<usize>().ok()).and_then(|i|sounds.get(i)).and_then(|v|v.1);
                         M::Scene(A::Soundtrack(key))
-                    }).style(select_style).text_size(13)].spacing(10));
+                    }).text_shaping(Shaping::Advanced).style(select_style).text_size(13)].spacing(10));
                 }
                 let add=control("Deploy to timeline",place,2)
                     .on_press_maybe((!busy && s.candidate.is_none() && s.movie.as_ref().is_some_and(|m|
@@ -3835,7 +4372,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 let mut empty=column![glyph("Animation studio").width(46).height(46),
                     title(heading)].spacing(12).align_x(Center);
                 if !detail.is_empty() {
-                    empty = empty.push(hint(detail).align_x(Center));
+                    empty = empty.push(hint(detail));
                 }
                 if busy {
                     empty = empty.push(meter());
@@ -3960,7 +4497,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     ("During","during",1,&["Still","Drift","Pulse","Move A to B"][..]),
                     ("Exit","exit",2,&["None","Fade","Slide","Slide + fade","Shrink"][..]),
                     ("Curve","curve",9,&["Linear","Smooth","Ease out"][..])] {
-                    list=list.push(title(label)).push(w::pick_list(choices,choices.get(m[i] as usize).copied(),
+                    list=list.push(title(label)).push(pick_list(choices.iter().copied(),choices.get(m[i] as usize).copied(),
                         move|s|edit(key,choices.iter().position(|v|*v==s).unwrap_or(0) as i32)).width(Fill));
                 }
                 list=list.push(title("Keyframes")).push(hint(format!("{} to {} · offsets from rest",time(p.start),time(p.start+p.len))));
@@ -3978,7 +4515,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                             let max=(p.len/48).max(1);
                             let value=(d/48).min(max);
                             let locked=pose.phase_locks[i];
-                            list=list.push(w::checkbox(format!("{label} {:.1} ms · lock",d as f64/48.),locked)
+                            list=list.push(checkbox(format!("{label} {:.1} ms · lock",d as f64/48.),locked)
                                 .on_toggle(move |_|edit("phase lock",i as i32)));
                             if !locked {list=list.push(w::slider(0.0..=max as f64,(if i==0{value}else{max-value}) as f64,move |v|
                                 M::PhaseDrag(id,i,if i==0{v as i64}else{max-v as i64})).on_release(edit("handle",0)).width(Fill));}
@@ -4014,8 +4551,8 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                     .push(row![pill("Front",edit("front",0),1),pill("Back",edit("back",0),1)].spacing(5))
                     .push(pill(if state.is_some_and(|p|p.recording.is_some()){"Stay on screen"}else{"Attach to recording"},edit("attach",0),1))
                     .push(hint("Attachment follows camera zoom. It does not track objects."))
-                    .push(w::checkbox("Pin during layout changes",state.is_some_and(|p|p.pinned)).on_toggle(move |_|edit("pin",0)))
-                    .push(w::checkbox("Snap to center and 5% guides",state.is_some_and(|p|p.snap)).on_toggle(move |_|edit("snap",0)));
+                    .push(checkbox("Pin during layout changes",state.is_some_and(|p|p.pinned)).on_toggle(move |_|edit("pin",0)))
+                    .push(checkbox("Snap to center and 5% guides",state.is_some_and(|p|p.snap)).on_toggle(move |_|edit("snap",0)));
                 let rect=state.map_or([0.,0.,1.,1.],|p|p.rect);
                 for (label,key,n,step) in [("X %","x",rect[0]*100.,1),("Y %","y",rect[1]*100.,1),("Width %","zoom",rect[2]*100.,5),("Angle","angle",state.map_or(0.,|p|p.degrees as f32),5)] {
                     list=list.push(row![hint(format!("{label} {n:.1}")),horizontal_space(),pill("−",edit(key,-step),1),pill("+",edit(key,step),1)].spacing(5));
@@ -4138,7 +4675,7 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                         }));
                     }
                     let c=card.clone();
-                    list=list.push(w::checkbox("Crop thumbnail to fill",card.fill).on_toggle(move |fill|M::Card(id,GraphicCard{fill,..c.clone()},false)))
+                    list=list.push(checkbox("Crop thumbnail to fill",card.fill).on_toggle(move |fill|M::Card(id,GraphicCard{fill,..c.clone()},false)))
                         .push(pill("No logo or thumbnail",M::Card(id,GraphicCard{thumbnail:None,..card.clone()},false),1).width(Fill));
                     if card.thumbnail.is_some_and(|d|!e.session.items.iter().any(|a|a.source_id==Some(d)&&a.unavailable.is_none())){
                         list=list.push(hint("Missing thumbnail. Reconnect it or remove it."));
@@ -4217,50 +4754,161 @@ fn inspector(e: &Editor, width: f32, height: f32, studio: bool) -> El<'_> {
                 .push(pill(ACOUSTIC_TRACING,open(ACOUSTIC_TRACING,"CC-118"),1).width(Fill))
                 .push(pill("Record narration",open("Record narration","CC-119"),1).width(Fill)); }
         }
-        P::Action(name, "CC-92") => {
-            list = list
-                .push(title(name))
-                .push(hint("Pause and click a detail to zoom in. Click the percentage to see the full picture again."))
-                .push(pill("Reset view", M::Zoom(1.), 1).width(Fill))
-                .push(hint("Drag a box on paused video. Use In and Out for duration, or start at the playhead and continue to the clip end."))
-                .push(w::checkbox("Include another area",v.focus_union).on_toggle(|on|M::FocusEdit(6,on as u16)))
-                .push(pill("Edit saved focus",M::FocusEdit(7,0),1));
-            if let Some(rect)=v.focus_bounds {
-                for (i,name) in ["Left","Top","Right","Bottom"].into_iter().enumerate() {
-                    list=list.push(hint(format!("{name} · {:.1}%",rect[i] as f32/100.)))
-                        .push(w::slider(0u16..=10000,rect[i],move|n|M::FocusEdit(i as u8,n)));
-                }
+        P::Action(_, "CC-92") => {
+            use creator_contracts::domain::{CameraMode as Mode,CameraCurve as Curve,CameraShape as Shape};
+            let m=&v.camera;
+            let focus=m.mode==Mode::Focus;
+            let mut tabs=w::Row::new();
+            for (mode,label) in [(Mode::Focus,"Focus"),(Mode::KenBurns,"Ken Burns"),(Mode::Parallax,"Parallax")] {
+                let selected=m.mode==mode;
+                // Size each tab from its label. A Fill underline in the unbounded
+                // scroll row would push every tab after Focus out of reach.
+                let caption = container(text(label).size(13))
+                    .padding(iced::Padding::from([6, 9]).bottom(13));
+                let underline = container(Space::new(Fill, if selected { 3 } else { 1 }))
+                    .style(move |t: &Theme| container::Style {
+                        background: Some(if selected { t.palette().primary }
+                            else { t.palette().text.scale_alpha(0.18) }.into()),
+                        border: Border::default().rounded(2),
+                        ..Default::default()
+                    });
+                tabs=tabs.push(button(stack![caption, column![vertical_space(), underline]])
+                    .padding(0).style(move|t:&Theme,status|{
+                    let mut face=button::text(t,status);
+                    face.text_color=if selected {t.palette().primary}
+                        else if status==button::Status::Hovered {t.palette().text}else{t.palette().text.scale_alpha(0.7)};
+                    face
+                }).on_press(M::CameraTab(mode)));
             }
-            if let Some((input,proposed))=&v.reviewed_focus {
-                for candidate in &input.candidates{
-                    let id=candidate.clip.id;
-                    let key=format!("Focus/{:02x?}",candidate.identity);
-                    let old=e.session.reviews.iter().find(|a|a.target.0==id as u128 && a.operation==key);
-                    let diff=match e.session.focus.get(&id){None=>"Add",Some(c) if c==proposed=>"Unchanged",_=>"Change"};
-                    let status=match old{Some(a) if a.choice=="rejected"=>"Rejected",Some(a) if a.pinned=>"Pinned",_=>"Review"};
-                    list=list.push(hint(format!("{status} · {diff} · {} · {}% · layout {}",candidate.reason,proposed.3,input.variant)));
-                    if e.session.project!=Some((input.project,input.expected.0)){
-                        list=list.push(pill("Refresh review",M::FocusEdit(10,0),1));
-                    }else{
-                        list=list.push(row![pill("Approve",M::ReviewPass("apply"),2),pill("Reject",M::ReviewPass("reject"),1)])
-                            .push(row![pill("Replace",M::ReviewPass("replace"),1),pill("Replace & pin",M::ReviewPass("pin"),1)]);
-                        if e.session.focus.contains_key(&id){list=list.push(pill("Remove this focus",M::ReviewPass("remove"),1));}
+            let tabs=scrollable(tabs).direction(w::scrollable::Direction::Horizontal(
+                w::scrollable::Scrollbar::default().width(3).scroller_width(3))).height(42);
+            let card=|icon:&'static str,label:&'static str,selected:bool,msg:M|{
+                button(column![glyph(icon).width(32).height(32).style(move|t:&Theme,_|svg::Style{
+                    color:Some(if selected{t.palette().primary}else{t.palette().text})}),
+                    text(label).size(12).width(Fill).align_x(Center)].spacing(4).align_x(Center))
+                    .padding([8,2]).width(Fill).style(move|t:&Theme,status|{
+                        let tile=style(t,1,status);
+                        button::Style{border:tile.border.rounded(9).width(1.).color(if selected{t.palette().primary}
+                            else{t.palette().text.scale_alpha(0.12)}),..tile}
+                    }).on_press(msg)
+            };
+            let mut choices=row![card("Camera straight","Linear",m.curve==Curve::Linear,M::CameraCurve(Curve::Linear)),
+                card("Camera ease","Bézier",m.curve==Curve::Smooth,M::CameraCurve(Curve::Smooth))].spacing(6);
+            if !focus {
+                choices=choices.push(card("Camera spline","Spline",m.curve==Curve::Spline,M::CameraCurve(Curve::Spline)));
+            }
+            list=list.spacing(12).push(title("Motion")).push(choices)
+                .push(hint(match m.curve {
+                    Curve::Linear=>"Linear · Constant speed",
+                    Curve::Smooth=>"Smooth Bézier · Ease in and out",
+                    Curve::Spline=>"Spatial spline · Use 3 or more points for a curve",
+                }))
+                .push(hint(if !v.aiming{"Choose a motion to place or adjust points."}
+                    else if focus{"Click the picture to set the zoom target."}else{"Click to add anchors. Drag to adjust. Delete removes the last point. Esc ends drawing."}))
+                ;
+            if m.mode!=Mode::Parallax {
+                list=list.push(hint(format!("Zoom limit · {}%",m.zoom)))
+                    .push(w::slider(100u16..=800,m.zoom,|x|M::CameraEdit("zoom",x)));
+            }
+            if !focus{
+                list=list.push(hint(format!("Pan speed · {}%  ·  {} anchors",m.speed,m.points.len())))
+                    .push(w::slider(25u16..=300,m.speed,|x|M::CameraEdit("speed",x)))
+                    .push(row![pill("Undo point",M::CameraEdit("undo",0),1).width(Fill),
+                        pill(if v.aiming{"Finish path"}else{"Edit path"},if v.aiming{M::CameraEdit("finish",0)}else{M::CameraCurve(m.curve)},1).width(Fill)].spacing(6));
+            }else{
+                list=list.push(title("Highlight")).push(row![
+                    card("Camera circle","Circle",m.shape==Shape::Circle,M::CameraShape(Shape::Circle)),
+                    card("Camera square","Square",m.shape==Shape::Square,M::CameraShape(Shape::Square)),
+                    card("Camera rectangle","Rectangle",m.shape==Shape::Rectangle,M::CameraShape(Shape::Rectangle))
+                ].spacing(6));
+                if m.shape!=Shape::None{
+                    list=list.push(pill("No highlight",M::CameraShape(Shape::None),1).width(Fill))
+                        .push(hint(format!("{} · {:.1}%",if m.shape==Shape::Rectangle{"Width"}else{"Size"},m.size[0] as f32/100.)))
+                        .push(w::slider(100u16..=10000,m.size[0],|x|M::CameraEdit("width",x)));
+                    if m.shape==Shape::Rectangle{
+                        list=list.push(hint(format!("Height · {:.1}%",m.size[1] as f32/100.)))
+                            .push(w::slider(100u16..=10000,m.size[1],|x|M::CameraEdit("height",x)));
+                    }
+                    let picker=|name:&'static str,[r,g,b]:[u8;3],keys:[&'static str;3]|{
+                        let mut picker=column![row![container(Space::new(24,18)).style(move|_|face(Color::from_rgb8(r,g,b),Color::WHITE,4.,1.)),
+                            hint(format!("{name}  #{r:02X}{g:02X}{b:02X}"))].spacing(8)].spacing(5);
+                        for ((label,ch),key) in [("R",r),("G",g),("B",b)].into_iter().zip(keys) {
+                            picker=picker.push(row![text(label).size(12).width(16),
+                                w::slider(0u16..=255,u16::from(ch),move|x|M::CameraEdit(key,x))].align_y(Center));
+                        }
+                        picker
+                    };
+                    list=list.push(picker("Outline",m.ink,["red","green","blue"]))
+                        .push(checkbox("Glow",m.glow).on_toggle(|b|M::CameraEdit("glow",b as u16)))
+                        .push(checkbox("Fade in / out",m.fade).on_toggle(|b|M::CameraEdit("fade",b as u16)))
+                        .push(checkbox("Vignette",m.vignette).on_toggle(|b|M::CameraEdit("vignette",b as u16)));
+                    if m.vignette{
+                        list=list.push(picker("Vignette",m.tint,["vr","vg","vb"]))
+                            .push(hint(format!("Opacity · {}%",m.opacity)))
+                            .push(w::slider(0u16..=100,m.opacity,|x|M::CameraEdit("opacity",x)))
+                            .push(hint(format!("Outside blur · {}",m.blur)))
+                            .push(w::slider(0u16..=32,m.blur,|x|M::CameraEdit("blur",x)));
                     }
                 }
             }
-            list=list.push(hint(format!("Zoom limit · {}%",v.focus_strength.unwrap_or(200))))
-                .push(w::slider(100u16..=800,v.focus_strength.unwrap_or(200),|z|M::FocusEdit(4,z)))
-                .push(w::checkbox("Smooth easing",!v.focus_linear).on_toggle(|on|M::FocusEdit(5,(!on) as u16)))
-                .push(pill("Review focus",M::FocusEdit(10,0),1))
-                .push(pill("Apply focus",M::FocusEdit(9,0),2))
-                .push(pill("Remove focus",M::FocusEdit(8,0),1))
-                .push(title("Focus marker"))
-                .push(hint("Place an animated outline over the detail. Drag and resize the marker in the preview."))
-                .push(pill("Create focus marker", M::Scene(crate::SceneAction::RailGraphic("FocusMarker")), 2).width(Fill));
-            if e.pan {
-                list = list.push(pill("Switch to click zoom", M::Mode(false), 1));
+            if m.mode==Mode::Parallax{
+                if m.points.is_empty(){list=list.push(hint("Default pan · left to right"));}
+                list=list.push(title("Depth layers"))
+                    .push(hint("Use + Track → Parallax. Click a layer name for the whole row or drag across a section. Layer 1 is closest."))
+                    .push(row![
+                        pill("2D layers",M::CameraEdit("perspective",0),if !m.perspective{2}else{1}).width(Fill),
+                        pill("3D camera",M::CameraEdit("perspective",1),if m.perspective{2}else{1}).width(Fill)
+                    ].spacing(6))
+                    .push(hint(format!("Edge coverage · {}%",m.overscan)))
+                    .push(w::slider(100u16..=130,m.overscan,|x|M::CameraEdit("cover",x)));
+                if m.perspective {
+                    list=list.push(hint(format!("Camera pan · {} px at 1080p",m.travel)))
+                        .push(w::slider(0u16..=400,m.travel,|x|M::CameraEdit("travel",x)))
+                        .push(hint(format!("Camera push · {}%",m.zoom)))
+                        .push(w::slider(100u16..=150,m.zoom,|x|M::CameraEdit("zoom",x)));
+                }
+                let i=v.depth_slot;
+                let [travel,scale,blur]=m.depth[i];
+                let layer=e.session.layouts_v1.parallax.values()
+                    .find_map(|rows|rows.iter().rev().position(|t|*t==v.range_track));
+                list=list.push(text(layer.map_or_else(||"Select a layer".into(),|i|format!("Layer {}",i+1))).size(14));
+                if m.perspective {
+                    list=list.push(hint(format!("Depth Z · {}  ·  Higher is farther",m.distance[i])))
+                        .push(w::slider(0u16..=5000,m.distance[i],move|x|M::Depth(i,3,x)).step(10u16));
+                }else{
+                    list=list.push(hint(format!("Travel · {travel} px at 1080p")))
+                        .push(w::slider(0u16..=400,travel,move|x|M::Depth(i,0,x)))
+                        .push(hint(format!("Push · {scale}%")))
+                        .push(w::slider(100u16..=150,scale,move|x|M::Depth(i,1,x)));
+                }
+                list=list.push(hint(format!("Blur · {blur}")))
+                    .push(w::slider(0u16..=32,blur,move|x|M::Depth(i,2,x)))
+                    .push(title("Finish · selected layer"))
+                    .push(hint(format!("Warmth · {:+}",m.warmth)))
+                    .push(w::slider(0u16..=40,(m.warmth+20) as u16,|x|M::CameraEdit("warmth",x)))
+                    .push(hint(format!("Grain · {}",m.grain)))
+                    .push(w::slider(0u16..=20,m.grain,|x|M::CameraEdit("grain",x)));
             }
-            list = list.push(pill("Back", M::Back, 1));
+            if !m.points.is_empty(){ list=list.push(pill("Clear points",M::CameraEdit("clear",0),1).width(Fill)); }
+            for p in pieces.iter().filter(|p|Some(p.id)==v.piece || interval.is_some_and(|(a,b,_)|p.start<b && p.start+p.len>a)){
+                let id=p.id;
+                if e.session.focus.contains_key(&id){
+                    list=list.push(pill("Remove old focus",M::CameraSaved(id,usize::MAX,true),1).width(Fill));
+                }
+                if let Some(moves)=e.session.layouts_v1.camera.get(&id){
+                    for (index,path) in moves.iter().enumerate(){
+                        let at=p.start+((path.start-p.offset).max(0) as i128*p.len as i128/p.source_len.unwrap_or(p.len) as i128) as i64;
+                        let name=match path.mode{Mode::Focus=>"Focus",Mode::KenBurns=>"Ken Burns",Mode::Parallax=>"Parallax"};
+                        list=list.push(hint(format!("{name} · #{} · {}",id,time(at))))
+                            .push(row![pill("Edit",M::CameraSaved(id,index,false),1).width(Fill),
+                                pill("Remove",M::CameraSaved(id,index,true),1).width(Fill)].spacing(6));
+                    }
+                }
+            }
+            let apply=match m.mode{Mode::Focus=>"Apply focus",Mode::KenBurns=>"Apply Ken Burns",Mode::Parallax=>"Apply parallax"};
+            return container(column![top,tabs,scroll_area(list.padding(iced::Padding::ZERO.right(8))).height(Fill),
+                pill(apply,M::CameraEdit("apply",0),2).width(Fill)].spacing(12))
+                .padding(13).width(width).height(Fill).style(panel).into()
         }
         P::Action(name, id) => {
             list = list
@@ -4309,8 +4957,8 @@ struct Tracks(
     i64,
     std::sync::Arc<Vec<super::session::Asset>>,
     std::sync::Arc<std::collections::BTreeMap<[u8; 32], creator_analysis::Live>>,
-    // Scroll extent, first visible grouped row, audio paste target.
-    (u32, f32, u32),
+    // Scroll extent, fractional offset, audio paste target, first visible row.
+    (u32, f32, u32, usize),
     bool,
     Vec<(u64,String,&'static str)>,
     Option<u64>,
@@ -4330,11 +4978,22 @@ struct Tracks(
     std::sync::Arc<std::collections::BTreeMap<[u8;32],usize>>,
     std::sync::Arc<Vec<([u8;32],u64,bool)>>,
     u8,
+    std::sync::Arc<creator_contracts::domain::LayoutBook>,
+    std::sync::Arc<std::collections::BTreeSet<u64>>,
 );
+// CC-81. Lock the selected handle at press, even if the pointer crosses the other edge.
+#[derive(Clone, Copy)]
+enum RangeDrag {
+    Move,
+    Start,
+    End,
+}
+
 // CC-49. The timeline is independent of the cursor and of editor controls.
 // Keep the immutable snapshots alive so allocator reuse cannot match stale data.
 #[derive(Default)]
 struct TrackCache {
+    layer_drag:Option<(u32,u64)>,
     last_press: Option<(u64,std::time::Instant)>,
     // CC-81. The second press must land on the same occurrence and row.
     last_piece: Option<(u64, u64, u64, Point, std::time::Instant)>,
@@ -4345,7 +5004,7 @@ struct TrackCache {
     edge: Option<(bool,i64)>,
     guide: Option<i64>,
     range_revision: u64,
-    translate_range: bool,
+    range_drag: Option<RangeDrag>,
     previous_range: Option<(i64,i64,u8,u32)>,
     // Lock Shift gestures to the scope at press, even if Shift is released first.
     anchor: Option<(i64, u8, u32)>,
@@ -4357,7 +5016,7 @@ struct TrackCache {
     geometry: canvas::Cache,
     overlays: canvas::Cache,
     last_move: std::cell::Cell<Option<(u64, i64, i64)>>,
-    last: std::cell::RefCell<Option<(Tracks, bool, Color)>>,
+    last: std::cell::RefCell<Option<(Tracks, bool, Color, u8)>>,
 }
 /// CC-49 / CC-53. Draw empty, labelled lanes without fabricating a sequence.
 impl canvas::Program<M> for Tracks {
@@ -4370,23 +5029,61 @@ impl canvas::Program<M> for Tracks {
             rev == self.16 && self.17 == Some(at)) {
             return mouse::Interaction::Grabbing;
         }
-        if cache.dragging && cache.translate_range {return mouse::Interaction::Grabbing;}
+        if cache.dragging && let Some(drag) = cache.range_drag {
+            return match drag {
+                RangeDrag::Move => mouse::Interaction::Grabbing,
+                RangeDrag::Start | RangeDrag::End => mouse::Interaction::ResizingHorizontally,
+            };
+        }
         if cache.dragging && cache.anchor.is_none() && cache.moving.is_none() {
             return mouse::Interaction::Grabbing;
         }
-        if !cache.dragging && (cache.shift || self.22) && cursor.position_in(bounds)
-            .is_some_and(|p| p.y >= 32. && p.x >= (bounds.width * 0.09).clamp(86.,114.)) {
-            return mouse::Interaction::Crosshair;
+        // Yellow handles sit above the playhead and clip trims, only on painted rows.
+        if cache.layer_drag.is_some(){return mouse::Interaction::Grabbing;}
+        if let Some(p)=cursor.position_in(bounds) && p.x<(bounds.width*0.09).clamp(86.,114.) && p.y>=32. {
+            let line=((bounds.height-32.)/self.12.len().clamp(1,6) as f32).max(1.);
+            if let Some((id,_,_))=self.12.get(((p.y-32.)/line+self.10.1) as usize)
+                && self.31.parallax.values().any(|rows|rows.contains(&(id.saturating_sub(2) as u32))) {
+                if self.31.parallax.values().any(|rows|rows.last()==Some(&(id.saturating_sub(2) as u32)))
+                    && (p.x-81.).abs()<=10. && (((p.y-32.)/line+self.10.1).fract()<0.5) {
+                    return mouse::Interaction::Pointer;
+                }
+                return mouse::Interaction::Grab;
+            }
         }
+        if !cache.dragging && !cache.shift && let Some((from, to, mask)) = self.5
+            && 0 <= from && from < to && to <= self.7
+            && let Some(p) = cursor.position_in(bounds) && p.y >= 32.
+        {
+            let line = ((bounds.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
+            let index = ((p.y - 32.) / line + self.10.1) as usize;
+            if let Some((id, _, role)) = self.12.get(index) {
+                let lane = match *role { "Graphics" => 4, "Video" => 1, _ => 2 };
+                if mask == 7 || mask & lane != 0 && id.saturating_sub(2) == u64::from(self.15) {
+                    let left = (bounds.width * 0.09).clamp(86., 114.);
+                    let width = (bounds.width - left - 14.).max(1.);
+                    let x = |tick: i64| left + width * (tick as f64 / self.7 as f64) as f32;
+                    if (p.x - x(from)).abs().min((p.x - x(to)).abs()) <= 5. {
+                        return mouse::Interaction::ResizingHorizontally;
+                    }
+                }
+            }
+        }
+        // The ruler and the cyan line remain grabbable in range selection mode.
+        // Hold Shift to select through the line. Keep yellow edge handles above it.
         if !cache.dragging && !cache.shift && self.0.unwrap_or(0) > 0 && self.7 > 0
             && let Some(p) = cursor.position_in(bounds)
         {
             let left = (bounds.width * 0.09).clamp(86., 114.);
             let width = (bounds.width - left - 14.).max(1.);
             let at = left + width * (self.3.0 as f64 / self.7 as f64).clamp(0., 1.) as f32;
-            if p.y >= 17. && (p.x - at.round()).abs() <= 11. {
+            if p.y >= 10. && (p.x>=left || p.y<32.) && (p.x - at.round()).abs() <= if p.y < 32. { 16. } else { 11. } {
                 return mouse::Interaction::Grab;
             }
+        }
+        if !cache.dragging && (cache.shift || self.22) && cursor.position_in(bounds)
+            .is_some_and(|p| p.y >= 32. && p.x >= (bounds.width * 0.09).clamp(86.,114.)) {
+            return mouse::Interaction::Crosshair;
         }
         mouse::Interaction::default()
     }
@@ -4415,6 +5112,7 @@ impl canvas::Program<M> for Tracks {
             cache.edge = None;
             cache.guide = None;
             if cache.anchor.take().is_some() {
+                if cache.range_revision != self.16 { return (Captured, None); }
                 let (a,b,m,t) = cache.previous_range.take().unwrap_or((0,0,7,0));
                 return (Captured, Some(M::SetSelection(a,b,m,t)));
             }
@@ -4425,7 +5123,7 @@ impl canvas::Program<M> for Tracks {
         };
         let left = (bounds.width * 0.09).clamp(86., 114.);
         let width = (bounds.width - left - 14.).max(1.);
-        let (scroll_max, fraction, _) = self.10;
+        let (scroll_max, fraction, _, _) = self.10;
         let line = ((bounds.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
         let lane = |y: f32| {
             if y < 32. { return (0,0); }
@@ -4448,8 +5146,26 @@ impl canvas::Program<M> for Tracks {
                 .filter(|t| t.abs_diff(tick) <= tolerance)
                 .min_by_key(|t| (t.abs_diff(tick), *t))
         };
-        let translate=|cache:&mut TrackCache,at:i64,grab:i64| {
+        let adjust_range = |cache: &mut TrackCache, x: f32, grab: i64| {
             let (a,b,m,t)=cache.previous_range?;
+            let dx = x - cache.press_x;
+            if let Some(edge @ (RangeDrag::Start | RangeDrag::End)) = cache.range_drag {
+                // Preserve the grab offset and the opposite endpoint to the exact tick.
+                let start = matches!(edge, RangeDrag::Start);
+                let (origin, min, max) = if start { (a, 0, b - 1) } else { (b, a + 1, self.7) };
+                let delta = (f64::from(dx) * self.7 as f64 / f64::from(width)).round() as i64;
+                let raw = origin.saturating_add(delta).clamp(min, max);
+                cache.guide = if delta == 0 { None } else {
+                    snap(raw, None, cache.bypass).filter(|v| (min..=max).contains(v))
+                };
+                let dest = cache.guide.unwrap_or(raw);
+                // Avoid dispatching unchanged selections on click, snap or release.
+                if dest == grab { return None; }
+                if let Some(anchor) = &mut cache.anchor { anchor.0 = dest; }
+                let (from, to) = if start { (dest, b) } else { (a, dest) };
+                return Some(M::SetSelection(from, to, m, t));
+            }
+            let at = if dx.abs() < 3. { grab } else { time(x) };
             let len=b-a;
             let raw=(a+(at-grab)).clamp(0,self.7-len);
             cache.guide=snap(raw,None,cache.bypass).filter(|v|*v<=self.7-len);
@@ -4501,7 +5217,7 @@ impl canvas::Program<M> for Tracks {
             ButtonPressed(mouse::Button::Left) => {
                 cache.dragging = false;
                 cache.anchor = None;
-                cache.translate_range = false;
+                cache.range_drag = None;
                 cache.moving = None;
                 cache.hold = None;
                 cache.lift_source = None;
@@ -4511,6 +5227,18 @@ impl canvas::Program<M> for Tracks {
                 let Some(p) = cursor.position_in(bounds) else {
                     return (Ignored, None);
                 };
+                let hand = self.mouse_interaction(cache, bounds, cursor);
+                if hand == mouse::Interaction::ResizingHorizontally && let Some((a, b, mask)) = self.5 {
+                    let middle = left + width * ((a as f64 + b as f64) / (2. * self.7 as f64)) as f32;
+                    let (handle, tick) = if p.x < middle { (RangeDrag::Start, a) } else { (RangeDrag::End, b) };
+                    cache.range_drag = Some(handle);
+                    cache.dragging = true;
+                    cache.press_x = p.x;
+                    cache.previous_range = Some((a, b, mask, self.15));
+                    cache.range_revision = self.16;
+                    cache.anchor = Some((tick, mask, self.15));
+                    return (Captured, None);
+                }
                 // Give a second press on the same clip priority over the playhead.
                 let second = previous.filter(|&(id, source, rev, point, pressed)| {
                     !cache.shift && self.16 == rev && self.6 == Some(id)
@@ -4522,7 +5250,7 @@ impl canvas::Program<M> for Tracks {
                             q.id == id && time(p.x) >= q.start && time(p.x) < q.start + q.len
                         })
                 });
-                if second.is_none() && self.mouse_interaction(cache, bounds, cursor) == mouse::Interaction::Grab {
+                if (p.x >= left || p.y < 32.) && second.is_none() && hand == mouse::Interaction::Grab {
                     cache.dragging = true;
                     // Preserve the pointer's offset so picking up the edge
                     // of the target does not jump the preview by several frames.
@@ -4534,6 +5262,12 @@ impl canvas::Program<M> for Tracks {
                 if p.x < left && row != 0 && self.14 {
                     let index = ((p.y - 32.) / line + fraction) as usize;
                     let (id, name, _) = &self.12[index];
+                    if (p.x-81.).abs()<=10. && (((p.y-32.)/line+fraction).fract()<0.5)
+                        && let Some((&group,_))=self.31.parallax.iter().find(|(_,rows)|rows.last()==Some(&track)) {
+                        cache.last_press=None;
+                        return (Captured,Some(M::AddDepth(group)))
+                    }
+                    cache.layer_drag=self.31.parallax.values().any(|rows|rows.contains(&track)).then_some((track,self.16));
                     let double = cache.last_press.take().is_some_and(|(last, time)| {
                         last == *id && time.elapsed().as_millis() < 440 && self.13 == Some(*id)
                     });
@@ -4561,19 +5295,22 @@ impl canvas::Program<M> for Tracks {
                 if p.x >= left || row != 0 || cache.shift {
                     cache.dragging = true;
                     let row = if row == 0 { 7 } else { row };
-                    if row != 7 && !cache.shift && !self.22 && !self.23
+                    if row != 7 && !cache.shift && !self.23
                         && let Some(piece) = self.4.iter().flat_map(|v| v.iter()).find(|q| {
                             q.lanes & row != 0
                                 && q.track.unwrap_or_default() == track
                                 && at >= q.start
                                 && at < q.start + q.len
-                        })
+                        }) && (!self.22 || self.32.contains(&piece.id))
                     {
                         cache.press_x = p.x;
                         cache.moving = Some((piece.id, at - piece.start, piece.start));
                         let pressed = std::time::Instant::now();
                         let (source, _, role) = self.12[((p.y - 32.) / line + fraction) as usize];
-                        if second.is_some_and(|s| s.0 == piece.id) {
+                        if self.32.len()>1 && self.32.contains(&piece.id) {
+                            cache.last_piece=None;
+                            cache.edge=None;
+                        } else if second.is_some_and(|s| s.0 == piece.id) {
                             cache.lift_source = Some(source);
                         } else {
                             cache.last_piece = Some((piece.id, source, self.16, p, pressed));
@@ -4599,7 +5336,7 @@ impl canvas::Program<M> for Tracks {
                     if !cache.shift && let Some((l,r,m,t))=cache.previous_range
                         && (l..r).contains(&at) && (m==7 || (row==m && track==t))
                         && r<=self.7 {
-                        cache.translate_range=true;
+                        cache.range_drag = Some(RangeDrag::Move);
                         cache.anchor=Some((at,m,t));
                     } else {
                         cache.anchor = Some((snap(at,None,cache.bypass).unwrap_or(at), row, track));
@@ -4610,12 +5347,11 @@ impl canvas::Program<M> for Tracks {
                 return (Captured, None);
             }
             CursorMoved { position } if cache.dragging => {
-                let at = time(position.x - bounds.x);
                 if let Some((id, offset, _)) = cache.moving {
                     let dest = if (position.x - bounds.x - cache.press_x).abs() < 4. {
                         time(cache.press_x) - offset
                     } else {
-                        at - offset
+                        time(position.x - bounds.x) - offset
                     };
                     if cache.last_piece.is_some_and(|s| s.3.distance(position - iced::Vector::new(bounds.x, bounds.y)) > 5.) {
                         cache.last_piece = None;
@@ -4637,11 +5373,11 @@ impl canvas::Program<M> for Tracks {
                 }
                 if let Some((from, row, track)) = cache.anchor {
                     if self.16 != cache.range_revision { cache.dragging = false; cache.anchor = None; return (Captured,None); }
-                    if cache.translate_range {
-                        let dest=if (position.x-bounds.x-cache.press_x).abs()<3. {from}else{at};
-                        return (Captured,translate(cache,dest,from));
+                    if cache.range_drag.is_some() {
+                        return (Captured, adjust_range(cache, position.x - bounds.x, from));
                     }
                     if (position.x - bounds.x - cache.press_x).abs() < 3. { return (Captured,None); }
+                    let at = time(position.x - bounds.x);
                     cache.guide = snap(at,None,cache.bypass);
                     let at = cache.guide.unwrap_or(at);
                     return (
@@ -4655,6 +5391,14 @@ impl canvas::Program<M> for Tracks {
                     );
                 }
                 position.x - bounds.x - cache.press_x
+            }
+            ButtonReleased(mouse::Button::Left) | CursorLeft if cache.layer_drag.is_some()=>{
+                let (from,rev)=cache.layer_drag.take().unwrap();
+                if rev==self.16 && let Some(p)=cursor.position_in(bounds) {
+                    let (mask,to)=lane(p.y);
+                    if mask==4 && to!=from {return (Captured,Some(M::OrderDepth(from,to)))}
+                }
+                return (Captured,None)
             }
             ButtonReleased(mouse::Button::Left) | CursorLeft if cache.dragging => {
                 cache.dragging = false;
@@ -4700,10 +5444,10 @@ impl canvas::Program<M> for Tracks {
                 }
                 if let Some((from, row, track)) = anchor {
                     if cache.range_revision != self.16 { return (Captured,None); }
-                    if cache.translate_range {
-                        let p=cursor.position_in(bounds).unwrap();
-                        let dest=if (p.x-cache.press_x).abs()<3. {from}else{time(p.x)};
-                        let result=translate(cache,dest,from);
+                    if cache.range_drag.is_some() && !(matches!(cache.range_drag,Some(RangeDrag::Move))
+                        && row!=7 && cursor.position_in(bounds).is_some_and(|p|(p.x-cache.press_x).abs()<3.)) {
+                        let Some(p)=cursor.position_in(bounds) else {return (Captured,None)};
+                        let result = adjust_range(cache, p.x, from);
                         cache.guide=None;
                         return (Captured,result);
                     }
@@ -4715,6 +5459,7 @@ impl canvas::Program<M> for Tracks {
                             row != 7 && q.lanes & row != 0 && q.track.unwrap_or_default() == track
                             && at >= q.start && at < q.start + q.len
                         ).map(|q| q.id);
+                        if cache.shift && let Some(id)=hit {return (Captured,Some(M::TogglePiece(id)))}
                         return (Captured,Some(M::TimelineClick(hit)));
                     }
                     if let Some(p) = cursor.position_in(bounds) {
@@ -4766,13 +5511,15 @@ impl canvas::Program<M> for Tracks {
         let lifted = lift.map(|(id, lane, ..)| (id, lane));
         let lift_changed = cache.lifted.replace(lifted) != lifted;
         let mut last = cache.last.borrow_mut();
-        let unchanged = last.as_ref().is_some_and(|(old, matte, text)| {
+        let language=LOCALE.load(std::sync::atomic::Ordering::Relaxed);
+        let unchanged = last.as_ref().is_some_and(|(old, matte, text, lang)| {
+            *lang==language &&
             *matte == dark
                 && *text == ink
                 && self.20 == old.20 && Arc::ptr_eq(&self.25, &old.25) && self.26 == old.26
                 && self.0 == old.0
                 && self.7 == old.7
-                && self.10 == old.10 && self.12 == old.12 && self.13 == old.13
+                && self.10 == old.10 && self.12 == old.12 && self.13 == old.13 && Arc::ptr_eq(&self.31,&old.31)
                 && (self.4.as_ref().map(Arc::as_ptr) == old.4.as_ref().map(Arc::as_ptr)
                     || (self.4.as_ref().is_some_and(|p| p.len() == 1) && self.4 == old.4))
                 && Arc::ptr_eq(&self.29,&old.29) && self.30==old.30
@@ -4782,12 +5529,12 @@ impl canvas::Program<M> for Tracks {
                 && self.2.motion.as_ref().map(Arc::as_ptr) == old.2.motion.as_ref().map(Arc::as_ptr)
                 && self.2.peaks.as_ref().map(Arc::as_ptr) == old.2.peaks.as_ref().map(Arc::as_ptr)
         });
-        if !unchanged || last.as_ref().is_none_or(|(old, _, _)| {
-            self.24 != old.24 || old.6 != self.6 || (old.3.1, old.3.2) != (self.3.1, self.3.2)
+        if !unchanged || last.as_ref().is_none_or(|(old, _, _, _)| {
+            self.24 != old.24 || old.6 != self.6 || !Arc::ptr_eq(&self.32,&old.32) || (old.3.1, old.3.2) != (self.3.1, self.3.2)
         }) || lift_changed || cache.last_move.get() != movement.filter(|_| lift.is_none()) {
             cache.last_move.set(movement.filter(|_| lift.is_none()));
             cache.overlays.clear();
-            *last = Some((self.clone(), dark, ink));
+            *last = Some((self.clone(), dark, ink, language));
         }
         if !unchanged || lift_changed {
             cache.geometry.clear();
@@ -4798,6 +5545,16 @@ impl canvas::Program<M> for Tracks {
         let target = self.10.2;
         let line = ((b.height - 32.) / self.12.len().clamp(1, 6) as f32).max(1.);
         let top = |index: usize| 32. + (index as f32 - self.10.1) * line;
+        // A single random starting hue per session. Step by the golden angle
+        // in absolute row order so neighboring rows contrast even across pages.
+        static START_HUE: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| {
+            f64::from(getrandom::u32().unwrap_or(0)) / 4_294_967_296.
+        });
+        let row_color = |row: usize| {
+            let hue = (*START_HUE + (self.10.3 + row) as f64 * 0.38196601125).fract() as f32 * 6.;
+            let channel = |n: f32| 0.47 + 0.51 * (((hue + n) % 6. - 3.).abs() - 1.).clamp(0., 1.);
+            Color::from_rgb(channel(0.), channel(4.), channel(2.))
+        };
         let row_for = |lane:u8,track:u32| {
             let id=if track != 0 { 2+u64::from(track) } else { match lane {4=>0,2=>2,_=>1} };
             self.12.iter().position(|r|r.0==id)
@@ -4820,12 +5577,13 @@ impl canvas::Program<M> for Tracks {
             if let Some(index)=self.12.iter().position(|r|Some(r.0)==self.13) {
                 let y = top(index).max(32.);
                 let height = (top(index+1).min(b.height) - y).max(0.);
-                let accent=tone(theme,CYAN);
+                let accent=tone(theme,row_color(index));
                 f.fill_rectangle(Point::new(0.,y),Size::new(b.width,height),accent.scale_alpha(0.16));
                 f.fill_rectangle(Point::new(0.,y),Size::new(3.,height),accent);
             }
-            let mut label = |s: String, x: f32, y: f32, c: Color| {
+            let label = |f: &mut canvas::Frame, s: String, x: f32, y: f32, c: Color| {
                 f.fill_text(canvas::Text {
+                    shaping: if s.is_ascii() { Default::default() } else { Shaping::Advanced },
                     content: s,
                     position: Point::new(x, y),
                     color: tone(theme, c),
@@ -4836,21 +5594,63 @@ impl canvas::Program<M> for Tracks {
                 });
             };
             for (index,(id,name,role)) in self.12.iter().enumerate() {
-                let c = match *role {
-                    "Graphics" => iced::color!(0xc58afe),
-                    "Video" => CYAN,
-                    "Audio" => iced::color!(0xf2a688),
-                    "Music" => iced::color!(0x87aaff),
-                    "Narration" => iced::color!(0x5be6ab),
-                    _ => iced::color!(0xffcf72),
-                };
-                let marker = if Some(*id) == self.13 { "✓ " } else if *id == 2 + u64::from(target) && self.4.is_some() { "• " } else { "" };
-                let lock = if self.26 && !matches!(*role, "Graphics" | "Video") { "Locked " } else { "" };
-                let name = &format!("{marker}{lock}{name}");
+                let c = row_color(index);
                 let y = top(index) + line * 0.5 - 8.;
-                if y >= 32. && y + 15. <= b.height {
-                    label(short(name,((left-15.)/7.5) as usize),12.,y,c);
+                if y < 32. || y + 15. > b.height { continue; }
+                let lock = if self.26 && !matches!(*role, "Graphics" | "Video") { "Locked " } else { "" };
+                let title = if name.strip_prefix(*role).is_some_and(|n| n.trim().chars().all(|c| c.is_ascii_digit())) {
+                    translate(name.as_str())
+                } else { std::borrow::Cow::Borrowed(name.as_str()) };
+                let track=id.saturating_sub(2) as u32;
+                let slot=self.31.parallax.values().find_map(|rows|rows.iter().position(|t|*t==track));
+                let first=slot.is_some() && self.31.parallax.values().any(|rows|rows.last()==Some(&track));
+                if first {
+                    let size=(line*0.44).min(12.5);
+                    let cy=y+8.-(line*0.25).min(8.);
+                    // Eight monospace cells, then five logical pixels to the plus.
+                    f.fill_text(canvas::Text {content:"Parallax".into(),position:Point::new(72.-4.8*size,cy),
+                        vertical_alignment:iced::alignment::Vertical::Center,
+                        font:iced::Font::MONOSPACE,size:size.into(),color:tone(theme,CYAN),..Default::default()});
+                    f.fill_rectangle(Point::new(77.,cy-1.),Size::new(9.,2.),tone(theme,CYAN));
+                    f.fill_rectangle(Point::new(80.5,cy-4.5),Size::new(2.,9.),tone(theme,CYAN));
+                    if line<34. {
+                        f.fill_text(canvas::Text {content:short(&title,12),position:Point::new(23.,y+8.+line*0.25),
+                            vertical_alignment:iced::alignment::Vertical::Center,
+                            size:size.into(),color:tone(theme,c),..Default::default()});
+                        continue;
+                    }
                 }
+                let row_y = if first { y + 8. } else { y };
+                let mid = row_y + 8.;
+                let ink = tone(theme, c);
+                let mut x = 12.;
+                // Draw the tree and track indicators once in the cached lane geometry.
+                // A text face may contain both elbows but lack the middle branch.
+                if Some(*id) == self.13 {
+                    let check = canvas::Path::new(|path| {
+                        path.move_to(Point::new(x, mid));
+                        path.line_to(Point::new(x + 3., mid + 3.));
+                        path.line_to(Point::new(x + 9., mid - 4.));
+                    });
+                    f.stroke(&check, canvas::Stroke::default().with_width(1.5).with_color(ink));
+                    x += 12.;
+                } else if *id == 2 + u64::from(target) && self.4.is_some() {
+                    f.fill(&canvas::Path::circle(Point::new(x + 3., mid), 2.), ink);
+                    x += 9.;
+                }
+                let title = if let Some(depth) = slot {
+                    let start = if first { mid } else { mid - 6. };
+                    let end = if depth == 0 { mid } else { mid + 6. };
+                    f.fill_rectangle(Point::new(x + 2., start), Size::new(1., end - start), ink);
+                    f.fill_rectangle(Point::new(x + 2., mid), Size::new(6., 1.), ink);
+                    x += 11.;
+                    title
+                } else if lock.is_empty() {
+                    title
+                } else {
+                    format!("{}{title}", translate(lock)).into()
+                };
+                label(f, short(&title, ((left - x - 3.) / 7.5) as usize), x, row_y, c);
             }
             let steps = ((available / 112.).floor().max(1.) as usize)
                 .min((self.0.unwrap_or(u64::MAX) / 1000).max(1) as usize);
@@ -4864,7 +5664,7 @@ impl canvas::Program<M> for Tracks {
                         clock(t)
                     };
                     let label_width = stamp.chars().count() as f32 * 8.6;
-                    label(stamp, x.min(b.width - label_width - 2.), 6., SUB);
+                    label(f, stamp, x.min(b.width - label_width - 2.), 6., SUB);
                 }
             }
             // CC-44. Snap the edges once. Subpixel changes in the software
@@ -5081,21 +5881,27 @@ impl canvas::Program<M> for Tracks {
                         tone(theme,c).scale_alpha(if t.bypass {0.35}else{1.}));
                 }
             }
-            let colors = [
-                0x40dde5, 0x958bff, 0xffad72, 0x48d5a3, 0x609eff, 0xf78fc8, 0xf3d073, 0x45bbfd, 0xc78eff,
-                0x80e399, 0xf08b72, 0x78abff, 0xff80aa, 0xd2dc68,
-            ]
-            .map(|c: u32| tone(theme, Color::from_rgb8((c >> 16) as u8, (c >> 8) as u8, c as u8)));
+            let group_delta=movement.filter(|m|self.32.len()>1 && self.32.contains(&m.0))
+                .and_then(|(id,_,at)|{
+                    let mut earliest=i64::MAX;
+                    let mut delta=None;
+                    for p in self.4.iter().flat_map(|cuts|cuts.iter()).filter(|p|self.32.contains(&p.id)) {
+                        earliest=earliest.min(p.start);
+                        if p.id==id {delta=Some(at-p.start);}
+                    }
+                    delta.map(|d|d.max(-earliest))
+                });
             for piece in visible() {
-                let color = colors[piece.id as usize % colors.len()];
-                let selected = self.6 == Some(piece.id);
+                let selected = self.6 == Some(piece.id) || self.32.contains(&piece.id);
                 let drag = movement.filter(|m| lift.is_none() && m.0 == piece.id);
-                let (start,end) = match (drag,cache.edge) {
+                let (start,end) = if let Some(d)=group_delta.filter(|_|selected) {
+                    (piece.start+d,piece.start+piece.len+d)
+                } else {match (drag,cache.edge) {
                     (Some((_,_,at)),Some((true,_))) => (at.min(piece.start+piece.len-1),piece.start+piece.len),
                     (Some((_,_,at)),Some((false,_))) => (piece.start,at.max(piece.start+1)),
                     (Some((_,_,at)),None) => (at,at+piece.len),
                     _ => (piece.start,piece.start+piece.len)
-                };
+                }};
                 let width = (x(end) - x(start) - 1.).max(1.);
                 let mut caption = format!("#{}", piece.id);
                 if width > 104.
@@ -5113,16 +5919,16 @@ impl canvas::Program<M> for Tracks {
                     let y = (top(row) + 3.).max(32.);
                     let h = (top(row+1) - 3.).min(b.height) - y;
                     if h <= 0. { continue; }
-                    let edge = if selected { ink } else { color };
+                    let color = tone(theme, row_color(row));
                     cursor.fill_rectangle(
                         Point::new(x(start), y),
                         Size::new(width, h),
                         color.scale_alpha(if selected { 0.53 } else { 0.24 }),
                     );
                     if top(row) + 3. >= 32. {
-                        cursor.fill_rectangle(Point::new(x(start), y), Size::new(width, h.min(2.)), edge);
+                        cursor.fill_rectangle(Point::new(x(start), y), Size::new(width, h.min(2.)), color);
                     }
-                    cursor.fill_rectangle(Point::new(x(start), y), Size::new(2., h), edge);
+                    cursor.fill_rectangle(Point::new(x(start), y), Size::new(2., h), color);
                     if width > 56. && h >= 29. && top(row) + 3. >= 32. {
                         cursor.fill_text(canvas::Text {
                             content: if self.25.contains(&u128::from(piece.id)) || lane == 2 && self.26 {
@@ -5139,6 +5945,7 @@ impl canvas::Program<M> for Tracks {
                             position: Point::new(x(start) + 6., y + 3.),
                             size: 11.into(),
                             font: super::UI_FONT,
+                            shaping: if caption.is_ascii() { Shaping::Basic } else { Shaping::Advanced },
                             color: ink,
                             ..Default::default()
                         });
@@ -5198,7 +6005,7 @@ impl canvas::Program<M> for Tracks {
             cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 3.), highlight);
         } else {
             cursor.fill_rectangle(Point::new(at, 26.), Size::new(1.5, (b.height - 26.).max(0.)), color);
-            cursor.fill_rectangle(Point::new(at - 4., 22.), Size::new(9., 6.), color);
+            cursor.fill_rectangle(Point::new(at - 6., 20.), Size::new(13., 8.), color);
         }
         if cache.dragging && cache.anchor.is_none() && cache.moving.is_none()
             && let Some((image, tick)) = &self.19
@@ -5239,7 +6046,7 @@ impl canvas::Program<M> for Tracks {
             let size = Size::new(width * scale, (line - 6.).max(1.) * scale);
             let x = x(at) - (size.width - width) * 0.5;
             let y = point.y - size.height * 0.5 - 6. * amount;
-            let accent = tone(theme, match lane { 4 => iced::color!(0xd18bff), 2 => iced::color!(0xffad72), _ => CYAN });
+            let accent = tone(theme, row_for(lane, piece.track.unwrap_or_default()).map(row_color).unwrap_or(CYAN));
             cursor.fill_rectangle(Point::new(x, y + 4.), size, Color::BLACK.scale_alpha(0.25 * amount));
             cursor.fill_rectangle(Point::new(x, y), size, accent.scale_alpha(opacity));
             cursor.fill_rectangle(Point::new(x, y), Size::new(size.width, 2.), ink.scale_alpha(opacity));
@@ -5247,28 +6054,57 @@ impl canvas::Program<M> for Tracks {
                 cursor.fill_text(canvas::Text {
                     content: format!("#{id}   {}", short(&asset.name(), ((size.width - 48.) / 8.).min(48.) as usize)),
                     position: Point::new(x + 6., y + 3.), size: (11. * scale).into(),
-                    font: super::UI_FONT, color: Color::BLACK.scale_alpha(opacity), ..Default::default()
+                    font: super::UI_FONT, shaping: Shaping::Advanced, color: Color::BLACK.scale_alpha(opacity), ..Default::default()
                 });
             }
         }
         vec![lanes, overlays, cursor.into_geometry()]
     }
 }
-fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
+pub(super) const TIMELINE_TARGETS: [&str; 9] = [
+    "range-tool", "move-tool", "snap", "split", "animation", "transitions", "measure", "link", "combine",
+];
+pub(super) const TIMELINE_STEP: f32 = 34.;
+
+fn timeline(e: &Editor, width: f32, h: f32, can_dock_media: bool) -> El<'_> {
     let msg = M::Show(P::Chooser);
-    let side = ((h - 70.) / 9.).clamp(14., 32.);
-    let rail = column![
-        locate!(e,"range-tool",tool("Select range", M::SelectTool(!e.select_range), e.select_range, side)),
-        locate!(e,"move-tool",tool("Move clip", M::SelectTool(false), !e.select_range, side)),
-        locate!(e,"snap",tool("Snap", M::ToggleSnap, e.snap, side)),
-        locate!(e, "split", tool("Split", open("Split", "CC-82"), false, side)),
-        locate!(e,"animation",tool("Animation studio",M::Scene(crate::SceneAction::OpenStudio),false,side)),
-        tool("Transitions", open("Transitions","CC-89"), e.panel==P::Action("Transitions","CC-89"), side),
-        tool("Measure", msg.clone(), false, side),
-        locate!(e,"link",tool("Link", M::Precision(creator_contracts::domain::TrimKind::Link,None), false, side)),
-        tool("Combine", open("Combine", "CC-119"), e.panel==P::Action("Combine","CC-119"),side)
-    ]
-    .spacing(2);
+    // Reserve whole rows after the actual notices and job controls are laid
+    // out. Center the visible buttons and scroll the overflow independently.
+    let rail = w::responsive(move |size| {
+        let side = 32.;
+        let gap = TIMELINE_STEP - side;
+        let visible = ((size.height - 8. + gap) / TIMELINE_STEP).floor()
+            .clamp(1., TIMELINE_TARGETS.len() as f32);
+        let actions = [
+            ("Select range", M::SelectTool(!e.select_range), e.select_range),
+            ("Move clip", M::SelectTool(false), !e.select_range),
+            ("Snap", M::ToggleSnap, e.snap),
+            ("Split", open("Split", "CC-82"), false),
+            ("Animation studio", M::Scene(crate::SceneAction::OpenStudio), false),
+            ("Transitions", open("Transitions", "CC-89"), e.panel == P::Action("Transitions", "CC-89")),
+            ("Measure", M::Show(P::Chooser), false),
+            ("Link", M::Precision(creator_contracts::domain::TrimKind::Link, None), false),
+            ("Combine", open("Combine", "CC-119"), e.panel == P::Action("Combine", "CC-119")),
+        ];
+        let mut buttons = w::Column::new().spacing(gap);
+        for (target, (name, action, active)) in TIMELINE_TARGETS.into_iter().zip(actions) {
+            buttons = buttons.push(locate!(e, target, tool(name, action, active, side)));
+        }
+        container(scrollable(buttons).id(scrollable::Id::new("timeline-tools"))
+            .height(visible * TIMELINE_STEP - gap)
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(3).scroller_width(3).spacing(2)))
+            .style(|theme, status| {
+                // Keep the tool rail's scroll geometry and keyboard reveal offsets.
+                let mut style = scrollable::default(theme, status);
+                style.vertical_rail.background = None;
+                style.vertical_rail.border = Default::default();
+                style.vertical_rail.scroller.color = Color::TRANSPARENT;
+                style.vertical_rail.scroller.border = Default::default();
+                style
+            }))
+            .center_y(Fill).padding(iced::Padding::new(0.).left(7.).right(2.)).into()
+    });
 
     let sequence = e.viewer.sequence;
     let ticks = e.viewer.duration.unwrap_or_else(|| {
@@ -5341,9 +6177,9 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             e.session.items.clone(),
             e.perf.bars.clone(),
             if sequence {
-                (scroll_max, fraction, e.audio_target)
+                (scroll_max, fraction, e.audio_target, first)
             } else {
-                (0, 0., 0)
+                (0, 0., 0, 0)
             },
             sequence
                 || (e.session.splices.is_none()
@@ -5359,7 +6195,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             if sequence {e.session.transitions.clone()} else {Vec::new()},
             e.session.locked_clips.clone(), e.session.audio_locked,
             e.session.row_index.clone(), e.session.source_index.clone(),
-            e.session.shots.clone(),e.perf.sensitivity.unwrap_or(60),
+            e.session.shots.clone(),e.perf.sensitivity.unwrap_or(60),e.session.layouts_v1.clone(),e.multi.clone(),
         ))
         .width(Fill)
         .height(Fill),
@@ -5475,7 +6311,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
             None => "Finishing work for an earlier revision…".to_owned(),
         }
     });
-    let status = if let Some(status) = &file_status {
+    let activity = if let Some(status) = &file_status {
         status.as_str()
     } else if let Some(status) = &progress {
         status.as_str()
@@ -5484,6 +6320,13 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     } else {
         e.info.as_str()
     };
+    // Keep review and recovery messages in the existing timeline header.
+    let context = e.session.caption_review_ms.map(|ms|
+        format!("Review captions at {} · {}", clock(ms), activity))
+        .or_else(|| (e.first_edit_help && e.first_undo_hint
+            && (e.library || e.rail != 0 || (!can_dock_media && !e.media_drawer)))
+            .then(|| format!("Undo in the top bar reverses your edit · {}", activity)));
+    let status = context.as_deref().unwrap_or(activity);
     let action = if e.busy {
         Some(("Stop", M::Cancel))
     } else if progress.is_some() || proxy {
@@ -5536,8 +6379,11 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         } else {
             status.to_owned()
         };
+        let detail = if activity != e.info && !e.info.is_empty() {
+            format!("{detail}\n{}", e.info)
+        } else { detail };
         let message = tooltip(
-            hint(label).height(19).wrapping(text::Wrapping::None),
+            hint(label).height(19).wrapping(w::text::Wrapping::None),
             container(text(detail).size(12)).max_width((width - 44.).min(520.)),
             tooltip::Position::Top,
         )
@@ -5562,12 +6408,12 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         }
         if !browsing {
             head = head.push(
-                w::pick_list(
-                    vec!["Video", "Audio", "Music", "Narration", "Effects", "Graphics"],
+                pick_list(
+                    vec!["Video", "Audio", "Music", "Narration", "Effects", "Graphics", "Parallax"],
                     None::<&'static str>,
                     M::AddTrack,
                 )
-                .placeholder("+ Track")
+                .placeholder(translate("+ Track"))
                 .width(98)
                 .padding([5, 9])
                 .text_size(13)
@@ -5652,7 +6498,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
     }
     if e.auto_save_failed {
         let mut recovery = row![tooltip(hint(short(&e.auto_save_error,
-            ((width - 210.) / 8.).max(8.) as usize)).wrapping(text::Wrapping::None),
+            ((width - 210.) / 8.).max(8.) as usize)).wrapping(w::text::Wrapping::None),
             container(text(e.auto_save_error.clone()).size(12)).max_width(480),
             tooltip::Position::Top).style(quiet)].align_y(Center).spacing(6);
         if !e.busy {
@@ -5665,9 +6511,7 @@ fn timeline(e: &Editor, width: f32, h: f32) -> El<'static> {
         column![
             head,
             row![
-                container(scrollable(rail).direction(scrollable::Direction::Vertical(
-                    scrollable::Scrollbar::new().width(0).scroller_width(0))))
-                    .center_y(Fill).padding([0, 5]).style(quiet),
+                container(rail).width(46).height(Fill).style(quiet),
                 area
             ]
             .spacing(10)
@@ -5812,14 +6656,14 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 .on_input(move |v| M::Diagnostics(A::Field(key, v)))
         };
         let check = |label, key, enabled| {
-            w::checkbox(label, enabled)
+            checkbox(label, enabled)
                 .size(16)
                 .text_size(13)
                 .on_toggle(move |_| M::Diagnostics(A::Toggle(key)))
         };
         // CC-55. Keep field state stable while editing. Pending and success
         // deliberately replace the form; an error returns the preserved draft.
-        let dropdown: El<'a> = w::pick_list(
+        let dropdown: El<'a> = pick_list(
                 ["Report a Bug", "Feature Request"],
                 Some(selected_kind),
                 |choice| match choice {
@@ -5868,7 +6712,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 { continue; }
                 let required = label.name == primary_label;
                 let checked = required || e.report_selected_extra_labels.contains(&label.name);
-                let mut choice = w::checkbox(label.name.clone(), checked).text_size(13);
+                let mut choice = checkbox(label.name.clone(), checked).text_size(13);
                 if !required && editing && label.name != "bug" && label.name != "enhancement" {
                     let name = label.name.clone();
                     choice = choice.on_toggle(move |_| M::ReportLabelToggle(name.clone()));
@@ -5889,7 +6733,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                     label_text = label_text.push(hint("Required for this report type"));
                 }
                 let item = row![
-                    text("●").size(18).style(move |_| text::Style { color: Some(dot_color) }),
+                    text("●").size(18).style(move |_| w::text::Style { color: Some(dot_color) }),
                     label_text,
                 ].align_y(Center).spacing(9);
                 options = options.push(container(item).padding([5, 8]).width(Fill).style(quiet));
@@ -5928,7 +6772,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             title_field.on_input(M::ReportTitle)
         };
         let detail_field = w::text_editor(&e.report_details)
-            .placeholder("Describe what happened, or what you would like CC Pro to do…")
+            .placeholder(translate("Describe what happened, or what you would like CC Pro to do…"))
             .size(13).height(140).padding(10);
         let detail_field = if !editing { detail_field } else {
             detail_field.on_action(M::ReportDetails)
@@ -6022,7 +6866,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                     review = review.push(ctl("Check similar issues", A::Lookup(false)));
                     for (id, name) in &s.similar {
                         review = review.push(
-                            w::checkbox(
+                            checkbox(
                                 format!("Attach to #{id} · {}", short(name, 60)),
                                 s.attach == Some(*id),
                             )
@@ -6149,8 +6993,8 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             .spacing(8);
             if s.options {
                 let settings=column![
-                    hint(format!("Local database · {} KiB. Routine context stays in memory for up to one minute. Failures expire after {} days.",s.usage.div_ceil(1024),p.days)),
-                    row![text("Minimum level").width(Fill),w::pick_list(LEVELS,LEVELS.get(p.level).copied(),|v|M::Diagnostics(A::Set("minimum",LEVELS.iter().position(|&l|l==v).unwrap_or(1))))].align_y(Center),
+                    hint(format!("Local database · {} KiB. The last 128 export events stay in memory for this session. Other routine events last one minute. Failures expire after {} days.",s.usage.div_ceil(1024),p.days)),
+                    row![text("Minimum level").width(Fill),pick_list(LEVELS,LEVELS.get(p.level).copied(),|v|M::Diagnostics(A::Set("minimum",LEVELS.iter().position(|&l|l==v).unwrap_or(1))))].align_y(Center),
                     row![text("Failure retention in days").width(Fill),w::pick_list([1usize,3,7],Some(p.days),|n|M::Diagnostics(A::Set("days",n)))].align_y(Center),
                     row![text("Failure data limit in MiB").width(Fill),w::pick_list([1usize,4,8,16],Some(p.mib),|n|M::Diagnostics(A::Set("mib",n)))].align_y(Center),
                     check("Rotate oldest failures at the limit","rotate",p.rotate),
@@ -6212,7 +7056,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 let types: Vec<_> = std::iter::once("All types").chain(GROUPS).collect();
                 let levels: Vec<_> = std::iter::once("All levels").chain(LEVELS).collect();
                 let sorts = ["Timestamp", "Severity", "Component"];
-                let sort = w::pick_list(sorts, Some(sorts[s.sort]), move |v| {
+                let sort = pick_list(sorts, Some(sorts[s.sort]), move |v| {
                     M::Diagnostics(A::Set(
                         "sort",
                         sorts.iter().position(|&x| x == v).unwrap_or(0),
@@ -6231,7 +7075,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                     )
                     .push(
                         row![
-                            w::pick_list(types.clone(), Some(types[s.group]), |v| M::Diagnostics(
+                            pick_list(types.clone(), Some(types[s.group]), |v| M::Diagnostics(
                                 A::Set(
                                     "group",
                                     GROUPS.iter().position(|&x| x == v).map_or(0, |n| n + 1)
@@ -6239,7 +7083,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                             ))
                             .text_size(12)
                             .width(Fill),
-                            w::pick_list(levels.clone(), Some(levels[s.level]), |v| M::Diagnostics(
+                            pick_list(levels.clone(), Some(levels[s.level]), |v| M::Diagnostics(
                                 A::Set(
                                     "level",
                                     LEVELS.iter().position(|&x| x == v).map_or(0, |n| n + 1)
@@ -6310,12 +7154,12 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                             )),
                             text(entry.message.clone()).size(13),
                             row![
-                                w::checkbox("Add to GitHub Issue", draft.selected.contains(&id))
+                                checkbox("Add to GitHub Issue", draft.selected.contains(&id))
                                     .size(15)
                                     .text_size(12)
                                     .on_toggle(move |_| M::Diagnostics(A::Select(id))),
                                 horizontal_space(),
-                                w::checkbox(
+                                checkbox(
                                     "Related logs",
                                     s.related
                                         .get(&op)
@@ -6564,7 +7408,10 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             title(if splice.is_some() { "Delete clip?" } else { "Delete time range?" }),
             text(format!("Delete {} – {} from {scope}?", time(*from), time(*to))),
             hint(impact),
-            hint(if splice.is_some() && *mask != 3 { String::new() } else {
+            // The exact ripple summary belongs to this selection and head.
+            // Avoid rescanning every clip for each redraw while confirming.
+            w::lazy((e.media_revision,*from,*to,*mask,*track,*splice,e.appearance.active.language), move |_| {
+                if splice.is_some() && *mask != 3 { return hint(""); }
                 let mut shifted = e.session.splices.iter().flat_map(|c| c.iter())
                     .filter(|p| p.start + p.len > *to && (*mask == 7 ||
                         p.lanes & mask != 0 && p.track.unwrap_or_default() == *track));
@@ -6574,7 +7421,7 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                 }).collect::<Vec<_>>();
                 let rest = shifted.count();
                 if rest > 0 { preview.push(format!("and {rest} more")); }
-                preview.join("\n")
+                hint(preview.join("\n"))
             }),
             row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
         ].spacing(16).into()
@@ -6586,9 +7433,9 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
                     else {format!("Remove “{signal}” throughout this audio clip, including outside the highlight?")})].spacing(14);
             if a.clips.len()>1 && a.spike.is_none() {
                 dialog=dialog.push(w::pick_list(a.clips.iter().map(|p|p.1.clone()).collect::<Vec<_>>(),
-                    a.clips.get(*index).map(|p|p.1.clone()),M::SignalTarget).width(Fill));
+                    a.clips.get(*index).map(|p|p.1.clone()),M::SignalTarget).text_shaping(Shaping::Advanced).width(Fill));
             } else if let Some((_,name))=a.clips.get(*index) {
-                dialog=dialog.push(text(name.clone()).size(14).wrapping(w::text::Wrapping::Glyph));
+                dialog=dialog.push(w::text(name.clone()).shaping(Shaping::Advanced).size(14).wrapping(w::text::Wrapping::Glyph));
             }
             dialog.push(hint(if *slot==10 {
                 "This removes estimated interference at the selected isolation strength. Some speech may be affected."
@@ -6601,19 +7448,37 @@ fn prompt<'a>(e: &'a Editor, size: Size, window_size: Size, y: f32, x: f32) -> E
             })).push(hint("Listen first. Only Add to timeline commits the change. The original file stays untouched."))
                 .push(row![pill("Cancel",M::Cancel,1),pill("Delete",M::Discard,2)].spacing(10)).into()
         } else {column![hint("The audio selection changed."),pill("Close",M::Cancel,1)].into()}
+    } else if let Some(Intent::UnplaceMedia(index,_)) = &e.confirm {
+        column![title("Remove from timeline?"),
+            w::text(e.session.items.get(*index).map(|a|a.name()).unwrap_or_default()).shaping(Shaping::Advanced),
+            hint("All placements of this file will be removed. The original stays in Project media."),
+            row![pill("Cancel",M::Cancel,1),pill("Remove",M::Discard,2)].spacing(10)
+        ].spacing(16).into()
+    } else if let Some(Intent::CaptionShare(track,target,_))=&e.confirm {
+        column![
+            title(if target.is_some(){"Translate captions?"}else{"Transcribe narration?"}),
+            w::text(if let Some(lang)=target {creator_ui::cc_057::LABELS[*lang].to_string()}
+                else{format!("{} · {}",track+1,e.session.rows.iter().find(|r|r.0==2+u64::from(*track)).map_or("Audio",|r|r.1.as_str()))})
+                .shaping(Shaping::Advanced),
+            hint(if target.is_some(){"Send the displayed transcript, including edits, to OpenAI for translation? API charges apply."}
+                else{"Send the entire selected audio track to OpenAI for transcription? API charges apply."}),
+            hint("A new draft will replace the current draft. Review it before applying captions."),
+            row![pill("Cancel",M::Cancel,1),pill("Send",M::Discard,2)].spacing(10)
+        ].spacing(16).into()
     } else if let Some(Intent::DeleteMedia(_,name,_)) = &e.confirm {
         column![
             title("Delete from project?"),
-            text(format!("Remove “{}” and all its timeline segments?", short(name, 80))),
+            w::text(short(name, 80)).shaping(Shaping::Advanced).wrapping(w::text::Wrapping::Glyph),
+            text("Remove this file and all its timeline segments?"),
             hint("The original file will stay on disk."),
             row![pill("Cancel", M::Cancel, 1), pill("Delete", M::Discard, 2)].spacing(10),
         ].spacing(16).into()
     } else if let Some(Intent::DeleteLayer(_,name)) = &e.confirm {
         column![
             title("Delete layer?"),
-            text(format!("Are you sure you want to delete layer “{name}”?")),
+            w::text(name.as_str()).shaping(Shaping::Advanced).wrapping(w::text::Wrapping::Glyph),
             hint("This removes its clips from the timeline. The source files stay in your project."),
-            row![pill("Cancel", M::Cancel, 1),pill("Delete layer", M::Discard, 2)].spacing(10),
+            row![pill("Cancel", M::Cancel, 1),pill("Delete layer", M::Discard, 2).width(Fill)].spacing(10),
         ].spacing(16).into()
     } else if e.confirm.is_some() {
         column![
@@ -7032,12 +7897,14 @@ pub(super) struct Layout {
     inset: f32,
     content_w: f32,
     gap: f32,
-    row_gap: f32,
+    pub(super) row_gap: f32,
     rail_w: f32,
     assets_w: f32,
     pub(super) tools_w: f32,
     head: f32,
-    foot: f32,
+    pub(super) media_left: f32,
+    pub(super) media_limit: f32,
+    pub(super) divider_bounds: (f32, f32),
     room: f32,
     t: f32,
     h: f32,
@@ -7047,8 +7914,8 @@ pub(super) struct Layout {
     can_dock_media: bool,
 }
 pub(super) fn layout(e: &Editor, size: Size) -> Layout {
-    // CC-49. The 32px desktop menu already occupies the top part of
-    // the shell rim. Iced has already converted the monitor scale.
+    // CC-49. The desktop menu sits above the frame. Iced has already
+    // converted the monitor scale.
     use creator_contracts::domain::{Rect, Point};
     let profile = [1024., 1600.].partition_point(|w| *w <= e.window_size.width);
     let grid = creator_ui::cc_049::arrange_workspace(
@@ -7056,19 +7923,23 @@ pub(super) fn layout(e: &Editor, size: Size) -> Layout {
             width: size.width.max(280.), height: (size.height + 32.).max(160.) },
         1., e.divider_drag.filter(|v| *v > 0).or(e.appearance.active.dividers[profile]).or(e.appearance.active.divider).map(f32::from),
     ).expect("finite logical editor bounds");
-    let outside = (grid.header.origin.x - 23.).max(0.);
+    let outside = (size.width.min(size.height) * 0.016).clamp(4., 21.).min(grid.header.origin.x);
     let inset = grid.header.origin.x - outside;
     let content_w = grid.header.width;
     let gap = grid.assets.as_ref().unwrap_or(&grid.viewer).origin.x
         - grid.rail.origin.x - grid.rail.width;
     let row_gap = grid.timeline.origin.y - grid.viewer.origin.y - grid.viewer.height;
     let rail_w = grid.rail.width;
-    let assets_w = grid.assets.as_ref().map_or(260., |r| r.width);
     let tools_w = grid.inspector.as_ref().map_or(280., |r| r.width);
+    let assets_w = grid.assets.as_ref().map_or(312., |r| {
+        let inspector = if e.panel != P::Hidden && grid.inspector.is_some() { tools_w + gap } else { 0. };
+        let available = content_w - rail_w - 2. * gap - 320. - inspector;
+        (content_w * 0.23).clamp(312., 420.).min(available.max(r.width))
+    });
     let head = grid.header.height.max(46.);
-    let foot = 24.;
-    let room = size.height - (grid.header.origin.y - 32.).max(0.)
-        - grid.header.origin.y - head - foot - 2. * row_gap;
+    let room = size.height - 2. * grid.header.origin.x - head - 2. * row_gap;
+    let divider_bounds = (grid.viewer.origin.y + 244. + row_gap,
+        grid.timeline.origin.y + grid.timeline.height - 180.);
     let t = grid.timeline.height.max(180.);
     let mut h = grid.viewer.height.max(244.);
     let can_dock_tools = grid.inspector.is_some();
@@ -7100,6 +7971,10 @@ pub(super) fn layout(e: &Editor, size: Size) -> Layout {
     } else { tools_w };
     let tools = e.panel != P::Hidden && can_dock_tools;
     let side = if tools { tools_w + gap } else { 0. };
+    let media_limit = (content_w * 0.5).min(content_w - rail_w - 2. * gap - side - 320.).max(220.);
+    let assets_w = e.browser.resize.filter(|v| *v > 0).or(e.appearance.active.media_widths[profile])
+        .or(e.appearance.active.default_media_width)
+        .map_or(assets_w, |v| f32::from(v).clamp(220., media_limit));
     let can_dock_media = grid.assets.is_some()
         && content_w - rail_w - gap - side - assets_w - gap >= 320.;
 
@@ -7113,7 +7988,9 @@ pub(super) fn layout(e: &Editor, size: Size) -> Layout {
         assets_w,
         tools_w,
         head,
-        foot,
+        media_left: grid.header.origin.x + rail_w + gap,
+        media_limit,
+        divider_bounds,
         room,
         t,
         h,
@@ -7180,7 +8057,8 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             assets_w,
             tools_w,
             head,
-            foot,
+            media_left: _, media_limit: _,
+            divider_bounds: _,
             room,
             t,
             h,
@@ -7193,7 +8071,11 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         let tools_drawer = !can_dock_tools && e.tools_drawer && e.panel != P::Hidden;
         let mut middle = row![rail(e, rail_w, h)].spacing(gap).height(h);
         if can_dock_media {
-            middle = middle.push(assets(e, assets_w, h, false));
+            let panel = assets(e, assets_w, h, false);
+            let grip = w::mouse_area(Space::new(10, Fill))
+                .interaction(mouse::Interaction::ResizingHorizontally)
+                .on_press(M::MediaResizeStart);
+            middle = middle.push(stack![panel, container(grip).align_right(Fill).height(Fill)]);
         }
         let width =
             (content_w - rail_w - gap - side - if can_dock_media { assets_w + gap } else { 0. })
@@ -7204,7 +8086,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         } else {0.98+0.02*e.modal.drawer});
         if media_drawer {
             middle = middle.push(
-                stack![preview, opaque(enter(assets(e, width.min(280.), h, true)))]
+                stack![preview, opaque(enter(assets(e, width.min(312.), h, true)))]
                     .width(width)
                     .height(h),
             );
@@ -7231,17 +8113,9 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             .center_x(Fill).center_y(row_gap))
             .interaction(mouse::Interaction::ResizingVertically)
             .on_press(M::DividerStart);
-        // CC-31.04. Keep the first unresolved caption visible even when
-        // playback or a later edit replaces the transient status message.
-        let status = e.session.caption_review_ms.map(|ms|
-            format!("Review captions at {} · {}", clock(ms), e.info))
-            .or_else(|| (e.first_edit_help && e.first_undo_hint
-                && (e.library || e.rail != 0 || (!can_dock_media && !media_drawer)))
-                .then(|| format!("Undo in the top bar reverses your edit · {}", e.info)));
         let content = column![
             middle, divider,
-            timeline(e, content_w, t),
-            container(hint(short(status.as_deref().unwrap_or(&e.info), (content_w / 8.) as usize))).center_y(foot)
+            timeline(e, content_w, t, can_dock_media),
         ]
         .width(Fill);
         // At large reading sizes preserve usable controls and accessible lanes.
@@ -7265,7 +8139,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         .width(Fill)
         .height(Fill);
         let shell = container(body)
-            .padding(iced::Padding::new(inset).top((outside + inset - 32.).max(0.)))
+            .padding(inset)
             .width(Fill)
             .height(Fill)
             .style(|t| {
@@ -7279,7 +8153,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                 )
             });
         let frame = container(shell)
-            .padding(iced::Padding::new(outside).top(0.))
+            .padding(outside)
             .width(Fill)
             .height(Fill)
             .style(|t| {
@@ -7304,14 +8178,32 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
             button::Status::Hovered | button::Status::Pressed) { 1. } else { 0.5 }, ..tone(theme, INK) },
         ..button::Style::default()
     };
+    let language = e.appearance.active.language as usize;
+    let menu_widths = MENU_WIDTHS.get(language).unwrap_or(&MENU_WIDTHS[0]).get_or_init(|| {
+        use iced::advanced::text::Paragraph as _;
+        ["File", "State Manager", "Help"].map(|key| {
+            let label = translate(key);
+            let content = label.as_ref();
+            let paragraph = <Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
+                iced::advanced::text::Text {
+                    content, bounds: Size::new(f32::INFINITY, f32::INFINITY),
+                    size: iced::Pixels(MENU_TEXT_SIZE), line_height: Default::default(), font: super::UI_FONT,
+                    horizontal_alignment: iced::alignment::Horizontal::Left,
+                    vertical_alignment: iced::alignment::Vertical::Top,
+                    shaping: if content.is_ascii() { Shaping::Basic } else { Shaping::Advanced },
+                    wrapping: iced::advanced::text::Wrapping::None,
+                });
+            paragraph.min_width().ceil()
+        })
+    });
     let mut file = button(text("File").size(MENU_TEXT_SIZE))
-        .width(MENU_WIDTHS[0]).height(26).padding([3, 0])
+        .width(menu_widths[0]).height(26).padding([3, 0])
         .style(menu_style);
     let mut help = button(text("Help").size(MENU_TEXT_SIZE))
-        .width(MENU_WIDTHS[2]).height(26).padding([3, 0])
+        .width(menu_widths[2]).height(26).padding([3, 0])
         .style(menu_style);
     let mut versions = button(text("State Manager").size(MENU_TEXT_SIZE))
-        .width(MENU_WIDTHS[1]).height(26).padding([3, 0])
+        .width(menu_widths[1]).height(26).padding([3, 0])
         .style(menu_style);
     if e.splash.is_none() && !e.report_open && !project_dialog && !e.perf.saving {
         file = file.on_press(M::File);
@@ -7363,7 +8255,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     // across the entire bar even when native decorations take over.
     let icon_size = 20.;
     let gap = 6.;
-    let side_width = icon_size + gap + MENU_INSET + MENU_WIDTHS.iter().sum::<f32>() + 2. * MENU_GAP;
+    let side_width = icon_size + gap + MENU_INSET + menu_widths.iter().sum::<f32>() + 2. * MENU_GAP;
     let bar = row![art(svg(ICON.clone()).width(icon_size).height(icon_size)), menus,
         container(text(title).size(MENU_TEXT_SIZE).wrapping(w::text::Wrapping::None))
             .center_x(Fill).clip(true),
@@ -7380,7 +8272,7 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
     // Keep the stack and its background child mounted across open/close so
     // scroll positions, text selections and cached media widgets survive.
     let background = if e.report_open || project_dialog {
-        modal_card::inert(content, e.modal.waiting)
+        modal_card::inert(content, e.modal.waiting || (e.confirm.is_some() && e.modal.blur.is_none()))
     } else if e.menu == Some("Recent") {
         // Suppress tooltips from the logo and editor behind the open list.
         modal_card::inert(content, true)
@@ -7399,6 +8291,9 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
                 .into()
         } else if e.modal.waiting {
             Space::new(Fill, Fill).into()
+        } else if e.confirm.is_some() {
+            container(Space::new(Fill, Fill)).width(Fill).height(Fill)
+                .style(|_| container::Style::default().background(Color::from_rgba(0.,0.,0.,0.65))).into()
         } else {
             container(Space::new(Fill, Fill)).width(Fill).height(Fill)
                 .style(|t| container::Style::default().background(if mono(t) { Color::BLACK } else { DEEP })).into()
@@ -7414,8 +8309,8 @@ pub fn workspace(e: &Editor, size: Size) -> El<'_> {
         }
     } else if e.file || e.menu.is_some() {
         let menu_x = match e.menu {
-            Some("Help") => 34. + MENU_INSET + MENU_WIDTHS[0] + MENU_WIDTHS[1] + 2. * MENU_GAP,
-            Some("Versions") => 34. + MENU_INSET + MENU_WIDTHS[0] + MENU_GAP,
+            Some("Help") => 34. + MENU_INSET + menu_widths[0] + menu_widths[1] + 2. * MENU_GAP,
+            Some("Versions") => 34. + MENU_INSET + menu_widths[0] + MENU_GAP,
             _ => 34. + MENU_INSET,
         };
         layers = layers.push(opaque(prompt(e, content_size, size, 4., menu_x)));

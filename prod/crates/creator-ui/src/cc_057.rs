@@ -5,9 +5,17 @@
 use creator_contracts::{Failure, TaskContext, domain::*};
 
 // Persisted index. Append new choices without changing the existing order.
-pub const LANGUAGES: [&str; 17] = [
+pub const LANGUAGES: [&str; 18] = [
     "en", "de", "es", "fr", "it", "ja", "nl", "pt-BR", "tr", "sv", "is", "et", "lt", "sk", "de-CH",
-    "fr-CH", "it-CH",
+    "fr-CH", "it-CH", "pt-PT",
+];
+pub const LABELS: [&str; LANGUAGES.len()] = [
+    "English", "German (Deutsch)", "Spanish (Español)", "French (Français)",
+    "Italian (Italiano)", "Japanese (日本語)", "Dutch (Nederlands)",
+    "Portuguese – Brazil (Português do Brasil)", "Turkish (Türkçe)", "Swedish (Svenska)",
+    "Icelandic (Íslenska)", "Estonian (Eesti)", "Lithuanian (Lietuvių)", "Slovak (Slovenčina)",
+    "German – Switzerland (Schweizer Hochdeutsch)", "French – Switzerland (Français de Suisse)",
+    "Italian – Switzerland (Italiano svizzero)", "Portuguese – Portugal (Português europeu)",
 ];
 
 /// CC-57 · Externalize and qualify multilingual UI catalogs

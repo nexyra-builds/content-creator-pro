@@ -384,6 +384,9 @@ pub fn store(rx: mpsc::Receiver<Command>, out: &Replies) -> Result<(), Box<dyn s
     // context, subject to the same expiration as failures.
     let mut offered = Vec::<Entry>::new();
     let mut context = std::collections::VecDeque::<Entry>::new();
+    // Export can take longer than the rolling troubleshooting window.
+    // Keep only bounded phase changes in memory, never per-frame samples.
+    let mut exports = std::collections::VecDeque::<Entry>::new();
     let mut used: i64 = db.query_row(
         "SELECT coalesce(sum(length(CAST(data AS BLOB))),0) FROM failures",
         [],
@@ -426,6 +429,7 @@ pub fn store(rx: mpsc::Receiver<Command>, out: &Replies) -> Result<(), Box<dyn s
                 used = 0;
                 skipped = 0;
                 context.clear();
+                exports.clear();
                 offered.clear();
                 saved.clear();
                 refresh = true;
@@ -455,10 +459,15 @@ pub fn store(rx: mpsc::Receiver<Command>, out: &Replies) -> Result<(), Box<dyn s
                     } else {
                         entry.id = next_id;
                         next_id -= 1;
-                        if context.len() >= 512 {
-                            context.pop_front();
+                        let (queue, limit) = if entry.component == "Export" && entry.code.starts_with("EXPORT_") {
+                            (&mut exports, 128)
+                        } else {
+                            (&mut context, 512)
+                        };
+                        if queue.len() >= limit {
+                            queue.pop_front();
                         }
-                        context.push_back(entry);
+                        queue.push_back(entry);
                     }
                 }
             }
@@ -538,7 +547,7 @@ pub fn store(rx: mpsc::Receiver<Command>, out: &Replies) -> Result<(), Box<dyn s
                 e.id = row.get(0)?;
                 rows.push(e);
             }
-            offered = context.iter().cloned().collect();
+            offered = context.iter().chain(&exports).cloned().collect();
             let attached: BTreeSet<_> = rows.iter().filter(|r| r.id < 0).map(|r| r.id).collect();
             rows.extend(
                 offered

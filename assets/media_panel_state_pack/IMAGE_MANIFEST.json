@@ -1,0 +1,552 @@
+{
+  "kind": "static rendered UI state views",
+  "count": 78,
+  "images": [
+    {
+      "id": "001",
+      "filename": "001_project-default-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 238614
+    },
+    {
+      "id": "002",
+      "filename": "002_project-default-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 230348
+    },
+    {
+      "id": "003",
+      "filename": "003_project-all-groups-expanded.png",
+      "width_px": 880,
+      "height_px": 1624,
+      "bytes": 283500
+    },
+    {
+      "id": "004",
+      "filename": "004_project-video-expanded-images-collapsed.png",
+      "width_px": 880,
+      "height_px": 798,
+      "bytes": 71162
+    },
+    {
+      "id": "005",
+      "filename": "005_project-all-groups-collapsed.png",
+      "width_px": 880,
+      "height_px": 654,
+      "bytes": 24617
+    },
+    {
+      "id": "006",
+      "filename": "006_library-images-expanded.png",
+      "width_px": 880,
+      "height_px": 1416,
+      "bytes": 235825
+    },
+    {
+      "id": "007",
+      "filename": "007_library-images-collapsed.png",
+      "width_px": 880,
+      "height_px": 590,
+      "bytes": 22254
+    },
+    {
+      "id": "008",
+      "filename": "008_project-add-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 250119
+    },
+    {
+      "id": "009",
+      "filename": "009_project-panel-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 248198
+    },
+    {
+      "id": "010",
+      "filename": "010_library-add-menu.png",
+      "width_px": 880,
+      "height_px": 1416,
+      "bytes": 248408
+    },
+    {
+      "id": "011",
+      "filename": "011_library-panel-menu.png",
+      "width_px": 880,
+      "height_px": 1416,
+      "bytes": 246164
+    },
+    {
+      "id": "012",
+      "filename": "012_search-boat.png",
+      "width_px": 880,
+      "height_px": 854,
+      "bytes": 65736
+    },
+    {
+      "id": "013",
+      "filename": "013_search-waves.png",
+      "width_px": 880,
+      "height_px": 854,
+      "bytes": 104921
+    },
+    {
+      "id": "014",
+      "filename": "014_search-fog.png",
+      "width_px": 880,
+      "height_px": 1136,
+      "bytes": 107967
+    },
+    {
+      "id": "015",
+      "filename": "015_search-fog-40.png",
+      "width_px": 880,
+      "height_px": 854,
+      "bytes": 52589
+    },
+    {
+      "id": "016",
+      "filename": "016_search-animation-video-expanded.png",
+      "width_px": 880,
+      "height_px": 890,
+      "bytes": 73824
+    },
+    {
+      "id": "017",
+      "filename": "017_project-search-no-results.png",
+      "width_px": 880,
+      "height_px": 682,
+      "bytes": 25865
+    },
+    {
+      "id": "018",
+      "filename": "018_library-search-no-results.png",
+      "width_px": 880,
+      "height_px": 682,
+      "bytes": 25873
+    },
+    {
+      "id": "019",
+      "filename": "019_boat-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239521
+    },
+    {
+      "id": "020",
+      "filename": "020_boat-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239193
+    },
+    {
+      "id": "021",
+      "filename": "021_boat-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 216137
+    },
+    {
+      "id": "022",
+      "filename": "022_waves-background-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239515
+    },
+    {
+      "id": "023",
+      "filename": "023_waves-background-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239134
+    },
+    {
+      "id": "024",
+      "filename": "024_waves-background-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 211114
+    },
+    {
+      "id": "025",
+      "filename": "025_waves-foreground-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239387
+    },
+    {
+      "id": "026",
+      "filename": "026_waves-foreground-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239118
+    },
+    {
+      "id": "027",
+      "filename": "027_waves-foreground-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 212501
+    },
+    {
+      "id": "028",
+      "filename": "028_fog-20-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239400
+    },
+    {
+      "id": "029",
+      "filename": "029_fog-20-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239585
+    },
+    {
+      "id": "030",
+      "filename": "030_fog-20-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 230522
+    },
+    {
+      "id": "031",
+      "filename": "031_fog-40-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239452
+    },
+    {
+      "id": "032",
+      "filename": "032_fog-40-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239859
+    },
+    {
+      "id": "033",
+      "filename": "033_fog-40-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 230326
+    },
+    {
+      "id": "034",
+      "filename": "034_fog-60-hover.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239471
+    },
+    {
+      "id": "035",
+      "filename": "035_fog-60-selected.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239631
+    },
+    {
+      "id": "036",
+      "filename": "036_fog-60-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 223413
+    },
+    {
+      "id": "037",
+      "filename": "037_boat-marked-unused-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 215735
+    },
+    {
+      "id": "038",
+      "filename": "038_waves-background-marked-unused-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 210724
+    },
+    {
+      "id": "039",
+      "filename": "039_waves-foreground-marked-used-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 212734
+    },
+    {
+      "id": "040",
+      "filename": "040_fog-20-marked-used-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 230928
+    },
+    {
+      "id": "041",
+      "filename": "041_fog-40-marked-used-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 230730
+    },
+    {
+      "id": "042",
+      "filename": "042_fog-60-marked-used-menu.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 223850
+    },
+    {
+      "id": "043",
+      "filename": "043_boat-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 293012
+    },
+    {
+      "id": "044",
+      "filename": "044_boat-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 295981
+    },
+    {
+      "id": "045",
+      "filename": "045_boat-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 286075
+    },
+    {
+      "id": "046",
+      "filename": "046_waves-background-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 315479
+    },
+    {
+      "id": "047",
+      "filename": "047_waves-background-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 314084
+    },
+    {
+      "id": "048",
+      "filename": "048_waves-background-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 309827
+    },
+    {
+      "id": "049",
+      "filename": "049_waves-foreground-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 296130
+    },
+    {
+      "id": "050",
+      "filename": "050_waves-foreground-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 293085
+    },
+    {
+      "id": "051",
+      "filename": "051_waves-foreground-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 291036
+    },
+    {
+      "id": "052",
+      "filename": "052_fog-20-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 173650
+    },
+    {
+      "id": "053",
+      "filename": "053_fog-20-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 146333
+    },
+    {
+      "id": "054",
+      "filename": "054_fog-20-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 159838
+    },
+    {
+      "id": "055",
+      "filename": "055_fog-40-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 204628
+    },
+    {
+      "id": "056",
+      "filename": "056_fog-40-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 168704
+    },
+    {
+      "id": "057",
+      "filename": "057_fog-40-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 189866
+    },
+    {
+      "id": "058",
+      "filename": "058_fog-60-preview-checkerboard.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 229440
+    },
+    {
+      "id": "059",
+      "filename": "059_fog-60-preview-light.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 187129
+    },
+    {
+      "id": "060",
+      "filename": "060_fog-60-preview-dark.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 214188
+    },
+    {
+      "id": "061",
+      "filename": "061_keyboard-focus-add.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 238917
+    },
+    {
+      "id": "062",
+      "filename": "062_keyboard-focus-library-tab.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239206
+    },
+    {
+      "id": "063",
+      "filename": "063_keyboard-focus-search.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 238780
+    },
+    {
+      "id": "064",
+      "filename": "064_keyboard-focus-images-heading.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 238903
+    },
+    {
+      "id": "065",
+      "filename": "065_keyboard-focus-boat.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 239895
+    },
+    {
+      "id": "066",
+      "filename": "066_keyboard-focus-asset-preview-action.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 216262
+    },
+    {
+      "id": "067",
+      "filename": "067_keyboard-focus-preview-background.png",
+      "width_px": 880,
+      "height_px": 1480,
+      "bytes": 293273
+    },
+    {
+      "id": "068",
+      "filename": "068_import-one-image-result.png",
+      "width_px": 880,
+      "height_px": 1760,
+      "bytes": 324292
+    },
+    {
+      "id": "069",
+      "filename": "069_import-two-images-result.png",
+      "width_px": 880,
+      "height_px": 1760,
+      "bytes": 345926
+    },
+    {
+      "id": "070",
+      "filename": "070_imported-scene-preview.png",
+      "width_px": 880,
+      "height_px": 1760,
+      "bytes": 547938
+    },
+    {
+      "id": "071",
+      "filename": "071_narrow-project-default-dark.png",
+      "width_px": 640,
+      "height_px": 1284,
+      "bytes": 152483
+    },
+    {
+      "id": "072",
+      "filename": "072_narrow-project-default-light.png",
+      "width_px": 640,
+      "height_px": 1284,
+      "bytes": 148328
+    },
+    {
+      "id": "073",
+      "filename": "073_narrow-touch-default.png",
+      "width_px": 640,
+      "height_px": 1364,
+      "bytes": 153100
+    },
+    {
+      "id": "074",
+      "filename": "074_narrow-touch-add-menu.png",
+      "width_px": 640,
+      "height_px": 1364,
+      "bytes": 160312
+    },
+    {
+      "id": "075",
+      "filename": "075_narrow-left-column-item-menu.png",
+      "width_px": 640,
+      "height_px": 1284,
+      "bytes": 142492
+    },
+    {
+      "id": "076",
+      "filename": "076_narrow-right-column-item-menu.png",
+      "width_px": 640,
+      "height_px": 1284,
+      "bytes": 139602
+    },
+    {
+      "id": "077",
+      "filename": "077_narrow-fog-60-preview-dark.png",
+      "width_px": 640,
+      "height_px": 1284,
+      "bytes": 142562
+    },
+    {
+      "id": "078",
+      "filename": "078_narrow-search-no-results.png",
+      "width_px": 640,
+      "height_px": 654,
+      "bytes": 24113
+    }
+  ]
+}

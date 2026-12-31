@@ -34,25 +34,57 @@ pub(super) enum Plot<'a> {
     Grip(Size),
 }
 
+struct ChartDrag {
+    owner: std::sync::Weak<crate::AcousticMonitor>,
+    press: Point,
+    origin: f32,
+    zoom: f32,
+    lane: Option<usize>,
+    playhead: Option<i64>,
+    previous: Option<(usize, i64, i64)>,
+    moved: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Hover {
     multi: bool,
+    shift: bool,
+    drag: Option<ChartDrag>,
     samples: RefCell<Vec<(Point, usize, crate::Ridge)>>,
     choice: u16,
     menu: Option<usize>,
+    buttons: std::cell::Cell<Option<(usize, [Rectangle; 3])>>,
+    head: std::cell::Cell<Option<(f32, i64)>>,
     labels: RefCell<Vec<(Rectangle, usize)>>,
 }
 impl canvas::Program<M> for Plot<'_> {
     type State = Hover;
     fn mouse_interaction(&self, s: &Hover, b: Rectangle, c: mouse::Cursor) -> mouse::Interaction {
+        if let Some(drag) = &s.drag {
+            return if drag.lane.is_some() { mouse::Interaction::Crosshair } else { mouse::Interaction::Grabbing };
+        }
         if let Some(p) = c.position_in(b) {
             if matches!(self, Self::Grip(_)) {
                 return mouse::Interaction::ResizingDiagonallyUp;
+            }
+            if s.buttons.get().is_some_and(|(_,buttons)|buttons.iter().any(|r|r.contains(p))) {
+                return mouse::Interaction::Pointer;
+            }
+            if !s.shift && (6. ..=b.height-55.).contains(&p.y)
+                && s.head.get().is_some_and(|(x,_)|(p.x-x).abs()<=7.) {
+                return mouse::Interaction::Grab;
+            }
+            if s.shift && p.x >= 12. && p.x <= b.width - 134. && p.y >= 12. && p.y <= b.height - 55. {
+                return mouse::Interaction::Crosshair;
             }
             if s.labels.borrow().iter().any(|(rect, _)| rect.contains(p))
                 || s.samples.borrow().iter().any(|(q, ..)| p.distance(*q) < 8.)
             {
                 return mouse::Interaction::Pointer;
+            }
+            if matches!(self, Self::Chart(a) if a.zoom > 1.) && p.x >= 12. && p.x <= b.width - 134.
+                && p.y >= 12. && p.y <= b.height - 55. {
+                return mouse::Interaction::Grab;
             }
             return mouse::Interaction::Crosshair;
         }
@@ -82,8 +114,57 @@ impl canvas::Program<M> for Plot<'_> {
         }
         if let canvas::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(k)) = e {
             s.multi = k.control() || k.command();
+            s.shift = k.shift();
         }
-        if let Some(p) = c.position_in(b) {
+        let Self::Chart(a) = self else { return (Ignored, None) };
+        let w = (b.width - 146.).max(5.);
+        let mut click = None;
+        if let Some(drag) = &mut s.drag {
+            if drag.owner.as_ptr() != std::sync::Arc::as_ptr(&a.monitor) {
+                s.drag = None;
+            } else if matches!(e, canvas::Event::Mouse(mouse::Event::CursorLeft)
+                | canvas::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape), .. }))
+            {
+                let restore = if let Some(t)=drag.playhead {M::ListenSeek(t,true)} else if drag.lane.is_some() { M::ListenMark(drag.previous) } else { M::ListenPan(drag.origin) };
+                s.drag = None;
+                return (Captured, Some(restore));
+            } else if matches!(e, canvas::Event::Mouse(mouse::Event::WheelScrolled { .. })) {
+                return (Captured, None);
+            } else if matches!(e, canvas::Event::Mouse(mouse::Event::CursorMoved { .. }
+                | mouse::Event::ButtonReleased(mouse::Button::Left))) {
+                let release = matches!(e, canvas::Event::Mouse(mouse::Event::ButtonReleased(_)));
+                let x = c.position().map_or(drag.press.x, |p| p.x - b.x);
+                let dx = x - drag.press.x;
+                drag.moved |= dx.abs() >= 3.;
+                if drag.moved || drag.playhead.is_some() {
+                    let action = if drag.lane.is_some() || drag.playhead.is_some() {
+                        let full = (a.end - a.start).max(1);
+                        let span = ((full as f64 / f64::from(drag.zoom)).round() as i64).clamp(1, full);
+                        let begin = a.start + ((f64::from(drag.origin) * full as f64).round() as i64).clamp(0, full - span);
+                        let tick = |px: f32| begin + (f64::from(((px - 12.) / w).clamp(0., 1.)) * span as f64).round() as i64;
+                        let (l, r) = (tick(drag.press.x), tick(x));
+                        if let Some(original)=drag.playhead {
+                            let limit=a.spike.as_ref().filter(|_|a.proxy.is_none())
+                                .and_then(|v|v.blocks.last().map(|last|last.1-v.at)).unwrap_or(full);
+                            M::ListenSeek((original+r-l).clamp(0,(limit-1).max(0)),release)
+                        } else {
+                            M::ListenMark((l != r).then_some((drag.lane.unwrap(), l.min(r), l.max(r))))
+                        }
+                    } else {
+                        M::ListenPan(drag.origin - dx / (w * drag.zoom))
+                    };
+                    if release { s.drag = None; }
+                    return (Captured, Some(action));
+                }
+                if !release { return (Captured, None); }
+                let drag = s.drag.take().unwrap();
+                if drag.lane.is_some() { return (Captured, None); }
+                // A click on a zoomed waveform still auditions the original hit.
+                click = Some(drag.press);
+            }
+        }
+        if let Some(p) = click.or_else(|| c.position_in(b)) {
             if let canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) = e {
                 let left = 12.;
                 let focus = Point::new(
@@ -92,8 +173,8 @@ impl canvas::Program<M> for Plot<'_> {
                 );
                 if (0.0..=1.).contains(&focus.x) && (0.0..=1.).contains(&focus.y) {
                     let amount = match delta {
-                        mouse::ScrollDelta::Pixels { y, .. } => y * 0.003,
-                        mouse::ScrollDelta::Lines { y, .. } => y * 0.06,
+                        mouse::ScrollDelta::Pixels { x, y } => (if y.abs() >= x.abs() {y} else {x}) * 0.003,
+                        mouse::ScrollDelta::Lines { x, y } => (if y.abs() >= x.abs() {y} else {x}) * 0.06,
                     };
                     return (
                         Captured,
@@ -102,10 +183,41 @@ impl canvas::Program<M> for Plot<'_> {
                     );
                 }
             }
-            if matches!(
+            if click.is_some() || matches!(
                 e,
                 canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             ) {
+                if let Some((slot,buttons))=s.buttons.get()
+                    && s.menu==Some(slot) && a.spike.is_none()
+                    && let Some(index)=buttons.iter().position(|rect|rect.contains(p)) {
+                    if index==2 {
+                        s.menu=None;
+                        return (Captured,Some(M::SignalMenu(slot)));
+                    }
+                    return (Captured,Some(M::ListenSource(slot,index==1)));
+                }
+                let head = s.head.get().filter(|(x,_)| !s.shift && (p.x-x).abs()<=7.
+                    && (6. ..=b.height-55.).contains(&p.y)).map(|v|v.1);
+                if click.is_none() && (head.is_some() || (12. ..=12. + w).contains(&p.x)
+                    && (12. ..=b.height - 55.).contains(&p.y) && (s.shift || a.zoom > 1.))
+                {
+                    let lane = if s.shift {
+                        let Some(slot) = s.labels.borrow().iter().find(|(rect, _)| p.y >= rect.y && p.y < rect.y + rect.height).map(|v|v.1)
+                            else { return (Captured, None) };
+                        if a.spike.is_some() || a.monitor.finish_mix.load(Ordering::Acquire)
+                            || a.proxy.is_some_and(|(_,mask)|mask & (1<<slot)!=0) {
+                            return (Captured, None);
+                        }
+                        Some(slot)
+                    } else { None };
+                    s.menu = None;
+                    s.choice = 0;
+                    s.drag = Some(ChartDrag {
+                        owner: std::sync::Arc::downgrade(&a.monitor), press:p, origin:a.zoom_origin.x,
+                        zoom:a.zoom, lane, playhead:head, previous:a.marked, moved:false,
+                    });
+                    return (Captured, Some(head.map_or(M::ListenPan(a.zoom_origin.x),|t|M::ListenSeek(t,false))));
+                }
                 let mut hits = 0u16;
                 if let Some((rect, i)) = s.labels.borrow().iter().find(|(rect, _)| rect.contains(p))
                 {
@@ -117,8 +229,8 @@ impl canvas::Program<M> for Plot<'_> {
                         s.choice = 0;
                         return (Captured, Some(M::Pulse));
                     }
-                    if s.menu.take() == Some(*i) {
-                        return (Captured, Some(M::SignalMenu(*i)));
+                    if s.menu.take().is_some() {
+                        return (Captured,Some(M::Pulse));
                     }
                     if (4..8).contains(i)
                         && matches!(self,Self::Chart(a) if a.proxy.is_some() && a.spike.is_none())
@@ -192,7 +304,8 @@ impl canvas::Program<M> for Plot<'_> {
         let label =
             |f: &mut canvas::Frame, txt: String, x: f32, y: f32, color: Color, size: f32| {
                 f.fill_text(canvas::Text {
-                    content: txt,
+                    shaping: Shaping::Advanced,
+                    content: translate(txt).into_owned(),
                     position: Point::new(x, y),
                     color,
                     font: crate::UI_FONT,
@@ -236,12 +349,15 @@ impl canvas::Program<M> for Plot<'_> {
         let begin = a.start
             + ((f64::from(a.zoom_origin.x) * full as f64).round() as i64).clamp(0, full - span);
         let x = |tick: i64| left + w * ((tick - begin) as f64 / span as f64) as f32;
+        let relative = a.scrub.map(|v|v.0)
+            .or_else(||m.seek_to.load(Ordering::Acquire).checked_sub(1).map(|v|v as i64))
+            .unwrap_or_else(||m.position.load(Ordering::Acquire) as i64);
         let played = a
             .spike
             .as_ref()
             .filter(|_| a.proxy.is_none())
             .map_or(a.start, |v| v.at)
-            + m.position.load(Ordering::Acquire) as i64;
+            + relative;
         let mut current = None;
         let mut data = Vec::new();
         if let Ok(history) = m.history.lock() {
@@ -380,6 +496,11 @@ impl canvas::Program<M> for Plot<'_> {
         hits.clear();
         let mut status = "Frequency by source".to_owned();
         let mut resumed = None;
+        s.buttons.set(None);
+        let playing=m.playing.load(Ordering::Acquire) && m.ready.load(Ordering::Acquire)
+            && !m.buffering.load(Ordering::Acquire) && m.seek_to.load(Ordering::Acquire)==0;
+        let first = a.snip_map.partition_point(|&(t, _)| t <= begin).saturating_sub(1);
+        let show_snips=!a.compare && a.spike.is_none();
         // Draw order is stable as voices appear. Use these exact rectangles
         // for hit testing so a new voice never shifts an in-flight click.
         for (row, i) in [3, 7, 6, 5, 4, 0, 1, 2, 8, 9, 10]
@@ -410,6 +531,27 @@ impl canvas::Program<M> for Plot<'_> {
             };
             let hover = c.position_in(b).is_some_and(|p| rect.contains(p));
             labels.push((rect, i));
+            // Only shade the selected lane. Clip both marks and staged cuts to the viewport.
+            if show_snips {
+                for pair in a.snip_map[first..].windows(2).take_while(|p| p[0].0 < begin + span) {
+                    if pair[0].1 & (1 << i) == 0 { continue; }
+                    let l = x(pair[0].0.max(begin));
+                    let r = x(pair[1].0.min(begin + span));
+                    if l < r {
+                        f.fill_rectangle(Point::new(l, top), Size::new(r-l, slot_h), COLORS[5].scale_alpha(0.17));
+                        line(&mut f, Point::new(l, top + slot_h*0.5), Point::new(r, top + slot_h*0.5), COLORS[5], 1.);
+                    }
+                }
+            }
+            if let Some((slot, lo, hi)) = a.marked && slot == i && hi > begin && lo < begin + span {
+                let l = x(lo.max(begin));
+                let r = x(hi.min(begin+span));
+                let gold = iced::color!(0xffdf3d);
+                f.fill_rectangle(Point::new(l, top), Size::new((r-l).max(1.), slot_h), gold.scale_alpha(0.22));
+                for edge in [l,r] {
+                    line(&mut f, Point::new(edge, top), Point::new(edge, top+slot_h), gold, 2.);
+                }
+            }
             let active = if let Some(event) = &a.spike {
                 a.proxy.is_some() || event.slot == i
             } else {
@@ -425,8 +567,18 @@ impl canvas::Program<M> for Plot<'_> {
             // Isolated dots remain separate from voiced intervals.
             let mut bands = canvas::path::Builder::new();
             let mut trace = canvas::path::Builder::new();
+            let mut boundary = first;
             for &(time, ref values) in &data {
                 let v = values[i];
+                while a.snip_map.get(boundary+1).is_some_and(|p|p.0<=time) {
+                    boundary+=1;
+                }
+                if show_snips && a.snip_map.get(boundary).is_some_and(|&(t,mask)|t<=time && mask&(1<<i)!=0) {
+                    previous = None;
+                    last_y = None;
+                    last_time = None;
+                    continue;
+                }
                 // Keep the Restore menu available. Discard removed geometry
                 // before drawing, including bands, pause dots and hit targets.
                 if (!a.compare
@@ -553,23 +705,14 @@ impl canvas::Program<M> for Plot<'_> {
                 }
             }
             if a.spike.is_none() && s.menu == Some(i) {
-                let pos = Point::new(rect.x + 3., rect.center_y() - 14.);
-                f.fill(
-                    &canvas::Path::rounded_rectangle(pos, Size::new(100., 28.), 6.into()),
-                    iced::color!(0x233b50),
-                );
-                label(
-                    &mut f,
-                    if removed { "Restore" } else { "Delete" }.into(),
-                    pos.x + 24.,
-                    pos.y + 6.,
-                    if removed {
-                        COLORS[4]
-                    } else {
-                        iced::color!(0xff9a9a)
-                    },
-                    13.,
-                );
+                // Keep all actions in the same lane, including at compact heights.
+                let height=28f32.min((slot_h-2.).max(14.));
+                let buttons=std::array::from_fn(|k| Rectangle {
+                    x: if removed && k<2 {-200.}else{rect.x+3.-(2-k) as f32*74.},
+                    y: rect.center_y()-height/2.,
+                    width: if k==2 {100.}else{70.}, height,
+                });
+                s.buttons.set(Some((i,buttons)));
                 continue;
             }
             if i >= 4 && m.dominant.load(Ordering::Acquire) == i {
@@ -650,7 +793,7 @@ impl canvas::Program<M> for Plot<'_> {
                 }
             } else if a.compare {
                 "Original"
-            } else if m.playing.load(Ordering::Relaxed) && m.ready.load(Ordering::Acquire) {
+            } else if playing {
                 "Playing"
             } else {
                 "Selected"
@@ -717,7 +860,12 @@ impl canvas::Program<M> for Plot<'_> {
             f.fill(&canvas::Path::circle(Point::new(edge, 12.), 2.5), COLORS[1]);
         }
         let head = x(played);
+        s.head.set(None);
         if head >= left && head <= left + w {
+            if !a.done && m.ready.load(Ordering::Acquire) && !m.finish_mix.load(Ordering::Acquire) {
+                s.head.set(Some((head,relative)));
+                f.fill(&canvas::Path::circle(Point::new(head,12.),4.),Color::WHITE);
+            }
             line(
                 &mut f,
                 Point::new(head, 10.),
@@ -726,7 +874,7 @@ impl canvas::Program<M> for Plot<'_> {
                 1.,
             );
         }
-        if let Some(p) = c.position_in(b)
+        if s.menu.is_none() && s.drag.is_none() && let Some(p) = c.position_in(b)
             && let Some((point, i, v)) = hits.iter().min_by(|l, r| {
                 let priority = |q: Point, i: usize| {
                     if (8..10).contains(&i) && p.distance(q) <= 8. {
@@ -812,6 +960,29 @@ impl canvas::Program<M> for Plot<'_> {
         }
         if s.choice != 0 {
             status = "Traces overlap. Choose a highlighted label.".into();
+        }
+        if let Some((i,buttons))=s.buttons.get() {
+            let removed=a.proxy.is_some_and(|(_,mask)| mask&(1<<i)!=0);
+            let active=a.compare || !a.muted[i] && a.gains[i]>0;
+            let solo=active && !a.compare && (0..11).all(|j|j==i || a.muted[j] || a.gains[j]==0);
+            let actions=[
+                ("Mute", if !active {COLORS[2]}else{INK}),
+                ("Play", if solo && playing {COLORS[4]}else{INK}),
+                if removed {("Restore",COLORS[4])} else {("Delete",iced::color!(0xff9a9a))},
+            ];
+            for (k,(rect,(title,color))) in buttons.into_iter().zip(actions).enumerate() {
+                if removed && k<2 {continue;}
+                let hovered=c.position_in(b).is_some_and(|p|rect.contains(p));
+                f.fill(&canvas::Path::rounded_rectangle(rect.position(),rect.size(),6.into()),
+                    if hovered {iced::color!(0x305470)}else{iced::color!(0x233b50)});
+                f.fill_text(canvas::Text {
+                    shaping: Shaping::Advanced,
+                    content:translate(title).into_owned(),position:rect.center(),color,font:crate::UI_FONT,
+                    horizontal_alignment:iced::alignment::Horizontal::Center,
+                    vertical_alignment:iced::alignment::Vertical::Center,
+                    size:13.into(),..Default::default()
+                });
+            }
         }
         label(&mut f, status, 6., b.height - 17., INK, 10.5);
         vec![f.into_geometry()]

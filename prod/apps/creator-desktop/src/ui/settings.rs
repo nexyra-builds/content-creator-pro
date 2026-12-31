@@ -16,14 +16,14 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("open", "Primary+O", "Media", "Open project", "Choose a saved project. Your timeline and edits reopen together."),
         ("save", "Primary+S", "Save", "Save project", "Save your current edits. You can pick up where you left off."),
         ("save-as", "Mod+Shift+S", "Save as", "Save as", "Choose a different name or location. Your original project stays intact."),
-        ("import", "Primary+I", "Import", "Import media", "Choose one or more files. They appear in Project media for editing."),
+        ("import", "Primary+I", "Import", "Import media", "Media → + Add → Import files. Choose one or more files to add to Project. Use + Add → Record for a recording."),
         ("export", "Primary+E", "Export", "Export video", "Open the export panel. You can choose output settings before rendering."),
     ]),
     ("Timeline", &[
         ("undo", "Primary+Z", "Undo", "Undo", "Reverse the last edit in a saved project. The timeline returns to its previous state."),
         ("redo", "Primary+Shift+Z", "Redo", "Redo", "Reapply the edit you just undid. The change appears on the timeline again."),
         ("animation", "Primary+Shift+G", "Animation studio", "Open Animation studio", "Use Manual or Script library locally. ChatGPT requires OpenAI enabled and a saved API key in Settings → AI. Deploy to a new Video layer for transitions, or select an existing video for a transparent Graphics overlay."),
-        ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag on the ruler to select all layers."),
+        ("range-tool", "Primary+Shift+A", "Select range", "Select range", "Drag across a layer to highlight time in yellow. Drag either yellow edge to resize just that side. Drag on the ruler to select all layers."),
         ("move-tool", "Primary+Shift+D", "Move clip", "Move clip", "Drag a clip body along its layer or trim an edge. Double-click and hold to lift it onto a matching layer."),
         ("duplicate", "Primary+D", "Copy", "Duplicate a clip", "Select a clip and duplicate it. The copy follows the original and later clips move together."),
         ("join", "Primary+J", "Link", "Join consecutive cuts", "Select the first of two adjacent cuts from the same source. Matching cuts become one clip."),
@@ -31,9 +31,9 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
         ("link", "Primary+Shift+K", "Link", "Link or unlink audio", "Select a clip to separate its audio or link matching cuts. Unlinked edges can move independently."),
         ("before", "Primary+Alt+B", "Split", "Cut before playhead", "Review the time before the playhead. Confirm to remove it and shift later clips left."),
         ("after", "Primary+Alt+E", "Split", "Cut after playhead", "Review the time after the playhead. Confirm to end your edit here."),
-        ("split", "Primary+K", "Split", "Split at playhead", "Place the playhead inside a clip and split it. You can edit each side independently."),
-        ("copy", "Primary+C", "Copy", "Copy range", "Select a clip or range and copy it. The original stays in place for reuse."),
-        ("paste", "Primary+V", "Paste", "Paste range", "Move the playhead and paste your copied range. A copy appears at the chosen position."),
+        ("split", "Primary+K", "Split", "Split at playhead", "Drag the playhead inside a clip and click the scissors or use this shortcut. Select a clip to target its lane when tracks overlap. Linked sound splits with the video."),
+        ("copy", "Primary+C", "Copy", "Copy range", "Click a timeline clip and copy it to duplicate the clip on a new layer. Drag to copy a time range instead."),
+        ("paste", "Primary+V", "Paste", "Paste range", "Move the playhead and paste. A copied clip creates a new layer of the same type. A copied range uses the existing placement controls."),
         ("delete", "Delete|Backspace", "Trash", "Delete selection", "Select a clip, layer or range. Review the confirmation before removing it."),
         ("select", "↑|↓", "Layers", "Select a clip", "Move to the previous or next timeline clip. Your next edit targets that clip."),
         ("nudge", "Alt+←|Alt+→", "Nudge", "Nudge a clip", "Move the selected clip one frame earlier or later. You can fine-tune its timing without dragging."),
@@ -59,20 +59,32 @@ pub(crate) const SHORTCUTS: &[(&str, &[ShortcutRow])] = &[
     // CC-55. These gestures depend on a field or pointer target. They are
     // guide entries only and must never become global keyboard bindings.
     ("While editing", &[
+        ("gesture-group", "Shift+Click", "Select range", "Move clips together", "Click a clip, then Shift-click other clips on the same row. Release Shift and drag a selected clip horizontally to move them together. Shift-click again to remove a clip from the group."),
         ("gesture-range", "Shift+Drag", "Select range", "Draw a new range", "Drag inside the yellow selection to move it. Hold Shift and drag to start a new range there. Use the ruler for all layers."),
         ("gesture-snap", "Alt+Drag", "Snap", "Bypass snapping", "Hold the modifier while moving a clip or adjusting a range. Release it to use your usual snap setting."),
         ("gesture-cancel", "Esc", "Back", "Cancel a drag", "Press before releasing the mouse to cancel an overlay drag, cancel a clip move or restore the previous range."),
+        ("gesture-camera", "Click", "Focus", "Aim a zoom", "Pause with Space. Drag across one image or video clip, then open Tools → Focus here → Focus. Choose Linear for constant speed or Bézier for eased motion. Set Zoom limit and click the picture. Drag the target to adjust, then choose Apply focus."),
+        ("gesture-highlight", "Drag", "Focus", "Highlight a target", "In Focus, place a target. Choose Circle, Square or Rectangle, adjust the size and mix the outline color with the red, green and blue sliders. Toggle Glow or Fade in / out. Turn on Vignette to tint and blur only the area outside the shape. Choose Apply focus."),
+        ("gesture-burns", "Delete / Esc", "Focus", "Draw a Ken Burns path", "Highlight part of one clip. Open Focus here → Ken Burns. Pick Linear, Bézier or Spline, then click a starting point and one or more destinations. Drag an anchor to move it. Use three or more for a curve. Delete or Undo point removes the last anchor. Esc or Finish path detaches the line and keeps the points. Set Zoom limit and Pan speed, then Apply Ken Burns. Bézier eases once across the path. Spline rounds the turns. Select a longer range to slow both the zoom and pan."),
+        ("gesture-stack", "Right-click", "Focus", "Stack Parallax layers", "Choose + Track → Parallax. Right-click a layer to add media. Layer 1 is nearest. Click + beside Parallax to add a more distant layer. Drag names inside the stack to reorder."),
+        ("gesture-depth", "Drag / Delete / Esc", "Focus", "Adjust parallax", "Open Focus here → Parallax. Click a layer name for the entire row or highlight a section. Choose 2D layers. Set Travel, Push and Blur. Use the default pan or click to add path points. While drawing, Delete removes the last point. Esc detaches the line and keeps the points. Choose Apply parallax."),
+        ("gesture-planes", "Click", "Focus", "Pan a 3D camera", "Select a layer and choose 3D camera. Set a higher Depth Z on distant layers. Set Camera pan, Camera push, Blur, Warmth and Grain, then Apply parallax. Repeat for each layer."),
+        ("gesture-camera-review", "Space", "Focus", "Review a camera move", "After applying, use Space to pause. To revise, highlight the same time, open Focus here and scroll to the saved move. Choose Edit, adjust it and apply again, or choose Remove. Use Undo to reverse the last change."),
         ("gesture-time", "Enter", "Focus", "Apply a time range", "Pause and press F6. Type From and To in milliseconds, then confirm in either field. Choose Preview selection to watch that range. Help → First edit tips shows how to apply and undo an edit."),
         ("gesture-shots", "F6", "Focus", "Review shot suggestions", "Press F6 and choose Shot suggestions. Adjust sensitivity, then use Show frame, Previous or Next to inspect a change. Approve or reject the suggestion without cutting the clip or its audio. Settings → Performance shows the backend and time for the last uncached video analysis in this project."),
         ("gesture-speed", "Enter", "Play", "Apply custom speed", "Hover over the picture or playback bar for Speed, Resolution and Background. Select a video range or clip, then enter 0.25 to 4 under Speed. Without a selection the whole video row changes. Speed up waiting finds quiet still intervals to keep, shorten or accelerate. Editor speed affects export. Studio speed affects only the preview."),
+        ("gesture-media", "Click", "Media", "Place media", "Open an asset’s three dots with a click, right-click or Shift+Enter when focused. Choose Add to timeline or Remove from timeline. Library lets you place a source again. Use the panel menu for Show in timeline or Delete. Preview opens a larger view. Click its details for Properties, use Background to inspect transparency and press Esc to close."),
+        ("gesture-captions", "Click", "Captions", "Transcribe narration", "Choose a narration track in Captions and select Transcribe. Review the timed text, optionally translate it, then choose Apply captions. Transcription and translation require OpenAI and your approval."),
         ("gesture-traces", "Mod+Click", "Audio", "Combine audio traces", "In Acoustic Signal Tracing, click a trace to hear it alone. Hold the modifier and click other traces to change the mix. On Mac, Control also works."),
+        ("gesture-trace-play", "Space", "Audio", "Play or pause tracing", "With Acoustic Signal Tracing open, Space pauses or resumes audio. Drag the white playhead to seek. Open a trace’s three-dot menu to toggle Mute or play that source alone. Amber means muted. Green means playing solo. Click Play again to pause."),
+        ("gesture-trace-snip", "Shift+Drag", "Audio", "Pan and snip a trace", "In Acoustic Signal Tracing, scroll or swipe with two fingers to zoom. Drag to pan, or choose Fit. Shift-drag across one trace, then choose Snip to silence that segment without shifting time. Listen or undo a snip before applying the mix. Changing scope discards the preview."),
         ("gesture-pin", "Enter", "Record", "Confirm recording access", "Type the displayed PIN and confirm. Press Esc to dismiss the request."),
         ("gesture-background", "Enter", "Video", "Save a background name", "In Settings → Devices, edit the selected camera background’s name and confirm."),
         ("gesture-studio", "Esc", "Animation studio", "Close Animation studio", "Return to the editor. Rendering continues in the background. Open the finished preview from its notification or reopen Animation studio. Stop cancels the render."),
     ]),
     ("Navigation & help", &[
         ("settings", "Primary+Comma", "Settings", "Settings", "Open Settings. You can adjust performance, accessibility and device preferences."),
-        ("search", "Shift+F6", "Search", "Search media", "Jump to the media search field and type part of a name. The list narrows to matching files."),
+        ("search", "Shift+F6", "Search", "Search media", "Type part of a name to filter Project or Library. Click a group heading to expand or collapse it. Use + Add → Locate missing media to find a missing file or search a folder."),
         ("tab", "Tab", "Next", "Next field", "Move focus to the next field. You can type there without reaching for the mouse."),
         ("backtab", "Shift+Tab", "Previous", "Previous field", "Move focus back one field. You can correct an earlier entry."),
         ("escape", "Esc", "Back", "Go back", "Dismiss a menu or guide highlight, clear the current selection, go back a panel or leave full screen."),
@@ -314,15 +326,15 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         };
         let stacked_card = page_width < 765.;
         let pad = if compact { 14 } else { 24 };
-        let field = |t: &Theme, status: text_input::Status| {
-            let focused = status == text_input::Status::Focused;
+        let field = |t: &Theme, status: w::text_input::Status| {
+            let focused = status == w::text_input::Status::Focused;
             let edge = match status {
-                text_input::Status::Focused => tone(t, CYAN),
-                text_input::Status::Hovered => tone(t, SUB),
+                w::text_input::Status::Focused => tone(t, CYAN),
+                w::text_input::Status::Hovered => tone(t, SUB),
                 _ if mono(t) => EDGE,
                 _ => LINE,
             };
-            text_input::Style {
+            w::text_input::Style {
                 background: if mono(t) { Color::BLACK } else { iced::color!(0x071927) }.into(),
                 border: Border::default().color(edge).width(if focused { 1.6 } else { 1. }).rounded(10),
                 icon: tone(t, CYAN), value: tone(t, INK), selection: tone(t, CYAN).scale_alpha(0.32),
@@ -344,7 +356,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         });
         if !busy { switch = switch.on_toggle(|on|M::Scene(A::Cloud(on))); }
         let controls = row![
-            container(text(status).size(13).style(move |t|text::Style{color:Some(tone(t,accent))}))
+            container(text(status).size(13).style(move |t|w::text::Style{color:Some(tone(t,accent))}))
                 .padding([5,11]).style(move |t|face(tone(t,accent).scale_alpha(0.08),tone(t,accent).scale_alpha(0.32),30.,1.)),
             switch,
         ].align_y(Center).spacing(14);
@@ -369,8 +381,11 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                     text_color: tone(t,INK), selected_text_color: tone(t,CYAN),
                     selected_background: tone(t,CYAN).scale_alpha(0.12).into(),
                 })
-                .icon(text_input::Icon{font:iced::Font::DEFAULT,code_point:'⌄',size:Some(18.into()),
-                    spacing:8.,side:text_input::Side::Right})
+                .icon(w::text_input::Icon{
+                    font: <iced::Renderer as iced::advanced::text::Renderer>::ICON_FONT,
+                    code_point: <iced::Renderer as iced::advanced::text::Renderer>::ARROW_DOWN_ICON,
+                    size:Some(12.into()),
+                    spacing:8.,side:w::text_input::Side::Right})
                 .width(Fill).size(14.).padding(12).into()
         } else {
             text_input("Enter a model ID or load models", &state.model)
@@ -405,7 +420,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                     .on_press_maybe(enabled.then_some(fetch)).width(128).height(30)
             ].align_y(Center).spacing(5),
             model,
-            container(text(feedback).size(13).style(move |t|text::Style{color:Some(tone(t,
+            container(text(feedback).size(13).style(move |t|w::text::Style{color:Some(tone(t,
                 if state.connection_error {amber} else if checked {green} else {SUB}))}))
                 .width(Fill).padding([4,0]),
             action.width(Fill).height(42),
@@ -452,7 +467,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             row![title("Session estimate").width(Fill),
                 hint(if unreported { "Usage unknown".into() } else { format!("{} tokens",usage.tokens) })
             ].align_y(Center).spacing(8),
-            row![text(money).size(26).width(Fill),hint(percent).style(move |t|text::Style{color:Some(tone(t,meter))})].align_y(Center),
+            row![text(money).size(26).width(Fill),hint(percent).style(move |t|w::text::Style{color:Some(tone(t,meter))})].align_y(Center),
             w::progress_bar(0.0..=1.,progress).height(7).style(move |t|w::progress_bar::Style{
                 background: if mono(t){EDGE}else{LINE}.into(),bar:tone(t,meter).into(),border:Border::default().rounded(6)
             }),
@@ -474,7 +489,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         };
         let card = container(column![
             header,w::horizontal_rule(1),body,w::horizontal_rule(1),
-            w::checkbox("Check vision with a generated image during connection test",state.probe_vision)
+            checkbox("Check vision with a generated image during connection test",state.probe_vision)
                 .on_toggle_maybe((!busy).then_some(|v|M::Scene(A::ProbeVision(v)))),
             hint("OpenAI cloud · https://api.openai.com/v1 · Sharing a range requires a model with streamed tool calls. The optional image check may incur API charges. OpenAI bills API usage separately from ChatGPT.")
         ].spacing(18)).width(Fill).max_width(850).padding(pad).style(panel);
@@ -527,7 +542,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
         let names = ["macOS", "Windows", "Linux"];
         let current = if cfg!(target_os = "macos") { 0 } else if cfg!(windows) { 1 } else { 2 };
         let lane = (page_width * 0.165).clamp(169., 230.);
-        let platform = |index: usize| text(names[index]).size(13).style(move |t| text::Style {
+        let platform = |index: usize| text(names[index]).size(13).style(move |t| w::text::Style {
             color: Some(tone(t, if current == index { CYAN } else { INK })),
         });
         let intro = column![
@@ -559,6 +574,9 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                 && let Ok(matches)=creator_ui::cc_062::search_workspace_commands(&Default::default(),&layout,&e.command_query,&bindings){
                 hits.extend(matches.into_iter().map(|m|m.command));
             }
+            let filter=e.command_query.trim().to_lowercase();
+            hits.extend(SHORTCUTS.iter().flat_map(|(_,rows)|rows.iter())
+                .filter(|r|translate(r.3).to_lowercase().contains(&filter)).map(|r|r.3.to_owned()));
             if hits.is_empty(){list=list.push(hint(tr("No matches")));}
         }
         let show=|label:&str|e.command_query.trim().is_empty() || hits.contains(label);
@@ -566,8 +584,8 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
             if !commands.iter().any(|c|show(c.3)){continue;}
             let mut heading = row![
                 text("Control").size(13).width(82).align_x(Center)
-                    .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
-                text(group).size(17).width(Fill).style(|t| text::Style { color: Some(tone(t, CYAN)) })
+                    .style(|t| w::text::Style { color: Some(tone(t, CYAN)) }),
+                text(group).size(17).width(Fill).style(|t| w::text::Style { color: Some(tone(t, CYAN)) })
             ].spacing(14).align_y(Center);
             if !narrow {
                 for i in 0..3 { heading = heading.push(container(platform(i)).center_x(lane)); }
@@ -686,7 +704,8 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
                     .unwrap_or(1);
                 M::Record(Record::Select(index, i.saturating_sub(1)))
             })
-            .placeholder("No device detected")
+            .placeholder(translate("No device detected"))
+            .text_shaping(iced::advanced::text::Shaping::Advanced)
             .text_size(13)
             .padding(9)
             .width(Fill)
@@ -1035,7 +1054,7 @@ pub(super) fn settings(e: &Editor, size: Size) -> El<'_> {
     let note = if reading { &display.note } else { &e.perf.note };
     let mut content = column![page].width(page_width).spacing(gap);
     if !e.scene.settings && !e.guide && !devices && !security && !note.is_empty() {
-        content = content.push(text(note.clone()).size(13).style(|t| text::Style {
+        content = content.push(text(note.clone()).size(13).style(|t| w::text::Style {
             color: Some(tone(t, iced::color!(0xffc96b))),
         }));
     }
@@ -1247,7 +1266,7 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
             .size(16)
             .width(59)
             .align_x(Center)
-            .style(|t| text::Style {
+            .style(|t| w::text::Style {
                 color: Some(tone(t, CYAN))
             }),
         adjust("+", percent.saturating_add(1))
@@ -1292,7 +1311,7 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
             text("Timeline").size(15. * sample_scale),
             text("Select a moment to edit.")
                 .size(12.5 * sample_scale)
-                .style(|t| text::Style {
+                .style(|t| w::text::Style {
                     color: Some(tone(t, SUB))
                 })
         ]
@@ -1317,7 +1336,7 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
             ]
             .spacing(2),
             preview,
-            w::checkbox("Always reduce motion", prefs.reduce_motion)
+            checkbox("Always reduce motion", prefs.reduce_motion)
                 .on_toggle(|enabled| M::Appearance(Action::ReduceMotion(enabled))),
             hint(if e.appearance.force_reduced {
                 "Reduced motion is on for this launch."
@@ -1418,42 +1437,37 @@ fn accessibility(e: &Editor, width: f32) -> El<'static> {
                 contrast = contrast.push(choice(ink));
             }
         }
-    } else {
-        contrast = contrast.push(
-            container(
-                column![
-                    title("Ultra dark"),
-                    hint("Use matte black panels and choose from four shades of text.")
-                ]
-                .spacing(8),
-            )
-            .width(Fill)
-            .padding(16)
-            .style(quiet),
-        );
     }
     // CC-49 / CC-56 / CC-57. Use the actual available width after UI
     // scaling. Keep both selectors and display actions under Appearance.
     let language = column![
         text(e.appearance.catalog.as_ref().and_then(|c| c.entries.iter().find(|(key,_)|key=="Interface language"))
             .map_or("Interface language".to_owned(), |v| v.1.clone())).size(14),
-        w::pick_list(creator_ui::cc_057::LANGUAGES,
-            creator_ui::cc_057::LANGUAGES.get(prefs.language as usize).copied(),
-            |code| M::Appearance(Action::Language(creator_ui::cc_057::LANGUAGES.iter()
-                .position(|v|*v==code).unwrap_or(0) as u8)))
-            .width(Fill).text_size(14).padding(8),
-        hint("Settings navigation only. Caption and speech languages stay unchanged.")
+        w::button(row![text(creator_ui::cc_057::LABELS.get(prefs.language as usize)
+            .copied().unwrap_or("English")).shaping(iced::advanced::text::Shaping::Advanced).size(14).width(Fill),
+            text(if e.language_menu {"−"} else {"+"}).size(14)])
+            .on_press(M::LanguageMenu).width(Fill).padding(8).style(w::button::secondary),
+        if e.language_menu {
+            let mut choices=w::Column::new().width(Fill);
+            for (i,name) in creator_ui::cc_057::LABELS.iter().enumerate(){
+                choices=choices.push(w::button(text(*name).shaping(iced::advanced::text::Shaping::Advanced).size(14))
+                    .width(Fill).padding(8).on_press(M::Appearance(Action::Language(i as u8)))
+                    .style(if i==prefs.language as usize {w::button::primary} else {w::button::secondary}));
+            }
+            w::Column::new().push(w::scrollable(choices.padding([0,10])).height(306.))
+        } else {w::Column::new()},
+        hint("Choose the caption language separately in Captions.")
     ].spacing(7).width(Fill);
     let layout = column![
         text("Workspace layout").size(14),
-        w::pick_list(["Simple", "Detailed"],
+        pick_list(["Simple", "Detailed"],
             Some(if prefs.detailed[[1024.,1600.].partition_point(|w|*w<=e.window_size.width)] {"Detailed"} else {"Simple"}),
             |mode| M::Appearance(Action::Detailed(mode=="Detailed")))
             .width(Fill).text_size(14).padding(8),
         hint("Detailed adds search in Tools. Layout and divider positions are saved per display and window size.")
     ].spacing(7).width(Fill);
     let viewer = column![
-        w::checkbox("Show viewer on a second display", prefs.secondary)
+        checkbox("Show viewer on a second display", prefs.secondary)
             .size(17).text_size(14).spacing(8)
             .on_toggle_maybe(e.appearance.output.map(|_| |on| M::Appearance(Action::SecondViewer(on)))),
         hint(if e.appearance.output.is_some() {"The second viewer shares playback and closes during recording."}

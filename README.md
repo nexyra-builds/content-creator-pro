@@ -87,6 +87,42 @@ Click the arrow beside **Export video** to spotlight the **Export** button in th
   </tr>
 </table>
 
+### 5. Choose what the app can record
+
+Open **Settings → Security → Recording access**. For a voiceover, allow the microphone and leave screen recording, webcam and computer audio blocked. Choose **Apply access rights** and confirm with the displayed PIN. Your choices last only for this app session. Your operating system may also ask for permission.
+
+You can block an input at any time. If it’s in use, the app ends the preview or stops and saves the recording.
+
+[![Recording access with a pending microphone change and all other inputs blocked.](docs/screenshots/recording-access.png)](docs/screenshots/recording-access.png)
+
+### 6. Preview a transition before applying it
+
+Select a video clip and open **Tools → Transitions**. Click **Dissolve** to see the scenes blend, then try **Wipe** to compare the same cut. Choose **Apply to timeline** to keep the one you like.
+
+[![Scene transitions beside the video preview, with Dissolve, Wipe and other choices.](docs/screenshots/transitions.png)](docs/screenshots/transitions.png)
+
+### 7. Create depth with parallax
+
+Choose **+ Track → Parallax**. Right-click a layer to add media. Place nearby objects on **Layer 1** and use the **+** beside **Parallax** to add more distant layers. For a seascape, move the foreground waves faster than the horizon.
+
+Select a layer or highlight a section, then open **Focus here → Parallax**. Choose **Spline** and click at least three points in the viewer to draw a curve. Drag a point to adjust it, press **Delete** to undo the last point or **Esc** to finish drawing. Set **Pan speed** and choose **Apply parallax**.
+
+[![Four numbered anchors trace a curved camera path over waves with Spline selected.](docs/screenshots/parallax.png)](docs/screenshots/parallax.png)
+
+### 8. Record narration at the playhead
+
+Move the playhead to the first frame that needs a voiceover. Open **Tools → Record narration** and choose **Allow microphone** if prompted. Check the start time, choose **Start narration**, then **Stop and add** to place your take on the timeline. Choose **Discard** to try again.
+
+[![Record narration showing the start time and the Allow microphone button.](docs/screenshots/narration.png)](docs/screenshots/narration.png)
+
+### 9. Report a bug or request a feature
+
+Content Creator Pro has no in-app usage analytics. You decide what to share. Open **Help → Report a bug or request a feature…** in the top-left menu. Choose **Report a Bug** or **Feature Request** and describe what happened or what you’d like to do.
+
+Review your report and remove any private information before choosing **Submit to GitHub**. Your report goes directly to our [public GitHub issue tracker](https://github.com/nexyra-builds/content-creator-pro/issues).
+
+[![The Help menu with Report a bug or request a feature below Documentation.](docs/screenshots/help-feedback.png)](docs/screenshots/help-feedback.png)
+
 ---
 
 ### Citations

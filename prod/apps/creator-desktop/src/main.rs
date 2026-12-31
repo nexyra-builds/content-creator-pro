@@ -44,6 +44,8 @@ enum Intent {
     DeleteLayer(u64, String),
     DeleteSignal(usize,usize,u64),
     DeleteMedia(usize, String, u64),
+    UnplaceMedia(usize, u64),
+    CaptionShare(u32, Option<usize>, u64),
     DeleteTime {
         project: Option<(u128, u64)>,
         from: i64,
@@ -134,6 +136,7 @@ enum Message {
     // CC-55.01–04. Iced's keypress subscription forwards raw input; the
     // editor resolves shortcuts using its current menu and saved key map.
     KeyPressed(keyboard::Key, keyboard::Modifiers),
+    SpacePressed(window::Id),
     SpaceReleased,
     Intent(Intent),
     // CC-08 / CC-50. Native document requests wait for startup and the
@@ -164,6 +167,29 @@ enum Message {
     Import(Option<PathBuf>),
     DropReady(Instant),
     DeleteMedia(usize, u64),
+    MediaPopupOpen(Option<MediaPopup>),
+    MediaChoose(usize),
+    MediaBackground,
+    MediaProperties,
+    MediaGroup(Option<usize>, bool),
+    MediaCheckout(usize, u64),
+    MediaBackdrop(u64, u64, Option<iced::widget::image::Handle>),
+    MediaThumbnail(usize, u64),
+    MediaThumbnailReady(
+        std::sync::Arc<creator_contracts::TaskContext>,
+        [u8; 32],
+        Option<MediaPictures>,
+    ),
+    MediaPlacement(usize,u64,bool),
+    CaptionTrack(u32),
+    CaptionTarget(usize),
+    CaptionRequest(u32,bool),
+    CaptionStop,
+    CaptionResult(u128,Result<(session::CaptionLines,String),String>),
+    CaptionEdit(usize,String),
+    CaptionPage(usize),
+    CaptionApply(bool),
+    CaptionReset,
     // CC-35 / CC-36. All mutations follow a detached preview or a new-file action.
     Locate,
     RelinkFolder,
@@ -180,6 +206,9 @@ enum Message {
     Rail(usize),
     MediaScroll(usize),
     AssetStatus(u64, Vec<(usize,&'static str)>),
+    MediaResizeStart,
+    MediaResizeMove(f32),
+    MediaResizeEnd,
     DividerStart,
     DividerMove(f32),
     DividerEnd,
@@ -209,6 +238,12 @@ enum Message {
     ListenVoices,
     ListenLevels,
     ListenZoom(f32,iced::Point),
+    ListenPan(f32),
+    ListenSeek(i64,bool),
+    ListenSource(usize,bool),
+    ListenMark(Option<(usize, i64, i64)>),
+    ListenSnip,
+    ListenUndoSnip,
     ListenCutoff(u8),
     ListenTuning(usize,u8),
     ListenSpike(Option<i64>),
@@ -294,7 +329,6 @@ enum Message {
     ViewerFullscreen,
     ViewerMode(window::Id, window::Mode),
     Zoom(f32),
-    TargetCursor(Option<(iced::Point, iced::Size, iced::Size)>),
     SaveDestination(bool),
     Layout([u32;2],Option<usize>,bool,Option<[u8;2]>),
     FrameRecipe(Option<creator_contracts::domain::FrameRecipe>),
@@ -306,10 +340,17 @@ enum Message {
     CanvasEdit(u64,&'static str,i32),
     CanvasCancel,
     CanvasMove(u64, u64, [f32;4], bool),
-    ReviewPass(&'static str),
-    FocusEdit(u8,u16),
-    FocusDrag(bool),
-    PickTarget,
+    CameraTab(creator_contracts::domain::CameraMode),
+    CameraCurve(creator_contracts::domain::CameraCurve),
+    CameraShape(creator_contracts::domain::CameraShape),
+    CameraPoint(usize,[u16;2]),
+    Depth(usize,usize,u16),
+    OrderDepth(u32,u32),
+    AddDepth(u32),
+    TogglePiece(u64),
+    LanguageMenu,
+    CameraEdit(&'static str,u16),
+    CameraSaved(u64,usize,bool),
     Hand(bool),
     Pointer(iced::Point),
     Present(
@@ -354,7 +395,6 @@ struct Viewer {
     range_fields: [Option<String>; 5],
     range_track: u32,
     chapter:String,
-    reviewed_focus:Option<(creator_contracts::domain::RecipeInput,(i64,i64,[u16;4],u16,bool))>,
     group_anchor:Option<(u64,u64)>,
     piece: Option<u64>,
     level: Option<(u64, u16)>,
@@ -386,12 +426,9 @@ struct Viewer {
     drag: Option<iced::Point>,
     phase_drag:Option<(u64,u64,usize,i64)>,
     canvas_move: Option<(u64,[f32;4])>,
-    focus_start: Option<[u16;2]>,
-    focus_bounds: Option<[u16;4]>,
-    focus_strength: Option<u16>,
-    focus_union: bool,
-    focus_linear: bool,
-    target_cursor: Option<(iced::Point, iced::Size, iced::Size)>,
+    camera: creator_contracts::domain::CameraMove,
+    aiming: bool,
+    depth_slot: usize,
     owner: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     grant: std::sync::Arc<std::sync::Mutex<Option<creator_ui::cc_052::ViewerGrant>>>,
 }
@@ -413,6 +450,7 @@ struct GithubLabel {
 
 #[derive(Clone, Debug)]
 struct LibraryCard {
+    path: PathBuf,
     summary: Option<(String, u64, u32)>,
     source_id: [u8; 32],
     title: String,
@@ -465,6 +503,14 @@ struct AcousticMonitor {
     profile_progress:std::sync::atomic::AtomicUsize,
     analyzed:std::sync::atomic::AtomicU64,
     finish_mix:std::sync::atomic::AtomicBool,
+    // UI requests are relative 48 kHz ticks + 1. Only the producer requests a
+    // queue flush, in device frames + 1, while it has stopped feeding the ring.
+    seek_to:std::sync::atomic::AtomicU64,
+    flush:std::sync::atomic::AtomicU64,
+    buffering:std::sync::atomic::AtomicBool,
+    ended:std::sync::atomic::AtomicBool,
+    // Swap out the old map so it is reclaimed off the audio callback.
+    next_snips: std::sync::Mutex<(bool,std::sync::Arc<[(i64, u16)]>)>,
     // Publish completed relative intervals, route and similarity together.
     // Replaying this exact scope needs no embeddings or second inference.
     turns:std::sync::OnceLock<std::sync::Arc<[(i64,i64,[usize;2],[Option<f32>;2])]>>,
@@ -491,6 +537,10 @@ struct AcousticPanel {
     mixed_regions:bool,
     clips:Vec<(u64,String)>,
     proxy:Option<(u64,u16)>,
+    scrub:Option<(i64,bool)>,
+    marked: Option<(usize, i64, i64)>,
+    snips: Vec<(usize, i64, i64)>,
+    snip_map: std::sync::Arc<[(i64, u16)]>,
     zoom:f32,
     zoom_target:f32,
     zoom_origin:iced::Point,
@@ -708,6 +758,33 @@ struct SceneMovie {
     sections: Vec<u64>,
     harmonic_demo: bool,
 }
+// CC-51. Only view state lives here. Usage and source permissions come from Session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum MediaPopup {
+    Add,
+    Options,
+    Locate,
+    Card(usize),
+    Preview(usize),
+}
+
+type MediaPictures = (iced::widget::image::Handle, iced::widget::image::Handle);
+
+#[derive(Default)]
+struct MediaBrowser {
+    resize: Option<u16>,
+    collapsed: [[bool; 4]; 2],
+    selected: Option<(bool, usize, u64)>,
+    popup: Option<(MediaPopup, u64)>,
+    backdrop: Option<iced::widget::image::Handle>,
+    background: u8,
+    properties: bool,
+    capture: u64,
+    pending: Option<usize>,
+    loading: Option<std::sync::Arc<creator_contracts::TaskContext>>,
+    thumbs: std::collections::VecDeque<([u8; 32], Option<MediaPictures>)>,
+    generation: u64,
+}
 struct Editor {
     scene_reload: bool,
     scene: SceneEditor,
@@ -724,6 +801,9 @@ struct Editor {
     pulse: Option<(usize,Instant,f32)>,
     clipboard: Vec<creator_contracts::domain::Splice>,
     clipboard_all: bool,
+    clipboard_roles: Vec<(&'static str,Option<u32>)>,
+    multi: std::sync::Arc<std::collections::BTreeSet<u64>>,
+    language_menu: bool,
     sequence_cursor: i64,
     // CC-49. The viewport belongs to the editor, independent of decoder resets.
     track_scroll: f32,
@@ -737,6 +817,13 @@ struct Editor {
     queued_move: Option<(u64,i64,u64,Option<(u8,u64)>)>,
     pending_cuts: Option<std::sync::Arc<Vec<creator_contracts::domain::Splice>>>,
     media_row: usize,
+    browser: MediaBrowser,
+    caption_track: Option<u32>,
+    caption_target: usize,
+    caption_draft: Option<(session::CaptionLines,String,u64)>,
+    caption_page: usize,
+    caption_owner: Option<std::sync::Arc<creator_contracts::TaskContext>>,
+    caption_note: String,
     checking_assets: bool,
     track_goal: f32,
     track_motion: Option<(Instant, creator_contracts::domain::MotionCurve)>,
@@ -868,7 +955,7 @@ impl Default for Editor {
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
             guide: false, spotlight: None,
-            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, checking_assets: false, track_goal: 0., track_motion: None, piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
+            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, clipboard_roles: vec![], multi: Default::default(), language_menu:false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, browser: MediaBrowser { collapsed: [[true,false,false,false];2], ..Default::default() }, caption_track:None, caption_target:0, caption_draft:None, caption_page:0, caption_owner:None, caption_note:String::new(), checking_assets: false, track_goal: 0., track_motion: None, piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
                 initial_restore: true,
@@ -1056,6 +1143,11 @@ impl Editor {
     }
     /// CC-50. Replace view and content together only after the pending action succeeded.
     fn replace(&mut self, session: Session) -> Task<Message> {
+        if let Some(ctx)=self.caption_owner.take(){ctx.cancelled.store(true,std::sync::atomic::Ordering::Release);}
+        self.caption_draft=None;
+        self.caption_page=0;
+        self.caption_track=None;
+        self.caption_note.clear();
         // CC-50.03–06. New Video supplies a fresh, unbound session. Name and
         // publish it before switching. Cancel or failure must leave even a
         // discarded-but-still-open project intact until its successor exists.
@@ -1094,6 +1186,8 @@ impl Editor {
         };
         let old = std::mem::replace(&mut self.session, session);
         self.clipboard.clear();
+        self.clipboard_roles.clear();
+        self.multi=Default::default();
         self.sequence_cursor = 0;
         self.selected_layer = None;
         self.rename_layer = None;
@@ -1110,6 +1204,13 @@ impl Editor {
         self.perf.shot_time=None;
         self.perf.bars = Default::default();
         self.perf.covers = Default::default();
+        if let Some(job)=self.browser.loading.take(){job.cancelled.store(true,std::sync::atomic::Ordering::Release);}
+        self.browser.thumbs.clear();
+        self.browser.generation=self.browser.generation.wrapping_add(1);
+        self.browser.popup=None;
+        self.browser.selected=None;
+        self.browser.backdrop=None;
+        self.browser.pending=None;
         self.media_row = 0;
         self.auto_save_deadline = None;
         self.auto_save_due = false;
@@ -1193,7 +1294,10 @@ impl Editor {
             self.file_navigation = matches!(&job,
                 Job::Save(_) | Job::SaveAs(_) | Job::AutoSave(_)
                     | Job::Snapshot(..) | Job::History(_));
-            self.info.clear();
+            // The automatic history snapshot must not erase the result of Open Recent.
+            if !matches!(&job, Job::Snapshot(..)) {
+                self.info.clear();
+            }
             self.file_operation = match &job {
                 Job::Import(..) | Job::Take(..) | Job::Upload(..) => Some("media-import"),
                 Job::SceneRevision(..) => Some("scene-revision"),
@@ -1320,6 +1424,115 @@ impl Editor {
                 let Some(&(clip,_))=a.clips.get(index) else {return Task::none()};
                 let removed=a.proxy.map_or(0,|(_,mask)|mask) | (1<<slot);
                 self.dispatch(Message::ListenScope{track:a.track,whole:true,play:true,proxy:Some((clip,removed))})
+            }
+            Intent::CaptionShare(track,target,revision) => {
+                use creator_broker::cc_157::{self,Request};
+                use creator_contracts::{TaskContext,domain::*};
+                use std::{sync::{Arc,atomic::Ordering},time::{SystemTime,Duration}};
+                if revision!=self.media_revision || self.caption_owner.is_some() || self.busy
+                    || !self.scene.cloud || self.scene.saved_account.is_none(){return Task::none();}
+                let Some((project,rev))=self.session.project else{return Task::none()};
+                let mut mix=self.session.clone();
+                let draft=self.caption_draft.as_ref().filter(|v|v.2==revision)
+                    .map_or_else(||mix.band.clone(),|v|v.0.clone());
+                let settings=self.perf.config.as_ref().map(|p|p.settings).unwrap_or_default();
+                let model=self.scene.model.trim().to_owned();
+                let id=SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
+                let ctx=Arc::new(TaskContext{project:Some(project),revision:Some(rev),job:Some(id),..Default::default()});
+                self.caption_owner=Some(ctx.clone());
+                self.caption_note=if target.is_some(){"Translating captions…"}else{"Transcribing narration…"}.into();
+                return Task::perform(async move {
+                    tokio::task::spawn_blocking(move||->Result<_,String>{
+                        let profile=ConnectionProfile{provider:"OpenAI".into(),endpoint:cc_157::OPENAI_URL.into(),
+                            credential_ref:Some(cc_157::OPENAI_ACCOUNT.into()),model};
+                        let request=|data|->Result<String,String>{
+                            let consent=ToolScope{grant_id:id.to_string(),files:vec![],allowed_tools:vec![],
+                                expiry:SystemTime::now()+Duration::from_secs(180)};
+                            let empty=AnimationDraft{classes:vec![],diagnostic:None,selection:Selection::WholeVideo,source:None,prompt:None};
+                            let error=|e|match e {
+                                creator_contracts::Failure::Invalid(s)|creator_contracts::Failure::Unavailable(s)
+                                |creator_contracts::Failure::Cancelled(s)=>s.to_string(),_=>"Caption request failed.".into()
+                            };
+                            let approval=cc_157::authorize_provider_context(&ctx,&profile,consent,&empty,data).map_err(error)?;
+                            tokio::runtime::Handle::current().block_on(
+                                creator_broker::cc_158::request_openai_scene_turn(&ctx,approval)).map(|v|v.message).map_err(error)
+                        };
+                        let mut lines=Vec::new();
+                        if let Some(language)=target {
+                            let code=*creator_ui::cc_057::LANGUAGES.get(language).ok_or("Choose a caption language.")?;
+                            for batch in draft.chunks(32){
+                                let kept:Vec<_>=batch.iter().filter(|v|!v.2.trim().is_empty()).collect();
+                                if kept.is_empty(){continue;}
+                                let reply=request(Request::Translate(kept.iter().map(|v|v.2.clone()).collect(),code.into()))?;
+                                let translated:Vec<String>=serde_json::from_str(&reply).map_err(|_|"Invalid caption translation.")?;
+                                if translated.len()!=kept.len(){return Err("Incomplete caption translation.".into());}
+                                lines.extend(kept.into_iter().zip(translated).map(|(v,text)|(v.0,v.1,text)));
+                            }
+                            if lines.is_empty(){return Err("Enter caption text first.".into());}
+                            return Ok((Arc::new(lines),code.to_owned()));
+                        }
+                        let pieces=Arc::make_mut(mix.splices.as_mut().ok_or("Add narration to the timeline first.")?);
+                        pieces.retain(|p|p.lanes&2!=0 && p.track.unwrap_or_default()==track);
+                        let mut spans=Vec::<(i64,i64)>::new();
+                        pieces.sort_by_key(|p|p.start);
+                        for p in pieces {
+                            p.lanes=2;
+                            if let Some(last)=spans.last_mut() && p.start<=last.1 {
+                                last.1=last.1.max(p.start+p.len);
+                            } else {spans.push((p.start,p.start+p.len));}
+                        }
+                        mix.speech_pcm=true;
+                        mix.transitions.clear();
+                        let budget=creator_resources::Hardware::detect().budget(&settings);
+                        let mut inputs:export::TimelineInputs=(tempfile::tempdir().map_err(|_|"Cannot prepare audio.")?,Default::default());
+                        for (mut start,end) in spans {
+                            while start<end {
+                                if ctx.cancelled.load(Ordering::Acquire){return Err("Stopped.".into());}
+                                let stop=end.min(start+48000*60);
+                                let (cmd,_)=export::render_splices(&ctx,&mix,None,budget.threads,None,
+                                    Some((false,start,stop,48000,360,None)),&mut inputs)?;
+                                let pcm=creator_delivery::cc_214::capture(&ctx,cmd,32000*61,Duration::from_secs(120),None)?;
+                                // 20 ms energy bins. Split near pauses before sending each phrase,
+                                // keeping the original absolute timeline clock, including gaps.
+                                let energy:Vec<_>=pcm.chunks(640).map(|b|b.chunks_exact(2)
+                                    .map(|v|i16::from_le_bytes([v[0],v[1]]).unsigned_abs() as u32).sum::<u32>()/320).collect();
+                                let mut pos=0;
+                                while let Some(first)=(pos..energy.len()).find(|&i|energy[i]>65){
+                                    let a=first.saturating_sub(4).max(pos);
+                                    let limit=(a+300).min(energy.len());
+                                    let b=(first+1..limit.saturating_sub(15))
+                                        .find(|&i|energy[i..i+15].iter().all(|v|*v<42)).map(|i|i+6)
+                                        .unwrap_or_else(||if limit==energy.len(){limit}else{
+                                            (a+165..limit).min_by_key(|&i|energy[i]).unwrap_or(limit)});
+                                    let text=request(Request::Transcribe(pcm[a*640..(b*640).min(pcm.len())].to_vec()))?;
+                                    let (from,to)=(start+a as i64*960,stop.min(start+b as i64*960));
+                                    if !text.is_empty() && to>from {lines.push((from,to,text));}
+                                    pos=b;
+                                }
+                                start=stop;
+                            }
+                        }
+                        if lines.is_empty(){return Err("No speech detected.".into());}
+                        Ok((Arc::new(lines),"und".into()))
+                    }).await.unwrap_or_else(|_|Err("Caption processing interrupted.".into()))
+                },move|result|Message::CaptionResult(id,result));
+            }
+            Intent::UnplaceMedia(index,revision) => {
+                if revision != self.media_revision || self.busy || self.export.busy || self.recorder.commands.is_some() {
+                    self.info = "Project changed or busy. Select the media again.".into();
+                    return Task::none();
+                }
+                let Some(id) = self.session.items.get(index).and_then(|a|a.source_id.or_else(||a.identity.map(|v|v.0))) else {return Task::none()};
+                let session=self.session.clone();
+                let cuts=session.splices.as_deref().map(Vec::as_slice).unwrap_or_default();
+                if cuts.iter().any(|p|p.source==id && session.poses.get(&p.id).is_some_and(|p|p.locked)){
+                    self.info="Unlock this layer first.".into();
+                    return Task::none();
+                }
+                let mut kept:Vec<_>=cuts.iter().filter(|p|p.source!=id).copied().collect();
+                let ids=kept.iter().map(|p|p.id).collect::<std::collections::BTreeSet<_>>();
+                for p in &mut kept {p.paired_audio=p.paired_audio.filter(|id|ids.contains(id));}
+                self.begin(Job::Splices(session,kept,None,vec![]))
             }
             Intent::DeleteMedia(index, _, revision) => {
                 if revision != self.media_revision || self.busy || self.export.busy || self.recorder.commands.is_some() {
@@ -1516,7 +1729,9 @@ impl Editor {
                 // first durable owner. It does not reset selection or the viewer.
                 let bind = self.session.project != session.project || self.session.file != session.file;
                 self.session = session;
-                if snapshot { self.info = "Project history is up to date.".into(); }
+                if snapshot && self.info.is_empty() {
+                    self.info = "Project history is up to date.".into();
+                }
                 return if bind { self.schedule() } else { Task::none() };
             }
             Ok(Change::Restored(session)) => {
@@ -1598,7 +1813,11 @@ impl Editor {
                 } else if let Some(notice) = self.session.job_notice.take() {
                     notice.into()
                 } else if self.session.items.is_empty() {
-                    "Empty project. Import media to begin.".into()
+                    if let Some(name) = self.session.document.as_deref().and_then(|p| p.file_name()) {
+                        format!("Opened {}. This project is empty. Check File > Open Recent for autosaves.", name.to_string_lossy())
+                    } else {
+                        "Empty project. Import media to begin.".into()
+                    }
                 } else if self.session.splices.is_some() {
                     "Timeline restored. Select range highlights time. Move clip repositions footage.".into()
                 } else if self.session.selected.is_some() {
@@ -1689,6 +1908,12 @@ impl Editor {
                     && self.session.splices == session.splices && self.session.items == session.items;
                 let mix_applied = operation == Some("acoustic-edit");
                 let promoted=operation==Some("animation-video");
+                let new_depth=session.audio_rows>self.session.audio_rows &&
+                    session.layouts_v1.parallax.values().any(|rows|rows.contains(&(session.audio_rows+1)));
+                let camera_changed=operation==Some("timeline-edit") && (self.session.layouts_v1.camera!=session.layouts_v1.camera
+                    || self.session.focus!=session.focus) && matches!(self.panel,Panel::Action(_, "CC-92"));
+                let reordered = !new_depth && self.session.layouts_v1.parallax.len()==session.layouts_v1.parallax.len()
+                    && self.session.layouts_v1.parallax!=session.layouts_v1.parallax;
                 let keep_range = if promoted {
                     // A graphics selection becomes a video selection. Preserve
                     // a ruler range spanning the cut on both sides of a gap.
@@ -1697,7 +1922,7 @@ impl Editor {
                         let range=transition_range.0.unwrap_or((p.start,p.start+p.len,1));
                         if range.2==7 {transition_range} else {(Some((range.0,range.1,1)),track)}
                     })
-                } else { (mix_applied || operation == Some("transition-edit")
+                } else { (camera_changed || reordered || mix_applied || operation == Some("transition-edit")
                     || transition_changed && self.panel == Panel::Action("Transitions","CC-89"))
                     .then_some(transition_range) };
                 if self.session.layouts_v1.size!=session.layouts_v1.size && session.layouts_v1.size[1]>0{
@@ -1705,7 +1930,14 @@ impl Editor {
                     self.export.height=session.layouts_v1.size[1].to_string();
                     self.export.aspect="Custom";
                 }
-                let show_sequence = self.session.layouts_v1!=session.layouts_v1 || self.session.frame_recipe!=session.frame_recipe || self.session.poses != session.poses || self.session.focus != session.focus || self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
+                let band_changed=self.session.band!=session.band || self.session.band_locale!=session.band_locale;
+                if self.caption_owner.as_ref().is_some_and(|ctx|ctx.project.zip(ctx.revision)!=session.project)
+                    && let Some(ctx)=self.caption_owner.take() {
+                    ctx.cancelled.store(true, std::sync::atomic::Ordering::Release);
+                    self.caption_note="Timeline changed. Transcribe the current revision again.".into();
+                }
+                if band_changed {self.caption_draft=None;self.caption_page=0;self.caption_note.clear();}
+                let show_sequence = band_changed || self.session.layouts_v1!=session.layouts_v1 || self.session.frame_recipe!=session.frame_recipe || self.session.poses != session.poses || self.session.focus != session.focus || self.session.scene_placements != session.scene_placements || self.session.acoustic != session.acoustic || transition_changed || session.items.len() < self.session.items.len() || (session.splices.is_some() && !self.viewer.sequence) || self.session.splices != session.splices || self.session.audio_rows != session.audio_rows ||
                     (self.viewer.sequence && self.session.trade_show != session.trade_show);
                 let refresh = previous != selected
                     || (self.perf.active.is_some()
@@ -1737,6 +1969,7 @@ impl Editor {
                             p.start != prior.start && *p == creator_contracts::domain::Splice {
                                 start: p.start, ..*prior
                             })));
+                if moved.is_none() { self.multi=Default::default(); }
                 self.session = session;
                 self.relink = None;
                 self.media_revision = self.media_revision.wrapping_add(1);
@@ -1763,28 +1996,46 @@ impl Editor {
                 }
                 if show_sequence {
                     let resume = operation == Some("retime") && self.viewer.playing;
-                    let sequence = self.dispatch(if audition.is_some() {
+                    let play_camera=camera_changed && self.viewer.range.is_some() &&
+                        !self.session.layouts_v1.camera.is_empty();
+                    let sequence = self.dispatch(if audition.is_some() || play_camera {
                         Message::PrepareReview
                     } else { Message::Sequence });
                     if self.viewer.sequence {
+                        if new_depth && matches!(self.panel,Panel::Action(_, "CC-92")){
+                            self.viewer.camera=creator_contracts::domain::CameraMove{
+                                mode:creator_contracts::domain::CameraMode::Parallax,zoom:118,..Default::default()};
+                            self.viewer.aiming=false;
+                        }
                         self.viewer.piece = moved;
+                        if let Some(id)=moved && let Some(p)=self.session.splices.iter()
+                            .flat_map(|s|s.iter()).find(|p|p.id==id) {
+                            self.viewer.range_track=p.track.unwrap_or_default();
+                        }
                         self.viewer.selection_revision = moved.map(|_| self.media_revision);
                         if let Some((range,track))=keep_range {
                             self.viewer.range=range.filter(|(_,b,_)|*b<=self.viewer.duration.unwrap_or(0));
                             self.viewer.range_track=track;
                             self.viewer.selection_revision=Some(self.media_revision);
                             self.transition_style=None;
-                            self.info=if promoted {"Animation moved to Video. Choose a transition or undo to revert.".into()}
+                            self.info=if reordered {"Depth order updated · Undo to revert".into()}
+                                else if camera_changed {"Camera edit saved · Undo to revert".into()} else if promoted {"Animation moved to Video. Choose a transition or undo to revert.".into()}
                                 else if mix_applied {"Audio mix applied · Undo to revert".into()}
                                 else if audition.is_some() {"Transition applied · Previewing selection · Undo to revert".into()}
                                 else {"Transition updated. Undo to revert.".into()};
                         }
+                    }
+                    if new_depth && let Some((id,name,_))=self.session.rows.iter()
+                        .find(|row|row.0==u64::from(self.visual_target[1])+2) {
+                        let _=self.dispatch(Message::PickLayer(*id,name.clone(),None));
                     }
                     let play = if mix_applied && self.panel==Panel::Action(ACOUSTIC_TRACING,"CC-118")
                         && let Some(a)=self.acoustic.as_ref() {
                         self.dispatch(Message::ListenScope{track:a.track,whole:a.whole,play:false,proxy:None})
                     } else if let Some(t)=audition {
                         self.dispatch(Message::ReviewTransition(t,self.media_revision))
+                    } else if play_camera && self.viewer.sequence && self.viewer.range.is_some(){
+                        self.dispatch(Message::PreviewSelection)
                     } else if resume { self.dispatch(Message::PlayPause) } else { Task::none() };
                     return Task::batch([task, sequence, play]);
                 }
@@ -2015,8 +2266,149 @@ impl Editor {
     /// CC-54 / CC-58. Reconcile the shared modal after every action, including
     /// early-returning asynchronous routes. Decoration never delays the action.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::MediaScroll(row) = message
+            && self.browser.popup.is_none() && self.browser.pending.is_none()
+        {
+            self.media_row = row;
+            return Task::none();
+        }
+        // Complete background jobs even while another dialog owns input.
+        if let Message::MediaThumbnailReady(owner, key, result) = message {
+            if self
+                .browser
+                .loading
+                .as_ref()
+                .is_some_and(|job| std::sync::Arc::ptr_eq(&owner, job))
+            {
+                self.browser.loading = None;
+                if !owner.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                    self.browser.thumbs.push_front((key, result));
+                    self.browser.thumbs.truncate(48);
+                    self.browser.generation = self.browser.generation.wrapping_add(1);
+                }
+            }
+            return Task::none();
+        }
+        if let Message::MediaThumbnail(i, rev) = message {
+            if self.browser.loading.is_some() || self.media_revision != rev {
+                return Task::none();
+            }
+            let Some(asset) = self.session.items.get(i).cloned() else {
+                return Task::none();
+            };
+            let Some((key, bytes)) = asset.identity.filter(|identity| {
+                asset.inspected
+                    && asset.unavailable.is_none()
+                    && asset.width > 0 && asset.height > 0
+                    && (self.session.project.is_none() || self.session.approved.get(&asset.path) == Some(identity))
+            }) else {
+                return Task::none();
+            };
+            if self.browser.thumbs.iter().any(|v| v.0 == key) {
+                return Task::none();
+            }
+            let owner = std::sync::Arc::new(creator_contracts::TaskContext::default());
+            self.browser.loading = Some(owner.clone());
+            let workspace = self.session.workspace.clone();
+            let gate = self.preview_gate.clone();
+            return Task::perform(
+                async move {
+                    let still = creator_probe::is_still(&asset.format);
+                    let lock = if still { Some(gate.lock_owned().await) } else { None };
+                    let active = owner.clone();
+                    let result = tokio::task::spawn_blocking(move || {
+                        let (_workspace, _lock) = (workspace, lock);
+                        let scale = (720. / asset.width as f64).min(480. / asset.height as f64).min(1.);
+                        let (w, h) = (
+                            ((asset.width as f64 * scale).round() as u32).max(1),
+                            ((asset.height as f64 * scale).round() as u32).max(1),
+                        );
+                        let rgba = Self::verified_picture(&asset, &active, key, bytes,
+                            (!still).then_some((w, h))).ok()?;
+                        let rgba = if still && scale < 1. {
+                            let src = image::RgbaImage::from_raw(asset.width, asset.height, rgba)?;
+                            image::imageops::thumbnail(&src, w, h).into_raw()
+                        } else {
+                            rgba
+                        };
+                        use iced::widget::image::Handle;
+                        let src = image::RgbaImage::from_raw(w, h, rgba)?;
+                        let factor = (320. / w as f64).min(200. / h as f64);
+                        let small = (factor < 1.).then(|| {
+                            let tw = ((factor * w as f64).round() as u32).max(1);
+                            let th = ((factor * h as f64).round() as u32).max(1);
+                            Handle::from_rgba(tw, th, image::imageops::thumbnail(&src, tw, th).into_raw())
+                        });
+                        let large = Handle::from_rgba(w, h, src.into_raw());
+                        Some((small.unwrap_or_else(|| large.clone()), large))
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    (owner, key, result)
+                },
+                |(owner, key, result)| Message::MediaThumbnailReady(owner, key, result),
+            );
+        }
+        if let Message::MediaBackdrop(token, rev, handle) = message {
+            if token == self.browser.capture && rev == self.media_revision {
+                if let Some(index) = self.browser.pending.take() {
+                    self.browser.popup = Some((MediaPopup::Preview(index), rev));
+                }
+                if handle.is_some() && matches!(self.browser.popup, Some((MediaPopup::Preview(_), _))) {
+                    self.browser.backdrop = handle;
+                    self.browser.generation = self.browser.generation.wrapping_add(1);
+                }
+            }
+            return Task::none();
+        }
+        if matches!(
+            message,
+            Message::Search(_)
+                | Message::Rail(_)
+                | Message::Library(_)
+                | Message::LibraryReady(..)
+                | Message::ToggleMedia
+        ) {
+            self.browser.selected = None;
+            self.browser.pending = None;
+            self.browser.popup = None;
+            self.browser.backdrop = None;
+        }
+        if self.browser.popup.is_some() || self.browser.pending.is_some() {
+            match &message {
+                Message::KeyPressed(keyboard::Key::Named(keyboard::key::Named::Escape), _) => {
+                    self.browser.popup = None;
+                    self.browser.pending = None;
+                    self.browser.backdrop = None;
+                    return Task::none();
+                }
+                Message::MediaGroup(..)
+                | Message::Select(_)
+                | Message::MediaPlacement(..)
+                | Message::MediaCheckout(..)
+                | Message::Import(_)
+                | Message::Upload(_)
+                | Message::Locate
+                | Message::RelinkFolder
+                | Message::Show(_)
+                | Message::DeleteMedia(..)
+                | Message::LibraryRefresh(_)
+                | Message::MediaChoose(..)
+                | Message::MediaScroll(_) => {
+                    self.browser.popup = None;
+                    self.browser.pending = None;
+                    self.browser.backdrop = None;
+                }
+                _ => (),
+            }
+        }
         // CC-62. Never route the mirror's geometry, focus or close through
         // the main editor. Late events from retired windows are harmless.
+        if let Message::SpacePressed(id)=message {
+            if self.appearance.primary.is_some_and(|main| main!=id) {return Task::none();}
+            return self.update(Message::KeyPressed(keyboard::Key::Named(keyboard::key::Named::Space),keyboard::Modifiers::empty()));
+        }
         if let Message::Window(id,event)=&message && self.appearance.primary.is_some_and(|main|main!=*id) {
             if self.appearance.viewer.is_some_and(|(viewer,_)|viewer==*id)
                 && matches!(event, window::Event::CloseRequested | window::Event::Closed) {
@@ -2254,7 +2646,9 @@ impl Editor {
             && self.drop_deadline.is_none() && !self.pending_media.is_empty()
         {
             let files = std::mem::take(&mut self.pending_media);
-            task = Task::batch([task, self.begin(Job::Import(Some(files), self.session.clone()))]);
+            let mut session = self.session.clone();
+            session.inventory_only = true;
+            task = Task::batch([task, self.begin(Job::Import(Some(files), session))]);
         }
         // CC-81. A background Save may already own the writer on release.
         // Only replay the same occurrence against an unchanged timeline.
@@ -2484,7 +2878,9 @@ impl Editor {
             if closing {curve.keys.push((at+Duration::from_millis(52),key(if active {1.} else {0.},0.)));}
             self.modal.tick(now);
         }
-        Task::batch([task, self.modal.sync(open)])
+        let immediate = matches!(self.confirm, Some(Intent::DeleteLayer(..) | Intent::DeleteMedia(..)
+            | Intent::DeleteTime { .. } | Intent::DeleteSignal(..) | Intent::UnplaceMedia(..)));
+        Task::batch([task, self.modal.sync(open, immediate)])
     }
 
     /// CC-08 / CC-35 / CC-36 / CC-50 / CC-55. All keyboard and pointer actions share this dispatcher.
@@ -2498,6 +2894,22 @@ impl Editor {
         }
         use Message::*;
         use std::sync::atomic::Ordering;
+        if let CaptionResult(id,result)=message {
+            if self.caption_owner.as_ref().is_some_and(|ctx|ctx.job==Some(id)) {
+                let ctx=self.caption_owner.take().unwrap();
+                if ctx.project.zip(ctx.revision)!=self.session.project {
+                    self.caption_note="Timeline changed. Transcribe the current revision again.".into();
+                }else{match result {
+                    Ok((lines,language))=>{
+                        self.caption_draft=Some((lines,language,self.media_revision));
+                        self.caption_page=0;
+                        self.caption_note="Review the text before adding it to the video.".into();
+                    }
+                    Err(reason)=>self.caption_note=reason,
+                }}
+            }
+            return Task::none();
+        }
         if self.scene.studio && !self.perf.open && self.confirm.is_none()
             && matches!(message, Back | Cancel | KeyPressed(keyboard::Key::Named(keyboard::key::Named::Escape),_)) {
             return self.dispatch(Scene(SceneAction::CloseStudio));
@@ -2531,6 +2943,10 @@ impl Editor {
         // CC-55.02. A held Space produces exactly one transport command.
         if matches!(message, SpaceReleased | Window(_, window::Event::Unfocused)) {
             self.space_down = false;
+            if matches!(message,Window(_,window::Event::Unfocused))
+                && let Some(a)=&mut self.acoustic && let Some((_,resume))=a.scrub.take() {
+                a.monitor.playing.store(resume,Ordering::Release);
+            }
         }
         if matches!(message, Window(_, window::Event::Unfocused) | PlayPause | PreviewSelection | StopViewer
             | CloseViewer | Sequence | PrepareReview | Select(_) | Step(_) | Undo | Redo | Cancel | Back
@@ -2547,7 +2963,7 @@ impl Editor {
             self.track_motion = None;
         }
         if matches!(message, Select(_) | SetSelection(..) | PickPiece(..) | ClipLevel(..) | MovePiece(..)
-            | Undo | Redo | AddTrack(_) | Layer(..) | PasteRange | CloseViewer | Scrub(_)
+            | Undo | Redo | AddTrack(_) | AddDepth(_) | Layer(..) | PasteRange | CloseViewer | Scrub(_)
             | Show(_) | Sequence | PrepareReview | Search(_) | File | Menu(_)) {
             self.selected_layer = None;
             self.rename_layer = None;
@@ -3152,6 +3568,10 @@ impl Editor {
                         state.chat_source=None;
                         state.vision=false;
                         state.cloud = on;
+                        if !on && let Some(ctx)=self.caption_owner.take(){
+                            ctx.cancelled.store(true,Ordering::Release);
+                            self.caption_note="Stopped.".into();
+                        }
                         state.models = None;
                         state.connection_error = false;
                         state.verified_model = None;
@@ -4378,21 +4798,7 @@ impl Editor {
                     return self.record_action(recording::Action::Refresh);
                 }
             }
-            Export(message) => {
-                if let export::Msg::Finished(_, _, Err(_)) = &message {
-                    diagnostic!(
-                        self.diagnostics,
-                        7,
-                        3,
-                        "Export",
-                        "Editor::dispatch",
-                        "EXPORT_FAILED",
-                        chrono::Utc::now().timestamp_micros(),
-                        "The export worker returned an error during preparation, encoding or publication. No successful delivery was confirmed. The local export panel retains the error."
-                    );
-                }
-                return self.export_action(message);
-            }
+            Export(message) => return self.export_action(message),
             command @ History(versions::Msg::Restore(_)) if self.auto_save_in_flight => {
                 self.after_auto_save.get_or_insert(Box::new(command));
             }
@@ -4446,6 +4852,17 @@ impl Editor {
             KeyPressed(..) if self.rename_layer.is_some() => (),
             KeyPressed(ref key,_) if (self.scene.studio || self.scene.settings)
                 && !matches!(key.as_ref(),keyboard::Key::Named(keyboard::key::Named::Escape|keyboard::key::Named::Tab)) => (),
+            KeyPressed(keyboard::Key::Named(key @ (keyboard::key::Named::Escape | keyboard::key::Named::Delete)), mods)
+                if self.viewer.aiming
+                && matches!(self.panel,Panel::Action(_, "CC-92")) && !self.scene.studio && !self.scene.settings
+                && !self.modal.open && !self.modal.waiting && !self.perf.open && self.menu.is_none()
+                && !self.file && self.confirm.is_none()
+                && (key == keyboard::key::Named::Escape || (mods.is_empty() && !self.pan
+                    && !self.viewer.playing && self.viewer.camera.mode != creator_contracts::domain::CameraMode::Focus)) => {
+                // Even an empty path owns Delete until drawing ends.
+                let action = if key == keyboard::key::Named::Escape { "finish" } else { "undo" };
+                return self.dispatch(CameraEdit(action, 0));
+            }
             KeyPressed(keyboard::Key::Named(keyboard::key::Named::Escape),_) if self.viewer.canvas_move.is_some()=>{
                 self.viewer.canvas_move=None;
             }
@@ -4478,7 +4895,7 @@ impl Editor {
                 if !self.file && !self.modal.waiting && (mods.is_empty() || mods == keyboard::Modifiers::SHIFT) => {
                 return if mods.shift() { iced::widget::focus_previous() } else { iced::widget::focus_next() };
             }
-            SpaceReleased => (),
+            SpacePressed(_) | SpaceReleased => (),
             // CC-56.02 / .05. Jump directly to a visible panel without
             // traversing offscreen controls or clearing the current query.
             KeyPressed(keyboard::Key::Named(keyboard::key::Named::F6), mods)
@@ -4567,6 +4984,14 @@ impl Editor {
                     if matches!(command, PlayPause) && space {
                         if self.space_down { return Task::none(); }
                         self.space_down = true;
+                        if self.panel==Panel::Action(ACOUSTIC_TRACING,"CC-118") && self.acoustic.is_some()
+                            && !self.viewer.fullscreen && !self.scene.studio && self.confirm.is_none() {
+                            let scale=self.ui_scale() as f32;
+                            let size=Size::new(self.window_size.width/scale,(self.window_size.height/scale-32.).max(1.));
+                            if self.tools_drawer && !self.media_drawer || ui::layout(self,size).can_dock_tools {
+                                return self.dispatch(ListenToggle);
+                            }
+                        }
                         return self.dispatch(PlayPause);
                     }
                     return if matches!(&command, Back | File | Menu(_)) {
@@ -5318,7 +5743,11 @@ impl Editor {
             }
             Window(..) => (),
             Done(r) => return self.finish(r),
+            LanguageMenu => self.language_menu=!self.language_menu,
             Appearance(action) => {
+                if matches!(action,accessibility::Action::Language(_) | accessibility::Action::Tab(_)) {
+                    self.language_menu=false;
+                }
                 let task = self.appearance_action(action);
                 if self.splash.is_some() { self.advance(self.elapsed); }
                 return task;
@@ -5384,7 +5813,12 @@ impl Editor {
                     bounds: Default::default(), window: Default::default(), frame: None,
                 });
                 let offset = if bottom { RelativeOffset::END } else { RelativeOffset::START };
-                return Task::batch([closing, exit, snap_to(Id::new("workspace-content"), offset),
+                let reveal = ui::TIMELINE_TARGETS.iter().position(|&key| key == target)
+                    .map_or_else(Task::none, |index| iced::widget::scrollable::scroll_to(
+                        Id::new("timeline-tools"), iced::widget::scrollable::AbsoluteOffset {
+                            x: 0., y: index as f32 * ui::TIMELINE_STEP,
+                        }));
+                return Task::batch([closing, exit, reveal, snap_to(Id::new("workspace-content"), offset),
                     snap_to(Id::new("shortcut-menu"), if id == "quit" { RelativeOffset::END } else { RelativeOffset::START })]);
             }
             Guide | RevealShortcut(..) | HideGuide => (),
@@ -5913,6 +6347,177 @@ impl Editor {
                     }).await.map_err(|_| "Documentation launcher failed.".to_owned())?
                 }, DocumentationOpened);
             }
+            MediaPopupOpen(popup) => {
+                self.browser.popup = popup.map(|p| (p, self.media_revision));
+                if let Some(MediaPopup::Card(index)) = popup {
+                    self.browser.selected = Some((self.library, index, self.media_revision));
+                }
+                self.browser.capture = self.browser.capture.wrapping_add(1);
+                self.browser.pending = None;
+                self.browser.backdrop = None;
+                self.browser.properties = false;
+                self.browser.background = 0;
+                if let Some(MediaPopup::Preview(index)) = popup {
+                    // Capture before drawing the modal. Only the dock rectangle is
+                    // sampled. Retain neither a full-window image nor a stale result.
+                    self.browser.popup = None;
+                    self.browser.pending = Some(index);
+                    let token = self.browser.capture;
+                    let rev = self.media_revision;
+                    let camera = self.appearance.primary;
+                    let capture =
+                        iced::widget::container::visible_bounds(iced::widget::container::Id::new("media-browser"))
+                            .then(move |bounds| match (camera, bounds) {
+                                (Some(id), Some(rect)) => window::screenshot(id).then(move |shot| {
+                                    Task::perform(
+                                        async move {
+                                            tokio::task::spawn_blocking(move || {
+                                                let (w, h) = (shot.size.width, shot.size.height);
+                                                let scale = shot.scale_factor;
+                                                if !(scale.is_finite() && scale > 0.)
+                                                    || u64::from(w) * u64::from(h) > 33_554_432
+                                                {
+                                                    return None;
+                                                }
+                                                let pixels = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(
+                                                    w, h, shot.bytes,
+                                                )?;
+                                                let px = |v: f32| (f64::from(v) * scale).round() as u32;
+                                                let (x, y) = (px(rect.x), px(rect.y));
+                                                let (cw, ch) = (
+                                                    px(rect.width).min(w.saturating_sub(x)),
+                                                    px(rect.height).min(h.saturating_sub(y)),
+                                                );
+                                                if cw == 0 || ch == 0 {
+                                                    return None;
+                                                }
+                                                let crop = image::imageops::crop_imm(&pixels, x, y, cw, ch);
+                                                let ratio = (640. / ch.max(cw) as f32).min(0.5);
+                                                let (tw, th) = (
+                                                    ((cw as f32 * ratio) as u32).max(1),
+                                                    ((ch as f32 * ratio) as u32).max(1),
+                                                );
+                                                let small = image::imageops::thumbnail(&*crop, tw, th);
+                                                let blurred = image::imageops::blur(&small, 1.8);
+                                                Some(iced::widget::image::Handle::from_rgba(
+                                                    tw,
+                                                    th,
+                                                    blurred.into_raw(),
+                                                ))
+                                            })
+                                            .await
+                                            .ok()
+                                            .flatten()
+                                        },
+                                        move |handle| MediaBackdrop(token, rev, handle),
+                                    )
+                                }),
+                                _ => Task::done(MediaBackdrop(token, rev, None)),
+                            });
+                    return Task::batch([
+                        capture,
+                        Task::perform(
+                            async {
+                                tokio::time::sleep(Duration::from_millis(400)).await;
+                            },
+                            move |_| MediaBackdrop(token, rev, None),
+                        ),
+                    ]);
+                }
+            }
+            MediaBackground => self.browser.background = (self.browser.background + 1) % 3,
+            MediaProperties => self.browser.properties = !self.browser.properties,
+            MediaGroup(group, collapse) => {
+                let state = &mut self.browser.collapsed[self.library as usize];
+                if let Some(g) = group {
+                    state[g] = collapse;
+                } else {
+                    state.fill(collapse);
+                }
+                self.media_row = 0;
+                return iced::widget::scrollable::snap_to(
+                    iced::widget::scrollable::Id::new("asset-cards"),
+                    iced::widget::scrollable::RelativeOffset::START,
+                );
+            }
+            MediaChoose(index) => {
+                self.browser.selected = Some((self.library, index, self.media_revision));
+                if !self.library {
+                    return self.dispatch(Select(index));
+                }
+                if let Some(card) = self.library_cards.get(index)
+                    && let Some(i) = self
+                        .session
+                        .items
+                        .iter()
+                        .position(|a| a.source_id.or(a.identity.map(|v| v.0)) == Some(card.source_id))
+                {
+                    return self.dispatch(Select(i));
+                }
+            }
+            MediaCheckout(index, rev) => {
+                if self.library
+                    && rev == self.media_revision
+                    && !self.busy
+                    && !self.export.busy
+                    && self.recorder.commands.is_none()
+                    && let Some(card) = self.library_cards.get(index)
+                    && card.state == "Available"
+                {
+                    let mut session = self.session.clone();
+                    session.placement_choice = Some(("checkout", true));
+                    return self.begin(Job::Import(Some(vec![card.path.clone()]), session));
+                }
+                self.info = "Library item unavailable or project busy.".into();
+            }
+            MediaBackdrop(..) | MediaThumbnail(..) | MediaThumbnailReady(..) => (),
+            MediaPlacement(index, revision, remove) => {
+                if revision != self.media_revision
+                    || self.busy
+                    || self.export.busy
+                    || self.recorder.commands.is_some()
+                {
+                    self.info = "Project changed or busy. Select the media again.".into();
+                } else if let Some(asset) = self.session.items.get(index) {
+                    if remove {
+                        self.confirm = Some(crate::Intent::UnplaceMedia(index, revision));
+                    } else if asset.unavailable.is_none() {
+                        return self.begin(Job::Import(Some(vec![asset.path.clone()]), self.session.clone()));
+                    }
+                }
+            }
+            CaptionResult(..)=>(),
+            CaptionTrack(track)=>self.caption_track=Some(track),
+            CaptionTarget(index)=>self.caption_target=index,
+            CaptionRequest(track,translate)=>{
+                if !self.busy && self.caption_owner.is_none() && self.scene.cloud && self.scene.saved_account.is_some() {
+                    self.confirm=Some(crate::Intent::CaptionShare(track,translate.then_some(self.caption_target),self.media_revision));
+                }
+            }
+            CaptionStop=>{
+                if let Some(ctx)=self.caption_owner.take(){ctx.cancelled.store(true,Ordering::Release);}
+                self.caption_note="Stopped.".into();
+            }
+            CaptionReset=>{self.caption_draft=None;self.caption_page=0;self.caption_note.clear();}
+            CaptionPage(page)=>self.caption_page=page,
+            CaptionEdit(index,value)=>{
+                if self.caption_owner.is_some() || value.len()>2048{return Task::none();}
+                let draft=self.caption_draft.get_or_insert_with(||(self.session.band.clone(),self.session.band_locale.clone(),self.media_revision));
+                if draft.2==self.media_revision && let Some(line)=std::sync::Arc::make_mut(&mut draft.0).get_mut(index){
+                    line.2=value;
+                }
+            }
+            CaptionApply(remove)=>{
+                if self.busy || self.export.busy || self.recorder.commands.is_some() || self.caption_owner.is_some(){return Task::none();}
+                let mut session=self.session.clone();
+                if remove {session.band=Default::default();}
+                else if let Some((lines,locale,rev))=&self.caption_draft && *rev==self.media_revision {
+                    session.band=lines.clone();
+                    session.band_locale=locale.clone();
+                }else{return Task::none();}
+                session.edit_band=true;
+                return self.begin(Job::Splices(session,vec![],None,vec![]));
+            }
             DeleteMedia(index, revision) => {
                 if !self.busy && !self.export.busy && self.recorder.commands.is_none()
                     && revision == self.media_revision && let Some(asset) = self.session.items.get(index)
@@ -5922,7 +6527,11 @@ impl Editor {
                     self.info = "Project changed or busy. Select the media again.".into();
                 }
             }
-            Import(path) => return self.begin(Job::Import(path.map(|file| vec![file]), self.session.clone())),
+            Import(path) => {
+                let mut session=self.session.clone();
+                session.inventory_only=path.is_none();
+                return self.begin(Job::Import(path.map(|file| vec![file]),session));
+            }
             Locate => {
                 if self.session.project.is_none() {
                     self.info = "Save a .ccp project before relinking originals.".into();
@@ -5963,6 +6572,10 @@ impl Editor {
                 let retired = std::mem::take(&mut self.viewer);
                 self.layers.clear();
                 self.viewer.inputs = retired.inputs.clone();
+                if matches!(self.panel,Panel::Action(_, "CC-92")){
+                    self.viewer.camera=retired.camera.clone();
+                    self.viewer.depth_slot=retired.depth_slot;
+                }
                 self.viewer.hovering = retired.hovering;
                 self.viewer.controls_alpha = if retired.hovering { 1. } else { 0. };
                 for (kind, target) in [
@@ -6170,9 +6783,23 @@ impl Editor {
                     _ => (),
                 }
                 self.selected_layer = Some((id, name.clone()));
+                self.multi=Default::default();
                 self.viewer.range = None;
                 self.viewer.piece = None;
                 self.viewer.level = None;
+                if self.session.layouts_v1.parallax.values().any(|rows|rows.contains(&track)) {
+                    self.viewer.range_track=track;
+                    self.viewer.selection_revision=Some(self.media_revision);
+                    self.viewer.range_fields=Default::default();
+                    self.viewer.range=self.session.splices.iter().flat_map(|cuts|cuts.iter())
+                        .filter(|p| p.lanes==4 && p.track==Some(track))
+                        .map(|p|(p.start,p.start+p.len,4))
+                        .reduce(|(a,b,_),(c,d,_)|(a.min(c),b.max(d),4));
+                    if !matches!(self.panel,Panel::Action(_, "CC-92")) {
+                        self.show(Panel::Action("Focus here","CC-92"));
+                    }
+                    let _=self.dispatch(CameraTab(creator_contracts::domain::CameraMode::Parallax));
+                }
                 if let Some(bounds) = rect {
                     self.rename_layer = Some((name, bounds));
                     let id = iced::widget::text_input::Id::new("row-name");
@@ -6306,19 +6933,43 @@ impl Editor {
                 self.viewer.piece = None;
                 if mask == 1 || mask == 4 { self.visual_target[usize::from(mask == 4)] = track; }
                 self.viewer.range_track = track;
+                self.multi=Default::default();
                 self.viewer.range = (from < to).then_some((from, to, mask));
+                if mask==4 && self.session.layouts_v1.parallax.values().any(|rows|rows.contains(&track)) {
+                    if !matches!(self.panel,Panel::Action(_, "CC-92")) {
+                        self.show(Panel::Action("Focus here","CC-92"));
+                    }
+                    let _=self.dispatch(CameraTab(creator_contracts::domain::CameraMode::Parallax));
+                }
+            }
+            TogglePiece(id) => {
+                let Some(cuts)=self.session.splices.as_deref() else{return Task::none()};
+                let Some(p)=cuts.iter().find(|p|p.id==id) else{return Task::none()};
+                let mut ids=std::mem::take(&mut self.multi);
+                let set=std::sync::Arc::make_mut(&mut ids);
+                if let Some(anchor)=cuts.iter().find(|q|Some(q.id)==self.viewer.piece && q.track==p.track && q.lanes&p.lanes!=0) {
+                    set.insert(anchor.id);
+                } else {set.clear()}
+                if !set.insert(id) && set.len()>1 {set.remove(&id);}
+                let selected=if set.contains(&id){id}else{*set.first().unwrap()};
+                let task=self.dispatch(PickPiece(selected,0,Some(Instant::now()),false));
+                self.multi=ids;
+                self.piece_press=None;
+                return task
             }
             TimelineClick(hit) => {
+                self.multi=Default::default();
                 if let Some(id) = hit {
                     let _ = self.dispatch(PickPiece(id, 0, Some(std::time::Instant::now()), false));
                 }
                 self.piece_press = None;
-                if !matches!(self.panel,Panel::Action(_, "CC-83" | "CC-89" | "CC-118")) && !self.busy {
+                if !matches!(self.panel,Panel::Action(_, "CC-83" | "CC-89" | "CC-92" | "CC-118")) && !self.busy {
                     self.show(Panel::Chooser);
                 }
             }
             EndPieceDrag => (),
             PickPiece(id, clicked, pressed, lifting) => {
+                if !self.multi.contains(&id){self.multi=Default::default();}
                 self.transition_style=None;
                 self.viewer.audition=None;
                 self.viewer.selection_revision = Some(self.media_revision);
@@ -6337,9 +6988,16 @@ impl Editor {
                     if p.lanes & 2 != 0 { self.audio_target = track; }
                     if p.lanes & 1 != 0 { self.visual_target[0] = track; }
                     if p.lanes == 4 { self.visual_target[1] = track; }
+                    self.viewer.range_track=track;
                 }
                 self.viewer.range = None;
                 self.viewer.piece = Some(id);
+                if self.session.layouts_v1.parallax.values().any(|rows|rows.contains(&self.viewer.range_track)){
+                    if !matches!(self.panel,Panel::Action(_, "CC-92")) {
+                        self.show(Panel::Action("Focus here","CC-92"));
+                    }
+                    let _=self.dispatch(CameraTab(creator_contracts::domain::CameraMode::Parallax));
+                }
                 // CC-52.01 / CC-81.04. Pointer selection never seeks. Keyboard
                 // navigation and media cards still locate the requested clip.
                 if pressed.is_none() {
@@ -6367,7 +7025,7 @@ impl Editor {
                 return self.begin(Job::Splices(session,cuts,None,Vec::new()));
             }
             ListenApply | ListenScope{..} | ChooseTransition(_) | SaveTransition(..) | Precision(..) | Show(Panel::Action("Split", "CC-82")) |
-            FindWaits(..) | ApplySpeed(..) | EditLayer(..) | AddTrack(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
+            FindWaits(..) | ApplySpeed(..) | EditLayer(..) | AddTrack(_) | AddDepth(_) | ApplyLevel | CopyRange | PasteRange | DeleteRange | ConfirmedDelete(_) | MovePiece(..) => {
                 use creator_contracts::domain::Splice;
                 use creator_timeline::{
                     cc_081::resolve_selection_drag, cc_082::plan_magnetic_trim, cc_085::plan_media_placement,
@@ -6543,20 +7201,30 @@ impl Editor {
                     // CC-55.01–03. The scissors and the editable Split chord
                     // both route to the same trim and one undoable commit.
                     Show(Panel::Action("Split", "CC-82")) => {
-                        if (!v.sequence && self.session.splices.is_some()) || self.export.busy || v.playing {
-                            self.info = "Pause the timeline and select a clip to split.".into();
+                        if !v.sequence && self.session.splices.is_some() {
+                            self.info = "Return to the project timeline to split a clip.".into();
                             return Task::none();
                         }
+                        if self.export.busy || self.recorder.commands.is_some() {
+                            self.info = "Finish recording or exporting before splitting a clip.".into();
+                            return Task::none();
+                        }
+                        // CC-82.01. Use the displayed scrub position even while a
+                        // frame is decoding. Selection prefers a lane, never an old cut.
                         at = v.position;
-                        let crosses = |p: &Splice| p.start < at && at < p.start + p.len;
-                        let target = if v.piece.is_some() {
-                            picked.filter(|p| crosses(p))
-                        } else {
-                            current.iter().filter(|p| crosses(p) && (p.lanes & 1 != 0 || current.len() == 1))
-                                .max_by_key(|p| p.track.unwrap_or_default())
-                        };
-                        let Some(target) = target else {
-                            self.info = "Place the playhead inside the clip to split it.".into();
+                        let lane = picked.map(|p| (p.lanes, p.track.unwrap_or_default()))
+                            .or_else(|| v.range.filter(|r| r.2 != 7).map(|r| (r.2, v.range_track)));
+                        let target = current.iter()
+                            .filter(|p| p.start <= at && at < p.start + p.len)
+                            .max_by_key(|p| {
+                                let row = p.track.unwrap_or_default();
+                                let same_lane = lane.is_some_and(|(mask, track)| mask & p.lanes != 0 && track == row);
+                                (Some(p.id) == v.piece, same_lane, p.lanes & 1 != 0, p.lanes & 2 != 0, row)
+                            });
+                        // Resolve the top clip before checking the boundary. Repeating
+                        // Split on the same cut must not cut the music underneath.
+                        let Some(target) = target.filter(|p| p.start < at) else {
+                            self.info = "Move the playhead inside a clip, away from its edges.".into();
                             return Task::none();
                         };
                         let partner = target.paired_audio.or_else(|| current.iter()
@@ -6598,6 +7266,13 @@ impl Editor {
                             });
                         }
                         pieces.sort_by_key(|p| (p.start, p.id));
+                        self.viewer.resume_after_scrub = false;
+                        if self.viewer.playing {
+                            if let Some(owner) = self.viewer.owner.take() {
+                                owner.cancelled.store(true, Ordering::Release);
+                            }
+                            self.viewer.playing = false;
+                        }
                         pieces
                     }
                     ListenScope{track,whole,play,proxy} => {
@@ -6624,6 +7299,8 @@ impl Editor {
                         let mut tracking=false;
                         let mut tuning=[75,65,90];
                         let mut spike=None;
+                        let mut snips=Vec::new();
+                        let mut snip_map:Arc<[(i64,u16)]>=Arc::default();
                         let mut levels_open=false;
                         let mut compare=false;
                         let chosen=resolve_selection_drag(&audio,start,end,2,0);
@@ -6667,6 +7344,12 @@ impl Editor {
                                     }
                                 }
                                 if same {zoom=old.zoom; zoom_origin=old.zoom_origin;}
+                                if same && old.revision==self.media_revision
+                                    && old.proxy.map(|p|p.0)==proxy.map(|p|p.0) {
+                                    snips=old.snips;
+                                    snip_map=old.snip_map;
+                                    if spike.is_none() {*monitor.next_snips.lock().unwrap()=(true,snip_map.clone());}
+                                }
                                 if tracking {
                                     monitor.cutoff.store(old.monitor.cutoff.load(Ordering::Acquire),Ordering::Release);
                                 }
@@ -6704,11 +7387,12 @@ impl Editor {
                             levels_open=false;
                         }
                         let levels:[u8;11]=std::array::from_fn(|i|if compare {100} else if muted[i]{0}else{gains[i]});
-                        monitor.controls.store(u64::from_le_bytes([levels[8],levels[9],tuning[0],tuning[1],tuning[2],u8::from(proxy.is_some() || mixed_regions && !compare),levels[10],0]),Ordering::Release);
+                        monitor.controls.store(u64::from_le_bytes([levels[8],levels[9],tuning[0],tuning[1],tuning[2],u8::from(proxy.is_some() || mixed_regions && !compare),levels[10],u8::from(compare)]),Ordering::Release);
                         monitor.mix.store(u64::from_le_bytes(levels[..8].try_into().unwrap()),Ordering::Release);
                         monitor.playing.store(play,Ordering::Release);
                         self.acoustic=Some(AcousticPanel{profiles:profiles.clone(),monitor:monitor.clone(),revision:self.media_revision,
                             track,whole,start,end,gains,muted,tracking,tuning,spike:spike.clone(),levels_open,mixed_regions,clips,proxy,
+                            scrub:None,marked:None,snips,snip_map,
                             zoom,zoom_target:zoom,zoom_origin,zoom_focus:iced::Point::ORIGIN,zoom_tick:Instant::now(),
                             compare,done:false,error:None});
                         if self.viewer.playing {let _=self.dispatch(PlayPause);}
@@ -6728,7 +7412,7 @@ impl Editor {
                     ListenApply => {
                         use creator_contracts::domain::AcousticEdit;
                         let Some(a)=&self.acoustic else {return Task::none()};
-                        if a.compare || a.spike.is_some() && a.proxy.is_none() || a.proxy.is_some_and(|(_,removed)|removed==0) {return Task::none();}
+                        if a.compare || a.spike.is_some() && a.proxy.is_none() || a.proxy.is_some_and(|(_,removed)|removed==0) && a.snips.is_empty() {return Task::none();}
                         if a.revision!=self.media_revision || self.export.busy || !a.monitor.ready.load(Ordering::Acquire)
                             || a.error.is_some() || !a.whole && v.range.map(|(x,y,_)|(x,y))!=Some((a.start,a.end)) {
                             self.info="Refresh the selected range before applying.".into();
@@ -6736,9 +7420,12 @@ impl Editor {
                         }
                         let mut session=self.session.clone();
                         let cuts=session.splices.as_deref().map(Vec::as_slice).unwrap_or(current).to_vec();
-                        let levels:[u8;11]=std::array::from_fn(|i|if a.muted[i]{0}else{a.gains[i]});
+                        // Listening controls in a deletion preview never commit extra deletions.
+                        let levels:[u8;11]=std::array::from_fn(|i|if let Some((_,mask))=a.proxy {
+                            if mask&(1<<i)!=0 {0}else{100}
+                        } else if a.muted[i]{0}else{a.gains[i]});
                         let separate=a.tracking && levels[4..8].iter().any(|&g|g!=levels[0]);
-                        let detailed=separate || (a.tracking && levels[10]!=levels[0]) || levels[8..10].iter().any(|g| levels[..4].iter().any(|v|v!=g));
+                        let detailed=!a.snips.is_empty() || separate || (a.tracking && levels[10]!=levels[0]) || levels[8..10].iter().any(|g| levels[..4].iter().any(|v|v!=g));
                         if detailed && a.monitor.masks.get().is_none() {
                             // Finish the unplayed tail on the same worker, retaining its
                             // speaker anchors. No partially analyzed gain map is committed.
@@ -6765,14 +7452,22 @@ impl Editor {
                             }
                             // Collapse the routed speech into ordinary source-relative
                             // gains. Preview, export and undo need no biometric data.
-                            let add=|session:&mut session::Session,lo,hi,frame:&AcousticFrame| {
+                            let map=|at:i64| start+(i128::from((at-p.start-a.start).clamp(0,p.len))
+                                * i128::from(end-start)/i128::from(p.len)) as i64;
+                            // Resolve once per occurrence, including snips spanning a cut or a retime.
+                            let mut boundaries=a.snip_map.iter().map(|&(tick,bits)|(map(tick),bits)).peekable();
+                            let mut bits=0u16;
+                            let mut add=|session:&mut session::Session,lo,hi,frame:&AcousticFrame| {
+                                if lo>=hi {return;}
                                 let prior=&self.session.acoustic;
                                 let mut index=prior.partition_point(|e|(e.clip,e.end)<=(p.id,lo));
                                 let mut at=lo;
-                                let weights=project(frame,&levels,a.tuning,cutoff,a.proxy.is_some());
                                 while at<hi {
-                                    let mut until=hi;
-                                    let mut result=weights;
+                                    while let Some((_,mask))=boundaries.next_if(|&(tick,_)|tick<=at) {bits=mask;}
+                                    let mut until=boundaries.peek().map_or(hi,|&(tick,_)|tick.min(hi));
+                                    let levels=std::array::from_fn(|i|if bits&(1<<i)!=0 {0}else{levels[i]});
+                                    let removal=a.proxy.is_some() || bits!=0;
+                                    let mut result=project(frame,&levels,a.tuning,cutoff,removal);
                                     let mut retired=0;
                                     if levels[10]==0 && a.tuning[0]>0 && frame.residual.iter().any(|&x|x>0) {
                                         retired|=4;
@@ -6788,14 +7483,14 @@ impl Editor {
                                             retired|=e.removed_events.unwrap_or_default();
                                             if e.removed_events.unwrap_or_default() & 4 != 0 {
                                                 // Never subtract the same saved estimate twice.
-                                                result=project(&AcousticFrame{residual:[0;10],..*frame},&levels,a.tuning,cutoff,a.proxy.is_some());
+                                                result=project(&AcousticFrame{residual:[0;10],..*frame},&levels,a.tuning,cutoff,removal);
                                             }
                                             let saved=e.bands.unwrap_or_else(||std::array::from_fn(|k|
                                                 if (2..8).contains(&k){e.gains[k/2]}else if k%2==1{e.right_speech.unwrap_or(e.gains[0])}else{e.gains[0]}));
                                             for (g,base) in result.iter_mut().zip(saved) {
                                                 *g=((u16::from(*g)*u16::from(base)+50)/100).min(200) as u8;
                                             }
-                                            index+=1;
+                                            if until==e.end {index+=1;}
                                         }
                                     }
                                     if result!=[100;16] {
@@ -6808,8 +7503,6 @@ impl Editor {
                                     at=until;
                                 }
                             };
-                            let map=|at:i64| start+(i128::from((at-p.start-a.start).clamp(0,p.len))
-                                * i128::from(end-start)/i128::from(p.len)) as i64;
                             let mut cursor=start;
                             let first=frames.partition_point(|&(_,hi,..)|hi<=a.start+p.start);
                             for &(lo,hi,ref frame) in frames[first..].iter().take_while(|&&(lo,..)|lo<a.start+p.start+p.len) {
@@ -6930,7 +7623,7 @@ impl Editor {
                                 }).collect::<std::collections::BTreeSet<_>>();
                                 let mut protect = scan.transitions.iter().map(|t| (t.start,t.end)).collect::<Vec<_>>();
                                 for p in cuts.iter() {
-                                    if p.lanes==4 || p.lanes&1!=0 && p.track.unwrap_or_default()>target || scan.focus.contains_key(&p.id)
+                                    if p.lanes==4 || p.lanes&1!=0 && p.track.unwrap_or_default()>target || scan.focus.contains_key(&p.id) || !scan.layouts_v1.camera.is_empty()
                                         || scan.scene_placements.contains_key(&p.id) {
                                         protect.push((p.start,p.start+p.len));
                                     }
@@ -7060,9 +7753,41 @@ impl Editor {
                                 p.lanes != 0
                             });
                         }
+                        if name.is_empty(){
+                            let track=id.saturating_sub(2) as u32;
+                            std::sync::Arc::make_mut(&mut session.layouts_v1).parallax.retain(|_,order|{order.retain(|t|*t!=track); !order.is_empty()});
+                        }
                         std::sync::Arc::make_mut(&mut session.layer_labels).insert(id, name);
                         self.sequence_cursor = v.position;
                         return self.begin(Job::Splices(session, pieces, None, Vec::new()));
+                    }
+                    AddDepth(group) if v.sequence || self.session.splices.is_none()=>{
+                        let mut s=self.session.clone();
+                        let Some(track)=s.audio_rows.checked_add(2) else{return Task::none()};
+                        let Some(rows)=std::sync::Arc::make_mut(&mut s.layouts_v1).parallax.get_mut(&group) else{return Task::none()};
+                        rows.insert(0,track);
+                        s.audio_rows+=1;
+                        std::sync::Arc::make_mut(&mut s.track_types).insert(track,"Graphics".into());
+                        self.visual_target[1]=track;
+                        self.sequence_cursor=v.position;
+                        let pieces=current.to_vec();
+                        self.show(Panel::Action("Focus here","CC-92"));
+                        return self.begin(Job::Splices(s,pieces,None,vec![]))
+                    }
+                    AddTrack("Parallax") if v.sequence || self.session.splices.is_none()=>{
+                        let mut s=self.session.clone();
+                        let Some(first)=s.audio_rows.checked_add(2).filter(|t|*t<=u32::MAX-2) else{return Task::none()};
+                        let order=[first,first+1,first+2];
+                        for track in order {
+                            std::sync::Arc::make_mut(&mut s.track_types).insert(track,"Graphics".into());
+                        }
+                        std::sync::Arc::make_mut(&mut s.layouts_v1).parallax.insert(first,order.to_vec());
+                        self.visual_target[1]=first+2;
+                        s.audio_rows+=3;
+                        self.sequence_cursor=v.position;
+                        let pieces=current.to_vec();
+                        self.show(Panel::Action("Focus here","CC-92"));
+                        return self.begin(Job::Splices(s,pieces,None,vec![]))
                     }
                     AddTrack(kind) if v.sequence || self.session.splices.is_none() => {
                         let mut session = self.session.clone();
@@ -7087,6 +7812,31 @@ impl Editor {
                             self.info = "Drag across the video or audio row to copy a range.".into();
                             return Task::none();
                         };
+                        self.clipboard_roles.clear();
+                        if let Some(p)=picked.filter(|_|v.range.is_none()) {
+                            // Snapshot whole occurrences. The range clipboard keeps its
+                            // existing insert/overwrite semantics and source offsets.
+                            self.clipboard.clear();
+                            self.clipboard_all=false;
+                            let partner=current.iter().find(|q|p.paired_audio==Some(q.id) || q.paired_audio==Some(p.id));
+                            for clip in std::iter::once(p).chain(partner) {
+                                for lane in [1,2,4] {
+                                    if clip.lanes&lane==0 {continue}
+                                    let row=clip.track.filter(|t|*t!=0).map(|t|u64::from(t)+2)
+                                        .unwrap_or(match lane {1=>1,2=>2,_=>0});
+                                    let role=self.session.rows.iter().find(|r|r.0==row).map(|r|r.2)
+                                        .unwrap_or(match lane {1=>"Video",2=>"Audio",_=>"Graphics"});
+                                    let group=clip.track.and_then(|t|self.session.layouts_v1.parallax.iter()
+                                        .find_map(|(&key,rows)|rows.contains(&t).then_some(key)));
+                                    self.clipboard_roles.push((role,group));
+                                    self.clipboard.push(Splice{lanes:lane,paired_audio:None,
+                                        gain:if lane==2 {clip.gain}else{None},
+                                        mix:if lane==2 {clip.mix}else{None},..*clip});
+                                }
+                            }
+                            self.info="Clip copied. Paste at the playhead on a new layer.".into();
+                            return Task::none()
+                        }
                         let clips =
                             resolve_selection_drag(current, from, to, mask, track);
                         if clips.is_empty() {
@@ -7116,6 +7866,36 @@ impl Editor {
                         })) {
                             self.info = "Reconnect the copied original or copy the range again.".into();
                             return Task::none();
+                        }
+                        if !self.clipboard_roles.is_empty() {
+                            let mut session=self.session.clone();
+                            let mut pieces=base.to_vec();
+                            let mut next=pieces.iter().map(|p|p.id).max().unwrap_or(0);
+                            let mut audio=None;
+                            let mut video=None;
+                            let at=if v.sequence {v.position} else {self.sequence_cursor};
+                            for (clip,&(role,group)) in self.clipboard.iter().zip(&self.clipboard_roles) {
+                                let (Some(track),Some(id))=(session.audio_rows.checked_add(2),next.checked_add(1)) else{
+                                    self.info="No more timeline layers available.".into();return Task::none()
+                                };
+                                next=id;
+                                session.audio_rows+=1;
+                                std::sync::Arc::make_mut(&mut session.track_types).insert(track,role.into());
+                                if let Some(key)=group && let Some(rows)=std::sync::Arc::make_mut(&mut session.layouts_v1).parallax.get_mut(&key) {
+                                    rows.insert(0,track);
+                                }
+                                match clip.lanes {
+                                    1=>{video=Some(pieces.len());self.visual_target[0]=track;}
+                                    4=>self.visual_target[1]=track,
+                                    _=>{audio=Some(id);self.audio_target=track;}
+                                }
+                                descendants.push((clip.id,id));
+                                pieces.push(Splice{id,start:at,track:Some(track),..*clip});
+                            }
+                            if let Some(i)=video {pieces[i].paired_audio=audio;}
+                            pieces.sort_by_key(|p|(p.start,p.id));
+                            self.sequence_cursor=at;
+                            return self.begin(Job::Splices(session,pieces,None,descendants))
                         }
                         let both = self.clipboard_all || self.clipboard.iter().fold(0, |m, p| m | p.lanes) == 3;
                         let mut incoming = self.clipboard.clone();
@@ -7184,6 +7964,44 @@ impl Editor {
                             return Task::none();
                         }
                         let Some(mut piece) = edited_audio.or_else(|| picked.copied()) else { return Task::none(); };
+                        if self.multi.len()>1 && self.multi.contains(&id) {
+                            let mut moving=(*self.multi).clone();
+                            for p in current {
+                                if let Some(sound)=p.paired_audio && (moving.contains(&p.id)||moving.contains(&sound)) {
+                                    moving.insert(p.id);
+                                    moving.insert(sound);
+                                }
+                            }
+                            let earliest=current.iter().filter(|p|moving.contains(&p.id)).map(|p|p.start).min().unwrap_or(0);
+                            let delta=(start-piece.start).max(-earliest);
+                            if delta==0 {return Task::none()}
+                            let mut pieces=current.to_vec();
+                            for p in &mut pieces {
+                                if moving.contains(&p.id) {
+                                    p.start+=delta;
+                                }
+                            }
+                            pieces.sort_by_key(|p|(p.start,p.id));
+                            // Only collisions across the moving/stationary boundary are new.
+                            let mut ends=std::collections::BTreeMap::new();
+                            for p in &pieces {
+                                let side=usize::from(moving.contains(&p.id));
+                                for lane in [1,2,4] {
+                                    if p.lanes&lane==0 { continue; }
+                                    let row=ends.entry((p.track.unwrap_or_default(),lane)).or_insert([0i64;2]);
+                                    row[side]=row[side].max(p.start+p.len);
+                                    if row[1-side]>p.start {
+                                        self.info="Move the selection to free space on the row.".into();
+                                        return Task::none()
+                                    }
+                                }
+                            }
+                            self.sequence_cursor=v.position;
+                            let pending=std::sync::Arc::new(pieces.clone());
+                            let task=self.begin(Job::Splices(self.session.clone(),pieces,None,descendants));
+                            if self.busy {self.pending_cuts=Some(pending);}
+                            return task
+                        }
                         let linked = piece.paired_audio.or_else(|| current.iter()
                             .find(|p| p.paired_audio == Some(id)).map(|p| p.id));
                         let partner = current.iter().find(|p| Some(p.id) == linked).copied();
@@ -7299,6 +8117,7 @@ impl Editor {
             ListenEnded(monitor,result) => {
                 if let Some(a)=&mut self.acoustic && std::sync::Arc::ptr_eq(&monitor,&a.monitor) {
                     a.done=true;
+                    a.scrub=None;
                     a.error=result.err();
                     monitor.playing.store(false,Ordering::Release);
                     if monitor.finish_mix.swap(false,Ordering::AcqRel) && a.error.is_none()
@@ -7308,6 +8127,71 @@ impl Editor {
                         return self.dispatch(ListenApply);
                     }
                 }
+            }
+            ListenSeek(tick,release) => {
+                let Some(a)=&mut self.acoustic else {return Task::none()};
+                let m=&a.monitor;
+                if release && a.scrub.is_none() || a.done || a.revision!=self.media_revision || !m.ready.load(Ordering::Acquire)
+                    || m.finish_mix.load(Ordering::Acquire) {return Task::none();}
+                a.zoom_target=a.zoom;
+                let resume=a.scrub.map_or_else(||m.playing.swap(false,Ordering::AcqRel),|v|v.1);
+                let tick=tick.clamp(0,(a.end-a.start-1).max(0));
+                if release {
+                    a.scrub=None;
+                    m.seek_to.store(tick as u64+1,Ordering::Release);
+                    m.ended.store(false,Ordering::Release);
+                    m.playing.store(resume,Ordering::Release);
+                } else {
+                    a.scrub=Some((tick,resume));
+                }
+            }
+            ListenPan(origin) => {
+                if let Some(a)=&mut self.acoustic && origin.is_finite() {
+                    a.zoom_target=a.zoom;
+                    a.zoom_origin.x=origin.clamp(0.,(1.-a.zoom.recip()).max(0.));
+                }
+            }
+            ListenMark(mark) => {
+                if let Some(a)=&mut self.acoustic && a.revision==self.media_revision
+                    && a.spike.is_none() && !a.monitor.finish_mix.load(Ordering::Acquire) {
+                    a.marked=mark.filter(|&(slot,l,r)|slot<11 && a.start<=l && l<r && r<=a.end);
+                }
+            }
+            ListenSnip | ListenUndoSnip => {
+                let Some(a)=&mut self.acoustic else {return Task::none()};
+                if self.busy || self.export.busy || a.revision!=self.media_revision || a.error.is_some()
+                    || a.spike.is_some() || a.compare || a.monitor.finish_mix.load(Ordering::Acquire)
+                    || !a.whole && self.viewer.range.map(|(l,r,_)|(l,r))!=Some((a.start,a.end)) {
+                    return Task::none();
+                }
+                if matches!(message,ListenSnip) {
+                    let Some(mark @ (slot,_,_))=a.marked.take() else {return Task::none()};
+                    if a.proxy.is_some_and(|(_,mask)|mask & (1<<slot)!=0) {return Task::none();}
+                    if !a.snips.contains(&mark) {a.snips.push(mark);}
+                } else {
+                    a.snips.pop();
+                }
+                // Sweep once per edit. Overlapping snips on the same signal share a
+                // counter, so ending one never unmutes another. Audio reads boundaries only.
+                let mut edges=Vec::with_capacity(a.snips.len()*2);
+                for &(slot,l,r) in &a.snips {
+                    edges.push((l,slot,1i32));
+                    edges.push((r,slot,-1));
+                }
+                edges.sort_unstable();
+                let mut counts=[0i32;11];
+                let mut changes=Vec::new();
+                let mut mask=0u16;
+                for group in edges.chunk_by(|x,y|x.0==y.0) {
+                    let before=mask;
+                    for &(_,slot,delta) in group {
+                        counts[slot]+=delta;
+                        if counts[slot]>0 {mask|=1<<slot;} else {mask&=!(1<<slot);}
+                    }
+                    if before!=mask {changes.push((group[0].0,mask));}
+                }
+                a.snip_map=changes.into();
+                *a.monitor.next_snips.lock().unwrap()=(true,a.snip_map.clone());
             }
             ListenZoom(delta,focus) => {
                 if let Some(a)=&mut self.acoustic {
@@ -7382,6 +8266,10 @@ impl Editor {
                     self.info="Refresh the highlight before changing voice tracking.".into();
                     return Task::none();
                 }
+                if a.snips.iter().any(|&(i,_,_)|matches!(i,0|4..=7|10)) {
+                    self.info="Apply or undo speech snips before changing voice tracking.".into();
+                    return Task::none();
+                }
                 a.tracking=!a.tracking;
                 a.compare=false;
                 if !a.tracking && (4..4+a.monitor.voices.load(Ordering::Acquire))
@@ -7396,7 +8284,7 @@ impl Editor {
                 let (track,whole,proxy)=(a.track,a.whole,a.proxy);
                 return self.dispatch(ListenScope{track,whole,play:false,proxy});
             }
-            ListenToggle | ListenSolo(..) | ListenGain(..) | ListenCompare | ListenReset => {
+            ListenToggle | ListenSource(..) | ListenSolo(..) | ListenGain(..) | ListenCompare | ListenReset => {
                 let Some(a)=&mut self.acoustic else {return Task::none()};
                 if let ListenSolo(i,false)=message && let Some((clip,_))=a.proxy
                     && a.spike.is_none() && (4..4+a.monitor.voices.load(Ordering::Acquire)).contains(&i)
@@ -7406,13 +8294,35 @@ impl Editor {
                     let track=a.track;
                     return self.dispatch(ListenScope{track,whole:true,play:true,proxy:Some((clip,0x7ff & !(1<<i)))});
                 }
-                if a.monitor.finish_mix.load(Ordering::Acquire) || a.spike.is_some() && a.proxy.is_none()
-                    || a.proxy.is_some() && !matches!(message,ListenToggle|ListenCompare) {return Task::none();}
+                if a.scrub.is_some() || a.monitor.finish_mix.load(Ordering::Acquire)
+                    || a.spike.is_some() && a.proxy.is_none() && !matches!(message,ListenToggle)
+                    || a.proxy.is_some() && !matches!(message,ListenToggle|ListenCompare|ListenSource(..)) {return Task::none();}
                 let mut play=a.monitor.playing.load(Ordering::Relaxed);
                 let count=4+a.monitor.voices.load(Ordering::Acquire);
                 match message {
-                    ListenReset=>{a.mixed_regions=false;a.muted=[false;11];a.gains=[100;11];a.compare=false;}
+                    ListenReset=>{
+                        a.mixed_regions=false;a.muted=[false;11];a.gains=[100;11];a.compare=false;
+                        a.marked=None;
+                        a.snips.clear();
+                        a.snip_map=Default::default();
+                        *a.monitor.next_snips.lock().unwrap()=(true,a.snip_map.clone());
+                    }
                     ListenToggle=>play=!play,
+                    ListenSource(i,audition) if i<count || (8..11).contains(&i)=>{
+                        if a.spike.is_some() || a.proxy.is_some_and(|(_,mask)|mask&(1<<i)!=0) {return Task::none();}
+                        let active=a.compare || !a.muted[i] && a.gains[i]>0;
+                        if audition {
+                            // Play auditions this source alone, exactly like a trace click.
+                            // A second press pauses it without changing the listening mix.
+                            let solo=active && !a.compare && (0..11).all(|j|j==i || a.muted[j] || a.gains[j]==0);
+                            play=!(play && solo);
+                            a.muted=std::array::from_fn(|j|i!=j);
+                        } else {
+                            a.muted[i]=active;
+                        }
+                        a.compare=false;
+                        if !a.muted[i] && a.gains[i]==0 {a.gains[i]=100;}
+                    },
                     ListenCompare=>{a.compare=!a.compare; play=true;}
                     ListenSolo(i,multi) if i<count || (8..11).contains(&i)=>{
                         a.compare=false;
@@ -7428,12 +8338,15 @@ impl Editor {
                     _=>return Task::none()
                 }
                 let levels:[u8;11]=std::array::from_fn(|i| if a.compare {100} else if a.muted[i]{0}else{a.gains[i]});
-                a.monitor.controls.store(u64::from_le_bytes([levels[8],levels[9],a.tuning[0],a.tuning[1],a.tuning[2],u8::from(a.proxy.is_some() || a.mixed_regions && !a.compare),levels[10],0]),Ordering::Release);
+                a.monitor.controls.store(u64::from_le_bytes([levels[8],levels[9],a.tuning[0],a.tuning[1],a.tuning[2],u8::from(a.proxy.is_some() || a.mixed_regions && !a.compare),levels[10],u8::from(a.compare)]),Ordering::Release);
                 a.monitor.mix.store(u64::from_le_bytes(levels[..8].try_into().unwrap()),Ordering::Release);
                 if a.done && play {
                     let (track,whole)=(a.track,a.whole);
                     let proxy=a.proxy;
                     return self.dispatch(ListenScope{track,whole,play:true,proxy});
+                }
+                if play && a.monitor.ended.swap(false,Ordering::AcqRel) {
+                    a.monitor.seek_to.store(1,Ordering::Release);
                 }
                 a.monitor.playing.store(play,Ordering::Release);
             }
@@ -7464,11 +8377,7 @@ impl Editor {
                             self.viewer.end = 0;
                             return self.dispatch(PickPiece(id, at, None, false));
                         }
-                        if asset.inspected && asset.unavailable.is_none() {
-                            return self.begin(Job::Import(Some(vec![asset.path.clone()]), self.session.clone()));
-                        }
-                        self.info = "Locate this original before adding it to the timeline.".into();
-                        return Task::none();
+                        // Unplaced originals open in the source viewer. Placement is explicit.
                     }
                     // CC-45.06 / CC-54.04. Keep the existing generation for
                     // repeated clicks on the same active selection. A stopped,
@@ -7524,6 +8433,19 @@ impl Editor {
                 }
             }
             TrackerRelease => self.tracker_drag=None,
+            MediaResizeStart => {
+                if self.appearance.ready && !self.appearance.saving && self.browser.popup.is_none() {
+                    self.browser.resize = Some(0);
+                }
+            }
+            MediaResizeMove(x) => {
+                if self.browser.resize.is_some() && x.is_finite() {
+                    let zoom = self.ui_scale() as f32;
+                    let area = ui::layout(self, Size::new(self.window_size.width / zoom,
+                        (self.window_size.height / zoom - 32.).max(1.)));
+                    self.browser.resize = Some((x - area.media_left).clamp(220., area.media_limit).round() as u16);
+                }
+            }
             DividerStart => {
                 if self.appearance.ready && !self.appearance.saving {
                     self.divider_drag = Some(0);
@@ -7531,20 +8453,34 @@ impl Editor {
             }
             DividerMove(y) => {
                 if self.divider_drag.is_some() && y.is_finite() {
+                    let zoom = self.ui_scale() as f32;
+                    let area = ui::layout(self, Size::new(self.window_size.width / zoom,
+                        (self.window_size.height / zoom - 32.).max(1.)));
                     if self.panel==Panel::Action(ACOUSTIC_TRACING,"CC-118") {
-                        let zoom=self.ui_scale() as f32;
-                        let area=ui::layout(self, Size::new(self.window_size.width/zoom, (self.window_size.height/zoom-32.).max(1.)));
                         self.tracker_opened=None;
                         self.tracker_size=Some(Size::new(area.tools_w,0.));
                     }
-                    self.divider_drag = Some((y + 7.5).round().max(1.) as u16);
+                    let (min, max) = area.divider_bounds;
+                    if min <= max {
+                        self.divider_drag = Some((y + area.row_gap * 0.5).clamp(min, max).round() as u16);
+                    }
                 }
             }
-            DividerEnd => {
-                if let Some(y) = self.divider_drag.take().filter(|y| *y > 0) {
+            DividerEnd | MediaResizeEnd => {
+                let media = self.browser.resize.take();
+                if let Some(y) = media.or_else(|| self.divider_drag.take()).filter(|y| *y > 0) {
                     let mut prefs = self.appearance.active;
                     let profile = [1024., 1600.].partition_point(|w| *w <= self.window_size.width);
-                    prefs.dividers[profile] = Some(y);
+                    if media.is_some() {
+                        prefs.media_widths[profile] = Some(y);
+                        prefs.default_media_width = Some(y);
+                        self.appearance.active.default_media_width = prefs.default_media_width;
+                        self.appearance.draft.default_media_width = prefs.default_media_width;
+                        self.appearance.active.media_widths = prefs.media_widths;
+                        self.appearance.draft.media_widths = prefs.media_widths;
+                    } else {
+                        prefs.dividers[profile] = Some(y);
+                    }
                     self.appearance.saving = true;
                     return Task::perform(async move {
                         tokio::task::spawn_blocking(move || prefs.save().map(|_| prefs)).await
@@ -7569,6 +8505,8 @@ impl Editor {
                 return ui::show_controls();
             }
             Library(b) => {
+                let reset=iced::widget::scrollable::snap_to(iced::widget::scrollable::Id::new("asset-cards"),
+                    iced::widget::scrollable::RelativeOffset::START);
                 self.media_row = 0;
                 self.library = b;
                 self.search.clear();
@@ -7577,8 +8515,9 @@ impl Editor {
                     && !self.library_owner.as_ref().is_some_and(|owner|
                         owner.project.zip(owner.revision) == self.session.project)
                 {
-                    return self.dispatch(LibraryRefresh(false));
+                    return Task::batch([reset,self.dispatch(LibraryRefresh(false))]);
                 }
+                return reset;
             }
             LibraryRefresh(add) => {
                 // CC-51.04 / CC-182. Keep the live editor fully responsive.
@@ -7849,6 +8788,7 @@ impl Editor {
                                 RelinkState::Ambiguous => "Needs review",
                             };
                             cards.push(LibraryCard {
+                                path: item.path.clone(),
                                 source_id: item.id.0,
                                 title: item.label.unwrap_or_else(|| item.path.file_name().unwrap_or_default()
                                     .to_string_lossy().into_owned()),
@@ -7887,6 +8827,11 @@ impl Editor {
                 return self.record_action(recording::Action::Access(3, true));
             }
             Show(p) => {
+                if p==Panel::Action("Focus here","CC-92") && !self.viewer.sequence && self.session.splices.is_some(){
+                    self.show(p);
+                    self.info="Select a video or image range on the timeline.".into();
+                    return Task::batch([ui::show_controls(),self.dispatch(Sequence)]);
+                }
                 if p==Panel::Action("Shot suggestions","CC-142") {self.perf.shot_time=None;}
                 if p==Panel::Action("Transitions","CC-89") {
                     self.transition_style=None;
@@ -8292,32 +9237,6 @@ impl Editor {
                         .then_some((index, started, pressure));
                 }
             }
-            // CC-92. Source positions use the same fitted logical rectangle
-            // and clamped inspection pan as the image, independent of DPI.
-            TargetCursor(_) | FocusDrag(_) => {
-                let v=&mut self.viewer;
-                if let TargetCursor(cursor)=message {v.target_cursor=cursor;}
-                let Some((point,size,fit))=v.target_cursor else {v.focus_start=None;return Task::none()};
-                let axis=|p:f32,extent:f32,fitted:f32,pan:f32|{
-                    let shown=fitted*v.zoom.max(1.);
-                    let max=((shown-extent)*0.5).max(0.);
-                    (((p-extent*0.5-pan.clamp(-max,max))/shown+0.5).clamp(0.,1.)*10000.).round() as u16
-                };
-                let x=axis(point.x,size.width,fit.width,v.pan.x);
-                let y=axis(point.y,size.height,fit.height,v.pan.y);
-                if matches!(message,FocusDrag(true)){v.focus_start=Some([x,y]);}
-                if let Some([a,b])=v.focus_start && x.abs_diff(a)>20 && y.abs_diff(b)>20 {
-                    let mut rect=[x.min(a),y.min(b),x.max(a),y.max(b)];
-                    if v.focus_union && let Some(old)=v.focus_bounds {
-                        rect=[rect[0].min(old[0]),rect[1].min(old[1]),rect[2].max(old[2]),rect[3].max(old[3])];
-                    }
-                    v.focus_bounds=Some(rect);
-                }
-                if matches!(message,FocusDrag(false)) {
-                    let tap=v.focus_start.take().is_some_and(|[a,b]|x.abs_diff(a)<=20 && y.abs_diff(b)<=20);
-                    if tap {return self.dispatch(PickTarget);}
-                }
-            }
             FrameRecipe(_) | Layout(..) | SaveDestination(_)=>{
                 let save=if let SaveDestination(copy)=message {Some(copy)}else{None};
                 use creator_contracts::domain::Splice;
@@ -8650,103 +9569,215 @@ impl Editor {
                     return self.begin(Job::Splices(session,cuts,None,Vec::new()));
                 }
             }
-            ReviewPass(action)=>{
-                if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none()}
+            Depth(i,3,value)=>self.viewer.camera.distance[i]=value,
+            Depth(i,j,value)=>self.viewer.camera.depth[i][j]=value,
+            OrderDepth(from,to)=>{
+                if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some() {return Task::none()}
                 let mut s=self.session.clone();
-                let Some((input,proposed))=&self.viewer.reviewed_focus else{return Task::none()};
-                let Some((project,revision))=s.project else{return Task::none()};
-                let ctx=creator_contracts::TaskContext{project:Some(project),revision:Some(revision),..Default::default()};
-                let Some(cuts)=s.splices.as_ref() else{return Task::none()};
-                let Some(clip)=s.occurrence_index.get(&input.candidates[0].clip.id).and_then(|i|cuts.get(*i))
-                    else{self.info="Target changed. Review focus again.".into();return Task::none()};
-                match creator_automation::cc_125::commit_automation_pass(&ctx,input,*proposed,action,clip,s.layouts_v1.variant,
-                    std::sync::Arc::make_mut(&mut s.reviews),std::sync::Arc::make_mut(&mut s.focus)){
-                    Ok(true)=>{
-                        let pieces=(**cuts).clone();
-                        return self.begin(Job::Splices(s,pieces,None,Vec::new()));
-                    }
-                    Ok(false)=>self.info="No changes. History kept.".into(),
-                    Err(creator_contracts::Failure::Invalid(s))=>self.info=s.into(),
-                    _=>self.info="Review cancelled.".into(),
+                let Some(order)=std::sync::Arc::make_mut(&mut s.layouts_v1).parallax.values_mut()
+                    .find(|rows|rows.contains(&from) && rows.contains(&to)) else{return Task::none()};
+                let a=order.iter().position(|t|*t==from).unwrap();
+                let b=order.iter().position(|t|*t==to).unwrap();
+                if a<b {order[a..=b].rotate_left(1)}else{order[b..=a].rotate_right(1)}
+                self.viewer.depth_slot=2usize.saturating_sub(order.len()-1-b);
+                let cuts=s.splices.as_deref().cloned().unwrap_or_default();
+                self.sequence_cursor=self.viewer.position;
+                return self.begin(Job::Splices(s,cuts,None,vec![]))
+            }
+            CameraTab(mode) => {
+                use creator_contracts::domain::CameraMode;
+                let v=&mut self.viewer;
+                if mode==CameraMode::Parallax && let Some(rank)=self.session.layouts_v1.parallax.values()
+                    .find_map(|rows|rows.iter().rev().position(|t|*t==v.range_track)) {
+                    let slot=2usize.saturating_sub(rank);
+                    v.depth_slot=slot;
+                    let saved=self.session.splices.iter().flat_map(|cuts|cuts.iter())
+                        .filter(|p|p.track==Some(v.range_track) && v.piece.is_none_or(|id|id==p.id))
+                        .find_map(|p|{
+                            let t=v.range.map_or(p.start,|r|r.0.max(p.start));
+                            if t>=p.start+p.len{return None}
+                            let source=p.offset+((t-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
+                            self.session.layouts_v1.camera.get(&p.id)?.iter()
+                                .find(|m|m.mode==mode && m.start<=source && source<m.end)
+                        });
+                    v.camera=saved.cloned().unwrap_or_else(||{
+                        let mut m=creator_contracts::domain::CameraMove{mode,zoom:118,..Default::default()};
+                        if rank>2 {
+                            m.depth[0][0]=(60/(rank+1)) as u16;
+                            m.depth[0][1]=100+(6/(rank+1)) as u16;
+                            m.distance[0]=(1500+500*(rank-2)).min(5000) as u16;
+                        }
+                        m
+                    });
+                    v.aiming=false;
+                } else if v.camera.mode!=mode {
+                    v.camera=creator_contracts::domain::CameraMove{mode,zoom:if mode==CameraMode::Parallax{118}else{200},..Default::default()};
+                    v.aiming=false;
                 }
             }
-            FocusEdit(field,value) => {
+            CameraCurve(curve) => {
+                self.viewer.camera.curve=curve;
+                self.viewer.aiming=true;
+                self.pan=false;
+                if self.viewer.playing {return self.dispatch(PlayPause)}
+            }
+            CameraPoint(i,point) => {
                 let v=&mut self.viewer;
-                match field {
-                    0..=3=>if let Some(rect)=&mut v.focus_bounds {
-                        let i=field as usize;
-                        rect[i]=if i<2 {value.min(rect[i+2]-1)} else {value.max(rect[i-2]+1).min(10000)};
-                    },
-                    4=>v.focus_strength=Some(value.clamp(100,800)),
-                    5=>v.focus_linear=value!=0,
-                    6=>v.focus_union=value!=0,
-                    _=>{
-                        if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none();}
-                        let mut session=self.session.clone();
-                        let Some(cuts)=session.splices.as_ref() else {self.info="Select a timeline video first.".into();return Task::none()};
-                        let at=v.range.map_or(v.position,|s|s.0);
-                        let Some(p)=cuts.iter().filter(|p|p.lanes&1!=0 && p.start<=at && p.start+p.len>at)
-                            .max_by_key(|p|(Some(p.id)==v.piece,p.track)) else {
-                            self.info="Choose a video at the start of the focus range.".into();return Task::none()};
-                        let Some(asset)=session.items.iter().find(|a| a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source) && a.width>0 && a.height>0) else {
-                            self.info="Reconnect the selected video before focusing.".into();return Task::none()
-                        };
-                        // Remove the timeline preview's letterbox before saving.
-                        let aspect=asset.width as f32/asset.height as f32;
-                        let ratio=if v.sequence {let [w,h]=self.session.layouts_v1.size;aspect*if h>0{h as f32/w as f32}else{9./16.}} else {1.};
-                        let convert=|mut points:[u16;4],inverse:bool|{
-                            for (i,c) in points.iter_mut().enumerate() {
-                                let extent=if i%2==0 {ratio.min(1.)} else {ratio.recip().min(1.)};
-                                *c=(5000.+(*c as f32-5000.)*if inverse {extent.recip()}else{extent}).round().clamp(0.,10000.) as u16;
-                            }
-                            points
-                        };
-                        let focus=std::sync::Arc::make_mut(&mut session.focus);
-                        if field==7 {
-                            if let Some(&(lo,hi,rect,z,smooth))=focus.get(&p.id) {
-                                let tick=|x:i64|p.start+((x-p.offset).clamp(0,p.source_len.unwrap_or(p.len)) as i128*p.len as i128/p.source_len.unwrap_or(p.len) as i128) as i64;
-                                v.range=Some((tick(lo),tick(hi),1));
-                                v.focus_bounds=Some(convert(rect,false));
-                                v.focus_strength=Some(z);
-                                v.focus_linear=!smooth;
-                            } else {self.info="This video has no saved focus move.".into();}
-                            return Task::none();
-                        }
-                        if field==8 {
-                            if focus.remove(&p.id).is_none(){return Task::none();}
-                        } else {
-                            let Some(bounds)=v.focus_bounds else {self.info="Drag across the area to keep visible.".into();return Task::none()};
-                            let end=v.range.map_or(p.start+p.len,|s|s.1);
-                            if end>p.start+p.len || end<=at {self.info="Choose an interval within one video clip.".into();return Task::none();}
-                            let source=|x:i64|p.offset+((x-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
-                            if source(end)-source(at)<3 {self.info="Choose a longer focus range.".into();return Task::none();}
-                            let bounds=convert(bounds,true);
-                            if bounds[0]>=bounds[2] || bounds[1]>=bounds[3] {self.info="Choose an area inside the video.".into();return Task::none();}
-                            let proposed=(source(at),source(end),bounds,v.focus_strength.unwrap_or(200),!v.focus_linear);
-                            if field==10 {
-                                use creator_contracts::domain::{Timestamp,TimeSpan,Rate,Selection};
-                                let Some((project,revision))=session.project else{self.info="Save this timeline first.".into();return Task::none()};
-                                let ctx=creator_contracts::TaskContext{project:Some(project),revision:Some(revision),..Default::default()};
-                                let time=|ticks|Timestamp{ticks,rate:Rate{numerator:48000.try_into().unwrap(),denominator:1.try_into().unwrap()}};
-                                let scope=Selection::Range(TimeSpan{start:time(at),end_exclusive:time(end)});
-                                match creator_automation::cc_124::freeze_recipe_inputs(&ctx,std::slice::from_ref(p),scope,
-                                    session.layouts_v1.variant,"Focus","manual-v1",&serde_json::to_vec(&(bounds,proposed.3,proposed.4)).unwrap()){
-                                    Ok(input)=>v.reviewed_focus=Some((input,proposed)),
-                                    Err(_)=>self.info="Select a video range to review.".into()
-                                }
-                                return Task::none()
-                            }
-                            focus.insert(p.id,proposed);
-                        }
-                        let pieces=(**cuts).clone();
-                        return self.begin(Job::Splices(session,pieces,None,Vec::new()));
-                    }
+                if !v.aiming || v.playing || !matches!(self.panel, Panel::Action(_, "CC-92")) {return Task::none()}
+                let points=&mut v.camera.points;
+                if i<points.len(){points[i]=point}
+                else if points.len()<64 && points.last()!=Some(&point){points.push(point)}
+            }
+            CameraShape(shape)=>self.viewer.camera.shape=shape,
+            CameraEdit(field,value) if field!="apply"=>{
+                let v=&mut self.viewer;
+                let m=&mut v.camera;
+                match field{
+                    "zoom"=>m.zoom=value,
+                    "cover"=>m.overscan=value,
+                    "slot"=>v.depth_slot=value.min(2) as usize,
+                    "perspective"=>m.perspective=value!=0,
+                    "travel"=>m.travel=value,
+                    "grain"=>m.grain=value,
+                    "warmth"=>m.warmth=value as i16-20,
+                    "speed"=>m.speed=value,
+                    "width"=>m.size[0]=value,
+                    "height"=>m.size[1]=value,
+                    "glow"=>m.glow=value!=0,
+                    "fade"=>m.fade=value!=0,
+                    "vignette"=>m.vignette=value!=0,
+                    "opacity"=>m.opacity=value,
+                    "blur"=>m.blur=value,
+                    "red"=>m.ink[0]=value as u8,
+                    "green"=>m.ink[1]=value as u8,
+                    "blue"=>m.ink[2]=value as u8,
+                    "vr"=>m.tint[0]=value as u8,
+                    "vg"=>m.tint[1]=value as u8,
+                    "vb"=>m.tint[2]=value as u8,
+                    "undo"=>{m.points.pop();}
+                    "finish"=>v.aiming=false,
+                    "clear"=>{m.points.clear();v.aiming=false;}
+                    _=>{}
                 }
+            }
+            CameraEdit(..) | CameraSaved(..)=>{
+                use creator_contracts::domain::{Splice,CameraMode};
+                if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none()}
+                let mut session=self.session.clone();
+                let v=&mut self.viewer;
+                let pieces=if let Some(cuts)=&session.splices {
+                    if !v.sequence {self.info="Select the clip on the timeline first.".into();return Task::none()}
+                    (**cuts).clone()
+                }else if let Some(a)=session.selected.and_then(|i|session.items.get(i)).filter(|a|a.inspected && a.width>0) {
+                    let Some(source)=a.source_id.or_else(||a.identity.map(|s|s.0)) else{return Task::none()};
+                    vec![Splice{id:1,source,start:0,offset:0,len:if a.duration_ms==0 {
+                        (self.export.still_duration.parse::<f64>().unwrap_or_default()*48000.).round() as i64
+                    }else{a.duration_ms as i64*48},lanes:if a.duration_ms==0{4}else{1|(u8::from(a.streams.iter().any(|s|s.kind=="audio"))<<1)},
+                    track:None,source_len:None,gain:None,mix:None,paired_audio:None}]
+                }else{self.info="Select a video or image first.".into();return Task::none()};
+                let book=std::sync::Arc::make_mut(&mut session.layouts_v1);
+                let moves=&mut book.camera;
+                if let CameraSaved(id,index,remove)=message {
+                    if index==usize::MAX {
+                        std::sync::Arc::make_mut(&mut session.focus).remove(&id);
+                    } else {
+                        let Some(paths)=moves.get_mut(&id) else{return Task::none()};
+                        let Some(m)=paths.get(index) else{return Task::none()};
+                        if !remove {
+                            let Some(p)=pieces.iter().find(|p|p.id==id) else{return Task::none()};
+                            let span=p.source_len.unwrap_or(p.len);
+                            let tick=|x:i64|p.start+((x-p.offset).clamp(0,span) as i128*p.len as i128/span as i128) as i64;
+                            v.range=Some((tick(m.start),tick(m.end),p.lanes));
+                            v.range_track=p.track.unwrap_or_default();
+                            v.piece=Some(id);
+                            v.selection_revision=Some(self.media_revision);
+                            v.camera=m.clone();
+                            self.pan=false;
+                            v.aiming=true;
+                            let start=tick(m.start);
+                            return self.dispatch(Scrub(start))
+                        }
+                        paths.remove(index);
+                        if paths.is_empty(){moves.remove(&id);}
+                    }
+                } else {
+                    let Some((a,b,mask))=v.range.or_else(||pieces.iter().find(|p|Some(p.id)==v.piece || !v.sequence)
+                        .map(|p|(p.start,p.start+p.len,p.lanes))) else {
+                        self.info="Highlight a timeline range or select a clip.".into();return Task::none()};
+                    let mut m=v.camera.clone();
+                    if m.mode==CameraMode::Parallax && m.points.is_empty(){
+                        m.points=vec![[0,5000],[10000,5000]];
+                    }
+                    if m.points.is_empty() || m.mode!=CameraMode::Focus && m.points.iter().all(|x|*x==m.points[0]) {
+                        self.info="Select a curve and place your target or path.".into();return Task::none()
+                    }
+                    if m.mode==CameraMode::Parallax {
+                        if mask!=4 || !book.parallax.values().any(|rows|rows.contains(&v.range_track)) {
+                            self.info="Click a Parallax layer name or highlight part of that row.".into();
+                            return Task::none()
+                        }
+                        m.layer_only = Some(true);
+                        m.depth=[m.depth[v.depth_slot];3];
+                        m.distance=[m.distance[v.depth_slot];3];
+                        let mut applied=false;
+                        for p in pieces.iter().filter(|p|p.lanes==4 && p.track==Some(v.range_track)
+                            && p.start<b && p.start+p.len>a) {
+                            let source=|x:i64|p.offset+((x-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
+                            m.start=source(a.max(p.start));
+                            m.end=source(b.min(p.start+p.len));
+                            if m.end-m.start<3 {self.info="Choose a longer range.".into();return Task::none()}
+                            let paths=moves.entry(p.id).or_default();
+                            let mut tails=Vec::new();
+                            paths.retain(|x|{
+                                if x.end<=m.start || x.start>=m.end {return true}
+                                if m.start-x.start>=3 {tails.push(creator_contracts::domain::CameraMove{end:m.start,..x.clone()});}
+                                if x.end-m.end>=3 {tails.push(creator_contracts::domain::CameraMove{start:m.end,..x.clone()});}
+                                false
+                            });
+                            paths.extend(tails);
+                            paths.push(m.clone());
+                            paths.sort_by_key(|x|x.start);
+                            applied=true;
+                        }
+                        if !applied {self.info="Add media to this layer or select an occupied range.".into();return Task::none()}
+                        v.aiming=false;
+                        v.range=Some((a,b,4));
+                        self.sequence_cursor=a;
+                        return self.begin(Job::Splices(session,pieces,None,Vec::new()))
+                    }
+                    let Some(p)=pieces.iter().filter(|p|p.lanes&5!=0 && p.start<=a && b<=p.start+p.len && a<b &&
+                        (mask==7 || mask&p.lanes&5!=0 && p.track.unwrap_or_default()==v.range_track))
+                        .max_by_key(|p|(Some(p.id)==v.piece,p.lanes&1,p.track)) else {
+                        self.info="Highlight a range within one video or image.".into();return Task::none()};
+                    let source=|x:i64|p.offset+((x-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
+                    m.start=source(a);m.end=source(b);
+                    if m.end-m.start<3 {self.info="Choose a longer range.".into();return Task::none()}
+                    if pieces.iter().any(|q|{
+                        if q.id==p.id || q.start>=b || q.start+q.len<=a{return false}
+                        let span=q.source_len.unwrap_or(q.len) as i128;
+                        let rel=|x:i64| (x-q.offset) as i128*q.len as i128;
+                        moves.get(&q.id).is_some_and(|list|list.iter().any(|x|x.mode!=CameraMode::Parallax &&
+                            rel(x.end)>(a-q.start) as i128*span && rel(x.start)<(b-q.start) as i128*span))
+                    }){
+                        self.info="Another camera move overlaps this range. Edit it or choose a different time.".into();
+                        return Task::none()
+                    }
+                    let paths=moves.entry(p.id).or_default();
+                    paths.retain(|x|x.end<=m.start || x.start>=m.end);
+                    v.aiming=false;
+                    v.range=Some((a,b,mask));
+                    v.camera=m.clone();
+                    paths.push(m);
+                    paths.sort_by_key(|m|m.start);
+                    std::sync::Arc::make_mut(&mut session.focus).remove(&p.id);
+                    self.sequence_cursor=a;
+                }
+                return self.begin(Job::Splices(session,pieces,None,Vec::new()))
             }
             Hand(down) => {
                 self.viewer.drag = (down && self.pan).then_some(iced::Point::new(-1., -1.));
             }
-            Zoom(_) | PickTarget | Pointer(_) | Step(_) | Scrub(_) | PlayPause | PreviewSelection | ReviewTransition(..) | NarrationPlayback(_) | SetIn | SetOut | ClearRange => {
+            Zoom(_) | Pointer(_) | Step(_) | Scrub(_) | PlayPause | PreviewSelection | ReviewTransition(..) | NarrationPlayback(_) | SetIn | SetOut | ClearRange => {
                 use creator_contracts::domain::{
                     FileRecord, MediaMetadata, Point, Rate, Rect, ResourceBudget, TimeSpan,
                     Timestamp, Transport, TransportAction as Cmd, ViewState, ViewerAction as Act,
@@ -8788,7 +9819,7 @@ impl Editor {
                 let scale = self.ui_scale() as f32;
                 let v = &mut self.viewer;
                 let still = !v.sequence && creator_probe::is_still(&asset.format);
-                let gesture = matches!(message, Zoom(_) | PickTarget | Pointer(_));
+                let gesture = matches!(message, Zoom(_) | Pointer(_));
                 if still && !gesture { return Task::none(); }
                 if (total <= 0 && !still) || !asset.inspected || asset.unavailable.is_some() {
                     v.status = Some("Missing source · Import to reconnect");
@@ -8875,22 +9906,6 @@ impl Editor {
                 } else {None};
                 let pause = matches!(message, PlayPause) && v.playing;
                 let action = match message {
-                    PickTarget => {
-                        if self.pan || v.playing || v.owner.is_some() || v.status.is_some()
-                            || !matches!(self.panel, Panel::Action(_, "CC-92"))
-                        {
-                            return Task::none();
-                        }
-                        let Some((point, size, fitted)) = v.target_cursor else {
-                            return Task::none();
-                        };
-                        view.viewport.width = size.width;
-                        view.viewport.height = size.height;
-                        Act::PickTarget {
-                            point: Point { x: point.x, y: point.y },
-                            fitted: [fitted.width, fitted.height],
-                        }
-                    }
                     Pointer(p) if self.pan && v.drag.is_some() => {
                         let last = v.drag.replace(p).unwrap();
                         if last.x < 0. || last.y < 0. {
@@ -9044,12 +10059,13 @@ impl Editor {
                 v.scrub = scrub.then_some(target);
                 v.status = Some(if scrub { "Scrubbing…" } else { "Buffering…" });
                 let play = v.playing;
-                let composite = review.is_some() || v.sequence && (play || studio_track.is_none() && (self.session.transitions.iter()
+                let composite = review.is_some() || v.sequence && (play || studio_track.is_none() && (!self.session.band.is_empty() || self.session.transitions.iter()
                     .any(|t|!t.bypass && t.start<=target && target<t.end) || self.session.splices.iter().flat_map(|s| s.iter())
                     .any(|p| p.lanes == 4 && target >= p.start && target < p.start + p.len)));
                 let timeline = composite.then(|| {
                     let mut preview=self.session.clone();
                     if let Some(row)=studio_track && let Some(cuts)=&mut preview.splices {
+                        preview.band=Default::default();
                         std::sync::Arc::make_mut(cuts).retain(|p|p.lanes&1!=0 && p.track.unwrap_or_default()==row);
                         preview.transitions.clear();
                     }
@@ -9336,6 +10352,16 @@ impl Editor {
             }));
         }
         // CC-49. Track the captured divider outside its narrow hit area.
+        if self.browser.resize.is_some() {
+            streams.push(iced::event::listen_with(|event, _, _| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) =>
+                    Some(Message::MediaResizeMove(position.x)),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                | iced::Event::Window(iced::window::Event::Unfocused) =>
+                    Some(Message::MediaResizeEnd),
+                _ => None,
+            }));
+        }
         if self.divider_drag.is_some() {
             streams.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) =>
@@ -9362,6 +10388,8 @@ impl Editor {
                 })));
         }
         if self.acoustic.as_ref().is_some_and(|a| !a.done && (a.monitor.playing.load(std::sync::atomic::Ordering::Relaxed)
+            || a.monitor.seek_to.load(std::sync::atomic::Ordering::Relaxed)!=0
+            || a.monitor.buffering.load(std::sync::atomic::Ordering::Relaxed)
             || a.monitor.finish_mix.load(std::sync::atomic::Ordering::Relaxed)
             || a.spike.is_none() && a.monitor.analyzed.load(std::sync::atomic::Ordering::Relaxed)<(a.end-a.start) as u64
             || !a.monitor.ready.load(std::sync::atomic::Ordering::Relaxed)))
@@ -9415,7 +10443,11 @@ impl Editor {
             // pointer here. Resolve current bindings and editing mode in update.
             // Let text inputs consume spaces. A release still clears the
             // repeat guard if focus has moved to a field during playback.
-            streams.push(iced::event::listen_with(|event, status, _| match event {
+            streams.push(iced::event::listen_with(|event, status, id| match event {
+                iced::Event::Keyboard(keyboard::Event::KeyPressed { ref key, modifiers, .. })
+                    if status==iced::event::Status::Ignored && modifiers.is_empty()
+                        && matches!(key.as_ref(), keyboard::Key::Named(keyboard::key::Named::Space)
+                            | keyboard::Key::Character(" ")) => Some(Message::SpacePressed(id)),
                 iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. })
                     // CC-56.02. Text fields consume function keys even when
                     // they have no editing action. F6 alone moves panel focus.
@@ -9454,6 +10486,7 @@ impl Editor {
     /// CC-08 / CC-58. Direct cut after preparation and the minimum splash time.
     /// Only one screen owns each frame; startup never scales or fades the window.
     fn view(&self, id: window::Id) -> Element<'_, Message> {
+        ui::LOCALE.store(self.appearance.active.language, std::sync::atomic::Ordering::Relaxed);
         if self.appearance.primary.is_some_and(|main|main!=id) {
             // CC-62. Passive output shares the decoded handle. No additional
             // transport, audio output, project actions or private UI overlays.
@@ -10089,11 +11122,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     && face.weight == cosmic_text::Weight::MEDIUM
                     && face.families.iter().any(|(family, _)| family == "Montserrat")
             }) {
-                db.set_sans_serif_family("Montserrat");
                 let mut fonts = font_system()
                     .write().map_err(|_| "Cannot initialize UI fonts.")?;
                 let locale = fonts.raw().locale().to_owned();
-                *fonts.raw() = cosmic_text::FontSystem::new_with_locale_and_db(locale, db);
+                // Keep Iced's icon font and the OS fallback families. Replacing the
+                // entire catalog with one face breaks checkboxes and dropdowns.
+                let mut catalog = std::mem::take(fonts.raw().db_mut());
+                let duplicates: Vec<_> = catalog.faces()
+                    .filter(|face| face.families.iter().any(|(name, _)| name == "Montserrat"))
+                    .map(|face| face.id).collect();
+                for id in duplicates {
+                    catalog.remove_face(id);
+                }
+                for face in db.faces() {
+                    catalog.push_face_info(face.clone());
+                }
+                catalog.set_sans_serif_family("Montserrat");
+                *fonts.raw() = cosmic_text::FontSystem::new_with_locale_and_db(locale, catalog);
             }
         }
     }

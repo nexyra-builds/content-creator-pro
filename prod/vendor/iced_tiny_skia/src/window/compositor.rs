@@ -164,19 +164,43 @@ pub fn present<T: AsRef<str>>(
 
     let current = renderer.layers();
     let changes = |previous: &[Layer]| {
-        damage::diff(
-            previous,
-            current,
-            |layer| vec![layer.bounds],
-            Layer::damage,
-        )
+        // CC-49 / CC-51. Scrolling a card into view adds clip layers before
+        // the viewer and timeline. Compare their matching suffix in place
+        // so an insertion doesn't invalidate every subsequent panel. Still
+        // diff the contents of each pair, even if their clip bounds match.
+        let suffix = if previous.len() == current.len() {
+            0
+        } else {
+            previous.iter().rev().zip(current.iter().rev())
+                .take_while(|(a, b)| a.bounds == b.bounds)
+                .count()
+        };
+        let (old, old_tail) = previous.split_at(previous.len() - suffix);
+        let (new, new_tail) = current.split_at(current.len() - suffix);
+        // A layer's clip may cover the entire window even when only a
+        // single card is painted. Diff added and removed content against
+        // an empty layer with the same clip, including both sides of a move.
+        let painted = |layer: &Layer| Layer::damage(
+            &Layer { bounds: layer.bounds, ..Layer::default() }, layer,
+        );
+        let mut regions = damage::diff(old, new, painted, |a, b| {
+            if a.bounds == b.bounds {
+                Layer::damage(a, b)
+            } else {
+                let mut changed = painted(a);
+                changed.extend(painted(b));
+                changed
+            }
+        });
+        for (a, b) in old_tail.iter().zip(new_tail) {
+            regions.extend(Layer::damage(a, b));
+        }
+        regions
     };
 
     // CC-49 / CC-51. Uncovering a native chooser can invalidate the actual
     // window even when its retained layers are identical. Reuse the painted
     // buffer but still present it on redraw so exposed regions are restored.
-    let visible_damage = surface.layer_stack.front().map(|last| changes(last));
-
     let Ok(mut buffer) = surface.window.buffer_mut() else {
         surface.layer_stack.clear();
         return Err(compositor::SurfaceError::Lost);
@@ -187,7 +211,6 @@ pub fn present<T: AsRef<str>>(
     let age = buffer.age();
     let damage = match age {
         0 => None,
-        1 => visible_damage,
         _ => surface
             .layer_stack
             .get(usize::from(age) - 1)

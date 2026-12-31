@@ -1,0 +1,21 @@
+--- a/ports/pixman/portfile.cmake
++++ b/ports/pixman/portfile.cmake
+@@ -1,9 +1,12 @@
+-vcpkg_from_gitlab(
+-    OUT_SOURCE_PATH SOURCE_PATH
+-    GITLAB_URL https://gitlab.freedesktop.org
+-    REPO pixman/pixman
+-    REF "pixman-${VERSION}"
+-    SHA512 f0abfef9bfd2d1c51995e1f4ffac0cedcd8e55dc2c404a5456f7673e837dd171613a8d4132744b10f0d3f7ec36726dc73f72c8cd109d954e904142d147b431b3
++vcpkg_download_distfile(ARCHIVE
++    URLS
++        "https://www.cairographics.org/releases/pixman-${VERSION}.tar.gz"
++        "https://xorg.freedesktop.org/archive/individual/lib/pixman-${VERSION}.tar.gz"
++    FILENAME "pixman-${VERSION}.tar.gz"
++    SHA512 10ddb88b51f5456c440d77a7b4230600b099e818378a9b55f715bbe5ec3d9f1e9da2124d28a2bd3377f1ab20af87e0ec4fa9dadaa20a2f1f880dd2dc7f27ca6c
++)
++vcpkg_extract_source_archive(SOURCE_PATH
++    ARCHIVE "${ARCHIVE}"
+     PATCHES
+         no-host-cpu-checks.patch
+ )

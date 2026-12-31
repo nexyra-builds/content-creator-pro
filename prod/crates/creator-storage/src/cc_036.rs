@@ -241,7 +241,7 @@ pub fn consolidate_portable_project(
         }
         check()
     };
-    let file_record = |path: &Path, mut stage: Option<&mut fs::File>| -> Result<FileRecord, Failure> {
+    let file_record = |path: &Path, stage: Option<&mut fs::File>| -> Result<Option<FileRecord>, Failure> {
         check()?;
         let before = inspect(path, false)?;
         // CC-36.03 / .05. Hash the pinned output once. The old second
@@ -290,6 +290,24 @@ pub fn consolidate_portable_project(
         }
         let mut file = options.open(path).map_err(|_| IO)?;
         stable(file.metadata().map_err(|_| IO)?)?;
+        if let Some(copy) = stage {
+            // Limit each copy for cancellation, allowing kernel-assisted
+            // transfer where available. Hash the sealed private image below.
+            let mut remaining = before.len();
+            while remaining > 0 {
+                check()?;
+                let n = remaining.min(8 << 20);
+                if std::io::copy(&mut Read::by_ref(&mut file).take(n), copy)
+                    .map_err(|_| IO)? != n
+                {
+                    return Err(INVALID);
+                }
+                remaining -= n;
+            }
+            stable(file.metadata().map_err(|_| IO)?)?;
+            stable(inspect(path, false)?)?;
+            return Ok(None);
+        }
         let mut hash = Sha256::new();
         let mut buffer = [0u8; BLOCK];
         let mut remaining = before.len();
@@ -298,19 +316,16 @@ pub fn consolidate_portable_project(
             let n = remaining.min(BLOCK as u64) as usize;
             file.read_exact(&mut buffer[..n]).map_err(|_| IO)?;
             hash.update(&buffer[..n]);
-            if let Some(copy) = stage.as_mut() {
-                copy.write_all(&buffer[..n]).map_err(|_| IO)?;
-            }
             remaining -= n as u64;
         }
         stable(file.metadata().map_err(|_| IO)?)?;
         stable(inspect(path, false)?)?;
         check()?;
-        Ok(FileRecord {
+        Ok(Some(FileRecord {
             path: path.to_path_buf(),
             sha256: hash.finalize().into(),
             bytes: before.len(),
-        })
+        }))
     };
 
     // CC-36.02, .04, .06. Credits and pins are document data, never
@@ -417,6 +432,32 @@ pub fn consolidate_portable_project(
         Ok(expected)
     };
 
+    let integrity = |db: &Connection| -> Result<(), Failure> {
+        check()?;
+        let health: String = db
+            .query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))
+            .map_err(sql)?;
+        let broken: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if health != "ok" || broken {
+            return Err(INVALID);
+        }
+        // An imported file can omit a foreign-key declaration. Check
+        // reachability explicitly rather than trusting its table DDL.
+        let orphaned: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM bundle_blocks b LEFT JOIN bundle_manifest m ON m.path=b.path WHERE m.path IS NULL)",
+            [], |r| r.get(0)).map_err(sql)?;
+        if orphaned {
+            return Err(INVALID);
+        }
+        check()
+    };
+
     // CC-36.03, .05. Read only our declared tables and bounded blobs.
     // A foreign schema is never installed into the reopened project.
     let read_bundle = |path: &Path,
@@ -426,7 +467,7 @@ pub fn consolidate_portable_project(
         check()?;
         let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(sql)?;
-        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA mmap_size=2147483648;")
             .map_err(sql)?;
         let mode: String = db
             .query_row("PRAGMA journal_mode", [], |r| r.get(0))
@@ -515,26 +556,8 @@ pub fn consolidate_portable_project(
         if actual.iter().map(String::as_str).collect::<BTreeSet<_>>() != required {
             return Err(INVALID);
         }
-        let health: String = db
-            .query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))
-            .map_err(sql)?;
-        let broken: bool = db
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(sql)?;
-        if health != "ok" || broken {
-            return Err(INVALID);
-        }
-        // An imported file can omit a foreign-key declaration. Check
-        // reachability explicitly rather than trusting its table DDL.
-        let orphaned: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM bundle_blocks b LEFT JOIN bundle_manifest m ON m.path=b.path WHERE m.path IS NULL)",
-            [], |r| r.get(0)).map_err(sql)?;
-        if orphaned {
-            return Err(INVALID);
+        if !extracting {
+            integrity(&db)?;
         }
         let counts: (i64,i64,i64,i64) = db.query_row("SELECT (SELECT count(*) FROM projects),(SELECT count(*) FROM revisions),(SELECT count(*) FROM journal),(SELECT count(*) FROM bundle_info)", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(sql)?;
         if counts != (1, 1, 1, 1) {
@@ -636,7 +659,7 @@ pub fn consolidate_portable_project(
         }
         // CC-36.03–06. A complete document proceeds straight to private
         // extraction below. That pass already validates every block's
-        // ordinal, length and digest, then verifies the flushed file. Keep
+        // ordinal and length, then hashes the flushed file once. Keep
         // the standalone pass for creation and dependency review, where
         // extraction may never run.
         if extracting && licensed && manifest.values().all(|(_, _, included)| *included) {
@@ -836,7 +859,7 @@ pub fn consolidate_portable_project(
                 .open(&image)
                 .and_then(|f| f.sync_all())
                 .map_err(|_| IO)?;
-            let mut record = file_record(&image, None)?;
+            let mut record = file_record(&image, None)?.ok_or(IO)?;
             vacant()?;
             check()?;
             image.persist_noclobber(&target).map_err(|_| IO)?;
@@ -862,280 +885,388 @@ pub fn consolidate_portable_project(
                 .create_new(true)
                 .open(&image)
                 .map_err(|_| IO)?;
-            let originals = match opening {
-                PortableCommand::Open { bundle, originals } => {
-                    stream_file(bundle, &mut |block| copy.write_all(block).map_err(|_| IO))?;
-                    originals
-                }
-                PortableCommand::OpenDocument { path, identity } => {
-                    // No prior digest for a freshly selected document. Hash
-                    // the exact bytes we stage, then validate the private copy.
-                    *identity = Some(file_record(path, Some(&mut copy))?);
-                    &[][..]
-                }
-                PortableCommand::Create { .. } => unreachable!(),
+            let threads = match &opening {
+                PortableCommand::OpenDocument { threads, .. } => *threads,
+                _ => 1,
             };
-            copy.sync_all().map_err(|_| IO)?;
-            drop(copy);
-            let (mut model, manifest) = read_bundle(&image, &private.path().join("validated.ccp"), true)?;
-            let mut issues = dependencies(&model)?;
-            let mut external = BTreeMap::new();
-            for (key, (bytes, digest, included)) in &manifest {
-                check()?;
-                if *included {
-                    continue;
-                }
-                if !key.starts_with("media/") {
-                    issues.push(format!("Required dependency is not included: {key}"));
-                    continue;
-                }
-                let mut candidates = BTreeMap::new();
-                for original in originals
-                    .iter()
-                    .filter(|r| r.bytes == *bytes && r.sha256 == *digest)
-                {
-                    check()?;
-                    stream_file(original, &mut |_| Ok(()))?;
-                    candidates.insert(original.path.canonicalize().map_err(|_| IO)?, original);
-                }
-                match candidates.len() {
-                    0 => issues.push(format!(
-                        "Locate original SHA-256 {} ({} bytes).",
-                        hex(*digest),
-                        bytes
-                    )),
-                    1 => {
-                        external.insert(key.clone(), *candidates.values().next().ok_or(INVALID)?);
+            std::thread::scope(|workers| -> Result<PortableResult, Failure> {
+                let mut hashing = None;
+                let originals = match opening {
+                    PortableCommand::Open { bundle, originals } => {
+                        stream_file(bundle, &mut |block| copy.write_all(block).map_err(|_| IO))?;
+                        originals
                     }
-                    _ => issues.push(format!(
-                        "More than one supplied path matches original {}. Choose one.",
-                        hex(*digest)
-                    )),
-                }
-            }
-            if !issues.is_empty() {
-                return Ok(PortableResult::NeedsDependencies(issues));
-            }
-            // Fresh private ownership means no untrusted pre-existing path
-            // is traversed. Keep its name stable in the local project and
-            // retain it only after successful no-clobber publication.
-            let mut asset_builder = tempfile::Builder::new();
-            asset_builder.prefix("ccp-assets-");
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                asset_builder.permissions(fs::Permissions::from_mode(0o700));
-            }
-            let assets = asset_builder.tempdir_in(&parent).map_err(|_| IO)?;
-            let db = Connection::open_with_flags(&image, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(sql)?;
-            db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")
-                .map_err(sql)?;
-            {
-                let mut read = db.prepare("SELECT ordinal,length(payload),substr(payload,1,65536) FROM bundle_blocks WHERE path=?1 ORDER BY ordinal").map_err(sql)?;
+                    PortableCommand::OpenDocument { path, identity, .. } => {
+                        file_record(path, Some(&mut copy))?;
+                        let packet = &image;
+                        let mut digest = move || -> Result<(), Failure> {
+                            let mut record = file_record(packet, None)?.ok_or(IO)?;
+                            record.path = path.to_path_buf();
+                            *identity = Some(record);
+                            Ok(())
+                        };
+                        if threads >= 2 {
+                            hashing = Some(std::thread::Builder::new()
+                                .spawn_scoped(workers, digest).map_err(|_| IO)?);
+                        } else {
+                            digest()?;
+                        }
+                        &[][..]
+                    }
+                    PortableCommand::Create { .. } => unreachable!(),
+                };
+                // The disposable input never becomes a durable document.
+                drop(copy);
+                let (mut model, manifest) = read_bundle(&image, &private.path().join("validated.ccp"), true)?;
+                let validate = || {
+                    let db = Connection::open_with_flags(&image, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
+                        .map_err(sql)?;
+                    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA mmap_size=2147483648;")
+                        .map_err(sql)?;
+                    integrity(&db)
+                };
+                let validation = if threads >= 4 {
+                    Some(std::thread::Builder::new().spawn_scoped(workers, validate).map_err(|_| IO)?)
+                } else {
+                    validate()?;
+                    None
+                };
+                let finish_validation = move || -> Result<(), Failure> {
+                    for worker in [hashing, validation].into_iter().flatten() {
+                        worker.join().map_err(|_| IO)??;
+                    }
+                    check()
+                };
+                let mut issues = dependencies(&model)?;
+                let mut external = BTreeMap::new();
                 for (key, (bytes, digest, included)) in &manifest {
                     check()?;
-                    // inventory() already checked traversal, cross-platform
-                    // aliases, duplicate names and file/directory conflicts.
-                    let path = assets.path().join(key);
-                    let folder = path.parent().ok_or(INVALID)?;
-                    fs::create_dir_all(folder).map_err(|_| IO)?;
-                    inspect(folder, true)?;
-                    let mut file = fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&path)
-                        .map_err(|_| IO)?;
                     if *included {
-                        let mut rows = read.query([key]).map_err(sql)?;
-                        let mut ordinal = 0i64;
-                        let mut remaining = *bytes;
-                        let mut hash = Sha256::new();
-                        while let Some(row) = rows.next().map_err(sql)? {
+                        continue;
+                    }
+                    if !key.starts_with("media/") {
+                        issues.push(format!("Required dependency is not included: {key}"));
+                        continue;
+                    }
+                    let mut candidates = BTreeMap::new();
+                    for original in originals
+                        .iter()
+                        .filter(|r| r.bytes == *bytes && r.sha256 == *digest)
+                    {
+                        check()?;
+                        stream_file(original, &mut |_| Ok(()))?;
+                        candidates.insert(original.path.canonicalize().map_err(|_| IO)?, original);
+                    }
+                    match candidates.len() {
+                        0 => issues.push(format!(
+                            "Locate original SHA-256 {} ({} bytes).",
+                            hex(*digest),
+                            bytes
+                        )),
+                        1 => {
+                            external.insert(key.clone(), *candidates.values().next().ok_or(INVALID)?);
+                        }
+                        _ => issues.push(format!(
+                            "More than one supplied path matches original {}. Choose one.",
+                            hex(*digest)
+                        )),
+                    }
+                }
+                if !issues.is_empty() {
+                    finish_validation()?;
+                    return Ok(PortableResult::NeedsDependencies(issues));
+                }
+                // Fresh private ownership means no untrusted pre-existing path
+                // is traversed. Keep its name stable in the local project and
+                // retain it only after successful no-clobber publication.
+                let mut asset_builder = tempfile::Builder::new();
+                asset_builder.prefix("ccp-assets-");
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    asset_builder.permissions(fs::Permissions::from_mode(0o700));
+                }
+                let assets = asset_builder.tempdir_in(&parent).map_err(|_| IO)?;
+                // CC-36. Each batch owns its SQLite reader. Start large files
+                // first and let idle lanes steal smaller batches. Reserve two
+                // slots for packet validation and one verifier per active lane.
+                let extract = |batch: &[(&String, &(u64, Digest, bool))]| -> Result<(), Failure> {
+                    let db = Connection::open_with_flags(&image, flags | OpenFlags::SQLITE_OPEN_READ_ONLY)
+                        .map_err(sql)?;
+                    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA mmap_size=2147483648;")
+                        .map_err(sql)?;
+                    // Verify the growing private output through a second handle.
+                    // Only completed offsets cross the bounded queue. This also
+                    // pipelines projects dominated by a single large video.
+                    std::thread::scope(|scope| -> Result<(), Failure> {
+                        let mut read = db.prepare("SELECT ordinal,length(payload),substr(payload,1,65536) FROM bundle_blocks WHERE path=?1 ORDER BY ordinal").map_err(sql)?;
+                        for &(key, (bytes, digest, included)) in batch {
                             check()?;
-                            let len: i64 = row.get(1).map_err(sql)?;
-                            let block = row
-                                .get_ref(2)
-                                .map_err(sql)?
-                                .as_blob()
-                                .map_err(|_| INVALID)?;
-                            if row.get::<_, i64>(0).map_err(sql)? != ordinal
-                                || len <= 0
-                                || len > BLOCK as i64
-                                || len != block.len() as i64
-                            {
-                                return Err(INVALID);
+                            // inventory() already checked traversal, cross-platform
+                            // aliases, duplicate names and file/directory conflicts.
+                            let path = assets.path().join(key);
+                            let folder = path.parent().ok_or(INVALID)?;
+                            fs::create_dir_all(folder).map_err(|_| IO)?;
+                            inspect(folder, true)?;
+                            let mut file = fs::OpenOptions::new()
+                                .write(true)
+                                .create_new(true)
+                                .open(&path)
+                                .map_err(|_| IO)?;
+                            let (written, completed) = std::sync::mpsc::sync_channel::<u64>(512);
+                            let mut reported = 0;
+                            let worker = if threads >= 3 && *included && *bytes >= 1024 * 1024 {
+                                let mut reader = fs::File::open(&path).map_err(|_| IO)?;
+                                Some(std::thread::Builder::new().spawn_scoped(scope, move || -> Result<(), Failure> {
+                                    let mut hash = Sha256::new();
+                                    let mut buffer = [0u8; BLOCK];
+                                    let mut count = 0;
+                                    for end in completed {
+                                        while count < end {
+                                            check()?;
+                                            let n = (end - count).min(BLOCK as u64) as usize;
+                                            reader.read_exact(&mut buffer[..n]).map_err(|_| IO)?;
+                                            hash.update(&buffer[..n]);
+                                            count += n as u64;
+                                        }
+                                    }
+                                    if count != *bytes || hash.finalize()[..] != *digest {
+                                        return Err(INVALID);
+                                    }
+                                    Ok(())
+                                }).map_err(|_| IO)?)
+                            } else {
+                                None
+                            };
+                            if *included {
+                                let mut rows = read.query([key]).map_err(sql)?;
+                                let mut ordinal = 0i64;
+                                let mut remaining = *bytes;
+                                while let Some(row) = rows.next().map_err(sql)? {
+                                    check()?;
+                                    let len: i64 = row.get(1).map_err(sql)?;
+                                    let block = row
+                                        .get_ref(2)
+                                        .map_err(sql)?
+                                        .as_blob()
+                                        .map_err(|_| INVALID)?;
+                                    if row.get::<_, i64>(0).map_err(sql)? != ordinal
+                                        || len <= 0
+                                        || len > BLOCK as i64
+                                        || len != block.len() as i64
+                                    {
+                                        return Err(INVALID);
+                                    }
+                                    remaining = remaining.checked_sub(len as u64).ok_or(INVALID)?;
+                                    ordinal = ordinal.checked_add(1).ok_or(INVALID)?;
+                                    file.write_all(block).map_err(|_| IO)?;
+                                    let end = *bytes - remaining;
+                                    if worker.is_some() && (end - reported >= 1024 * 1024 || remaining == 0) {
+                                        written.send(end).map_err(|_| check().err().unwrap_or(IO))?;
+                                        reported = end;
+                                    }
+                                }
+                                if remaining != 0 {
+                                    return Err(INVALID);
+                                }
+                            } else {
+                                stream_file(external.get(key).ok_or(INVALID)?, &mut |block| {
+                                    file.write_all(block).map_err(|_| IO)
+                                })?;
                             }
-                            remaining = remaining.checked_sub(len as u64).ok_or(INVALID)?;
-                            ordinal = ordinal.checked_add(1).ok_or(INVALID)?;
-                            hash.update(block);
-                            file.write_all(block).map_err(|_| IO)?;
+                            drop(written);
+                            check()?;
+                            file.sync_all().map_err(|_| IO)?;
+                            if let Some(worker) = worker {
+                                worker.join().map_err(|_| IO)??;
+                                let pinned = file.metadata().map_err(|_| IO)?;
+                                let actual = inspect(&path, false)?;
+                                if actual.len() != *bytes || pinned.len() != *bytes
+                                    || actual.modified().ok() != pinned.modified().ok()
+                                {
+                                    return Err(INVALID);
+                                }
+                                #[cfg(unix)]
+                                {
+                                    use std::os::unix::fs::MetadataExt;
+                                    if pinned.dev() != actual.dev() || pinned.ino() != actual.ino() {
+                                        return Err(INVALID);
+                                    }
+                                }
+                                #[cfg(windows)]
+                                {
+                                    use std::os::windows::fs::MetadataExt;
+                                    if actual.file_attributes() & 0x400 != 0 || pinned.creation_time() != actual.creation_time() {
+                                        return Err(INVALID);
+                                    }
+                                }
+                            } else {
+                                drop(file);
+                                stream_file(&FileRecord { path, sha256: *digest, bytes: *bytes }, &mut |_| Ok(()))?;
+                            }
                         }
-                        if remaining != 0 || hash.finalize()[..] != *digest {
-                            return Err(INVALID);
-                        }
-                    } else {
-                        stream_file(external.get(key).ok_or(INVALID)?, &mut |block| {
-                            file.write_all(block).map_err(|_| IO)
-                        })?;
+                        check()
+                    })?;
+                    db.close().map_err(|_| IO)
+                };
+                let mut entries: Vec<_> = manifest.iter().collect();
+                let lanes = (threads.saturating_sub(2) / 2).clamp(1, 4).min(entries.len());
+                if lanes > 1
+                    && let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(lanes).build()
+                {
+                    use rayon::prelude::*;
+                    entries.sort_unstable_by_key(|(_, (size, _, _))| std::cmp::Reverse(*size));
+                    let batch_size = entries.len().div_ceil(lanes * 4);
+                    pool.install(|| entries.par_chunks(batch_size).try_for_each(extract))?;
+                } else {
+                    extract(&entries)?;
+                }
+                finish_validation()?;
+                for media in &mut model.media {
+                    media.original.path = assets.path().join(&media.original.path);
+                }
+                for item in &mut model.dependencies {
+                    item.file.path = assets.path().join(&item.file.path);
+                }
+                let local = private.path().join("reopened.ccp");
+                // CC-82.06. A portable file still has a single verified head.
+                // Recreate its last timeline transaction in private staging so
+                // Undo and Redo use exactly the regular validated command path.
+                let mut update = if let Some(previous) = model.settings.intent.timeline_inverse.take() {
+                    let revision = model.revision;
+                    let mut current = model.settings.clone();
+                    model.revision = Revision(revision.0.checked_sub(1).ok_or(INVALID)?);
+                    // File → Open has no inherited project owner. Bind the
+                    // internal edit to the validated packet's own identity.
+                    let owner = model.project_id.parse::<u128>().map_err(|_| INVALID)?;
+                    let prior = TaskContext { project: Some(owner), revision: Some(model.revision.0),
+                        ..TaskContext::default() };
+                    let i = &mut model.settings.intent;
+                    if let Some((book,layout,style,placements))=&previous.composition {
+                        i.layouts_v1=book.clone();
+                        i.frame_recipe=layout.frame.clone();
+                        i.poses=layout.poses.clone();
+                        i.focus=layout.focus.clone();
+                        i.caption_style=style.clone();
+                        i.scene_placements=placements.clone();
                     }
-                    file.sync_all().map_err(|_| IO)?;
-                    drop(file);
-                    stream_file(
-                        &FileRecord {
-                            path,
-                            sha256: *digest,
-                            bytes: *bytes,
-                        },
-                        &mut |_| Ok(()),
-                    )?;
+                    i.connections=previous.connections.clone();
+                    i.chapters=previous.chapters.clone();
+                    i.buses=previous.buses.clone();
+                    i.shots=previous.shots.clone();
+                    i.splices = previous.splices.clone();
+                    i.captions = previous.captions.clone();
+                    i.effects = previous.effects.clone();
+                    i.automation = previous.automation.clone();
+                    i.audio_rows = previous.audio_rows;
+                    i.track_types = previous.track_types.clone();
+                    i.transitions = previous.transitions.clone();
+                    i.acoustic = previous.acoustic.clone();
+                    i.layer_labels = previous.layer_labels.clone();
+                    let seed = super::cc_032::save_transactional_snapshot(
+                        &prior, ProjectCommand::Create(&model), &local).map_err(storage)?;
+                    if seed.maintenance_pending { return Err(IO); }
+                    check()?;
+                    let edit = EditRequest { expected: model.revision, action: EditAction::Settings(&current),
+                        scope: &Selection::WholeVideo, locked: &[], audio_locked: false,
+                        retention: HistoryRetention::KeepAll };
+                    let replay = super::cc_032::save_transactional_snapshot(
+                        &prior, ProjectCommand::Edit(&edit), &local).map_err(storage)?;
+                    current.intent.timeline_inverse = Some(previous);
+                    if replay.project.revision != revision || replay.project.settings != current {
+                        return Err(INVALID);
+                    }
+                    replay
+                } else {
+                    super::cc_032::save_transactional_snapshot(ctx, ProjectCommand::Create(&model), &local)
+                        .map_err(storage)?
+                };
+                if update.maintenance_pending {
+                    return Err(IO);
                 }
-            }
-            db.close().map_err(|_| IO)?;
-            for media in &mut model.media {
-                media.original.path = assets.path().join(&media.original.path);
-            }
-            for item in &mut model.dependencies {
-                item.file.path = assets.path().join(&item.file.path);
-            }
-            let local = private.path().join("reopened.ccp");
-            // CC-82.06. A portable file still has a single verified head.
-            // Recreate its last timeline transaction in private staging so
-            // Undo and Redo use exactly the regular validated command path.
-            let mut update = if let Some(previous) = model.settings.intent.timeline_inverse.take() {
-                let revision = model.revision;
-                let mut current = model.settings.clone();
-                model.revision = Revision(revision.0.checked_sub(1).ok_or(INVALID)?);
-                // File → Open has no inherited project owner. Bind the
-                // internal edit to the validated packet's own identity.
-                let owner = model.project_id.parse::<u128>().map_err(|_| INVALID)?;
-                let prior = TaskContext { project: Some(owner), revision: Some(model.revision.0),
-                    ..TaskContext::default() };
-                let i = &mut model.settings.intent;
-                if let Some((book,layout,style,placements))=&previous.composition {
-                    i.layouts_v1=book.clone();
-                    i.frame_recipe=layout.frame.clone();
-                    i.poses=layout.poses.clone();
-                    i.focus=layout.focus.clone();
-                    i.caption_style=style.clone();
-                    i.scene_placements=placements.clone();
-                }
-                i.connections=previous.connections.clone();
-                i.chapters=previous.chapters.clone();
-                i.buses=previous.buses.clone();
-                i.shots=previous.shots.clone();
-                i.splices = previous.splices.clone();
-                i.captions = previous.captions.clone();
-                i.effects = previous.effects.clone();
-                i.automation = previous.automation.clone();
-                i.audio_rows = previous.audio_rows;
-                i.track_types = previous.track_types.clone();
-                i.transitions = previous.transitions.clone();
-                i.acoustic = previous.acoustic.clone();
-                i.layer_labels = previous.layer_labels.clone();
-                let seed = super::cc_032::save_transactional_snapshot(
-                    &prior, ProjectCommand::Create(&model), &local).map_err(storage)?;
-                if seed.maintenance_pending { return Err(IO); }
-                check()?;
-                let edit = EditRequest { expected: model.revision, action: EditAction::Settings(&current),
-                    scope: &Selection::WholeVideo, locked: &[], audio_locked: false,
-                    retention: HistoryRetention::KeepAll };
-                let replay = super::cc_032::save_transactional_snapshot(
-                    &prior, ProjectCommand::Edit(&edit), &local).map_err(storage)?;
-                current.intent.timeline_inverse = Some(previous);
-                if replay.project.revision != revision || replay.project.settings != current {
-                    return Err(INVALID);
-                }
-                replay
-            } else {
-                super::cc_032::save_transactional_snapshot(ctx, ProjectCommand::Create(&model), &local)
-                    .map_err(storage)?
-            };
-            if update.maintenance_pending {
-                return Err(IO);
-            }
-            // CC-32 has checkpointed and closed this new live store before
-            // returning. Preserve its WAL header so normal Open can recover
-            // it; the separate DELETE-mode backup is not a writable project.
-            let published = tempfile::TempPath::try_from_path(&local).map_err(|_| IO)?;
-            for suffix in ["-wal", "-shm", "-journal"] {
-                let mut sidecar = local.as_os_str().to_owned();
-                sidecar.push(suffix);
-                match fs::symlink_metadata(sidecar) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    _ => return Err(INVALID),
-                }
-            }
-            fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&published)
-                .and_then(|file| file.sync_all())
-                .map_err(|_| IO)?;
-            let mut record = file_record(&published, None)?;
-            // Flush files and nested directories before the project can
-            // reference them. No active project or old target is modified.
-            #[cfg(unix)]
-            {
-                let mut directories = BTreeSet::new();
-                for key in manifest.keys() {
-                    let full = assets.path().join(key);
-                    let mut ancestor = full.parent();
-                    while let Some(path) = ancestor {
-                        if !path.starts_with(assets.path()) {
-                            break;
-                        }
-                        directories.insert(path.to_path_buf());
-                        ancestor = path.parent();
+                // CC-32 has checkpointed and closed this new live store before
+                // returning. Preserve its WAL header so normal Open can recover
+                // it; the separate DELETE-mode backup is not a writable project.
+                let published = tempfile::TempPath::try_from_path(&local).map_err(|_| IO)?;
+                for suffix in ["-wal", "-shm", "-journal"] {
+                    let mut sidecar = local.as_os_str().to_owned();
+                    sidecar.push(suffix);
+                    match fs::symlink_metadata(sidecar) {
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                        _ => return Err(INVALID),
                     }
                 }
-                for folder in directories.iter().rev() {
-                    fs::File::open(folder)
+                fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open(&published)
+                    .and_then(|file| file.sync_all())
+                    .map_err(|_| IO)?;
+                let mut record = file_record(&published, None)?.ok_or(IO)?;
+                // Flush files and nested directories before the project can
+                // reference them. No active project or old target is modified.
+                #[cfg(unix)]
+                {
+                    let mut directories = BTreeSet::new();
+                    for key in manifest.keys() {
+                        let full = assets.path().join(key);
+                        let mut ancestor = full.parent();
+                        while let Some(path) = ancestor {
+                            if !path.starts_with(assets.path()) {
+                                break;
+                            }
+                            directories.insert(path.to_path_buf());
+                            ancestor = path.parent();
+                        }
+                    }
+                    for folder in directories.iter().rev() {
+                        fs::File::open(folder)
+                            .and_then(|d| d.sync_all())
+                            .map_err(|_| IO)?;
+                    }
+                    fs::File::open(assets.path())
                         .and_then(|d| d.sync_all())
                         .map_err(|_| IO)?;
                 }
-                fs::File::open(assets.path())
-                    .and_then(|d| d.sync_all())
-                    .map_err(|_| IO)?;
-            }
-            vacant()?;
-            check()?;
-            published.persist_noclobber(&target).map_err(|_| IO)?;
-            let _owned_assets = assets.keep();
-            record.path = target;
-            // CC-32.03–06 / CC-34.01 / CC-36.05. Publication moves only
-            // the database; its staging-name writer lease and backup do not
-            // follow it. Establish the final live-store identity before
-            // callers inspect or submit durable jobs. This is committed
-            // follow-up work: late cancellation must not report the already
-            // published project as rejected or leave its queue uninitialized.
-            let committed = TaskContext {
-                project: ctx.project,
-                revision: Some(update.project.revision.0),
-                ..TaskContext::default()
-            };
-            match super::cc_032::save_transactional_snapshot(
-                &committed,
-                ProjectCommand::Open,
-                &record.path,
-            ) {
-                Ok(live) if live.document_digest == update.document_digest
-                    && live.project.project_id == update.project.project_id =>
-                {
-                    update.maintenance_pending |= live.maintenance_pending;
+                vacant()?;
+                check()?;
+                published.persist_noclobber(&target).map_err(|_| IO)?;
+                let _owned_assets = assets.keep();
+                record.path = target.clone();
+                // CC-32.03–06 / CC-34.01 / CC-36.05. Publication moves only
+                // the database; its staging-name writer lease and backup do not
+                // follow it. Establish the final live-store identity before
+                // callers inspect or submit durable jobs. This is committed
+                // follow-up work: late cancellation must not report the already
+                // published project as rejected or leave its queue uninitialized.
+                let committed = TaskContext {
+                    project: ctx.project,
+                    revision: Some(update.project.revision.0),
+                    ..TaskContext::default()
+                };
+                match super::cc_032::save_transactional_snapshot(
+                    &committed,
+                    ProjectCommand::Open,
+                    &record.path,
+                ) {
+                    Ok(live) if live.document_digest == update.document_digest
+                        && live.project.project_id == update.project.project_id =>
+                    {
+                        update.maintenance_pending |= live.maintenance_pending;
+                    }
+                    _ => update.maintenance_pending = true,
                 }
-                _ => update.maintenance_pending = true,
-            }
-            // Once published, report a durability follow-up as pending
-            // maintenance; never pretend a committed project was rejected.
-            #[cfg(unix)]
-            if fs::File::open(&parent).and_then(|d| d.sync_all()).is_err() {
-                update.maintenance_pending = true;
-            }
-            Ok(PortableResult::Ready {
-                file: record,
-                maintenance_pending: update.maintenance_pending,
-                project: Some(update),
+                // Once published, report a durability follow-up as pending
+                // maintenance; never pretend a committed project was rejected.
+                #[cfg(unix)]
+                if fs::File::open(&parent).and_then(|d| d.sync_all()).is_err() {
+                    update.maintenance_pending = true;
+                }
+                Ok(PortableResult::Ready {
+                    file: record,
+                    maintenance_pending: update.maintenance_pending,
+                    project: Some(update),
+                })
             })
         }
     }

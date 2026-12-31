@@ -1023,14 +1023,13 @@ pub fn apply_viewer_navigation(
             let mut config = config;
             #[cfg(target_os = "linux")]
             if let cpal::SupportedBufferSize::Range { min, max } = *format.buffer_size() {
-                config.buffer_size = cpal::BufferSize::Fixed((rate / 200).clamp(min, max));
+                config.buffer_size = cpal::BufferSize::Fixed((rate / 100).clamp(min, max));
             }
             let mut emitted = 0u64;
-            let (alive, failed, failed_stream, fence, volume, token) = (
+            let (alive, failed, failed_stream, volume, token) = (
                 stop.clone(),
                 broken.clone(),
                 broken.clone(),
-                decoded.clone(),
                 output.volume.clone(),
                 output.owner.clone(),
             );
@@ -1052,13 +1051,13 @@ pub fn apply_viewer_navigation(
                         {
                             return;
                         }
-                        // Never advance the master through an underrun. While
-                        // waiting for video, send silence without consuming PCM.
+                        // CC-40.01. Once primed, the device is the master.
+                        // Only an empty PCM ring can stall it. Late animation
+                        // frames must never punch gaps into buffered sound.
                         let first = emitted;
-                        let limit = fence.load(Ordering::Acquire).min(samples);
                         let gain = volume.load(Ordering::Relaxed) as f32 / 100.;
                         for frame in block.chunks_exact_mut(channels * width) {
-                            if emitted >= limit {
+                            if emitted >= samples {
                                 break;
                             }
                             let Ok([l, r]) = read.pop() else { break };
@@ -2159,7 +2158,10 @@ pub fn apply_viewer_navigation(
                         } else {
                             frames - 1
                         };
-                        while next_frame <= wanted {
+                        // Drain overdue pictures without starving clock updates
+                        // if the decoder refills the queue while we catch up.
+                        let through = wanted.min(next_frame.saturating_add(ahead as u64));
+                        while next_frame <= through {
                             let packet = if playing {
                                 rx.try_recv()
                             } else {
@@ -2208,12 +2210,13 @@ pub fn apply_viewer_navigation(
                     // soon as it arrives. Start the device with three pictures
                     // of runway (less for a short selection). A cold decoder
                     // burst must not starve the first callbacks.
-                    let prime = samples.min(u64::from(rate).div_ceil(20));
+                    let picture_prime = samples.min(u64::from(rate).div_ceil(20));
+                    let audio_prime = samples.min(u64::from(rate).div_ceil(10));
                     if timeline.is_none()
                         && (!video || next_frame > 0)
                         && (!sound
-                            || (decoded.load(Ordering::Acquire) >= prime
-                                && queued.load(Ordering::Acquire) >= prime))
+                            || (decoded.load(Ordering::Acquire) >= picture_prime
+                                && queued.load(Ordering::Acquire) >= audio_prime))
                     {
                         if let Some(stream) = &stream {
                             stream.play().map_err(|_| AUDIO)?;
@@ -2226,7 +2229,7 @@ pub fn apply_viewer_navigation(
                     if !delivered
                         || visible.is_some()
                         || waiting != buffering
-                        || (!video && at - previous >= 800)
+                        || ((!video || sound) && at - previous >= 800)
                         || at == end
                     {
                         if cancelled() {

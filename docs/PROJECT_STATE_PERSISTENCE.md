@@ -1,9 +1,41 @@
 # Project state and restore inventory
 
-Updated 2026-12-30. Owners include CC-30, CC-31, CC-32, CC-33, CC-36 and CC-50, with the
+Updated 2026-12-31. Owners include CC-30, CC-31, CC-32, CC-33, CC-36 and CC-50, with the
 feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
+
+## Media cards and narration captions (CC-33, CC-51, CC-57, CC-112, CC-157, CC-158)
+
+Importing to Project stores the original media records and stream metadata
+without placing clips. An explicit empty `settings.intent.splices` list
+distinguishes an empty edit from a legacy source-only project. Placing or
+removing occurrences changes the timeline. Removing from the timeline
+retains the original media record. Save, Auto-save and revision snapshots
+use the existing v2 media and timeline fields. Restore still requires access
+to the originals or their verified portable copies. Card groups, thumbnails,
+scroll position and open menus are derived or transient.
+
+Apply captions writes a reversible settings edit into
+`settings.intent.captions`. The track format is `Nexyra caption band`.
+Language is `und` for original speech or the selected target language tag.
+Cues store edited text and an inclusive start and exclusive end on the
+48,000-tick timeline clock. They start with no word IDs. A timing edit
+that requires realignment excludes the affected cue from playback and
+export until resolved. There is one applied band per revision. Replacing
+it replaces its language and text together. Other subtitle formats are
+preserved. No new database schema, subtitle sidecar or migration is required.
+Projects without this format have no band. The timeline inverse includes
+captions. Save, Auto-save and historical snapshots carry the committed
+settings. On reopen or restore, the editor derives the visible cues from
+the selected revision. Native round trips have not been verified.
+
+Unapplied transcript edits, request approval, the selected translation
+target, processing progress, PCM buffers and rendered text images are
+transient. Save and history cannot recover a discarded draft. OpenAI keys
+remain in the device credential store. The interface language is a separate
+device preference. European Portuguese appends index 17 without renumbering
+saved choices.
 
 ## Version 1 project copies
 
@@ -1176,16 +1208,51 @@ source in the generated draft, using the same save and restoration path as
 CC-51. The aspect buttons use the existing export settings. They introduce no
 new saved field, historical record type or migration.
 
-### CC-92 · Focus here
+### CC-92 and CC-93 · Focus, Ken Burns and Parallax
 
-The existing project settings record stores optional focus_v1, keyed by video
-occurrence. Each value contains start and exclusive end in 48 kHz source
-ticks, four normalized target edges in basis points, maximum zoom in percent
-and a smoothstep flag. One move per occurrence is editable. Missing entries
-mean no movement. Applying or removing a move uses the splice transaction
-and its existing Save, Auto-save, undo, snapshot and restore path. Split
-children retain only intersecting moves. Inspection zoom, the dragged outline
-and uncommitted controls are transient. No separate media is generated.
+The existing project settings JSON keeps legacy `focus_v1` entries readable.
+They store one source-relative interval, a target rectangle in basis points,
+a zoom percentage and a smoothing flag per video occurrence. The new editor
+can remove an old move or replace it explicitly.
+
+New edits use optional maps under `variants_v1` in the same project file.
+Missing maps default to empty and empty maps are omitted on write. No
+conversion of an older project or additional camera sidecar is required.
+
+- `camera` in the live layout and each saved composition maps occurrence IDs
+  to ordered moves. Each move stores start and exclusive end in 48 kHz source
+  ticks, mode, curve, up to 64 two-axis anchors in basis points of the
+  composed picture before captions, zoom and speed percentages. Highlight
+  settings include shape, size in basis points, RGB ink, glow, fade, vignette,
+  RGB tint, percentage opacity and blur.
+- `parallax` is shared by layouts. Its keys are stable group IDs (the first
+  allocated track number). Values are nonempty arrays of unique Graphics
+  track numbers in back-to-front order. Existing three-element arrays
+  load unchanged. The editor numbers rows from the front, starting at
+  Layer 1. Adding a row inserts a new track at the back. Removing a row
+  retains the other members and removes the group when empty. Explicit
+  track names, placed media and trims use existing timeline records.
+- New Parallax moves set `layer_only` on each affected occurrence and
+  intersect the selected interval with that occurrence in source time.
+  Travel, push, blur and Z are repeated in the three legacy slots. Other
+  fields include edge coverage, perspective, camera travel, warmth and
+  grain. Both an absent `layer_only` and explicit `false` mean a shared move
+  with three depth presets. Save, Auto-save, history and restore preserve
+  the original field presence in layouts and `timeline_inverse_v1` so older
+  revisions retain their canonical bytes without migration. Only `true`
+  selects a local move. A local move overrides the shared
+  motion for its interval. Older readers expecting exactly three tracks
+  cannot load a resized stack.
+
+Adding, reordering, applying and removing layers use the splice transaction
+for undo, Save, Auto-save, historical snapshots and restore. Group drags
+change splice starts together. Whole-clip paste stores new occurrences,
+typed tracks and any paired audio IDs, reusing the original media.
+Splits retain intersecting source intervals and trims preserve the move
+clock. Restore requires the original linked media or relinking. No
+flattened preview is authoritative. The clipboard, multi-selection,
+unapplied controls, selected row, pointer position and path guides
+are session only. Native round-trip and visual acceptance remain unverified.
 
 ### CC-95 · Overlay placement
 

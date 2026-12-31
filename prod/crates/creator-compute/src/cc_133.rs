@@ -85,8 +85,7 @@ pub fn choose_stage_routes(
             .iter()
             .filter(usable)
             .filter(|p| p.backend == Backend::Cpu)
-            .min_by_key(|p| p.median_ns.unwrap_or(u64::MAX))
-            .ok_or(Failure::Unavailable("CC-133"))?;
+            .min_by_key(|p| p.median_ns.unwrap_or(u64::MAX));
         let wanted = match &preference {
             RoutingMode::CpuOnly => Some(&Backend::Cpu),
             RoutingMode::Preferred(pairs) => pairs.iter().find(|p| p.0 == stage).map(|p| &p.1),
@@ -107,10 +106,17 @@ pub fn choose_stage_routes(
             })
             .filter(|p| match wanted {
                 Some(name) => name == &p.backend,
-                None => matches!((p.median_ns,cpu.median_ns),(Some(a),Some(b)) if a > 0 && a < b),
+                None => matches!((p.median_ns,cpu.and_then(|c| c.median_ns)),(Some(a),Some(b)) if a > 0 && a < b),
             })
             .min_by_key(|p| p.median_ns.unwrap_or(u64::MAX));
-        let selected = candidate.unwrap_or(cpu);
+        let selected = match (cpu, candidate) {
+            (Some(cpu), choice) => choice.unwrap_or(cpu),
+            // CC-214 validates the CPU recovery plan separately. An explicit
+            // encoder preference needs no competing software benchmark.
+            (None, Some(device)) if stage == Stage::Encode && wanted.is_some()
+                && matches!(device.status, ProbeStatus::Measured) => device,
+            _ => return Err(Failure::Unavailable("CC-133")),
+        };
         let reason = match (wanted, candidate) {
             (Some(Backend::Cpu), _) => "CPU only.",
             (Some(_), Some(_)) => "Verified device requested for this stage.",

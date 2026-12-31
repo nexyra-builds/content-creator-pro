@@ -161,8 +161,9 @@ pub fn estimate_delivery_variants(
                         review.push("Review caption size and margins before sharing.".into());
                     }
                 }
-                if !i.captions.is_empty() {
-                    review.push("Project captions are separate from this video.".into());
+                if i.captions.iter().any(|track| track.format != CAPTION_BAND
+                    || track.cues.iter().any(|cue| cue.needs_alignment)) {
+                    review.push("Some project captions are separate from this video. Check their timing.".into());
                 }
                 let f = i.frame_recipe.as_ref();
                 if f.is_some_and(|v| v.fill || v.crop != [0; 4]) {

@@ -467,6 +467,36 @@ pub fn snapshot_project_v2(
         { return Err(INVALID); }
     }
     let variants=&intent.layouts_v1;
+    let mut planes = std::collections::BTreeSet::new();
+    for (&first,order) in &variants.parallax {
+        if first < 2 || first > intent.audio_rows.saturating_add(1) || order.is_empty()
+            || order.iter().any(|&t| t < first || t > intent.audio_rows.saturating_add(1)
+                || !planes.insert(t) || intent.track_types.get(&t).map(String::as_str)!=Some("Graphics")
+                || intent.layer_labels.get(&(u64::from(t)+2)).is_some_and(String::is_empty))
+        {return Err(INVALID);}
+    }
+    for moves in std::iter::once(&variants.camera).chain(variants.saved.iter().map(|l|&l.camera)) {
+        if moves.is_empty() {continue;}
+        let mut seen=0;
+        for p in intent.splices.iter().flatten() {
+            let Some(paths)=moves.get(&p.id) else {continue};
+            seen+=1;
+            if p.lanes&5==0 || paths.is_empty() {return Err(INVALID);}
+            let mut last=0;
+            for m in paths {
+                if m.start<last || m.end.saturating_sub(m.start)<3 || m.end<=p.offset ||
+                    m.start>=p.offset.saturating_add(p.source_len.unwrap_or(p.len)) ||
+                    !(100..=800).contains(&m.zoom) || !(25..=300).contains(&m.speed) ||
+                    m.points.len()>64 || (if m.mode==CameraMode::Focus {m.points.len()!=1}else{m.points.len()<2}) ||
+                    m.points.iter().flatten().any(|&x|x>10000) || m.size.iter().any(|x|!(100..=10000).contains(x)) ||
+                    !(100..=130).contains(&m.overscan) || m.depth.iter().any(|v|v[0]>400 || !(100..=150).contains(&v[1]) || v[2]>32) ||
+                    m.distance.iter().any(|z|*z>5000) || m.travel>400 || m.grain>20 || !(-20..=20).contains(&m.warmth) ||
+                    (m.perspective && m.zoom>150) || m.opacity>100 || m.blur>32 {return Err(INVALID);}
+                last=m.end;
+            }
+        }
+        if seen!=moves.len(){return Err(INVALID);}
+    }
     for (size,caption,frame) in std::iter::once((variants.size,variants.caption,&intent.frame_recipe))
         .chain(variants.saved.iter().map(|l|(l.size,l.caption,&l.frame))) {
         if size!=[0;2] && size.iter().any(|v|!(16..=8192).contains(v)||v%2!=0) ||

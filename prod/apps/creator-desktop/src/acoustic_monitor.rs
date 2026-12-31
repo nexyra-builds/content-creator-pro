@@ -38,7 +38,7 @@
         tempfile::tempdir().map_err(|_| "Cannot reserve a private audio workspace.")?,
         Default::default(),
     );
-    let samples = |tick: i64| (tick as u128 * rate as u128).div_ceil(48000) as u64;
+    let samples = move |tick: i64| (tick as u128 * rate as u128).div_ceil(48000) as u64;
     let total = cue
         .as_ref()
         .map_or_else(|| samples(end) - samples(start), |v| v.len() as u64);
@@ -64,6 +64,11 @@
         let mut target = [0u8; 16];
         let isolated = cue.is_some();
         let removal = proxy.is_some();
+        let mut snips: Arc<[(i64, u16)]> = Arc::default();
+        let first_sample = samples(start);
+        let mut boundary = 0usize;
+        let mut next_boundary = u64::MAX;
+        let mut muted = 0u16;
         let fade = (rate / 1000).max(1);
         let mut consumed = 0u64;
         if channels == 0 || !matches!(ty, F32 | F64 | I16 | U16 | I32) {
@@ -81,7 +86,28 @@
                                 c.copy_from_slice(&32768u16.to_ne_bytes());
                             }
                         }
+                        // The producer has stopped writing. Only the device owns the
+                        // consumer, so it can discard stale frames without a lock.
+                        let flush = clock.flush.load(Ordering::Acquire);
+                        if flush != 0 {
+                            let queued = read.slots();
+                            if let Ok(chunk) = read.read_chunk(queued) {
+                                chunk.commit_all();
+                            }
+                            consumed = flush - 1;
+                            boundary = snips.partition_point(|&(t, _)| samples(t) <= first_sample + consumed);
+                            muted = boundary.checked_sub(1).map_or(0, |n| snips[n].1);
+                            next_boundary = snips.get(boundary).map_or(u64::MAX, |&(t, _)| samples(t) - first_sample);
+                            prior = None;
+                            ramp = 0;
+                            gains.fill(0.);
+                            last.fill(0);
+                            clock.position.store(consumed * 48000 / u64::from(rate), Ordering::Release);
+                            clock.flush.store(0, Ordering::Release);
+                        }
                         if !clock.playing.load(Ordering::Acquire)
+                            || clock.seek_to.load(Ordering::Acquire) != 0
+                            || clock.buffering.load(Ordering::Acquire)
                             || clock.context.cancelled.load(Ordering::Relaxed)
                         {
                             return;
@@ -89,6 +115,18 @@
                         let cutoff = clock.cutoff.load(Ordering::Acquire);
                         let next = clock.mix.load(Ordering::Acquire).to_le_bytes();
                         let ctrl = clock.controls.load(Ordering::Acquire).to_le_bytes();
+                        // Pick up an edit once per buffer, even for already decoded audio.
+                        // Seek to the current interval on changes only. Never wait on the UI.
+                        if let Ok(mut pending) = clock.next_snips.try_lock()
+                            && pending.0
+                        {
+                            std::mem::swap(&mut snips,&mut pending.1);
+                            pending.0=false;
+                            boundary = snips.partition_point(|&(t, _)| samples(t) <= first_sample + consumed);
+                            muted = boundary.checked_sub(1).map_or(0, |n| snips[n].1);
+                            next_boundary = snips.get(boundary).map_or(u64::MAX, |&(t, _)| samples(t) - first_sample);
+                            prior = None;
+                        }
                         let levels = [
                             next[0], next[1], next[2], next[3], next[4], next[5], next[6], next[7],
                             ctrl[0], ctrl[1], ctrl[6],
@@ -111,7 +149,15 @@
                             if ctrl[5] != 0 && retired & 4 != 0 {
                                 evidence.residual.fill(0);
                             }
+                            while consumed >= next_boundary {
+                                muted = snips[boundary].1;
+                                boundary += 1;
+                                next_boundary = snips.get(boundary).map_or(u64::MAX, |&(t, _)| samples(t) - first_sample);
+                                prior = None;
+                            }
                             if prior != Some((evidence, saved)) {
+                                let bits = if ctrl[7] == 0 { muted } else { 0 };
+                                let levels = std::array::from_fn(|i| if bits & (1 << i) != 0 { 0 } else { levels[i] });
                                 target = if isolated {
                                     [100; 16]
                                 } else {
@@ -120,7 +166,7 @@
                                         &levels,
                                         [ctrl[2], ctrl[3], ctrl[4]],
                                         cutoff,
-                                        removal,
+                                        removal || bits != 0,
                                     )
                                 };
                                 if ctrl[5] != 0 {
@@ -180,9 +226,16 @@
                                 }
                             }
                         }
-                        clock
-                            .position
-                            .store(consumed * 48000 / u64::from(rate), Ordering::Release);
+                        let position = if consumed == total && !isolated {
+                            (end - start) as u64
+                        } else {
+                            consumed * 48000 / u64::from(rate)
+                        };
+                        clock.position.store(position, Ordering::Release);
+                        if consumed == total && clock.seek_to.load(Ordering::Acquire) == 0 {
+                            clock.ended.store(true, Ordering::Release);
+                            clock.playing.store(false, Ordering::Release);
+                        }
                     },
                     move |err| {
                         if !matches!(
@@ -199,24 +252,51 @@
     } else {
         None
     };
-    if let Some(sound) = cue {
-        for pair in sound.iter() {
-            let mut frame = [0.; 16];
-            frame[..2].copy_from_slice(pair);
-            write
-                .push((frame, AcousticFrame::default(), [100; 16], 0))
-                .map_err(|_| "Event exceeds audio buffer.")?;
+    // Only the decoder thread waits for device acknowledgement. Coalesce rapid
+    // seeks at the next block boundary, keeping the decoded history and masks.
+    let seek = |request: u64| -> Result<u64, String> {
+        let at = (samples(start + (request - 1) as i64) - samples(start)).min(total - 1);
+        state.buffering.store(true, Ordering::Release);
+        state.flush.store(at + 1, Ordering::Release);
+        let since = Instant::now();
+        while state.flush.load(Ordering::Acquire) != 0 {
+            if state.context.cancelled.load(Ordering::Acquire) {
+                return Err("Preview closed.".into());
+            }
+            if state.failed.load(Ordering::Acquire) || since.elapsed() > Duration::from_secs(3) {
+                return Err("Audio output did not respond. Reopen Acoustic Signal Tracing.".into());
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
+        let _ = state.seek_to.compare_exchange(request, 0, Ordering::AcqRel, Ordering::Acquire);
+        Ok(at)
+    };
+    if let Some(sound) = cue {
+        let mut queue_event = |at: usize| -> Result<(), String> {
+            for pair in &sound[at..] {
+                let mut frame = [0.; 16];
+                frame[..2].copy_from_slice(pair);
+                write.push((frame, AcousticFrame::default(), [100;16], 0))
+                    .map_err(|_| "Event exceeds audio buffer.")?;
+            }
+            Ok(())
+        };
+        queue_event(0)?;
         let stream = stream.ok_or("No supported audio output.")?;
         state.ready.store(true, Ordering::Release);
         stream.play().map_err(|_| "Cannot audition this event.")?;
-        while write.slots() != size && !state.context.cancelled.load(Ordering::Acquire) {
+        while !state.context.cancelled.load(Ordering::Acquire) {
             if state.failed.load(Ordering::Acquire) {
                 return Err("Output disconnected.".into());
             }
-            std::thread::sleep(Duration::from_millis(4));
+            let request = state.seek_to.load(Ordering::Acquire);
+            if request != 0 {
+                let at = seek(request)?;
+                queue_event(at as usize)?;
+                state.buffering.store(false, Ordering::Release);
+            }
+            std::thread::sleep(Duration::from_millis(12));
         }
-        std::thread::sleep(Duration::from_millis(65));
         return Ok(());
     }
     let (mut command, _) = export::render_splices(
@@ -235,7 +315,7 @@
         .spawn()
         .map_err(|_| "Cannot start the local speech separator.")?;
     let mut pipe = child.stdout.take().ok_or("No audio pipe.")?;
-    let mut playback = None;
+    let mut playback: Option<std::process::Child> = None;
     let result = (|| -> Result<(), String> {
         let hop = rate as usize / 100;
         let fft_len = (2 * hop).next_power_of_two();
@@ -345,17 +425,13 @@
         let bin_ticks = ((end - start) as u64).div_ceil(columns).max(1) as i64;
         let mut event_bytes = 0usize;
         let event_budget = (memory / 32).clamp(8 << 20, 128 << 20) as usize;
-        // Keep short tails in RAM. Long scopes use a second sequential
+        // Cache short scopes including preroll for random access. Long scopes use a second sequential
         // reader with the same filter graph. Only the analysis worker
         // computes speaker identities, event masks and chart summaries.
-        let tail = total - size as u64;
-        let buffered = stream.is_some() && tail <= (memory / 16).clamp(8 << 20, 128 << 20) / 64;
+        let mut replay_position = 0u64;
         let mut cache = Vec::<[f32; 16]>::new();
-        if buffered {
-            cache
-                .try_reserve_exact(tail as usize)
-                .map_err(|_| "Insufficient memory for audio preview.")?;
-        }
+        let buffered = stream.is_some() && total <= (memory / 16).clamp(8 << 20, 128 << 20) / 64
+            && cache.try_reserve_exact(total as usize).is_ok();
         let mut sent = size as u64;
         let mut replay_bytes = vec![0u8; hop * 64];
         let mut region = 0;
@@ -758,6 +834,19 @@
                 primed = true;
             }
             let finishing = state.finish_mix.load(Ordering::Acquire);
+            let request = state.seek_to.load(Ordering::Acquire);
+            if primed && !finishing && stream.is_some() && request != 0 {
+                sent = seek(request)?;
+                region = saved_mix.partition_point(|v| v.1 <= sent);
+                let tick = start + (sent * 48000 / u64::from(rate)) as i64;
+                mask_index = state.masks.get().unwrap_or(&masks).partition_point(|v| v.1 <= tick);
+                if sent < replay_position && let Some(mut old) = playback.take() {
+                    let _ = old.kill();
+                    let _ = old.wait();
+                    replay_position = 0;
+                }
+                continue;
+            }
             // Give playback first access to each available device block.
             // Never wait for the listener to drain the queue before drawing.
             if !finishing
@@ -773,32 +862,33 @@
                                 .spawn()
                                 .map_err(|_| "Cannot stream audio preview.")?,
                         );
-                        let input = playback
-                            .as_mut()
-                            .and_then(|p| p.stdout.as_mut())
-                            .ok_or("No preview pipe.")?;
-                        // Replay the filter warm-up exactly, including its delay.
-                        for _ in 0..size / hop {
-                            if state.context.cancelled.load(Ordering::Acquire) {
-                                return Ok(());
-                            }
-                            input
-                                .read_exact(&mut replay_bytes)
-                                .map_err(|_| "Incomplete preview preroll.")?;
-                        }
                     }
-                    playback
-                        .as_mut()
-                        .and_then(|p| p.stdout.as_mut())
-                        .ok_or("No preview pipe.")?
-                        .read_exact(&mut replay_bytes[..n * 64])
+                    let input = playback.as_mut().and_then(|p| p.stdout.as_mut())
+                        .ok_or("No preview pipe.")?;
+                    // Preserve filter history. Reuse the open reader for forward
+                    // seeks, including offsets that don't fall on a hop boundary.
+                    while replay_position < sent {
+                        if state.context.cancelled.load(Ordering::Acquire) {
+                            return Ok(());
+                        }
+                        if state.seek_to.load(Ordering::Acquire) != 0 || state.finish_mix.load(Ordering::Acquire) {
+                            break;
+                        }
+                        let skip = (sent - replay_position).min(hop as u64);
+                        input.read_exact(&mut replay_bytes[..skip as usize * 64])
+                            .map_err(|_| "Incomplete preview preroll.")?;
+                        replay_position += skip;
+                    }
+                    if replay_position < sent { continue; }
+                    input.read_exact(&mut replay_bytes[..n * 64])
                         .map_err(|_| "Incomplete audio preview.")?;
+                    replay_position += n as u64;
                 }
                 let map = state.masks.get().unwrap_or(&masks);
                 for j in 0..n {
                     let at = sent + j as u64;
                     let frame = if buffered {
-                        cache[(at - size as u64) as usize]
+                        cache[at as usize]
                     } else {
                         let bytes = &replay_bytes[j * 64..][..64];
                         let mut frame: [f32; 16] = std::array::from_fn(|k| {
@@ -835,6 +925,9 @@
                         .map_err(|_| "Audio queue full.")?;
                 }
                 sent += n as u64;
+                if sent == total || size - write.slots() >= 4 * hop {
+                    state.buffering.store(false, Ordering::Release);
+                }
                 continue;
             }
             if wrote >= total {
@@ -844,11 +937,9 @@
                 if finishing {
                     return Ok(());
                 }
-                if sent == total && write.slots() == size {
-                    std::thread::sleep(Duration::from_millis(65));
-                    return Ok(());
-                }
-                std::thread::sleep(Duration::from_millis(4));
+                // Keep the scope seekable after playback ends, just like Pause.
+                let idle = !state.playing.load(Ordering::Acquire);
+                std::thread::sleep(Duration::from_millis(if idle { 16 } else { 4 }));
                 continue;
             }
             if pos == loaded {
@@ -1127,7 +1218,8 @@
                     write
                         .push((source, evidence, base, retired))
                         .map_err(|_| "Audio queue full.")?;
-                } else if buffered {
+                }
+                if buffered {
                     cache.push(source);
                 }
             }

@@ -12,6 +12,7 @@ creator-contracts = { path = "../creator-contracts" }
 creator-core = { path = "../creator-core" }
 # CC-35.03. Inspect authorized candidate metadata in the existing isolated worker.
 creator-probe = { path = "../creator-probe" }
+rayon = "1.12"
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "backup"] }
 # CC-30 / CC-32. Decode typed project-owned settings.
 serde = "1"

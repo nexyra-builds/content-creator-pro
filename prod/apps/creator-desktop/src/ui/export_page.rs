@@ -1,7 +1,7 @@
 //! CC-213 / CC-214 / CC-216. Editable delivery controls and actual job progress.
 use super::*;
 use crate::export::{Msg, PRESETS};
-use iced::widget::{column, pick_list, progress_bar};
+use iced::widget::{column, progress_bar};
 
 pub(super) fn view(e: &Editor) -> El<'static> {
     let s=&e.export;
@@ -15,7 +15,7 @@ pub(super) fn view(e: &Editor) -> El<'static> {
     let title = if s.busy && s.writing { "Writing file to disk" } else { "Export video" };
     let mut page=column![text(title).size(23),hint(s.scope.clone())].spacing(12).width(Fill);
     if e.recorder.commands.is_some() {
-        page=page.push(button("Back to recording controls").on_press(M::Show(P::Record)))
+        page=page.push(button(text("Back to recording controls")).on_press(M::Show(P::Record)))
             .push(hint("Export uses the saved timeline or selected source. A live take is available after you stop recording."));
     }
     if s.busy {
@@ -43,32 +43,33 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         let value = load.map_or_else(|| "—".to_owned(), |n| format!("{n}%"));
         let metric = |label: &'static str, value: String| {
             column![
-                hint(label).size(11.5).wrapping(text::Wrapping::None),
-                text(value).size(16).wrapping(text::Wrapping::None)
+                hint(label).size(11.5).wrapping(w::text::Wrapping::None),
+                text(value).size(16).wrapping(w::text::Wrapping::None)
             ].spacing(3).width(Fill)
         };
         let divider = || container(Space::new(1, 30)).style(|t| {
             container::Style::default().background(tone(t, LINE))
         });
         let resources = container(row![
-            metric("CPU cores", cores), divider(), metric("App RAM", ram), divider(), metric("GPU total", value)
+            metric("CPU cores", cores), divider(), metric("App RAM", ram), divider(), metric("GPU load", value)
         ].align_y(Center).spacing(9)).padding([10, 12]).width(Fill).style(quiet);
         let step = if step.is_empty() { String::new() } else { format!("\n{step}") };
         let details = format!(
-            "Requested  ·  {}\nProcessing  ·  {route}{step}\n\nCPU shows average logical cores in use. RAM adds resident memory for the editor and its workers, including shared pages. GPU load covers the whole device, including other apps. A dash means no reading or no applicable device.",
+            "Requested  ·  {}\nProcessing  ·  {route}{step}\n\nCPU shows average logical cores in use. RAM adds resident memory for the editor and its workers, including shared pages. GPU load is device-wide. Dedicated video encoding can be active even at 0%. A dash means no reading or no applicable device.",
             s.requested
         );
         page = page
             .push(row![
                 text(s.status.clone()).size(14).width(Fill),
                 text(format!("{:.0}%", (100. * s.progress).floor())).size(14)
-                    .style(|t| text::Style { color: Some(tone(t, CYAN)) }),
+                    .style(|t| w::text::Style { color: Some(tone(t, CYAN)) }),
             ].align_y(Center).spacing(6))
             .push(progress_bar(0.0..=1.0, s.progress).height(7).style(|t| progress_bar::Style {
                 background: tone(t, LINE).into(),
                 bar: blend(tone(t, iced::color!(0x3877ff)), tone(t, CYAN)),
                 border: Border::default().rounded(4),
             }))
+            .push(hint(format!("Processing · {route}")))
             .push(tooltip(resources, container(text(details).size(12)).max_width(275).padding(6),
                 tooltip::Position::Left).style(quiet));
         if let Some(left) = s.remaining {
@@ -137,9 +138,9 @@ pub(super) fn view(e: &Editor) -> El<'static> {
             page=page.push(hint("Review camera moves and text near cropped edges."));
         }
         page=page.push(hint("Save a copy to adjust its crop in Background without changing the original. Switching layouts discards unsaved export options."))
-            .push(button("Save as new destination").on_press_maybe((!e.busy).then_some(M::SaveDestination(true))));
+            .push(button(text("Save as new destination")).on_press_maybe((!e.busy).then_some(M::SaveDestination(true))));
         if book.delivery.is_some(){
-            page=page.push(button("Update this destination").on_press_maybe((!e.busy).then_some(M::SaveDestination(false))));
+            page=page.push(button(text("Update this destination")).on_press_maybe((!e.busy).then_some(M::SaveDestination(false))));
             if [v.width,v.height]==book.size {
                 let mut f=frame.cloned().unwrap_or(creator_contracts::domain::FrameRecipe{opacity:100,..Default::default()});
                 f.fill=!fill;
@@ -181,13 +182,13 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         .push(hint(s.size_estimate(&config)))
         .push_maybe((!s.preparation.is_empty()).then(||hint(s.preparation.clone())))
         .push_maybe((!s.route.is_empty()).then(||hint(format!("Processing · {}",s.route))))
-        .push_maybe((s.preview_file.is_some() && s.preparing.is_some()).then(||button("Play encoded preview").on_press(action(Msg::PlayConversion))))
+        .push_maybe((s.preview_file.is_some() && s.preparing.is_some()).then(||button(text("Play encoded preview")).on_press(action(Msg::PlayConversion))))
         .push(hint(if s.rate_control=="Advanced CRF" || s.codec=="VP9" {
             "CPU encoder · Uses the selected codec and compression settings."
         } else { match e.perf.config.as_ref().map(|c|c.settings.mode).unwrap_or_default(){
             creator_resources::Mode::Cpu=>"CPU only · Compatible recordings can reuse encoded video.",
-            creator_resources::Mode::Auto=>"Automatic · Chooses an available encoder for this video.",
-            creator_resources::Mode::Accelerated=>"Prefer device · Uses hardware encoding when available, with CPU fallback.",
+            creator_resources::Mode::Auto=>"Automatic · Uses hardware video encoding first, with CPU fallback.",
+            creator_resources::Mode::Accelerated=>"Prefer device · Uses hardware video encoding when supported. Audio and some effects use CPU.",
         }}));
     let error=config.err();
     if let Some(error)=&error{page=page.push(text(error.clone()));}
@@ -199,10 +200,10 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         || e.session.selected.and_then(|i| e.session.items.get(i))
             .is_some_and(|asset| asset.inspected && asset.unavailable.is_none()
                 && asset.identity.is_some_and(|(_, bytes)| bytes > 0));
-    page=page.push(button("Export…").on_press_maybe((ready && !e.busy && error.is_none()
+    page=page.push(button(text("Export…")).on_press_maybe((ready && !e.busy && error.is_none()
         && !e.closing && e.recorder.check.is_none()).then_some(action(Msg::Start))).padding(12));
     if let Some(path)=&s.output{
-        page=page.push(hint(path.to_string_lossy().into_owned())).push(row![button("Play output").on_press(action(Msg::OpenOutput(false))),button("Open folder").on_press(action(Msg::OpenOutput(true)))].spacing(8));
+        page=page.push(hint(path.to_string_lossy().into_owned())).push(row![button(text("Play output")).on_press(action(Msg::OpenOutput(false))),button(text("Open folder")).on_press(action(Msg::OpenOutput(true)))].spacing(8));
     }
     page.into()
 }

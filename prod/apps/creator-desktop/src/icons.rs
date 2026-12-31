@@ -54,6 +54,12 @@ pub fn glyph(id: &str) -> svg::Svg<'static> {
         return iced::widget::svg(ICON.clone());
     }
     let d = match id {
+        "Camera straight"=>"M2 15H22 M2 13V17 M7 13V17 M12 13V17 M17 13V17 M22 13V17 M3 8H21L18 5",
+        "Camera ease"=>"M2 15H22 M2 13V17 M4 13V17 M7 13V17 M12 13V17 M17 13V17 M20 13V17 M22 13V17 M3 9C15 9 9 4 21 4",
+        "Camera spline"=>"M2 18C6 -4 18 28 22 6 M2 16V20 M10 12H14 M12 10V14 M22 4V8",
+        "Camera circle"=>"M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12",
+        "Camera square"=>"M4 4H20V20H4Z M17 17H22V22H17Z",
+        "Camera rectangle"=>"M2 6H22V18H2Z M18 15H22V19H18Z",
         "Go to" => "M4 12H20 M13 5L20 12L13 19",
         "Keys" => "M2 5H22V19H2Z M5 9H6 M9 9H10 M13 9H14 M17 9H18 M5 12H6 M9 12H10 M13 12H14 M17 12H18 M8 15H16",
         "New" => "M5 3H14L19 8V21H5Z M14 3V8H19 M9 14H15 M12 11V17",

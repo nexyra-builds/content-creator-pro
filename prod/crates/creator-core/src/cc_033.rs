@@ -150,10 +150,15 @@ pub fn commit_reversible_edit(
         }
         // CC-30 / CC-33. Settings are a single reversible document edit,
         // subject to the same revision check as a timeline operation.
-        (EditAction::PlaceMedia(settings, _) | EditAction::PlaceBatch(settings, _), None) => {
+        (EditAction::PlaceMedia(settings, _) | EditAction::PlaceBatch(settings, _) | EditAction::ImportBatch(settings, _), None) => {
+            let inventory = matches!(request.action, EditAction::ImportBatch(..));
+            if inventory && project.settings.intent.splices.is_some()
+                && settings.intent.splices != project.settings.intent.splices {
+                return Err(INVALID);
+            }
             let sources = match request.action {
                 EditAction::PlaceMedia(_, source) => std::slice::from_ref(source),
-                EditAction::PlaceBatch(_, sources) => sources,
+                EditAction::PlaceBatch(_, sources) | EditAction::ImportBatch(_, sources) => sources,
                 _ => unreachable!(),
             };
             if !matches!(request.scope, Selection::WholeVideo) || sources.is_empty() {
@@ -164,7 +169,7 @@ pub fn commit_reversible_edit(
             for source in sources {
                 check()?;
                 if source.id.0 != source.original.sha256 || source.original.path.as_os_str().is_empty()
-                    || source.streams.is_empty() || !placed.contains(&source.id.0) || !ids.insert(source.id.0)
+                    || source.streams.is_empty() || placed.contains(&source.id.0) == inventory || !ids.insert(source.id.0)
                 {
                     return Err(INVALID);
                 }
@@ -995,9 +1000,10 @@ pub fn commit_reversible_edit(
                 saved.focus!=intent.focus || saved.frame_recipe!=intent.frame_recipe ||
                 saved.scene_placements!=intent.scene_placements;
             intent.timeline_inverse = (matches!(request.action, EditAction::Settings(_))
-                && (layout_changed || saved.automation!=intent.automation || saved.connections!=intent.connections || saved.chapters!=intent.chapters || saved.buses!=intent.buses || saved.shots!=intent.shots || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
+                && (layout_changed || saved.captions != intent.captions || saved.automation!=intent.automation || saved.connections!=intent.connections || saved.chapters!=intent.chapters || saved.buses!=intent.buses || saved.shots!=intent.shots || saved.splices != intent.splices || saved.acoustic != intent.acoustic || saved.transitions != intent.transitions) && intent.splices.is_some())
                 .then(|| Box::new(TimelineInverse {
                     composition:layout_changed.then(||(saved.layouts_v1.clone(),CompositionLayout { variant:saved.layouts_v1.variant,
+                        camera:saved.layouts_v1.camera.clone(),
                         delivery:saved.layouts_v1.delivery.clone(),size:saved.layouts_v1.size,caption:saved.layouts_v1.caption,frame:saved.frame_recipe.clone(),
                         poses:saved.poses.clone(),focus:saved.focus.clone()
                     },saved.caption_style.clone(),saved.scene_placements.clone())),

@@ -181,6 +181,9 @@ pub fn review_mov_webm_profiles(
                     cmd.args(["-map", "0:v:0", "-an"]);
                 }
                 cmd.args([
+                    // Match the timeline renderer. MOV takes color tags from the input frames too.
+                    "-vf",
+                    "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
                     "-c:v",
                     video,
                     "-threads:v",
@@ -225,9 +228,6 @@ pub fn review_mov_webm_profiles(
                     || pic["pix_fmt"] != "yuv420p"
                     || pic["width"] != v.width
                     || pic["height"] != v.height
-                    || ["color_space", "color_transfer", "color_primaries"]
-                        .iter()
-                        .any(|&attr| pic[attr] != "bt709")
                     || streams.iter().any(|s| {
                         s["nb_read_frames"]
                             .as_str()
@@ -242,14 +242,22 @@ pub fn review_mov_webm_profiles(
                         .as_str()
                         .and_then(|s| s.parse::<f64>().ok())
                         .is_some_and(|s| s.is_finite() && s > 0.)
-                    || profile.audio_codec.as_ref().is_some_and(|codec| {
-                        sound["codec_type"] != "audio"
-                            || sound["codec_name"] != *codec
-                            || sound["channels"] != options.channels
-                            || sound["sample_rate"] != profile.audio_rate.unwrap().to_string()
-                    })
                 {
-                    return Err("The selected codecs did not decode with the requested color, dimensions or audio layout.".into());
+                    return Err("The sample did not decode with the requested container, dimensions or video format.".into());
+                }
+                if ["color_space", "color_transfer", "color_primaries"]
+                    .iter()
+                    .any(|&attr| pic[attr] != "bt709")
+                {
+                    return Err("The video sample did not preserve BT.709 color metadata.".into());
+                }
+                if profile.audio_codec.as_ref().is_some_and(|codec| {
+                    sound["codec_type"] != "audio"
+                        || sound["codec_name"] != *codec
+                        || sound["channels"] != options.channels
+                        || sound["sample_rate"] != profile.audio_rate.unwrap().to_string()
+                }) {
+                    return Err("Check the audio codec, rate and channel layout.".into());
                 }
                 Ok(data)
             })();
@@ -271,7 +279,7 @@ pub fn review_mov_webm_profiles(
                 }
             }
             if let Err(error) = result {
-                blocked.push(format!("{} preflight failed with {video}. {error} Check the audio codec, rate and channel layout.",profile.container));
+                blocked.push(format!("{} preflight failed with {video}. {error}",profile.container));
                 continue;
             }
             if let Ok(mut q) = QUALIFIED.lock() {

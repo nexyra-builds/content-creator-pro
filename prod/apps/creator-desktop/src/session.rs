@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 mod history;
 pub use history::Version;
+pub type CaptionLines = Arc<Vec<(i64, i64, String)>>;
+pub use creator_contracts::domain::CAPTION_BAND as BAND;
 
 /// CC-45. The UI hands off a constant-time immutable snapshot on Save.
 /// Serialization and storage stay on the blocking executor.
@@ -50,6 +52,10 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub band: CaptionLines,
+    pub band_locale: String,
+    pub edit_band: bool,
+    pub speech_pcm: bool,
     pub shots:Arc<Vec<([u8;32],u64,bool)>>,
     pub buses:Arc<std::collections::BTreeMap<u32,(String,bool)>>,
     pub scene_options:(bool,Option<[u8;32]>),
@@ -57,6 +63,7 @@ pub struct Session {
     pub chapters:Arc<Vec<creator_contracts::domain::Chapter>>,
     pub connections:Arc<std::collections::BTreeMap<u64,u64>>,
     pub placement_choice:Option<(&'static str,bool)>,
+    pub inventory_only: bool,
     pub new_card:Option<(Option<u64>,creator_contracts::domain::GraphicCard)>,
     pub animation: Option<Arc<creator_contracts::domain::SceneSources>>,
     pub layouts_v1:Arc<creator_contracts::domain::LayoutBook>,
@@ -431,7 +438,7 @@ pub async fn handle(
     // CC-41. One frozen graph writes all aligned buses into a new directory.
     // Only retain it once every channel and its routing manifest are complete.
     if let Job::Stems(mut mix)=job {
-        let Some(folder)=dialog.set_title("Save audio stems in a new subfolder").pick_folder().await else {
+        let Some(folder)=dialog.set_title(crate::ui::translate("Save audio stems in a new subfolder").as_ref()).pick_folder().await else {
             return Ok(Change::Cancelled);
         };
         return tokio::task::spawn_blocking(move || -> Reply {
@@ -516,6 +523,7 @@ pub async fn handle(
                     let book=Arc::make_mut(&mut session.layouts_v1);
                     let prior=if book.size==[0;2]{[1920,1080]}else{book.size};
                     let mut current=CompositionLayout {variant:book.variant,
+                        camera:std::mem::take(&mut book.camera),
                         delivery:book.delivery.take(),size:prior,caption:book.caption,
                         frame:session.frame_recipe.take(),poses:Arc::unwrap_or_clone(session.poses),
                         focus:Arc::unwrap_or_clone(session.focus)
@@ -569,6 +577,7 @@ pub async fn handle(
                     };
                     if let Some((_,draft))=destination {next.delivery=Some(draft);}
                     book.variant=next.variant;
+                    book.camera=next.camera;
                     book.delivery=next.delivery;
                     book.size=next.size;
                     book.caption=next.caption;
@@ -766,6 +775,8 @@ pub async fn handle(
             };
             let job = match path {
                 Some(file) => Job::Import(Some(vec![file]), active),
+                None if lanes==4 && active.layouts_v1.parallax.values().any(|order|order.contains(&track)) =>
+                    Job::Import(None,active),
                 None => Job::Upload(kind, active),
             };
             (job, Some((lanes, track, at, end)))
@@ -852,29 +863,29 @@ pub async fn handle(
         }
         Job::Take(path, ..) => Some(path.clone()),
         Job::Import(None, _) => f
-            .set_title("Import Media")
+            .set_title(crate::ui::translate("Import Media").as_ref())
             .add_filter("Media", &[video.as_slice(), audio.as_slice(), images.as_slice()].concat())
             .add_filter("All files", &["*"])
             .pick_files()
             .await
             .and_then(&mut choose),
         Job::Upload(kind, _) => match *kind {
-            "video" => f.set_title("Upload Video").add_filter("Video", &video),
-            "audio" => f.set_title("Upload Sound File").add_filter("Sound", audio),
-            "image" => f.set_title("Upload Image").add_filter("Image", images),
+            "video" => f.set_title(crate::ui::translate("Upload Video").as_ref()).add_filter("Video", &video),
+            "audio" => f.set_title(crate::ui::translate("Upload Sound File").as_ref()).add_filter("Sound", audio),
+            "image" => f.set_title(crate::ui::translate("Upload Image").as_ref()).add_filter("Image", images),
             _ => return Err("Unknown media upload type.".into()),
         }.add_filter("All files", &["*"]).pick_files().await.and_then(&mut choose),
         Job::SaveAs(active) => {
             let name = active.document.as_ref().or(active.file.as_ref())
                 .and_then(|path| path.file_stem()).and_then(|name| name.to_str())
                 .map_or_else(|| "Untitled project.ccpro".to_owned(), |name| format!("{name} copy.ccpro"));
-            f.set_title("Save Project As")
+            f.set_title(crate::ui::translate("Save Project As").as_ref())
                 .set_file_name(name)
                 .add_filter("Content Creator Pro project", &["ccpro"])
                 .save_file().await.map(pick)
         }
         Job::Open => f
-            .set_title("Open Project")
+            .set_title(crate::ui::translate("Open Project").as_ref())
             .add_filter("Content Creator Pro", &["ccpro", "ccp", "ccplist", "ccpbundle"])
             .add_filter("Version 1 project", &["json", "JSON"])
             .pick_file()
@@ -915,11 +926,11 @@ pub async fn handle(
         Job::SceneRevision(active, _) | Job::DeleteMedia(active, _) | Job::Splices(active, ..) | Job::Snapshot(active, _) | Job::History(active) => Some(active.file.clone().unwrap_or_else(|| PathBuf::from("."))),
         Job::Restore(..) => return Err("Invalid nested version restore.".into()),
         Job::Undo(active) | Job::Redo(active) => active.file.clone(),
-        Job::Locate(_, _) => f.set_title("Locate Original").pick_file().await.map(pick),
-        Job::RelinkFolder(_) => f.set_title("Relink Folder").pick_folder().await.map(pick),
+        Job::Locate(_, _) => f.set_title(crate::ui::translate("Locate Original").as_ref()).pick_file().await.map(pick),
+        Job::RelinkFolder(_) => f.set_title(crate::ui::translate("Relink Folder").as_ref()).pick_folder().await.map(pick),
         Job::ApplyRelink(active, _) => active.file.clone(),
         Job::Consolidate(_, _) => f
-            .set_title("Save Portable Project")
+            .set_title(crate::ui::translate("Save Portable Project").as_ref())
             .set_file_name("Project.ccpbundle")
             .add_filter("Portable project", &["ccpbundle"])
             .save_file()
@@ -927,7 +938,7 @@ pub async fn handle(
             .map(pick),
         Job::ResolvePortable(review) => Some(review.bundle.0.clone()),
         Job::Save(_) | Job::New => f
-            .set_title("Save New Project")
+            .set_title(crate::ui::translate("Save New Project").as_ref())
             .set_file_name("Untitled project.ccpro")
             .add_filter("Content Creator Pro project", &["ccpro"])
             .save_file()
@@ -960,7 +971,7 @@ pub async fn handle(
             .is_some_and(|e| e.eq_ignore_ascii_case("ccpbundle"))
     {
         let Some(destination) = dialog.clone()
-            .set_title("Reopen Portable Project As")
+            .set_title(crate::ui::translate("Reopen Portable Project As").as_ref())
             .set_file_name("Restored.ccp")
             .add_filter("Content Creator Pro project", &["ccp"])
             .save_file()
@@ -978,7 +989,7 @@ pub async fn handle(
     let migration_dialog = dialog.clone();
     let supplied_originals = if matches!(&job, Job::ResolvePortable(r) if r.destination.is_some()) {
         let Some(files) = dialog
-            .set_title("Choose Required Originals")
+            .set_title(crate::ui::translate("Choose Required Originals").as_ref())
             .pick_files()
             .await
         else {
@@ -1405,6 +1416,7 @@ pub async fn handle(
         }
         // CC-84/85. Route a verified import through the same atomic placement
         // as a row drop. Preserve the original single-video delivery shortcut.
+        let inventory = std::mem::take(&mut active.inventory_only) && placement.is_none() && !take;
         let mut imported_first = None;
         // CC-84. Stage in picker order. Reuse the bounded probe/hash
         // pool per file. No journal or approvals are published on failure.
@@ -1443,7 +1455,7 @@ pub async fn handle(
         let job = match job {
             Job::Import(_, _) if active.project.is_some() || active.file.is_none() => {
                 let asset = verified_source(&path, None)?;
-                if active.project.is_none() && active.items.is_empty()
+                if !inventory && active.project.is_none() && active.items.is_empty()
                     && active.splices.is_none()
                     && asset.width > 0
                     && !matches!(asset.format.as_str(), "WEBP-ANIM" | "WEBM")
@@ -1976,7 +1988,12 @@ pub async fn handle(
             let command = if let Some(bundle) = &known {
                 PortableCommand::Open { bundle, originals: &originals }
             } else {
-                PortableCommand::OpenDocument { path: &path, identity: &mut staged }
+                PortableCommand::OpenDocument {
+                    path: &path,
+                    identity: &mut staged,
+                    threads: creator_resources::Hardware::detect()
+                        .budget(&creator_resources::Settings::load().unwrap_or_default()).threads,
+                }
             };
             let result = creator_storage::cc_036::consolidate_portable_project(ctx, command, &destination)
             .map_err(|failure| match failure {
@@ -2469,6 +2486,50 @@ pub async fn handle(
                     let mut snapshot = save_transactional_snapshot(ctx, ProjectCommand::Open, &path)
                         .map_err(|_| "Cannot read the timeline.")?
                         .project;
+                    if std::mem::take(&mut active.edit_band) {
+                        settings=snapshot.settings;
+                        let intent=&mut settings.intent;
+                        intent.captions.retain(|t|t.format!=BAND);
+                        if !active.band.is_empty() {
+                            if !snapshot.clips.is_empty() && intent.splices.is_none(){
+                                return Err("Caption placement requires a spliced timeline.".into());
+                            }
+                            if intent.splices.is_none(){intent.splices=active.splices.as_deref().cloned();}
+                            let clock=|ticks|Timestamp{ticks,rate:Rate{
+                                numerator:48000u32.try_into().unwrap(),denominator:1u32.try_into().unwrap()}};
+                            let mut cues=Vec::new();
+                            for (start,end,line) in active.band.iter() {
+                                check()?;
+                                if line.trim().is_empty(){continue;}
+                                cues.push(CaptionCue{text:line.trim().to_owned(),scope:Some(TimeSpan{
+                                    start:clock(*start),end_exclusive:clock(*end)}),words:vec![],needs_alignment:false});
+                            }
+                            if cues.is_empty(){return Err("Enter caption text first.".into());}
+                            intent.captions.push(SubtitleTrack{format:BAND.into(),language:active.band_locale.clone(),cues});
+                        }
+                        break 'edit EditAction::Settings(&settings);
+                    }
+                    if inventory && !additions.is_empty() {
+                        settings = snapshot.settings;
+                        // Freeze legacy implicit rows before registering any new originals.
+                        if snapshot.clips.is_empty() && settings.intent.splices.is_none() {
+                            settings.intent.splices = Some(match active.splices.as_deref() {
+                                Some(cuts) => cuts.clone(),
+                                None => originals(&active.items).ok_or("Reconnect the original before importing.")?,
+                            });
+                        }
+                        for asset in &additions {
+                            check()?;
+                            let identity = asset.identity.ok_or("Cannot verify the original.")?;
+                            if active.items.iter().any(|a| a.source_id == Some(identity.0)) {
+                                return Err(format!("{} is already in Project media.", asset.name()));
+                            }
+                            Arc::make_mut(&mut active.approved).insert(asset.path.clone(), identity);
+                            settings.intent.stream_info.insert(identity.0,asset.streams.clone());
+                            new_sources.push(source(asset)?);
+                        }
+                        break 'edit EditAction::ImportBatch(&settings,&new_sources);
+                    }
                     // CC-142. Save review metadata without converting raw media
                     // into a timeline or replacing a connected graph.
                     if *active.shots!=snapshot.settings.intent.shots {
@@ -2624,7 +2685,8 @@ pub async fn handle(
                             let valid = match lanes {
                                 1 | 3 => !still && asset.width > 0,
                                 2 => asset.streams.iter().any(|s| s.kind == "audio"),
-                                4 => still || scene_movie.is_some() && asset.width>0,
+                                4 => still || asset.width>0 && (scene_movie.is_some() ||
+                                    active.layouts_v1.parallax.values().any(|rows|rows.contains(&track))),
                                 _ => false,
                             };
                             if !valid || at < 0 || end.is_some_and(|to| to <= at) {
@@ -2644,7 +2706,9 @@ pub async fn handle(
                                 new_sources.push(source(asset)?);
                                 identity.0
                             };
-                            if placement.is_none() && base.iter().any(|p| p.source == source_id) {
+                            // Explicit Library checkout appends another occurrence of the same
+                            // verified original. Keep accidental duplicate import protection.
+                            if placement.is_none() && mode != "checkout" && base.iter().any(|p| p.source == source_id) {
                                 return Err(format!("{} is already on the timeline. No files added.", asset.name()));
                             }
                             let mut fitted=None;
@@ -3136,6 +3200,22 @@ pub async fn handle(
                         }
                     }
                     intent.layouts_v1=(*active.layouts_v1).clone();
+                    // CC-92/93. Preserve the original move clock across splits and trims.
+                    let layouts=&mut intent.layouts_v1;
+                    for moves in std::iter::once(&mut layouts.camera).chain(layouts.saved.iter_mut().map(|l|&mut l.camera)) {
+                        if moves.is_empty(){continue;}
+                        for &(parent,child) in &descendants {
+                            if let Some(paths)=moves.get(&parent).cloned(){moves.insert(child,paths);}
+                        }
+                        moves.retain(|id,paths| indexes.get(id).is_some_and(|&i|{
+                            let p=&result[i];
+                            let in_stack=p.lanes==4 && p.track.is_some_and(|t|
+                                layouts.parallax.values().any(|rows|rows.contains(&t)));
+                            paths.retain(|m|m.end>p.offset && m.start<p.offset.saturating_add(p.source_len.unwrap_or(p.len))
+                                && (m.mode!=creator_contracts::domain::CameraMode::Parallax || in_stack));
+                            p.lanes&5!=0 && !paths.is_empty()
+                        }));
+                    }
                     for variant in &mut intent.layouts_v1.saved {
                         check()?;
                         for &(parent,child) in &descendants{
@@ -3462,6 +3542,14 @@ pub async fn handle(
             _ => "Project unavailable. Check file permissions and free space, then retry.",
         })?;
         let project = update.project;
+        let track=project.settings.intent.captions.iter().find(|t|t.format==BAND);
+        active.band_locale=track.map(|t|t.language.clone()).unwrap_or_default();
+        let ticks=|t:Timestamp| (i128::from(t.ticks)*48000*i128::from(t.rate.denominator.get())
+            /i128::from(t.rate.numerator.get())).clamp(0,i64::MAX as i128) as i64;
+        active.band=Arc::new(track.into_iter().flat_map(|t|&t.cues).filter_map(|cue|{
+            let span=cue.scope?;
+            (!cue.needs_alignment).then(||(ticks(span.start),ticks(span.end_exclusive),cue.text.clone()))
+        }).collect());
         active.caption_review_ms = project.settings.intent.captions.iter()
             .flat_map(|t| &t.cues)
             .filter(|cue| cue.needs_alignment)
@@ -3532,6 +3620,11 @@ pub async fn handle(
         active.implicit = false;
         let mut rows = Vec::new();
         let mut counts = [0; 6];
+        // The same index drives both depth labels and the visible stacking order.
+        let depths=active.layouts_v1.parallax.iter().flat_map(|(&first,rows)|
+            rows.iter().enumerate().map(move |(slot,&track)|
+                (u64::from(track)+2,(rows.len()-slot,(u64::from(first)+2,slot)))))
+            .collect::<std::collections::BTreeMap<_,_>>();
         for id in 0..=3 + u64::from(active.audio_rows) {
             let role = if id < 4 {
                 id as usize
@@ -3548,7 +3641,9 @@ pub async fn handle(
             };
             let kind = ["Graphics", "Video", "Audio", "Music", "Narration", "Effects"][role];
             counts[role] += 1;
+            let slot=depths.get(&id).map(|d|d.0);
             let label = active.layer_labels.get(&id).cloned().unwrap_or_else(|| {
+                if let Some(index)=slot{return format!("Layer {index}")}
                 if counts[role] == 1 {
                     kind.to_owned()
                 } else if role == 2 && id > 5 && active.track_types.range(..=((id - 2) as u32)).next().is_none()
@@ -3562,7 +3657,10 @@ pub async fn handle(
                 rows.push((role, (id, label, kind)));
             }
         }
-        rows.sort_by_key(|(role, (id, ..))| (*role, if *role < 2 { u64::MAX - id } else { *id }));
+        rows.sort_by_key(|(role, (id, ..))| {
+            let depth=depths.get(id).map_or((*id,0),|d|d.1);
+            (*role, if *role < 2 { (u64::MAX - depth.0,usize::MAX-depth.1) } else { (*id,0) })
+        });
         active.rows = Arc::new(rows.into_iter().map(|(_, row)| row).collect());
         active.sequence_seconds = (!project.clips.is_empty()).then(|| {
             project.clips.iter().map(|clip| clip.sequence.end_exclusive)
@@ -3750,6 +3848,7 @@ pub async fn handle(
             Job::Open | Job::New | Job::ResolvePortable(_) => Ok(Change::Reopened(active)),
             Job::SceneRevision(..) => Ok(Change::Edited(active, "Scene revision saved.")),
             Job::DeleteMedia(..) => Ok(Change::Edited(active, "Media removed from project. Original file kept.")),
+            Job::Splices(..) if inventory => Ok(Change::Edited(active, "Media imported. Choose Add to timeline when ready.")),
             Job::Splices(..) | Job::Redo(_) if review_captions => Ok(Change::Edited(active, REVIEW)),
             Job::Splices(..) => Ok(Change::Edited(active, "Timeline updated. Use Move clip to reposition a clip.")),
             Job::Undo(_) => Ok(Change::Edited(active, "Edit undone")),

@@ -1344,6 +1344,7 @@ dependencies = [
  "creator-core",
  "creator-probe",
  "libc",
+ "rayon",
  "rusqlite",
  "serde",
  "serde_json",

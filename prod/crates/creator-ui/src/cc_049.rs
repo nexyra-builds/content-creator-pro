@@ -54,38 +54,40 @@ pub fn arrange_workspace(
         return Err(invalid);
     }
 
-    // CC-49.01–03. Interpolate fixed columns and give the flexible
-    // viewer the remainder. Do not round adjacent edges independently.
-    let medium = ((width - 1024.) / (1440. - 1024.)).clamp(0., 1.);
-    let large = ((width - 1440.) / (1920. - 1440.)).clamp(0., 1.);
-    let grid = |small: f32, normal: f32, wide: f32| {
-        small + (normal - small) * medium + (wide - normal) * large
-    };
-    let inset = (grid(12., 16., 20.) + 8. + 15.).min(width.min(height) / 12.);
+    // CC-49.01–03. The reference editor starts below the menu. Scale the
+    // frame on its shorter axis, then divide the inner workspace by share.
+    let menu = 32_f32.min(height / 4.);
+    let short = width.min(height - menu);
+    let inset = ((short * 0.016).clamp(4., 21.) + (short * 0.018).clamp(5., 23.))
+        .min(short / 12.);
     let content = width - inset * 2.;
-    let available = height - inset * 2.;
-    let gap = grid(10., 14., 16.).min(content / 12.);
-    let row_gap = 15_f32.min(available / 16.);
-    let header = grid(56., 64., 70.).min(available / 5.);
-    let status = 24_f32.min(available / 10.);
-    let top = inset + header + row_gap;
-    let room = available - header - status - row_gap * 2.;
+    let available = height - menu - inset * 2.;
+    let gap = (content * 0.01).clamp(6., 18.).min(content / 12.);
+    let row_gap = (available * 0.016).clamp(6., 17.).min(available / 16.);
+    let header = (available * 0.082).clamp(46., 76.).min(available / 5.);
+    let top = menu + inset + header + row_gap;
+    let room = available - header - row_gap * 2.;
 
     // CC-49.04–06. Clamp a divider restored from another screen while
     // keeping both the preview and timeline accessible on short windows.
-    let target = grid(398., 420., 505.);
+    // The timeline includes its status row. Reserve its share before the viewer.
+    let target = room - available * 0.351;
     let min_view = 244_f32.min(room * 0.5);
     let min_timeline = 180_f32.min(room * 0.4);
     let view_h = divider_y
-        .map_or(target, |y| (y - window.origin.y) / scale - row_gap - top)
+        .map(|y| (y - window.origin.y) / scale - row_gap - top)
+        // A stale pixel position can collapse either pane after a scale
+        // change. Restore the reference split without overwriting the profile.
+        .filter(|&y| y >= min_view - 0.5 && y <= room - min_timeline + 0.5)
+        .unwrap_or(target)
         .clamp(min_view, room - min_timeline);
     let timeline_h = room - view_h;
-    let rail = grid(42., 52., 60.).min(content / 4.);
+    let rail = (content * 0.041).clamp(52., 72.).min(content / 4.);
     // CC-49. A short host cannot fit both docked bodies. Keep the
     // timeline reachable in the scrolling workspace and open side drawers.
     let dock = room >= 244. + 180. && height >= 600.;
-    let assets = (dock && width >= 650.).then(|| grid(144., 188., 230.));
-    let inspector = (dock && width >= 900.).then(|| grid(194., 244., 290.));
+    let assets = (dock && width >= 650.).then(|| (content * 0.147).clamp(182., 290.));
+    let inspector = (dock && width >= 900.).then(|| (content * 0.188).clamp(224., 346.));
     let left = inset + rail + gap;
     let viewer_x = left + assets.map_or(0., |w| w + gap);
     let viewer_end = width - inset - inspector.map_or(0., |w| w + gap);
@@ -98,7 +100,7 @@ pub fn arrange_workspace(
         height: h * scale,
     };
     let layout = WorkspaceLayout {
-        header: rect(inset, inset, content, header),
+        header: rect(inset, menu + inset, content, header),
         rail: rect(inset, top, rail, view_h),
         assets: assets.map(|w| rect(left, top, w, view_h)),
         viewer: rect(viewer_x, top, viewer_end - viewer_x, view_h),

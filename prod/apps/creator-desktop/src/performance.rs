@@ -263,6 +263,118 @@ impl State {
     }
 }
 impl Editor {
+    // CC-51 / CC-84. Browser and viewer share the same original-file checks.
+    pub(super) fn verified_picture(asset: &Asset, active: &creator_contracts::TaskContext,
+        sha256: [u8; 32], bytes: u64, poster: Option<(u32, u32)>) -> Result<Vec<u8>, String> {
+        use sha2::{Digest as _, Sha256};
+        use std::io::{Read, Seek, SeekFrom};
+        let check = || {
+            if active.cancelled.load(Ordering::Acquire) {
+                Err("Image preview cancelled.".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        check()?;
+        let unavailable = "Original image unavailable. Import it again.";
+        let changed = "Original image changed. Import it again.";
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        let mut file = options.open(&asset.path).map_err(|_| unavailable)?;
+        let before = file.metadata().map_err(|_| unavailable)?;
+        if !before.is_file() || bytes == 0 || before.len() != bytes {
+            return Err(changed.into());
+        }
+        let unchanged = |file: &std::fs::File| -> Result<(), String> {
+            let same = |now: &std::fs::Metadata| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if (before.dev(), before.ino(), before.ctime(), before.ctime_nsec())
+                        != (now.dev(), now.ino(), now.ctime(), now.ctime_nsec())
+                    {
+                        return false;
+                    }
+                }
+                now.is_file() && now.len() == before.len()
+                    && before.modified().is_ok()
+                    && now.modified().ok() == before.modified().ok()
+            };
+            if same(&file.metadata().map_err(|_| unavailable)?)
+                && same(&std::fs::metadata(&asset.path).map_err(|_| unavailable)?)
+            {
+                Ok(())
+            } else {
+                Err(changed.into())
+            }
+        };
+        unchanged(&file)?;
+        let mut hash = Sha256::new();
+        let mut block = vec![0_u8; 256 * 1024];
+        let mut remaining = bytes;
+        while remaining != 0 {
+            check()?;
+            let length = remaining.min(block.len() as u64) as usize;
+            file.read_exact(&mut block[..length]).map_err(|_| changed)?;
+            hash.update(&block[..length]);
+            remaining -= length as u64;
+        }
+        let digest: [u8; 32] = hash.finalize().into();
+        if digest != sha256 {
+            return Err(changed.into());
+        }
+        drop(block);
+        unchanged(&file)?;
+        check()?;
+        file.seek(SeekFrom::Start(0)).map_err(|_| unavailable)?;
+        // CC-51. Read posters from the already verified descriptor. Seek to
+        // a representative early frame, then try the start for short clips.
+        if let Some((w, h)) = poster {
+            let expected = w as usize * h as usize * 4;
+            let seek = (asset.duration_ms / 10).min(1000);
+            for offset in [seek, 0] {
+                check()?;
+                file.rewind().map_err(|_| unavailable)?;
+                let mut cmd = std::process::Command::new(creator_delivery::cc_214::tool("ffmpeg")?);
+                cmd.stdin(file.try_clone().map_err(|_| unavailable)?)
+                    .env("OMP_NUM_THREADS", "1")
+                    .args(["-nostdin", "-v", "error", "-protocol_whitelist", "fd",
+                        "-format_whitelist", creator_probe::DEMUXERS, "-threads", "1",
+                        "-filter_threads", "1"]);
+                if offset > 0 {
+                    cmd.args(["-ss", &format!("{offset}ms")]);
+                }
+                cmd.args(["-i", "fd:", "-map", "0:V:0", "-an", "-sn", "-dn",
+                    "-vf", &format!("scale={w}:{h}:flags=fast_bilinear"), "-frames:v", "1",
+                    "-pix_fmt", "rgba", "-threads", "1", "-f", "rawvideo", "pipe:1"]);
+                let result = creator_delivery::cc_214::capture(
+                    active, cmd, expected, std::time::Duration::from_secs(12), None);
+                check()?;
+                unchanged(&file)?;
+                if let Ok(rgba) = result && rgba.len() == expected {
+                    return Ok(rgba);
+                }
+                if offset == 0 { break; }
+            }
+            return Err("Video poster unavailable.".into());
+        }
+        // CC-84. Use the same bounded decoder and SVG policy as import.
+        let metadata = creator_probe::MediaInfo {
+            duration_ms: 0, width: asset.width, height: asset.height,
+            format: asset.format.clone(), streams: Vec::new(),
+        };
+        let rgba = creator_probe::decode_still(&mut file, &metadata, &active.cancelled)?;
+        check()?;
+        unchanged(&file)?;
+        check()?;
+        Ok(rgba)
+    }
+
     /// CC-34 / CC-45 / CC-84. Reopened metadata cannot grant permission to read a file.
     pub fn schedule(&mut self) -> Task<Message> {
         // CC-43 / CC-52. Advancing an analysis job must not retire the viewer’s
@@ -379,86 +491,12 @@ impl Editor {
                         }
                         let active = owner.clone();
                         tokio::task::spawn_blocking(move || -> Result<image::Handle, String> {
-                            use sha2::{Digest as _, Sha256};
-                            use std::io::{Read, Seek, SeekFrom};
                             // CC-36 / CC-50. Keep packet originals available
                             // until this reader finishes after a project switch.
                             let _workspace = workspace;
                             let _lock = lock;
                             drop(retired);
-                            let check = || {
-                                if active.cancelled.load(Ordering::Acquire) {
-                                    Err("Image preview cancelled.".to_owned())
-                                } else {
-                                    Ok(())
-                                }
-                            };
-                            check()?;
-                            let unavailable = "Original image unavailable. Import it again.";
-                            let changed = "Original image changed. Import it again.";
-                            let mut options = std::fs::OpenOptions::new();
-                            options.read(true);
-                            #[cfg(unix)]
-                            {
-                                use std::os::unix::fs::OpenOptionsExt;
-                                options.custom_flags(libc::O_NONBLOCK);
-                            }
-                            let mut file = options.open(&asset.path).map_err(|_| unavailable)?;
-                            let before = file.metadata().map_err(|_| unavailable)?;
-                            if !before.is_file() || bytes == 0 || before.len() != bytes {
-                                return Err(changed.into());
-                            }
-                            let unchanged = |file: &std::fs::File| -> Result<(), String> {
-                                let same = |now: &std::fs::Metadata| {
-                                    #[cfg(unix)]
-                                    {
-                                        use std::os::unix::fs::MetadataExt;
-                                        if (before.dev(), before.ino(), before.ctime(), before.ctime_nsec())
-                                            != (now.dev(), now.ino(), now.ctime(), now.ctime_nsec())
-                                        {
-                                            return false;
-                                        }
-                                    }
-                                    now.is_file() && now.len() == before.len()
-                                        && before.modified().is_ok()
-                                        && now.modified().ok() == before.modified().ok()
-                                };
-                                if same(&file.metadata().map_err(|_| unavailable)?)
-                                    && same(&std::fs::metadata(&asset.path).map_err(|_| unavailable)?)
-                                {
-                                    Ok(())
-                                } else {
-                                    Err(changed.into())
-                                }
-                            };
-                            unchanged(&file)?;
-                            let mut hash = Sha256::new();
-                            let mut block = vec![0_u8; 256 * 1024];
-                            let mut remaining = bytes;
-                            while remaining != 0 {
-                                check()?;
-                                let length = remaining.min(block.len() as u64) as usize;
-                                file.read_exact(&mut block[..length]).map_err(|_| changed)?;
-                                hash.update(&block[..length]);
-                                remaining -= length as u64;
-                            }
-                            let digest: [u8; 32] = hash.finalize().into();
-                            if digest != sha256 {
-                                return Err(changed.into());
-                            }
-                            drop(block);
-                            unchanged(&file)?;
-                            check()?;
-                            file.seek(SeekFrom::Start(0)).map_err(|_| unavailable)?;
-                            // CC-84. Use the same bounded decoder and SVG policy as import.
-                            let metadata = creator_probe::MediaInfo {
-                                duration_ms: 0, width: asset.width, height: asset.height,
-                                format: asset.format.clone(), streams: Vec::new(),
-                            };
-                            let rgba = creator_probe::decode_still(&mut file, &metadata, &active.cancelled)?;
-                            check()?;
-                            unchanged(&file)?;
-                            check()?;
+                            let rgba = Self::verified_picture(&asset, &active, sha256, bytes, None)?;
                             Ok(image::Handle::from_rgba(asset.width, asset.height, rgba))
                         }).await.map_err(|_| "Image preview worker could not complete.".to_owned())?
                     }.await;

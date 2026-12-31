@@ -926,8 +926,7 @@ pub fn encode_accelerated_mp4(
         )) {
             // Exercise decoder, device surfaces, scaler and encoder as a
             // unit. A failed device decode still leaves upload + NVENC.
-            if sd == "bt709" && sw * sh >= 1920 * 1080
-                && sw >= dw && sh >= dh {
+            if sd == "bt709" {
                 candidates.push((nv, if resize { "NVDEC · CUDA scale · NVENC" } else { "NVDEC · NVENC" },
                     Backend::Nvenc, Scale::Nvdec));
             }
@@ -960,18 +959,6 @@ pub fn encode_accelerated_mp4(
     } else {
         60
     });
-    // A cloned descriptor shares its seek position. Only overlap probes
-    // when a second open refers to the very same authorized file object.
-    let independent = (|| {
-        if mode != Mode::Auto || candidates.is_empty() || budget.threads < 8
-            || budget.ram_bytes < (sw * sh + pixels) * 192 {
-            return None;
-        }
-        let media = pins.2.iter().find(|m| m.id == clip.source)?;
-        let original = same_file::Handle::from_file(file.try_clone().ok()?).ok()?;
-        let reader = same_file::Handle::from_file(File::open(&media.original.path).ok()?).ok()?;
-        (reader == original).then_some(reader)
-    })();
     let reduce = v["avg_frame_rate"].as_str().and_then(|s| s.split_once('/'))
         .and_then(|(a,b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
         .is_some_and(|(a,b)| b > 0 && a as u128 * u128::from(video.fps.denominator.get())
@@ -986,14 +973,8 @@ pub fn encode_accelerated_mp4(
         check()?;
         let start = Instant::now();
         let mut cmd = Command::new(&ffmpeg);
-        let cpu_sample = sample && codec == software;
-        let grant = if cpu_sample {
-            independent.as_ref().map_or(&*file, |handle| handle.as_file())
-        } else { &*file };
-        let team = if sample && independent.is_some() {
-            let device_threads = (budget.threads / 3).clamp(3, 8);
-            if cpu_sample { budget.threads - device_threads } else { device_threads }
-        } else { budget.threads }.clamp(1, 32);
+        let grant = &*file;
+        let team = budget.threads.clamp(1, 32);
         // CC-214.02. For a software UHD upscale most work is on the
         // output side. Keep the input decoder small and spend the released
         // threads on x264. Leave all device probes and hardware paths alone.
@@ -1437,7 +1418,7 @@ pub fn encode_accelerated_mp4(
                     Ok((ns, data["streams"][0].clone()))
                 });
             let _ = std::fs::remove_file(sample);
-            result.ok().filter(|p| matches!(p.status, ProbeStatus::Measured))
+            result.ok().filter(|p| p.headroom_ok && matches!(p.status, ProbeStatus::Measured))
         };
         let devices = || {
             let mut verified = Vec::new();
@@ -1456,38 +1437,15 @@ pub fn encode_accelerated_mp4(
             }
             verified
         };
-        let baseline = || measure(candidates.len(), &cpu);
-        let (mut probes, measured_cpu) = if independent.is_some() {
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build();
-            match pool {
-                Ok(pool) => {
-                    let (cpu, devices) = pool.install(|| rayon::join(baseline, devices));
-                    (devices, cpu)
-                }
-                Err(_) => {
-                    let cpu = baseline();
-                    (devices(), cpu)
-                }
-            }
-        } else {
-            // CPU starts first when a shared file cursor prevents overlap.
-            // Never label a listed but unexercised codec as measured.
-            let cpu = baseline();
-            (devices(), cpu)
-        };
+        // Compare qualified hardware routes only. The software recovery
+        // profile and encoder inventory were checked before probing.
+        let probes = devices();
         check()?;
-        let preferred = probes.first().map(|p| p.backend.clone());
-        if let Some(probe) = measured_cpu {
-            probes.push(probe);
-        }
-        let preference = match (mode, preferred) {
-            (Mode::Accelerated, Some(device)) => {
-                RoutingMode::Preferred(vec![(Stage::Encode, device)])
-            }
-            _ => RoutingMode::Automatic,
-        };
-        if let Ok(routes) =
-            creator_compute::cc_133::choose_stage_routes(ctx, video, &probes, preference)
+        if let Some(fastest) = probes.iter().min_by_key(|p| p.median_ns)
+            && let Ok(routes) = creator_compute::cc_133::choose_stage_routes(
+                ctx, video, &probes,
+                RoutingMode::Preferred(vec![(Stage::Encode, fastest.backend.clone())]),
+            )
             && let Some(route) = routes.first()
             && let Some(best) = probes.iter().filter(|p| p.backend == route.selected)
                 .min_by_key(|p| p.median_ns)

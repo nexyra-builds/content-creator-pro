@@ -150,6 +150,9 @@ jobs:
               codecs+=('ffmpeg[ffmpeg,ffprobe,avdevice,avfilter,dav1d,gpl,opus,vorbis,vpx,x264,x265,zlib]')
               # Pycairo builds from source on arm64. Use the same static triplet
               # as the media tools so the Python extension stays relocatable.
+              # The generated GitLab archive no longer matches the pinned hash.
+              # Use Pixman's upstream release tarball with a fixed SHA-512.
+              git -C "$repo" apply "$GITHUB_WORKSPACE/tools/ci/pixman-release.patch"
               codecs+=('cairo[core]')
               ;;
             Windows) triplet=x64-ccpro; base=x64-windows-static ;;

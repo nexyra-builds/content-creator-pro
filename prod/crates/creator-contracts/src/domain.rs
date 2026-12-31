@@ -480,9 +480,64 @@ pub struct DeliveryDraft {
     pub fields:std::collections::BTreeMap<String,String>,
     pub match_recording:bool,
 }
+/// CC-92/93. Source ticks on one occurrence. Targets are basis points of
+/// the composed picture, before captions and preview-only inspection zoom.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CameraMove {
+    /// New parallax moves belong to their clip. Older moves animate the stack.
+    /// Preserve an absent field separately from explicit false so CC-32 can
+    /// reproduce the original bytes of both snapshots and embedded undo data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_only: Option<bool>,
+    /// Background, middle and foreground. Travel at 1920px, zoom %, blur.
+    pub depth: [[u16;3];3],
+    /// Virtual camera over front-facing planes. Distances in camera units.
+    pub perspective: bool,
+    pub distance: [u16;3],
+    pub travel: u16,
+    pub grain: u16,
+    pub warmth: i16,
+    pub overscan: u16,
+    pub start: i64,
+    pub end: i64,
+    pub mode: CameraMode,
+    pub curve: CameraCurve,
+    pub points: Vec<[u16; 2]>,
+    pub zoom: u16,
+    pub speed: u16,
+    pub shape: CameraShape,
+    pub size: [u16; 2],
+    pub ink: [u8; 3],
+    pub glow: bool,
+    pub fade: bool,
+    pub vignette: bool,
+    pub tint: [u8; 3],
+    pub opacity: u16,
+    pub blur: u16,
+}
+#[derive(Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum CameraMode { Focus, KenBurns, Parallax }
+#[derive(Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum CameraCurve { Linear, Smooth, Spline }
+#[derive(Debug, Copy, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum CameraShape { None, Circle, Square, Rectangle }
+impl Default for CameraMove {
+    fn default() -> Self {
+        Self {
+            layer_only:Some(false),perspective:false,distance:[1500,500,0],travel:150,grain:0,warmth:0,
+            depth:[[20,102,0],[60,108,0],[150,118,0]], overscan:110,
+            start: 0, end: 0, mode: CameraMode::Focus, curve: CameraCurve::Smooth,
+            points: Vec::new(), zoom: 200, speed: 100, shape: CameraShape::None,
+            size: [1600, 1100], ink: [50, 229, 248], glow: false, fade: true,
+            vignette: false, tint: [0; 3], opacity: 60, blur: 0,
+        }
+    }
+}
 /// CC-102. Alternative layouts share media and the current splice timeline.
 #[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
 pub struct CompositionLayout {
+    #[serde(default, skip_serializing_if="std::collections::BTreeMap::is_empty")]
+    pub camera: std::collections::BTreeMap<u64, Vec<CameraMove>>,
     #[serde(default)]
     pub variant:u64,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -495,6 +550,11 @@ pub struct CompositionLayout {
 }
 #[derive(Debug,Clone,Default,PartialEq,serde::Serialize,serde::Deserialize)]
 pub struct LayoutBook {
+    /// Parallax group keyed by the first allocated graphics row, back to front.
+    #[serde(default, skip_serializing_if="std::collections::BTreeMap::is_empty")]
+    pub parallax: std::collections::BTreeMap<u32,Vec<u32>>,
+    #[serde(default, skip_serializing_if="std::collections::BTreeMap::is_empty")]
+    pub camera: std::collections::BTreeMap<u64, Vec<CameraMove>>,
     #[serde(default)]
     pub variant:u64,
     #[serde(default,skip_serializing_if="Option::is_none")]
@@ -655,6 +715,7 @@ pub enum PortableCommand<'a> {
     /// CC-36 / CC-50. Compute the selected document's identity while
     /// pinning it. Snapshots and known bundles still require Open.
     OpenDocument {
+        threads: usize,
         path: &'a Path,
         identity: &'a mut Option<FileRecord>,
     },
@@ -695,6 +756,8 @@ pub enum EditAction<'a> {
     PlaceMedia(&'a ProjectSettings, &'a MediaSource),
     /// CC-33 / CC-51 / CC-84. A picker or a confirmed card removal is one edit.
     PlaceBatch(&'a ProjectSettings, &'a [MediaSource]),
+    /// CC-51. Register originals without creating timeline occurrences.
+    ImportBatch(&'a ProjectSettings, &'a [MediaSource]),
     RemoveMedia(SourceId),
     Preview(&'a EditPlan),
     Apply(&'a EditPlan),
@@ -1444,6 +1507,8 @@ pub struct CaptionStyle {
     pub emphasis_rgba: [u8; 4],
     pub position: Point,
 }
+/// CC-112. Built-in bottom strip, distinct from imported subtitle formats.
+pub const CAPTION_BAND: &str = "Nexyra caption band";
 /// CC-113 · Structured subtitle track with language and cues.
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SubtitleTrack {

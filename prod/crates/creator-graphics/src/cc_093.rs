@@ -23,13 +23,54 @@ use creator_contracts::{Failure, TaskContext, domain::*};
 ///
 /// # Evidence to close
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
-#[allow(unused_variables)]
+/// The manual camera uses the same cubic coefficients for the viewer guide
+/// and both render routes. Return (start, end, x polynomial, y polynomial)
+/// in normalized path time. Allocate time by screen distance, never by clicks.
 pub fn plan_live_pan(
     ctx: &TaskContext,
-    selection: &Selection,
-    start: Rect,
-    end: Rect,
-    follow: &[PointerSample],
-) -> Result<CameraPath, Failure> {
-    ctx.pending("CC-93")
+    camera: &CameraMove,
+    aspect: f64,
+) -> Result<Vec<(f64, f64, [f64;4], [f64;4])>, Failure> {
+    if ctx.cancelled.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(Failure::Cancelled("CC-93"));
+    }
+    if !(1..=64).contains(&camera.points.len()) || !aspect.is_finite() || aspect<=0. {
+        return Err(Failure::Invalid("Choose a camera target."));
+    }
+    let mut points:Vec<_>=camera.points.iter().map(|p|p.map(|x|f64::from(x)/10000.)).collect();
+    points.dedup();
+    if points.len()==1 {
+        let [x,y]=points[0];
+        return Ok(vec![(0.,1.,[x,0.,0.,0.],[y,0.,0.,0.])]);
+    }
+    let mut times=vec![0.];
+    let mut total=0.;
+    for pair in points.windows(2) {
+        total+=((pair[1][0]-pair[0][0])*aspect).hypot(pair[1][1]-pair[0][1]);
+        times.push(total);
+    }
+    let mut result=Vec::with_capacity(points.len()-1);
+    for i in 0..points.len()-1 {
+        let axis=|j:usize| {
+            let a=points[i][j];
+            let b=points[i+1][j];
+            let d=b-a;
+            if camera.curve!=CameraCurve::Spline || points.len()==2 {
+                return [a,d,0.,0.];
+            }
+            // Average unit directions on the distance clock so adjacent
+            // legs share one velocity even around a right-angle corner.
+            let tangent=|k:usize| {
+                if k==0 || k+1==points.len(){return d;}
+                let before=(points[k][j]-points[k-1][j])/(times[k]-times[k-1]);
+                let after=(points[k+1][j]-points[k][j])/(times[k+1]-times[k]);
+                (times[i+1]-times[i])*(before+after)*0.5
+            };
+            let l=tangent(i);
+            let r=tangent(i+1);
+            [a,l,3.*d-2.*l-r,l+r-2.*d]
+        };
+        result.push((times[i]/total,times[i+1]/total,axis(0),axis(1)));
+    }
+    Ok(result)
 }

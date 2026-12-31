@@ -13,6 +13,7 @@ pub const OPENAI_ACCOUNT: &str = "animation-openai";
 // A one-use, in-memory authorization. Only this module can construct it.
 // No project history, credentials or media paths are part of the wire context.
 pub struct Approval {
+    pub(crate) caption: Option<Request>,
     pub(crate) image: Option<String>,
     pub(crate) challenge: Option<(String, String)>,
     pub(crate) shared: SharedContext,
@@ -27,6 +28,8 @@ pub struct Approval {
 }
 
 pub enum Request {
+    Transcribe(Vec<u8>),
+    Translate(Vec<String>, String),
     Vision(Option<SecretString>, (String, String)),
     WithFrame {
         model: String,
@@ -127,7 +130,21 @@ pub fn authorize_provider_context(
     let mut target = None;
     let probe = discover || matches!(request, Request::Test(_) | Request::Vision(..));
     let mut challenge = None;
+    let mut caption = None;
     let supplied = match request {
+        Request::Transcribe(ref pcm) if ctx.project.is_some() && ctx.revision.is_some()
+            && !pcm.is_empty() && pcm.len() <= 32000*10 && pcm.len()%2 == 0 => {
+            caption = Some(request);
+            None
+        }
+        Request::Translate(ref lines,ref locale) if ctx.project.is_some() && ctx.revision.is_some()
+            && !lines.is_empty() && lines.len()<=32 && lines.iter().all(|s|!s.trim().is_empty() && s.len()<=2048)
+            && !locale.is_empty() && locale.len()<=12 && locale.bytes().all(|b|b.is_ascii_alphabetic() || b==b'-') => {
+            prompt=serde_json::to_string(lines).map_err(|_|denied.clone())?;
+            caption = Some(request);
+            None
+        }
+        Request::Transcribe(_) | Request::Translate(..) => return Err(denied),
         Request::WithFrame { .. } => return Err(denied),
         Request::Vision(key, check) => {
             challenge = Some(check);
@@ -200,6 +217,7 @@ pub fn authorize_provider_context(
         ));
     }
     Ok(Approval {
+        caption,
         challenge,
         image,
         shared: SharedContext {

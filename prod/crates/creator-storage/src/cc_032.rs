@@ -1838,7 +1838,7 @@ pub fn save_transactional_snapshot(
                 Some(validated(&document, id, &revision)?.0)
             }
             EditAction::Apply(_) | EditAction::Relink(_) | EditAction::Settings(_) | EditAction::PlaceMedia(..)
-            | EditAction::PlaceBatch(..) | EditAction::RemoveMedia(_) => None,
+            | EditAction::PlaceBatch(..) | EditAction::ImportBatch(..) | EditAction::RemoveMedia(_) => None,
             _ => return Err(INVALID_EDIT),
         };
         let mut staged =

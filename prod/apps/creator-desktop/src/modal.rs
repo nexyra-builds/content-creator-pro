@@ -31,19 +31,21 @@ pub(super) struct State {
 impl State {
     /// CC-58. One capture owner at a time. Late results from a dismissed
     /// dialog cannot replace a newer dialog's backdrop. No screen data is saved.
-    pub fn sync(&mut self, open: bool) -> Task<Message> {
+    pub fn sync(&mut self, open: bool, immediate: bool) -> Task<Message> {
         let mut fallback = Task::none();
-        if self.open != open {
+        if self.open != open || (immediate && self.waiting) {
             self.open = open;
             self.generation = self.generation.wrapping_add(1);
             self.blur = None;
             self.blur_prepared = false;
             self.started = None;
             self.capturing = None;
-            self.progress = if self.reduced { 1. } else { 0. };
-            self.waiting = open;
-            self.waiting_since = open.then(Instant::now);
-            if open {
+            // Deletion must be interactive on the first frame. Avoid a window
+            // readback, the blur worker and its timeout for these short prompts.
+            self.progress = if self.reduced || immediate { 1. } else { 0. };
+            self.waiting = open && !immediate;
+            self.waiting_since = self.waiting.then(Instant::now);
+            if self.waiting {
                 fallback = Task::perform(
                     async {
                         tokio::time::sleep(Duration::from_millis(500)).await;
