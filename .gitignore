@@ -4,6 +4,11 @@
 /dist/
 /tools/ci/__pycache__/
 
+# Snapcraft login exports and local development secrets
+nexyra-store-credentials.txt
+snapcraft-credentials*
+/app_stores/snap/.env*
+
 # Local source-study checkouts and topic snapshots
 /tmp_vendor/
 

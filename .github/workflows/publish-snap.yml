@@ -1,0 +1,138 @@
+name: Publish Nexyra Snap
+
+# Called directly after the verified GitHub release. No second release-event trigger.
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing published release tag, e.g. v0.0.3
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment: snap-store-beta
+    timeout-minutes: 60
+    concurrency:
+      group: nexyra-snap-latest-beta
+      queue: max
+    steps:
+      - name: Download the verified AMD64 Snap for this release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Expected a tag like v0.0.3"; exit 1; }
+          repo="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
+          if [[ -n "$SOURCE_SHA" && "$SOURCE_SHA" != "$sha" ]]; then
+            echo "::error::The release tag points to a different source commit."
+            exit 1
+          fi
+          gh api "$repo/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" '
+            .tag_name == $tag and .draft == false and .published_at != null and
+            ([.assets[] | select(.name | endswith(".snap"))] | length == 1)
+          ' release.json >/dev/null || { echo "::error::Expected one Snap on a published release."; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json
+          # Match the tagged commit, GitHub asset digest and installer inventory before download.
+          jq -er --arg v "${TAG#v}" --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" --slurpfile release release.json '
+            select(.schema == 1 and .source_repository == $repo and .source_sha == $sha and .version == $v)
+            | [.assets[] | select(.name | endswith(".snap"))] | select(length == 1) | .[0] as $snap
+            | $release[0].assets[]
+            | select(.name == $snap.name and (.name | contains("amd64")) and .state == "uploaded"
+                     and .size > 0 and .size == $snap.size and .digest == ("sha256:" + $snap.sha256))
+            | select($snap.sha256 | test("^[a-f0-9]{64}$"))
+            | $snap.sha256 + "  nexyra.snap"
+          ' release-manifest.json > expected.sha256 || { echo "::error::Snap release evidence mismatch."; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.snap' --output nexyra.snap
+          sha256sum --check expected.sha256
+
+      - name: Check embedded version, confinement and current Store revision
+        id: check
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends squashfs-tools python3-yaml
+          unsquashfs -cat nexyra.snap meta/snap.yaml > metadata.yaml
+          curl -fsS --retry 3 --max-time 30 -H 'Snap-Device-Series: 16' \
+            https://api.snapcraft.io/v2/snaps/info/nexyra > store.json
+          /usr/bin/python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, yaml
+          version = os.environ["TAG"][1:]
+          metadata = yaml.safe_load(pathlib.Path("metadata.yaml").read_text())
+          if (metadata["name"] != "nexyra" or str(metadata["version"]) != version
+                  or metadata["architectures"] != ["amd64"] or metadata["confinement"] != "strict"):
+              raise SystemExit("Snap identity, version, architecture or confinement mismatch")
+          channels = json.loads(pathlib.Path("store.json").read_text())["channel-map"]
+          publish = True
+          for item in channels:
+              channel = item["channel"]
+              if (channel["track"], channel["risk"], channel["architecture"]) != ("latest", "beta", "amd64"):
+                  continue
+              current = item["version"]
+              if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", current):
+                  raise SystemExit("Cannot compare the current beta version")
+              if tuple(map(int, current.split("."))) > tuple(map(int, version.split("."))):
+                  raise SystemExit(f"Refusing to replace beta {current} with older version {version}")
+              if current == version:
+                  with open("nexyra.snap", "rb") as snap:
+                      digest = hashlib.file_digest(snap, "sha3_384").hexdigest()
+                  if digest != item["download"]["sha3-384"]:
+                      raise SystemExit("Beta already has different bytes for this version")
+                  publish = False
+                  print(f"Identical beta revision {item['revision']} already published.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"upload={str(publish).lower()}", file=out)
+          PY
+
+      - name: Install Snapcraft
+        if: steps.check.outputs.upload == 'true'
+        run: sudo snap install snapcraft --classic
+
+      - name: Upload the exact release asset to latest/beta
+        if: steps.check.outputs.upload == 'true'
+        shell: bash
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
+            echo "::error::Run bash app_stores/snap/setup-credentials.sh locally, then rerun the failed job."
+            exit 1
+          fi
+          /snap/bin/snapcraft upload --release=latest/beta nexyra.snap
+
+      - name: Record Store result
+        if: always()
+        env:
+          TAG: ${{ inputs.release_tag }}
+          UPLOAD: ${{ steps.check.outputs.upload }}
+          RESULT: ${{ job.status }}
+        run: |
+          if [[ "$RESULT" != success ]]; then
+            echo 'Snap publication unconfirmed. Check the failed step and Store review status before retrying.'
+          elif [[ "$UPLOAD" == true ]]; then
+            echo "Submitted nexyra $TAG to latest/beta. Store review and propagation may take time."
+          else
+            echo "The identical nexyra $TAG is already on latest/beta."
+          fi >> "$GITHUB_STEP_SUMMARY"

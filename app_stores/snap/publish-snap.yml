@@ -1,0 +1,74 @@
+# Original reference template only. The live workflow is .github/workflows/publish-snap.yml.
+# See README.md for the main-only environment secret. Do not install a second copy.
+# The release must already contain one asset matching *amd64*.snap.
+# This uploads the existing package; it does not rebuild the application.
+name: Publish Nexyra Snap
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub release tag, for example v0.0.2"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "GitHub release tag whose Snap asset is ready to publish"
+        required: true
+        type: string
+    secrets:
+      SNAPCRAFT_STORE_CREDENTIALS:
+        required: true
+
+permissions:
+  contents: read
+
+# Serialize uploads without cancelling one already in progress.
+# This does not impose semantic-version ordering on manual runs or retries.
+concurrency:
+  group: nexyra-snap-latest-beta
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Download the release's AMD64 Snap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "::error::A GitHub release tag is required."
+            exit 1
+          fi
+
+          gh release download \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern '*amd64*.snap' \
+            --output nexyra.snap \
+            -- "$RELEASE_TAG"
+
+      - name: Install Snapcraft
+        shell: bash
+        run: sudo snap install snapcraft --classic
+
+      - name: Upload and release Nexyra beta
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SNAPCRAFT_STORE_CREDENTIALS" ]]; then
+            echo "::error::Add the SNAPCRAFT_STORE_CREDENTIALS repository secret."
+            exit 1
+          fi
+
+          snapcraft upload --release=latest/beta nexyra.snap
