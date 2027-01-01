@@ -64,7 +64,9 @@ impl Engine {
         }
 
         let scale = transformation.scale_factor();
-        let clip_mask = (!physical_bounds.expand(shadow_extent).is_within(&clip_bounds))
+        // Antialiased fills and strokes can touch the device pixel just
+        // outside the floating-point bounds. Respect the repaint mask there.
+        let clip_mask = (!physical_bounds.expand(shadow_extent + 1.0).is_within(&clip_bounds))
             .then_some(clip_mask as &_);
 
         let transform = into_transform(transformation);

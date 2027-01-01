@@ -912,7 +912,7 @@ def stage(args):
                 # the software route when no hardware encoder can be opened.
                 "concat", "aformat", "aeval", "anull", "asoftclip", "setsar", "zoompan", "crop", "rotate",
                 "geq", "loop", "gblur", "lutyuv", "lut", "blend", "split", "fade", "xfade",
-                "extractplanes", "alphamerge")
+                "extractplanes", "alphamerge", "maskedmerge")
     for name in required:
         if not re.search(r"(?m)^[ \t]*[A-Z.]{2,4}[ \t]+" + re.escape(name) + r"[ \t]", filters):
             raise RuntimeError(f"Bundled media runtime lacks the required filter {name}")

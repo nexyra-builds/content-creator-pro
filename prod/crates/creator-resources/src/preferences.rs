@@ -51,6 +51,13 @@ fn absolute_env(name: &str) -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 fn location() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    if crate::file_access::sandboxed() {
+        // The signed application's container is authoritative, even when
+        // launched with a different HOME in the parent environment.
+        let home = PathBuf::from(objc2_foundation::NSHomeDirectory().to_string());
+        return home.is_absolute().then(|| home.join("Library/Application Support/Nexyra/Content Creator Pro"));
+    }
     if cfg!(target_os = "windows") {
         absolute_env("LOCALAPPDATA").map(|p| p.join("Nexyra").join("Content Creator Pro"))
     } else if cfg!(target_os = "macos") {

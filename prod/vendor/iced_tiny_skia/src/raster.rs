@@ -41,7 +41,10 @@ impl Pipeline {
             let width_scale = bounds.width / image.width() as f32;
             let height_scale = bounds.height / image.height() as f32;
 
-            let transform = transform.pre_scale(width_scale, height_scale);
+            // Apply the widget origin before scaling source pixels. Integer
+            // source coordinates shift the destination as frame sizes change.
+            let pattern = transform.pre_translate(bounds.x, bounds.y)
+                .pre_scale(width_scale, height_scale);
 
             let quality = match filter_method {
                 raster::FilterMethod::Linear => {
@@ -52,20 +55,17 @@ impl Pipeline {
                 }
             };
 
-            let x = (bounds.x / width_scale) as i32;
-            let y = (bounds.y / height_scale) as i32;
             // CC-47 / CC-49 / CC-59. A mask does not bound tiny-skia's
             // image sampling work. Modal typing and focus changes must not
             // resample the entire fullscreen blur for a small dirty region.
             // Keep the original source origin, filtering and opacity, and
             // clip only the axis-aligned paint geometry in physical pixels.
             // The existing mask still owns exact fractional clip coverage.
-            if !transform.has_skew()
-                && transform.sx > 0.0
-                && transform.sy > 0.0
-                && transform.is_finite()
+            if !pattern.has_skew()
+                && pattern.sx > 0.0
+                && pattern.sy > 0.0
+                && pattern.is_finite()
             {
-                let pattern = transform.pre_translate(x as f32, y as f32);
                 // CC-49 / CC-58 / CC-59. The modal worker prepares opaque
                 // native-size backdrops. Avoid the generic floating-point
                 // gather sampler for these aligned rows; retain it for every
@@ -207,15 +207,15 @@ impl Pipeline {
             }
 
             pixels.draw_pixmap(
-                x,
-                y,
+                0,
+                0,
                 image,
                 &tiny_skia::PixmapPaint {
                     quality,
                     opacity,
                     ..Default::default()
                 },
-                transform,
+                pattern,
                 clip_mask,
             );
         }

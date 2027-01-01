@@ -1,6 +1,7 @@
 //! CC-08, CC-30, CC-32, CC-33, CC-36, CC-50, CC-84. Project packets and live stores.
 //! Legacy stored paths never authorize reads; packet assets are validated before use.
 use serde::{Deserialize, Serialize};
+use creator_resources::file_access::{Grants, Kind, sandboxed};
 use std::{path::PathBuf, sync::Arc};
 mod history;
 pub use history::Version;
@@ -52,6 +53,7 @@ impl Asset {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Session {
+    pub grants: Grants,
     pub band: CaptionLines,
     pub band_locale: String,
     pub edit_band: bool,
@@ -63,6 +65,8 @@ pub struct Session {
     pub chapters:Arc<Vec<creator_contracts::domain::Chapter>>,
     pub connections:Arc<std::collections::BTreeMap<u64,u64>>,
     pub placement_choice:Option<(&'static str,bool)>,
+    /// One-shot intent for a double-click lift across matching rows.
+    pub lifted_to_layer: Option<u64>,
     pub inventory_only: bool,
     pub new_card:Option<(Option<u64>,creator_contracts::domain::GraphicCard)>,
     pub animation: Option<Arc<creator_contracts::domain::SceneSources>>,
@@ -110,6 +114,8 @@ pub struct Session {
     pub monitor_stems: bool,
     pub export_stems: bool,
     pub wait_scan: bool,
+    /// Private paused preview only. Retain Parallax when aiming in picture coordinates.
+    pub camera_targeting: bool,
     pub transitions: Vec<creator_contracts::domain::Transition>,
     pub splices: Option<Arc<Vec<creator_contracts::domain::Splice>>>,
     pub trade_show: Arc<std::collections::BTreeMap<[u8; 32], u32>>,
@@ -198,6 +204,7 @@ pub struct RelinkSource {
 }
 #[derive(Clone, Debug)]
 pub struct RelinkPreview {
+    pub grants: Grants,
     pub project: (u128, u64),
     pub sources: Vec<RelinkSource>,
 }
@@ -205,6 +212,7 @@ pub struct RelinkPreview {
 /// are resolved. The current editor session remains separate and untouched.
 #[derive(Clone, Debug)]
 pub struct PortableReview {
+    pub grants: Grants,
     pub bundle: (PathBuf, [u8; 32], u64),
     /// CC-31. A v1 copy is staged in a new private workspace after approval.
     pub destination: Option<PathBuf>,
@@ -213,7 +221,7 @@ pub struct PortableReview {
 }
 #[derive(Clone, Debug)]
 pub enum Change {
-    Imported(Asset),
+    Imported(Asset, Grants),
     Reopened(Session),
     Saved(Session),
     History(Session),
@@ -247,7 +255,7 @@ pub fn inspect(path: PathBuf) -> Reply {
         source_id: None,
         sampled_sha256: None,
         unavailable: None,
-    }))
+    }, Grants::default()))
 }
 /// CC-50. Decode the entire staged document before replacing the current list.
 fn read_list(path: PathBuf) -> Reply {
@@ -443,6 +451,8 @@ pub async fn handle(
         };
         return tokio::task::spawn_blocking(move || -> Reply {
             let ctx=context.as_ref();
+            #[cfg(target_os = "macos")]
+            let _folder_access = creator_resources::file_access::picked(folder.path(), true);
             let pieces=mix.splices.as_deref().ok_or("No audio timeline.")?;
             let end=pieces.iter().map(|p|p.start+p.len).max().ok_or("Empty timeline.")?;
             let tracks=pieces.iter().filter(|p|p.lanes&2!=0).map(|p|p.track.unwrap_or_default())
@@ -826,7 +836,17 @@ pub async fn handle(
     let restoring = matches!(job, Job::OpenSnapshot(_));
     let mut draft_directory = None;
     let f = dialog.clone();
-    let pick = |h: rfd::FileHandle| h.path().to_owned();
+    #[cfg(target_os = "macos")]
+    let panel_access = std::sync::Mutex::new(Vec::new());
+    #[cfg(target_os = "macos")]
+    let selecting_folder = matches!(job, Job::RelinkFolder(_));
+    let pick = |h: rfd::FileHandle| {
+        #[cfg(target_os = "macos")]
+        if let Some(scope) = creator_resources::file_access::picked(h.path(), selecting_folder) {
+            panel_access.lock().unwrap_or_else(|e| e.into_inner()).push(scope);
+        }
+        h.path().to_owned()
+    };
     // CC-84. Filters are hints only. Ogg and WebM can carry either medium.
     // CC-84. Case-sensitive native pickers need camera-style uppercase
     // extensions too. The probe always checks the file contents.
@@ -949,6 +969,7 @@ pub async fn handle(
         return Ok(Change::Cancelled);
     };
 
+    let reopening = matches!(job, Job::OpenPath(_));
     // Picker filters are guidance. Validate actual probed content so a valid
     // renamed file never needs a manual conversion merely for its suffix.
     let upload_kind = match &job { Job::Upload(kind, _) => Some(*kind), _ => None };
@@ -1000,7 +1021,52 @@ pub async fn handle(
         Vec::new()
     };
 
+    // CC-32 / CC-36. A single save-panel URL does not cover SQLite sidecars,
+    // sibling staging files or atomic replacement. Ask only for the exact
+    // destination directory and never open a picker from an automatic save.
+    let folder_grant = if sandboxed() {
+        let destination = match &job {
+            Job::Save(_) | Job::SaveAs(_) | Job::AutoSave(_) | Job::New
+            | Job::Consolidate(..) => Some(&path),
+            Job::Open if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ccp")) => Some(&path),
+            _ => portable_destination.as_ref(),
+        };
+        if let Some(parent) = destination.and_then(|p| p.parent()).map(PathBuf::from) {
+            let folder = parent.clone();
+            let grants = match &job {
+                Job::Save(s) | Job::SaveAs(s) | Job::AutoSave(s) | Job::Consolidate(s, _) => s.grants.clone(),
+                Job::ResolvePortable(review) => review.grants.clone(),
+                _ => Grants::default(),
+            };
+            let (grants, existing) = tokio::task::spawn_blocking(move || {
+                let mut grants = grants;
+                let authorized = grants.authorize(&folder, Kind::Folder, false).is_ok();
+                (grants, authorized)
+            }).await.map_err(|_| "Cannot check project folder access.")?;
+            if existing {
+                Some((grants, None))
+            } else {
+                if matches!(job, Job::AutoSave(_)) {
+                    return Err("Select Save and approve the project folder to resume automatic saves.".into());
+                }
+                let Some(folder) = migration_dialog.clone().set_directory(&parent)
+                    .set_title("Select this project folder to allow safe saves and recovery")
+                    .pick_folder().await else { return Ok(Change::Cancelled) };
+                #[cfg(target_os = "macos")]
+                if let Some(scope) = creator_resources::file_access::picked(folder.path(), true) {
+                    panel_access.lock().unwrap_or_else(|e| e.into_inner()).push(scope);
+                }
+                if folder.path() != parent {
+                    return Err("Select the same folder as the project.".into());
+                }
+                Some((grants, Some(parent)))
+            }
+        } else { None }
+    } else { None };
+
     let reply = tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let _panel_access = panel_access;
         let ctx = context.as_ref();
         let check = || {
             if ctx.cancelled.load(Ordering::Acquire) {
@@ -1019,6 +1085,36 @@ pub async fn handle(
             | Job::Consolidate(s, _) => s.clone(),
             Job::Open | Job::OpenPath(_) | Job::OpenSnapshot(_) | Job::New | Job::ResolvePortable(_) => Session::default(),
         };
+        if sandboxed() {
+            if let Some((grants, selected)) = folder_grant {
+                active.grants = grants;
+                if let Some(parent) = selected {
+                    active.grants.authorize(&parent, Kind::Folder, true)?;
+                }
+            } else if let Job::ResolvePortable(review) = &job {
+                active.grants = review.grants.clone();
+            }
+            match &job {
+                Job::Open if !restoring => {
+                    // Finder may already have granted an open event. Never
+                    // require a metadata read before trying the saved scope.
+                    if !reopening || active.grants.authorize(&path, Kind::Document, false).is_err() {
+                        active.grants.authorize(&path, Kind::Document, true)?;
+                    }
+                }
+                Job::Locate(..) => active.grants.authorize(&path, Kind::Media, true)?,
+                Job::RelinkFolder(_) => active.grants.authorize(&path, Kind::MediaFolder, true)?,
+                Job::ApplyRelink(_, review) => active.grants = review.grants.clone(),
+                _ => {}
+            }
+            for file in picked.iter().chain(&supplied_originals) {
+                check()?;
+                // A Library checkout may reuse a previously selected source.
+                if active.grants.authorize(file, Kind::Media, false).is_err() {
+                    active.grants.authorize(file, Kind::Media, true)?;
+                }
+            }
+        }
         // CC-33 / CC-50. Read only an explicit picker or drop and the
         // authorized sources of an unsaved workspace, never stored paths.
         let count = picked.len().max(1);
@@ -1047,7 +1143,7 @@ pub async fn handle(
                 let asset = match previous {
                     Some(a) => a.clone(),
                     None => {
-                        let Change::Imported(a) = inspect(path.to_owned())? else {
+                        let Change::Imported(a, _) = inspect(path.to_owned())? else {
                             return Err(unreadable.into());
                         };
                         a
@@ -1845,6 +1941,12 @@ pub async fn handle(
             };
             maintenance_pending |= active.workspace.as_ref()
                 .is_none_or(|workspace| bind_workspace(workspace, &recovery).is_err());
+            // Atomic replacement creates a new file identity. Refresh the
+            // bookmark after commit, without misreporting a completed save.
+            if active.grants.authorize(&path, Kind::Document, true).is_err() {
+                maintenance_pending = true;
+                active.job_notice = Some("Saved. Use Open to renew access to this project.");
+            }
             active.document = Some(path);
             active.packet_identity = Some((record.sha256, record.bytes));
             active.history_access = None;
@@ -1904,6 +2006,10 @@ pub async fn handle(
                     let selected = handle.block_on(migration_dialog.clone()
                         .set_title(format!("Select the original for {name}"))
                         .pick_file()).ok_or(Failure::Cancelled("CC-31"))?;
+                    #[cfg(target_os = "macos")]
+                    let _selected = creator_resources::file_access::picked(selected.path(), false);
+                    active.grants.authorize(selected.path(), Kind::Media, true)
+                        .map_err(|_|Failure::Unavailable("Select the original again."))?;
                     let asset = verified_source(selected.path(), None)
                         .map_err(|_|Failure::Unavailable("Cannot verify the selected original. Check the file and retry."))?;
                     let media = source(&asset).map_err(|_|Failure::Invalid("Invalid original media."))?;
@@ -1914,6 +2020,7 @@ pub async fn handle(
             let update = match result {
                 Ok(Migration::Review(issues)) => {
                     return Ok(Change::PortableNeeds(Arc::new(PortableReview {
+                        grants: active.grants,
                         bundle: (original.path, original.sha256, original.bytes),
                         destination: None, originals: Vec::new(), issues,
                     })));
@@ -2010,6 +2117,7 @@ pub async fn handle(
                         return Ok(Change::DependencyIssues(Arc::new(issues)));
                     }
                     return Ok(Change::PortableNeeds(Arc::new(PortableReview {
+                        grants: active.grants,
                         bundle: (bundle.path, bundle.sha256, bundle.bytes),
                         destination: Some(destination),
                         originals: originals.into_iter().map(|file| (file.path, file.sha256, file.bytes)).collect(),
@@ -2374,7 +2482,7 @@ pub async fn handle(
                 if sources.is_empty() {
                     return Err("There are no project sources to relink.".into());
                 }
-                return Ok(Change::RelinkPreview(Arc::new(RelinkPreview { project: project_key, sources })));
+                return Ok(Change::RelinkPreview(Arc::new(RelinkPreview { grants: active.grants, project: project_key, sources })));
             }
         }
 
@@ -2389,7 +2497,7 @@ pub async fn handle(
             if active.file.is_some() && active.project.is_none() {
                 // CC-50.03 / CC-52.04 / CC-84.06. Only an explicit reimport
                 // grants a legacy entry playback access. Stored paths do not.
-                return verified_source(&path, None).map(Change::Imported);
+                return Ok(Change::Imported(verified_source(&path, None)?, active.grants));
             }
             let asset = match imported_first {
                 Some(asset) => asset,
@@ -2408,7 +2516,7 @@ pub async fn handle(
                 );
             }
             let Some(store) = active.file.clone() else {
-                return Ok(Change::Imported(asset));
+                return Ok(Change::Imported(asset, active.grants));
             };
             Arc::make_mut(&mut active.approved).insert(path, identity);
             imported = Some(asset);
@@ -2420,7 +2528,10 @@ pub async fn handle(
             .is_some_and(|e| e.eq_ignore_ascii_case("ccplist"))
         {
             return match job {
-                Job::Open => read_list(path),
+                Job::Open => read_list(path).map(|mut change| {
+                    if let Change::Reopened(session) = &mut change { session.grants = active.grants; }
+                    change
+                }),
                 _ => Err("Save this media list as a .ccpro project.".into()),
             };
         }
@@ -2633,6 +2744,12 @@ pub async fn handle(
                         || snapshot.settings.intent.audio_locked
                     {
                         return Err("Timeline changed or contains locked or unsupported tracks.".into());
+                    }
+                    let lifted=active.lifted_to_layer.take();
+                    if let Some(id)=lifted {
+                        // Only this explicit gesture resets occurrence edits.
+                        // Track remapping, whole-row moves and trims keep them.
+                        Arc::make_mut(&mut active.connections).remove(&id);
                     }
                     snapshot.settings.intent.connections=(*active.connections).clone();
                     let connected=if active.connections.is_empty(){vec![]}else{
@@ -3240,6 +3357,29 @@ pub async fn handle(
                         }
                     }
                     intent.poses.retain(|id,_| indexes.get(id).is_some_and(|&i| result[i].lanes==4));
+                    if let Some(id)=lifted {
+                        let clip=&result[*indexes.get(&id).ok_or("The moved clip is no longer available.")?];
+                        // Preserve native card content as the source of this item.
+                        // Reset its transform, crop, style, motion and attachments.
+                        for poses in std::iter::once(&mut intent.poses)
+                            .chain(intent.layouts_v1.saved.iter_mut().map(|v|&mut v.poses)) {
+                            if let Some(card)=poses.remove(&id).and_then(|p|p.card) {
+                                let rect=match card.kind.as_str() {
+                                    "Lower third"=>[0.05,0.64,0.55,0.29333],
+                                    "Corner mark"=>[0.70,0.05,0.25,0.13333],
+                                    _=>[0.15,0.31333,0.70,0.37333],
+                                };
+                                poses.insert(id,creator_contracts::domain::CanvasPose {
+                                    rect,z:clip.track.unwrap_or_default() as i32,card:Some(card),..Default::default()
+                                });
+                            }
+                        }
+                        intent.layouts_v1.camera.remove(&id);
+                        for layout in &mut intent.layouts_v1.saved {
+                            layout.focus.remove(&id);
+                            layout.camera.remove(&id);
+                        }
+                    }
                     // Validate locked phases and sound placement before journaling.
                     for (&id,pose) in &mut intent.poses {
                         let p=result[indexes[&id]];
@@ -3459,28 +3599,73 @@ pub async fn handle(
                     }
                     // CC-89. Follow a translated pair, never rebind to other media at
                     // the old time. A disruptive recut retires its effect in the same undo.
+                    if let Some(id)=lifted {
+                        // Filter after the split/lineage pass so the component
+                        // remaining on the original layer keeps its own edits.
+                        let intent=&mut settings.intent;
+                        intent.focus.remove(&id);
+                        intent.effects.retain(|e|e.target.0!=u128::from(id));
+                        intent.automation.retain(|e|e.target.0!=u128::from(id));
+                        intent.acoustic.retain(|e|e.clip!=id);
+                        if let Some((_,x,y,scale,target))=intent.scene_placements.get_mut(&id) {
+                            (*x,*y,*scale,*target)=(0,0,100,None);
+                        }
+                    }
                     let mut transitions = active.transitions.clone();
+                    if let Some(id)=lifted {
+                        transitions.retain(|t|t.left!=id && t.right!=id);
+                    }
                     let unchanged = settings.intent.splices.as_deref() == Some(result.as_slice());
                     if !transitions.is_empty() && !settings.intent.effects.is_empty() {
                         return Err("Remove or bypass protected source effects before adding a transition.".into());
                     }
-                    if !unchanged && settings.intent.splices.is_some() {
-                        for t in &mut transitions {
-                            if let Some(before)=settings.intent.splices.iter().flatten().find(|p|p.id==t.left)
-                                && let Some(after)=result.iter().find(|p|p.id==t.left && p.source==before.source) {
-                                let shift=after.start-before.start;
-                                t.start=t.start.saturating_add(shift);
-                                t.cut=t.cut.saturating_add(shift);
-                                t.end=t.end.saturating_add(shift);
+                    // Keep the duration on each side of a cut relative to
+                    // the actual outgoing tail and incoming head. A ripple
+                    // can change both while the first start stays fixed.
+                    let old=settings.intent.splices.as_deref().unwrap_or_default();
+                    let prior=|id|active.occurrence_index.get(&id).and_then(|&i|old.get(i))
+                        .filter(|p|p.id==id).or_else(||old.iter().find(|p|p.id==id));
+                    let mut blocked=None;
+                    transitions.retain_mut(|t| {
+                        let mut keep_pair=false;
+                        if !unchanged && let (Some(a),Some(b),Some(&left),Some(&right))=
+                            (prior(t.left),prior(t.right),by_id.get(&t.left),by_id.get(&t.right))
+                            && a.source==left.source && b.source==right.source {
+                            keep_pair=a.track==left.track && b.track==right.track &&
+                                a.lanes&left.lanes&5!=0 && b.lanes&right.lanes&5!=0;
+                            if t.left==t.right {
+                                let shift=if t.end==a.start+a.len && t.start>a.start {
+                                    left.start+left.len-t.end
+                                }else{left.start-a.start};
+                                t.start=(t.start+shift).max(left.start);
+                                t.end=if t.end==a.start+a.len {left.start+left.len}
+                                    else{(t.end+shift).min(left.start+left.len)};
+                            }else{
+                                let before=a.start+a.len-t.start;
+                                let after=t.end-b.start;
+                                t.start=left.start+(left.len-before).max(0);
+                                t.end=right.start+right.len.min(after);
                             }
                         }
-                    }
-                    transitions.retain(|t| {
-                        creator_timeline::cc_089::plan_cut_transition(&result,(t.start,t.end),None,t.style,
-                            |p| active.items.iter().find(|a|a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source))
-                                .map(|a|(a.duration_ms as i64).saturating_mul(48)))
-                            .is_ok_and(|(plan,..)| plan==creator_contracts::domain::Transition{bypass:false,..*t})
+                        match creator_timeline::cc_089::plan_cut_transition(&result,(t.start,t.end),None,Some(t),t.style,
+                            |p| active.source_index.get(&p.source).and_then(|&i|active.items.get(i))
+                                .or_else(||active.items.iter().find(|a|a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source)))
+                                .map(|a|(a.duration_ms as i64).saturating_mul(48))) {
+                            Ok((plan,..))=>{
+                                // The handle fit can change on a resize. Preserve
+                                // the chosen style and the user's bypass decision.
+                                *t=creator_contracts::domain::Transition{bypass:t.bypass,..plan};
+                                true
+                            }
+                            Err(reason)=>{
+                                if keep_pair {blocked=Some(reason);}
+                                false
+                            }
+                        }
                     });
+                    if let Some(reason)=blocked {
+                        return Err(format!("Move would lose a transition. {reason}"));
+                    }
                     if unchanged && transitions != active.transitions {
                         return Err("The cut changed. Select the range again.".into());
                     }

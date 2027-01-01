@@ -1,9 +1,23 @@
 # Project state and restore inventory
 
-Updated 2026-12-31. Owners include CC-30, CC-31, CC-32, CC-33, CC-36 and CC-50, with the
+Updated 2027-01-01. Owners include CC-30, CC-31, CC-32, CC-33, CC-36 and CC-50, with the
 feature-specific owners named below. This records the current implementation,
 including known omissions. It is not a claim that every planned editor feature
 or every item of application UI state already round-trips.
+
+## Local file permissions (CC-32, CC-35, CC-36, CC-50, CC-51, CC-84)
+
+The [shared file access module](../prod/crates/creator-resources/src/file_access.rs)
+keeps operating-system permissions separate from project content. The [platform
+notes](../prod/docs/FILE_ACCESS.md) describe the worker and export boundaries.
+
+| Data | Lifetime and restoration |
+| --- | --- |
+| macOS app-scoped bookmarks | Opaque Foundation data in the signed app container under `Library/Application Support/Nexyra/Content Creator Pro/File Access/<sha256>.bookmark`. The key hashes one byte for document (0), read-only media (1), approved project folder (2) or read-only relink folder (3), then the path bytes. Each file is bounded to 1 MiB and replaced atomically. Stale bookmarks at the same path are renewed on resolution. Records can outlive a session or the recent list. |
+| Open scopes | The session, pending relink or portable review and in-flight session clones share access. The final owner releases each resolved scope. Scope handles and one-job analysis bookmarks are transient. |
+| Save and Auto-save | Refresh the document bookmark after successful atomic replacement. An explicit save may need approval of the same parent directory for safe staging. Automatic saves never request permission interactively. Use Save to grant missing folder access. A failed bookmark refresh after publication leaves the saved packet intact. |
+| Historical versions and restore | Historical packets include their own project media. Restore carries forward the current session's file grants. A historical path or a linked original still requires the existing application approval and content validation. |
+| Migration and sharing | No new project fields, database changes or portable assets. No permissions in project packets, undo history, exported video or the recent-projects database. Previously selected external files without usable bookmarks can require Open or Locate again. Another Mac, a different signing identity or moved originals may need a fresh selection. Linux and Windows use native permissions. |
 
 ## Media cards and narration captions (CC-33, CC-51, CC-57, CC-112, CC-157, CC-158)
 
@@ -307,6 +321,25 @@ defaults in memory. A new command stays unbound when its default conflicts
 with a saved chord. Saving the preferences writes the expanded map. Project
 save, Auto-save, history and restore exclude this user-level file.
 
+### CC-53 and CC-81 · Time dilation
+
+The [timeline field](../prod/apps/creator-desktop/src/ui.rs#L6824) sets a
+minimum editing span for the current project session. The editor compares
+the requested number of 48 kHz ticks with the actual end across the layers
+and draws the longer span. Clearing the field or entering zero restores
+automatic sizing. The source viewer keeps its own media duration.
+
+The input draft, minimum span and insertion point in empty space are local
+view state. These survive ordinary timeline edits as applicable, with the
+insertion point cleared when the viewer resets. Opening a different project
+or restoring a snapshot resets the view. Save, Auto-save, history snapshots
+and restoration omit this state. No new project record, media, migration,
+undo step, playback duration or export padding is created by this control.
+Edits made in the added space use the existing timeline transactions below.
+The field uses [Iced text input](https://docs.iced.rs/iced/widget/struct.TextInput.html)
+and the existing event wrapper. No platform permissions, codecs, worker
+scheduling or acceleration settings change. Native interaction remains for UAT.
+
 ### CC-81, CC-82 and CC-85 · Row edits
 
 The project intent in the CC-32 canonical JSON document now includes an optional
@@ -334,6 +367,16 @@ The monitor gain, open slider, closed viewer, source selection, transient
 range and clipboard, animation state and decoded seek frames stay local to the editor.
 They are excluded from saved revisions and restored packets. The output
 renderer reads the original media and does not apply monitor gain.
+
+For a whole-layer drag the editor translates the row's occurrence starts
+by one signed delta, including paired sound. A lifted clip can change track
+in free space. A shared still trim changes the left image length and moves
+the following starts in that row, retaining their relative gaps. Each drop
+goes through the existing splice transaction above. No new assets, fields
+or migration are required. The drag scope, temporary ruler offset and drop
+preview are discarded on release or cancellation. Save, Auto-save, snapshot
+and restore use the same authored intervals. Persistence of these gestures
+has not been separately qualified on a reopened project.
 
 ### CC-119 · Clip levels and additional audio rows
 
@@ -571,8 +614,16 @@ the removed original unless another retained record needs it.
 
 A cross-row move writes the existing track and lane fields in
 `splices_v1` using the 48 kHz clock. Moving one side of a main-row linked
-pair gives the stationary side a separate occurrence ID. Gain stays with
-sound. Typed destinations reuse `track_types_v1` and layer IDs. The journal
+pair keeps the original ID on the video and gives audio a separate ID.
+A double-click lift to a different layer resets only the lifted occurrence.
+The editor retains source identity, trim and content, including native card
+text and animation bindings. It clears that clip’s camera and Focus data,
+placement and motion overrides, mix and gain, acoustic edits, effects,
+automation decisions, parent attachment and transitions touching it.
+This also removes its overrides in saved layouts. A retimed lift returns
+to the selected source duration and detaches a separately retimed partner
+so that partner keeps its own timing. The pending lift ID is transient.
+Typed destinations reuse `track_types_v1` and layer IDs. The journal
 stores one revision per move or picker submission. No schema migration,
 extra asset or sidecar is needed. Save, Auto-save and historical snapshots
 use the current revision and existing original inventory. Restore reads
@@ -581,7 +632,10 @@ list has no project journal. Its removals stay in memory until saved.
 
 Linux manual checks covered delete and undo, mixed picker import with
 undo and redo, saving and reopening the imported clips, and a linked video
-move with undo and redo. Historical snapshot recovery was not exercised
+move with undo and redo. The [Graphics drag check](../prod/docs/measurements/CC-89/README.md)
+covered Save and reopen after resizing and moving within a row, then
+Save and Undo after moving one edited image to another layer.
+Historical snapshot recovery was not exercised
 for these actions. Selection, picker errors, open menus, press times,
 drag overlays, decoder observations and frame queues are transient.
 The OS profile retains its CPU, RAM and mode in the existing performance
@@ -703,18 +757,27 @@ project Undo to restore the previous intervals.
 CC-89. The optional v2 JSON array `settings.intent.transitions_v1` stores
 the ordered, nonoverlapping transitions. Each entry records `style` (snake
 case), `start`, `cut` and exclusive `end` (48 kHz timeline ticks), `left`
-and `right` (video occurrence IDs in `splices_v1`), `fit` (stretch the
-selected picture windows when extra original frames are unavailable)
+and `right` (Video or Graphics occurrence IDs in `splices_v1`), `fit` (hold the
+boundary pictures where extra original frames are unavailable)
 and `bypass`. One occurrence may supply both sides. For two shots
-separated by empty video time, `cut` is the integer midpoint of the gap.
-Blends fit the selected parts across that interval. Fade through black
+separated by empty time on their row, `cut` is the integer midpoint of the gap.
+The occurrence IDs resolve both lane and track, including mixed picture
+cuts selected on the ruler. A still's authored interval supplies its duration.
+Older readers restricted to video IDs can reject a Graphics transition.
+Blends keep each side at its authored speed and hold edge frames across gaps.
+Existing fit flags use this behavior without rewriting saved ranges. Fade through black
 reaches black at the outgoing edge and starts again at the incoming edge.
 Scene fades now include overlapping graphics, including on reopened
 projects. No new fields, migration or media copies are needed. Older
 readers that require touching clips can reject transitions across gaps.
 Type, range and references are checked on load. Rendering checks the original handles
-again. A recut that invalidates the pair retires the transition in the
-same edit. Undo can restore it. No rendered intermediates or gallery
+again. Same-layer moves and still duration changes keep both occurrence
+IDs. The outgoing and incoming portions follow the respective edges,
+limited by the available clip lengths. The planner recalculates the cut
+and handle fit while retaining the style and bypass choice. An invalid
+move of an intact pair fails without publishing a destructive revision.
+Deleting or explicitly moving a participant to another layer removes
+its transition in the same edit. Undo can restore it. No rendered intermediates or gallery
 icons are project assets. The existing verified originals remain required.
 
 Save, Auto Save and historical snapshots share CC-32 serialization.
@@ -1224,7 +1287,60 @@ conversion of an older project or additional camera sidecar is required.
   ticks, mode, curve, up to 64 two-axis anchors in basis points of the
   composed picture before captions, zoom and speed percentages. Highlight
   settings include shape, size in basis points, RGB ink, glow, fade, vignette,
-  RGB tint, percentage opacity and blur.
+  RGB tint, percentage opacity and blur. Resizing retains the same center
+  and writes those existing size fields. For previously authored Focus,
+  the viewer and exporter derive a 200 ms tail limited by the next
+  camera move and clip boundary. Newly applied Focus on a highlight
+  keeps the return inside the selection.
+- Focus and Ken Burns accept a decimal pause. Applied moves store a
+  positive integer `pause_ticks` in 48 kHz timeline ticks, rounded to
+  the nearest tick. Missing values and zero input use the existing timing
+  and omit this optional JSON field, preserving earlier packet bytes.
+  A Focus hold on a highlight sets the effect length to the hold plus
+  up to 400 ms each to enter and return, capped by the highlight. Only
+  the ramps shorten when needed. Ken Burns adds a hold for each anchor,
+  including both ends.
+  The shared draft default, slider scale, display unit and unfinished text are transient.
+  The authored values travel with the existing layout and saved compositions
+  through Save, Auto-save, revision snapshots, undo and restore. There are no
+  new files or schema version changes. Older apps cannot reproduce these holds.
+- New Ken Burns moves also store `scan_speed` as a JSON integer from 1
+  through 1200, default 100 for new drafts. Unlike the old `speed` field,
+  this controls projected distance per second at a fixed zoom. Absence
+  selects the legacy timing and zoom. Serialization omits the absent field
+  in existing moves including embedded history. Editing and applying an
+  old Ken Burns move converts only that move. Older builds lack this
+  timing model. The path, duration and reachable anchors are derived
+  from the authored coordinates, zoom, project aspect and speed.
+- For moves with `scan_speed`, the guide and compositor now treat the
+  existing coordinates as exact pivots. This changes the framing and
+  duration estimate of previously clamped scans. Reopening keeps their
+  authored timing.
+- Applying Ken Burns or Focus to a timeline highlight writes
+  `fit_highlight: true` alongside the two source ticks and any pause.
+  Ken Burns also keeps `scan_speed` for use when applying to a whole clip
+  without a highlight. The preview and exporter derive the movement time
+  from the authored interval and current occurrence time map. The optional
+  flag is omitted from older moves so those schedules and packet bytes
+  remain readable. Save, Auto-save, snapshots, undo and restore use the
+  existing layout record. No migration, extra file or asset is required.
+  Older readers lack this timing mode.
+- Applying the full scan to a clip selected without a highlight grows
+  the interval from the clip's start. It extends the occurrence only when the new end
+  exceeds the existing clip. The splice `len`, camera `end` and any linked
+  source trim are committed together. Camera extensions consume any gap
+  before shifting later occurrences on that row and their linked audio.
+  Their new `start` values and any translated transition bounds are part of
+  the same revision. Video requires available source
+  material. Manual still edge drags update `start` and `len` on the left
+  or just `len` on the right. The resize cursor, bounds, drag feedback
+  and yellow selection are transient. The existing schema covers both
+  operations without a migration. Save, Auto-save,
+  historical snapshots, inverse edits and restore use the existing
+  splice and layout records in the project and require the same media.
+  The pending input, compiled curve, targeting state and
+  temporary preview override are session-only. No new files or assets
+  are required. This is a source trace, pending native round-trip UAT.
 - `parallax` is shared by layouts. Its keys are stable group IDs (the first
   allocated track number). Values are nonempty arrays of unique Graphics
   track numbers in back-to-front order. Existing three-element arrays
@@ -1341,8 +1457,13 @@ Save as new destination creates a separate layout. Update this destination
 writes the active copy. The optional delivery record in variants_v1
 stores preset, size, aspect, FPS, recording-rate preference, container,
 video and audio codec, quality and rate control, target size, effort,
-audio rate, channels, bitrate and still duration. Older layouts use
-the existing editor defaults. Saved options share the layout transaction
+audio rate, channels and bitrate. New destinations default to Bitrate.
+Existing explicit rate-control choices remain valid. Older delivery field
+maps may contain `still_duration`. The editor ignores that key and omits
+it on the next destination update. No database migration is required.
+Only a loose still without a timeline uses the five-second source default.
+The 48 kHz splice endpoints, source mappings and saved effects determine
+timeline export. Changing destination settings cannot change those ranges. Saved options share the layout transaction
 for Save, Auto-save, historical snapshots, portable reopen and undo.
 Unapplied form changes are transient. Output paths, private conversion
 files, measured times, progress and the device route are never restored.

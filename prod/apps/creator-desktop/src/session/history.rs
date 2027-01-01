@@ -545,6 +545,7 @@ pub(super) fn finish_restore(ctx: &TaskContext, mut restored: Session, preservat
         current.document_digest, &mut restored.history_fingerprint)? != preservation.selected.state_digest {
         return Err("The restored project state differs from the selected version. Your previous work was kept.".into());
     }
+    restored.grants = preservation.current.grants.clone();
     restored.document = preservation.current.document.clone();
     restored.packet_identity = preservation.current.packet_identity;
     restored.versions = preservation.current.versions.clone();

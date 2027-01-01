@@ -188,6 +188,15 @@ fn run() -> Result<(), String> {
         return Err("Unsupported analysis command.".into());
     }
     let path = PathBuf::from(args.next().ok_or("Missing source.")?);
+    // Read one bounded authorization frame before the cancellation watcher
+    // owns stdin. Retain the resolved scope through probe and decoding.
+    #[cfg(target_os = "macos")]
+    let (path, _access) = if path == PathBuf::from("--granted-source") {
+        let (path, access) = creator_resources::file_access::receive(std::io::stdin().lock())?;
+        (path, Some(access))
+    } else {
+        (path, None)
+    };
     let mut number = || {
         args.next()
             .and_then(|n| n.to_str()?.parse::<u64>().ok())

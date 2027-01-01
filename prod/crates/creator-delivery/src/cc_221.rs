@@ -500,7 +500,44 @@ pub fn publish_verified_output(
     serde_json::to_vec_pretty(&json).map_err(|_|"Cannot serialize the independent inspection.")?
     };
     progress(4, "Checking the final file");
-    let final_record=record(&staged.path, cache)?;
+    // CC-221. A sandbox's private working directory can be on a different
+    // volume. Only cross that boundary in the parent, before the final hash,
+    // directory and replacement checks. Preserve the rename fast path.
+    #[cfg(target_os = "macos")]
+    let copied = {
+        use std::os::unix::fs::MetadataExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        let meta = staged.path.symlink_metadata().map_err(|_| "Cannot inspect the verified export.")?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() != staged.bytes {
+            return Err("The verified export changed during publication.".into());
+        }
+        if meta.dev() == parent_before.dev() {
+            None
+        } else {
+            let mut input = File::options().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+                .open(&staged.path).map_err(|_| "Cannot read the verified export.")?;
+            let opened = input.metadata().map_err(|_| "Cannot inspect the verified export.")?;
+            if opened.dev() != meta.dev() || opened.ino() != meta.ino() {
+                return Err("The verified export changed while opening.".into());
+            }
+            let mut output = tempfile::NamedTempFile::new_in(&parent)
+                .map_err(|_| "Cannot stage the verified export in the selected folder.")?;
+            let mut buffer = vec![0; 1024 * 1024];
+            let mut remaining = staged.bytes;
+            while remaining > 0 {
+                check()?;
+                let n = remaining.min(buffer.len() as u64) as usize;
+                input.read_exact(&mut buffer[..n]).map_err(|_| "Cannot read the verified export.")?;
+                output.write_all(&buffer[..n]).map_err(|_| "Cannot write the verified export.")?;
+                remaining -= n as u64;
+            }
+            output.as_file().sync_all().map_err(|_| "Cannot flush the verified export.")?;
+            Some(output.into_temp_path())
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let copied: Option<tempfile::TempPath> = None;
+    let final_record=record(copied.as_deref().unwrap_or(&staged.path), cache)?;
     if final_record.sha256!=staged.sha256{return Err("The output changed after independent decoding.".into());}
     // CC-07.10 / CC-221.01–04. Bind attribution to these exact bytes.
     // A replacement export must never overwrite another revision's credits.
@@ -541,7 +578,10 @@ pub fn publish_verified_output(
     let inspection_record=record(&report_path, None)?;
     progress(6, "Finishing the file");
     check()?;
-    let staged_path=tempfile::TempPath::try_from_path(&staged.path).map_err(|_|"Cannot publish the approved output.")?;
+    let staged_path = match copied {
+        Some(path) => path,
+        None => tempfile::TempPath::try_from_path(&staged.path).map_err(|_|"Cannot publish the approved output.")?,
+    };
     let mut created = None;
     if let Some((file, path, written)) = companion {
         match file.persist_noclobber(&path) {

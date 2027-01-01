@@ -178,8 +178,7 @@ pub(super) fn view(e: &Editor) -> El<'static> {
         if !matches!(s.audio,"PCM 16-bit"|"PCM 24-bit"|"ALAC"){page=page.push(input("Audio bitrate (kbps)","audio_bitrate",&s.audio_bitrate));}
         if s.audio=="Opus"{page=page.push(input("Audio encoding complexity (0–10)","audio_quality",&s.audio_quality));}
     }
-    page=page.push(input("Still-image duration (seconds)","still",&s.still_duration))
-        .push(hint(s.size_estimate(&config)))
+    page=page.push(hint(s.size_estimate(&config)))
         .push_maybe((!s.preparation.is_empty()).then(||hint(s.preparation.clone())))
         .push_maybe((!s.route.is_empty()).then(||hint(format!("Processing · {}",s.route))))
         .push_maybe((s.preview_file.is_some() && s.preparing.is_some()).then(||button(text("Play encoded preview")).on_press(action(Msg::PlayConversion))))

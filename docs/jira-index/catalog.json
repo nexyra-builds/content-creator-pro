@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "source_root": "JIRA",
-  "source_fingerprint": "ac03a7a5687d7d82c5a436e572e579fc7f013e9ebb1c310148a18097bd8b4cef",
+  "source_fingerprint": "9e5d9a9d8d744ee9b5792375d407e5045e535f219c8e7c0ccd0e14c468914787",
   "coverage": {
-    "physical_files": 694,
+    "physical_files": 695,
     "archive_members": 775,
-    "total_records": 1469,
-    "physical_bytes": 17577535,
-    "text_records": 1446,
+    "total_records": 1470,
+    "physical_bytes": 17605845,
+    "text_records": 1447,
     "archive_depth_counts": {
       "1": 690,
       "2": 85
@@ -378,6 +378,7 @@
       "JIRA/EPIC2/tools/render_package.py",
       "JIRA/EXECUTION_ORDER.md",
       "JIRA/SHA256SUMS.txt",
+      "JIRA/TL_Impovements/TL.md",
       "JIRA/accelerator-subtasks-import.csv",
       "JIRA/art.zip",
       "JIRA/branding/cc-pro-v7.png",
@@ -26903,6 +26904,105 @@
         "CC-278",
         "CC-279"
       ]
+    },
+    {
+      "path": "JIRA/TL_Impovements/TL.md",
+      "kind": "file",
+      "archive_depth": 0,
+      "bytes": 28310,
+      "sha256": "a7a4a407d2d15e74ad042c8295cb22ba43dacc33dbc6b0bd1dd20e63afc0587a",
+      "extension": ".md",
+      "purpose": "Original engineering documentation or baseline asset; consult its archive/ticket provenance",
+      "text_indexable": true,
+      "lines": 321,
+      "mentioned_tickets": [],
+      "headings": [
+        {
+          "line": 1,
+          "text": "My recommendation"
+        },
+        {
+          "line": 9,
+          "text": "1. What the user feedback reveals"
+        },
+        {
+          "line": 20,
+          "text": "2. Powerful timeline functions worth including"
+        },
+        {
+          "line": 24,
+          "text": "A. Fast editing and precise control"
+        },
+        {
+          "line": 36,
+          "text": "B. Clear communication and polished presentation"
+        },
+        {
+          "line": 46,
+          "text": "C. Organization and reuse"
+        },
+        {
+          "line": 57,
+          "text": "3. The automation I would prioritize"
+        },
+        {
+          "line": 59,
+          "text": "1. Generate an editable first cut from the transcript"
+        },
+        {
+          "line": 88,
+          "text": "2. Make pause cleanup aware of the screen demonstration"
+        },
+        {
+          "line": 121,
+          "text": "3. Automate zooms, cursor emphasis, and camera layouts"
+        },
+        {
+          "line": 147,
+          "text": "4. Generate captions that survive subsequent editing"
+        },
+        {
+          "line": 171,
+          "text": "5. Create output variants with readable layouts"
+        },
+        {
+          "line": 191,
+          "text": "6. Provide reusable editing recipes and scoped commands"
+        },
+        {
+          "line": 221,
+          "text": "4. Additional automation worth developing after the foundation"
+        },
+        {
+          "line": 231,
+          "text": "5. How I would implement the automation"
+        },
+        {
+          "line": 237,
+          "text": "A. Keep the project model authoritative"
+        },
+        {
+          "line": 252,
+          "text": "B. Use different automation methods for different jobs"
+        },
+        {
+          "line": 263,
+          "text": "C. Make every automated batch reviewable"
+        },
+        {
+          "line": 279,
+          "text": "D. Use local processing for the core workflow"
+        },
+        {
+          "line": 293,
+          "text": "6. Recommended development order"
+        },
+        {
+          "line": 304,
+          "text": "7. How to establish that users actually love it"
+        }
+      ],
+      "checklist_items": 0
     },
     {
       "path": "JIRA/VALIDATION.txt",

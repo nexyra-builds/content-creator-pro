@@ -1,4 +1,4 @@
-use crate::core::{Color, Rectangle};
+use crate::core::{Color, Rectangle, Size};
 use crate::graphics::compositor::{self, Information};
 use crate::graphics::damage;
 use crate::graphics::error::{self, Error};
@@ -218,20 +218,39 @@ pub fn present<T: AsRef<str>>(
     }
     .unwrap_or_else(|| vec![bounds]);
 
+    // CC-49. Group on the device-pixel grid. The damage grouper discards
+    // subpixel strips, which can still cover a full column or row at HiDPI.
+    // Round outward to include antialiasing coverage at the dirty edges.
+    let scale = viewport.scale_factor() as f32;
+    let physical_bounds = Rectangle::with_size(Size::new(
+        physical_size.width as f32,
+        physical_size.height as f32,
+    ));
     // Page changes invalidate the backdrop. Paint it and all child
     // controls in one pass, even when smaller regions sort before it.
     let mut damage = if damage
         .iter()
         .any(|region| region.intersection(&bounds) == Some(bounds))
     {
-        vec![bounds]
+        vec![physical_bounds]
     } else {
-        damage::group(damage, bounds)
+        let physical_damage = damage.into_iter().filter_map(|region| {
+            let region = region.intersection(&bounds)? * scale;
+            let x = region.x.floor();
+            let y = region.y.floor();
+            Some(Rectangle {
+                x,
+                y,
+                width: (region.x + region.width).ceil() - x,
+                height: (region.y + region.height).ceil() - y,
+            })
+        }).collect();
+        damage::group(physical_damage, physical_bounds)
     };
     // The union of several partial updates can also span the viewport.
-    if damage.len() > 1 && damage.contains(&bounds) {
+    if damage.len() > 1 && damage.contains(&physical_bounds) {
         damage.clear();
-        damage.push(bounds);
+        damage.push(physical_bounds);
     }
 
     // CC-49 / CC-59. Grouping by center can leave smaller regions entirely
@@ -264,7 +283,7 @@ pub fn present<T: AsRef<str>>(
             distinct.push(union);
         }
     }
-    let damage = distinct;
+    let damage: Vec<_> = distinct.into_iter().map(|region| region * scale.recip()).collect();
     if !damage.is_empty() {
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
@@ -337,7 +356,23 @@ pub fn screenshot<T: AsRef<str>>(
         (vec![0; size.width as usize * size.height as usize], vec![bounds]));
     let regions = if regions.iter().any(|region| region.intersection(&bounds) == Some(bounds)) {
         vec![bounds]
-    } else { damage::group(regions, bounds) };
+    } else {
+        let scale = viewport.scale_factor() as f32;
+        let physical_bounds = Rectangle::with_size(Size::new(size.width as f32, size.height as f32));
+        let physical_damage = regions.into_iter().filter_map(|region| {
+            let region = region.intersection(&bounds)? * scale;
+            let x = region.x.floor();
+            let y = region.y.floor();
+            Some(Rectangle {
+                x,
+                y,
+                width: (region.x + region.width).ceil() - x,
+                height: (region.y + region.height).ceil() - y,
+            })
+        }).collect();
+        damage::group(physical_damage, physical_bounds).into_iter()
+            .map(|region| region * scale.recip()).collect()
+    };
     if !regions.is_empty() {
         renderer.draw(
             &mut tiny_skia::PixmapMut::from_bytes(

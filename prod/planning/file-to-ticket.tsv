@@ -13,7 +13,7 @@ apps/creator-desktop/src/acoustic_mask.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/acoustic_monitor.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/diagnostics.rs	CC-54, CC-55	Shared Rust implementation
 apps/creator-desktop/src/document_activation.rs	CC-08, CC-50	Shared Rust implementation
-apps/creator-desktop/src/export.rs	CC-06, CC-26, CC-30, CC-31, CC-32, CC-39, CC-40, CC-41, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-95, CC-96, CC-112, CC-118, CC-119, CC-156, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
+apps/creator-desktop/src/export.rs	CC-06, CC-26, CC-30, CC-31, CC-32, CC-39, CC-40, CC-41, CC-43, CC-51, CC-52, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-93, CC-95, CC-96, CC-112, CC-118, CC-119, CC-156, CC-213, CC-214, CC-214-sub-1, CC-216, CC-221	Shared Rust implementation
 apps/creator-desktop/src/icons.rs	CC-48, CC-51, CC-55, CC-89	Shared Rust implementation
 apps/creator-desktop/src/interface.tsv	CC-02	Shared project material for requirements review
 apps/creator-desktop/src/launch.rs	CC-08, CC-48, CC-50, CC-54, CC-58	Shared Rust implementation
@@ -24,7 +24,7 @@ apps/creator-desktop/src/preview.rs	CC-08, CC-48, CC-58, CC-60	Shared Rust imple
 apps/creator-desktop/src/recording.rs	CC-51, CC-63, CC-64, CC-76, CC-79, CC-193	Shared Rust implementation
 apps/creator-desktop/src/session.rs	CC-06, CC-07, CC-08, CC-29, CC-30, CC-31, CC-32, CC-33, CC-34, CC-35, CC-36, CC-41, CC-45, CC-47, CC-50, CC-51, CC-52, CC-54, CC-61, CC-78, CC-81, CC-82, CC-84, CC-85, CC-87, CC-89, CC-92, CC-99, CC-102, CC-119, CC-142, CC-147, CC-156, CC-158, CC-213, CC-214	Shared Rust implementation
 apps/creator-desktop/src/session/history.rs	CC-32, CC-36, CC-50	Shared Rust implementation
-apps/creator-desktop/src/ui.rs	CC-08, CC-31, CC-32, CC-33, CC-35, CC-36, CC-40, CC-41, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-61, CC-63, CC-78, CC-81, CC-83, CC-84, CC-87, CC-92, CC-95, CC-118, CC-119, CC-142, CC-147, CC-156, CC-157	Shared Rust implementation
+apps/creator-desktop/src/ui.rs	CC-08, CC-30, CC-31, CC-32, CC-33, CC-35, CC-36, CC-40, CC-41, CC-44, CC-47, CC-48, CC-49, CC-50, CC-51, CC-52, CC-53, CC-54, CC-55, CC-56, CC-58, CC-61, CC-63, CC-78, CC-81, CC-83, CC-84, CC-87, CC-92, CC-95, CC-118, CC-119, CC-142, CC-147, CC-156, CC-157	Shared Rust implementation
 apps/creator-desktop/src/ui/acoustic.rs	CC-118	Shared Rust implementation
 apps/creator-desktop/src/ui/export_page.rs	CC-213, CC-214, CC-216	Shared Rust implementation
 apps/creator-desktop/src/ui/locale.rs	CC-57	Shared Rust implementation
@@ -346,7 +346,8 @@ crates/creator-release/src/cc_024.rs	CC-24	notarize_and_staple() · Notarize and
 crates/creator-release/src/cc_227.rs	CC-227	stage_verified_update() · Authenticate updates and recover interrupted upgrades
 crates/creator-release/src/cc_234.rs	CC-234	decide_artifact_promotion() · Block promotion unless every artifact and signed proof passes
 crates/creator-release/src/lib.rs	CC-09, CC-10, CC-11, CC-12, CC-13, CC-14, CC-15, CC-16, CC-17, CC-18, CC-19, CC-20, CC-21, CC-22, CC-23, CC-24, CC-227, CC-234	Crate API and public module declarations
-crates/creator-resources/Cargo.toml	CC-45, CC-131, CC-133, CC-134	Cargo package or workspace manifest
+crates/creator-resources/Cargo.toml	CC-32, CC-45, CC-131, CC-133, CC-134	Cargo package or workspace manifest
+crates/creator-resources/src/file_access.rs	CC-19, CC-32, CC-35, CC-36, CC-50, CC-84	Shared Rust implementation
 crates/creator-resources/src/lib.rs	CC-131, CC-133, CC-134, CC-135-sub-1, CC-135-sub-2, CC-45	Hardware::budget() · Additive scope: Apply shared-memory budgets, qualification caching and bounded recovery across accelerator routes; Hardware::detect() · Additive scope: Extend device inventory and Performance overrides to operation-specific NVIDIA, AMD and Apple routes
 crates/creator-resources/src/linux.rs	CC-45, CC-134	Shared Rust implementation
 crates/creator-resources/src/macos.rs	CC-134, CC-145-sub-1, CC-45	detect() · Additive scope: Qualify independent Apple speech routes from M1 through current Apple silicon
@@ -465,6 +466,7 @@ docs/ARCHITECTURE.md	CC-04, CC-08, CC-38	Architecture and integration boundaries
 docs/BUILD_RECORD.md	CC-01, CC-08, CC-09, CC-13	Observed development builds and limitations
 docs/CCPRO_PROJECTS.md	CC-02	Shared project material for requirements review
 docs/EXPORT_IMPLEMENTATION.md	CC-02	Shared project material for requirements review
+docs/FILE_ACCESS.md	CC-02	Shared project material for requirements review
 docs/IMPLEMENTATION_2026-12-29.md	CC-02	Shared project material for requirements review
 docs/INSTALLER_CI.md	CC-02	Shared project material for requirements review
 docs/MANIM_AUTHORING_2026-12-29.md	CC-02	Shared project material for requirements review
@@ -788,6 +790,7 @@ docs/measurements/recording-2026-12-27/security-final.png	CC-07, CC-11, CC-30, C
 docs/measurements/recording-2026-12-27/seek14.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/select-all-layers.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/select-one-layer.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
+docs/measurements/recording-2026-12-27/snap-storage-2027-01-01.md	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/speaker10.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/stopped12.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references
 docs/measurements/recording-2026-12-27/timeline-add-track.png	CC-07, CC-11, CC-30, CC-32, CC-33, CC-36, CC-38, CC-39, CC-40, CC-41, CC-50, CC-51, CC-52, CC-63, CC-64, CC-67–CC-73, CC-75, CC-78, CC-118, CC-133, CC-193, CC-213, CC-214, CC-214-sub-1, CC-221	Linux recording, timeline and export observations and source references

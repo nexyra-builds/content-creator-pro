@@ -8,6 +8,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+creator-resources = { path = "../creator-resources" }
 creator-contracts = { path = "../creator-contracts" }
 creator-core = { path = "../creator-core" }
 # CC-35.03. Inspect authorized candidate metadata in the existing isolated worker.

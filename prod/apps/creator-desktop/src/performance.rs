@@ -1538,7 +1538,7 @@ impl Editor {
 }
 /// CC-84. Use the same authorization and metadata path for explicit CLI inputs.
 pub fn source(path: PathBuf) -> Result<Asset, String> {
-    let Change::Imported(asset) = crate::session::inspect(path)? else {
+    let Change::Imported(asset, _) = crate::session::inspect(path)? else {
         return Err("No local media selected.".into());
     };
     Ok(asset)

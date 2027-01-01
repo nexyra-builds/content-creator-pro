@@ -808,6 +808,11 @@ pub fn inspect_local(
     }
     let mut file = match &animation {
         Some((grant, _, _)) => grant.try_clone(),
+        #[cfg(target_os = "macos")]
+        None if path == Path::new("/dev/fd/0") => {
+            use std::os::fd::AsFd;
+            std::io::stdin().as_fd().try_clone_to_owned().map(File::from)
+        }
         None => options.open(path),
     }
     .map_err(|_| "Select an accessible regular media file.")?;

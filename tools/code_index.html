@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Nexyra · Code index</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0b121b;color:#e4edf7;font:15px/1.55 system-ui,sans-serif;margin:0;--line:#283a4e;--accent:#5cdeca;--muted:#a2b6cb;color-scheme:dark}
+header,nav,footer,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:18px 24px;border-bottom:1px solid var(--line);justify-content:space-between}
+header strong{font-size:20px} b,.label{color:var(--accent)}
+small,footer,.muted{color:var(--muted);font-size:13px}
+.filters{padding:16px 24px;background:#111c29}
+input,select,button{font:inherit;color:inherit;border:1px solid #394c61;border-radius:6px;background:#121f2f;padding:8px 11px;cursor:pointer;max-width:100%}
+input{min-width:210px;flex:1;cursor:text;background:#08121d}
+button:hover,button.active{background:#1d3948;border-color:var(--accent)}
+button:focus-visible,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:2px}
+body{display:flex;flex-direction:column;height:100dvh}
+main{display:grid;grid-template-columns:minmax(315px,31%) minmax(0,1fr);min-height:0;flex:1}
+aside,article{overflow:auto;scrollbar-color:#41576f transparent}
+aside{border-right:1px solid var(--line)}
+aside div{padding:9px 18px;position:sticky;top:0;background:#142133;color:var(--muted);font-size:13px}
+aside button{display:block;width:100%;border:0;border-bottom:1px solid var(--line);text-align:left;padding:12px 18px;background:none;border-radius:0;overflow-wrap:anywhere}
+aside button.active{box-shadow:inset 3px 0 var(--accent)}
+aside small{display:block;margin-top:4px;direction:rtl;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;unicode-bidi:plaintext}
+article{padding:22px 26px;overflow-wrap:anywhere}
+h1{font-size:23px;line-height:1.25;margin:8px 0}
+h2,.label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;margin:18px 0 5px}
+p{margin:4px 0 12px}
+code,pre{font:13px/1.65 ui-monospace,monospace}
+pre{background:#071019;border:1px solid var(--line);border-radius:8px;padding:12px 16px;overflow:auto;tab-size:4}
+article button{font-size:13px;padding:4px 8px;margin:3px 5px 3px 0}
+section{padding:13px 16px;margin:16px 0;background:#112334;border-left:3px solid #66a4ec;border-radius:4px}
+section strong{display:block}
+.signals{color:#f6cd89}
+footer{padding:8px 24px;border-top:1px solid var(--line)}
+@media(max-width:790px){main{grid-template-columns:100%;grid-template-rows:30% 70%}header,.filters,article{padding:10px 13px}.filters{gap:6px}aside{border-bottom:1px solid var(--line)}header small,footer{display:none}input{flex-basis:100%}}
+</style>
+</head>
+<body>
+<header><strong><b>NEXYRA</b> &nbsp; Code index</strong><small id="counts">Opening the offline snapshot…</small></header>
+<div class="filters">
+<input type="search" aria-label="Search" id="query" placeholder="Search functions, ticket IDs, calls or paths" autocomplete="off">
+<select id="mode" aria-label="View"><option value="names">Functions &amp; files</option><option value="spec">Ticket mappings</option><option value="text">Source lines</option><option value="call">Call sites</option><option value="all">File inventory</option></select>
+<select id="scope" aria-label="Scope"><option value="">All scopes</option></select>
+<select id="kind" aria-label="Kind"><option value="">All entries</option></select>
+<button id="clear">Reset</button>
+</div>
+<main>
+<aside aria-label="Results"><div id="total" aria-live="polite"></div><nav id="results"></nav></aside>
+<article id="reader" aria-label="Source inspector"><h1>Opening source…</h1></article>
+</main>
+<footer>Offline snapshot · Line numbers start at 1 · Calls are syntax matches. A ticket status records the planner’s assessment.</footer>
+<script type="application/octet-stream" id="payload">__PAYLOAD__</script>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const query=get("query"),scope=get("scope"),kind=get("kind"),mode=get("mode");
+const reader=get("reader"),results=get("results");
+function add(parent,tag,text,cls){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  if(cls) node.className=cls;
+  parent.append(node);
+  return node;
+}
+function control(parent,title,fn){
+  const button=add(parent,"button",title);
+  button.onclick=fn;
+  return button;
+}
+function leaf(name){return name.split(/::|\./).at(-1).replace(/!$/,"")}
+async function openIndex(){
+  const bin=atob(get("payload").textContent.trim());
+  const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
+  const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const {files,entries,links,sources}=await new Response(stream).json();
+  get("payload").remove();
+  const units=Object.keys(sources);
+  const table=new Map(), byFile=new Map(), byTicket=new Map();
+  for(const path of units){
+    sources[path]=sources[path].split(/\r\n?|\n/);
+    byFile.set(path,[]);
+  }
+  for(const t of links) byTicket.set(t.ticket+" "+t.path,t);
+  const options=(box,values)=>{
+    for(const value of [...new Set(values)].sort()) box.add(new Option(value,value));
+  };
+  options(scope,Object.values(files).map(f=>f.scope));
+  options(kind,entries.map(r=>r.kind));
+  const bodies=entries.filter(r=>["method","function"].includes(r.kind));
+  get("counts").textContent=units.length+" source files  /  "+bodies.length+" named bodies  /  "+links.length+" ticket mappings";
+  for(const r of entries){
+    byFile.get(r.path).push(r);
+    const docs=r.tickets.map(id=>byTicket.get(id+" "+r.path));
+    r.search=[r.name,r.path,r.signature,r.flags,r.logic,r.tickets,r.declares,...Object.keys(r.calls),...docs.map(t=>t.title+" "+t.status)].join(" ").toLowerCase();
+    table.set(r,docs);
+  }
+  let matches=[],selected=null;
+  function inspect(r,button){
+    if(selected) selected.classList.remove("active");
+    if(button) button.classList.add("active");
+    selected=button;
+    reader.replaceChildren();
+    const f=files[r.path], body=sources[r.path];
+    const shownName=r.name==="<file>" ? r.path.split("/").at(-1) : r.name;
+    add(reader,"div",f.scope+" / "+r.lang+" / "+r.kind,"label");
+    add(reader,"h1",shownName);
+    add(reader,"p",r.path+(r.start?"  ·  "+r.start+"–"+r.end:""),"muted");
+    if(r.kind==="inventory"){
+      add(reader,"p",f.bytes.toLocaleString()+" bytes · "+f.entries+" entries · "+f.bodies+" named bodies");
+      if(f.purpose) add(reader,"p",f.purpose+" · "+f.owners);
+      if(body) control(reader,"Open source",()=>inspect(byFile.get(r.path)[0]));
+      if(f.lang==="archive") control(reader,"Browse members",()=>search("all",r.path+"!/","",""));
+      add(reader,"p","SHA-256  "+f.sha256,"muted");
+      return;
+    }
+    if(r.flags.length) add(reader,"p",r.flags.join("   ·   "),"signals");
+    if(r.signature) add(reader,"code",r.signature);
+    if(r.kind==="unit" && f.purpose){
+      const context=add(reader,"section");
+      add(context,"strong","Recorded file role");
+      add(context,"div",f.purpose);
+      add(context,"small",f.owners);
+    }
+    for(const t of table.get(r)||[]){
+      const spec=add(reader,"section");
+      add(spec,"strong",t.title+"  ·  "+t.status);
+      add(spec,"div",t.intended);
+      add(spec,"small",t.spec);
+    }
+    if(r.logic) {
+      add(reader,"h2","Observed syntax");
+      add(reader,"p",r.logic);
+    }
+    const fileEntries=byFile.get(r.path);
+    const bar=add(reader,"nav");
+    control(bar,"Browse this file",()=>search("names",r.path,"",""));
+    if(["function","method","macro","closure","generated"].includes(r.kind)){
+      control(bar,"Find possible callers",()=>search("call",leaf(r.name),"",""));
+    }
+    if(r.kind!=="unit") control(bar,"File outline",()=>inspect(fileEntries[0]));
+    if(r.kind==="unit" && fileEntries.length>1){
+      const details=add(reader,"details");
+      const outline=fileEntries.filter(x=>x!==r && x.kind!=="callback");
+      add(details,"summary",outline.length+" entries in this file, excluding anonymous callbacks");
+      for(const row of outline) control(details,row.start+"  "+row.name,()=>inspect(row));
+    }
+    if(Object.keys(r.calls).length){
+      const details=add(reader,"details");
+      add(details,"summary",Object.keys(r.calls).length+" referenced calls or operations");
+      for(const [name,locations] of Object.entries(r.calls)){
+        control(details,name+"  "+locations.slice(0,4).join(", "),()=>search("names",leaf(name),"",""));
+      }
+    }
+    let first=r.start,last=r.end;
+    add(reader,"h2",r.lang==="bytecode"?"Disassembly":"Source");
+    const code=add(reader,"pre");
+    function display(){
+      code.textContent=body.slice(first-1,last).map((line,i)=>String(first+i).padStart(5)+"   "+line).join("\n");
+    }
+    display();
+    if(first>1||last<body.length){
+      control(reader,"Show surrounding lines",()=>{first=Math.max(1,first-20);last+=20;display()});
+    }
+    add(reader,"p","SHA-256  "+f.sha256,"muted");
+    reader.scrollTop=0;
+  }
+  function list(start){
+    const end=Math.min(matches.length,start+100);
+    for(let i=start;i<end;i++){
+      const r=matches[i],f=files[r.path];
+      const label=r.name==="<file>"?r.path.split("/").at(-1):r.name;
+      const btn=control(results,(r.tickets.length?r.tickets.join(" · ")+"   ":"")+label,()=>inspect(r,btn));
+      add(btn,"small",f.scope+"  /  "+r.kind+"   ·   "+r.path.split("/").slice(-3).join("/")+(r.start?":"+r.start:""));
+      if(i===0) inspect(r,btn);
+    }
+    if(end<matches.length){
+      const more=control(results,"Show more",()=>{more.remove();list(end)});
+    }
+  }
+  function refresh(){
+    const needle=query.value.trim().toLowerCase(),words=needle.split(/\s+/);
+    kind.disabled=["text","all"].includes(mode.value);
+    matches=[];
+    if(mode.value==="all"){
+      for(const f of Object.values(files)){
+        if(scope.value && f.scope!==scope.value) continue;
+        const value=[f.path,f.lang,f.owners,f.purpose,f.sha256].join(" ").toLowerCase();
+        if(words.every(w=>value.includes(w))) matches.push({path:f.path,name:f.path.split("/").at(-1),
+          kind:"inventory",lang:f.lang,tickets:[]});
+      }
+    } else if(mode.value==="text"){
+      if(needle) for(const path of units){
+        if(scope.value && files[path].scope!==scope.value) continue;
+        sources[path].forEach((line,i)=>{
+          if(line.toLowerCase().includes(needle)){
+            matches.push({path,name:line.trim().slice(0,110),kind:"line",lang:files[path].lang,
+              tickets:[],flags:[],calls:{},start:i+1,end:i+1});
+          }
+        });
+      }
+    } else {
+      matches=entries.filter(r=>{
+        if(scope.value && files[r.path].scope!==scope.value || kind.value && r.kind!==kind.value) return false;
+        if(mode.value==="spec"&&!r.tickets.length) return false;
+        if(mode.value==="call") return needle && Object.keys(r.calls).some(c=>leaf(c).toLowerCase()===needle);
+        return words.every(word=>r.search.includes(word));
+      });
+      const rank=r=>needle&&(r.name.toLowerCase()===needle||leaf(r.name).toLowerCase()===needle||r.tickets.some(t=>t.toLowerCase()===needle))?0:
+        r.kind==="unit"&&r.name==="<file>"?1:["callback","dispatch","closure"].includes(r.kind)?3:2;
+      const group=r=>["application","crate","worker","delivery","workspace","tooling","vendor","assets","evidence","reference","EPIC2","archive"].indexOf(files[r.path].scope);
+      matches.sort((a,b)=>rank(a)-rank(b)||group(a)-group(b));
+    }
+    results.replaceChildren();
+    get("total").textContent=matches.length.toLocaleString()+(matches.length===1?" result":" results");
+    results.parentElement.scrollTop=0;
+    if(!matches.length){
+      reader.replaceChildren();
+      add(reader,"h1",needle?"No matching entries":"Enter a search term");
+      add(reader,"p",mode.value==="call"?"Use the final function name without its module or parentheses.":"Try a ticket ID or a shorter phrase.");
+    }
+    list(0);
+  }
+  function search(view,value,group,type){
+    mode.value=view;query.value=value;scope.value=group;kind.value=type;refresh();
+  }
+  let delay;
+  query.oninput=()=>{clearTimeout(delay); delay=setTimeout(refresh,130)};
+  for(const box of [scope,kind,mode]) box.onchange=refresh;
+  function overview(){
+    search("names","","","");
+    if(selected) selected.classList.remove("active");
+    reader.replaceChildren();
+    add(reader,"div","Repository map","label");
+    add(reader,"h1","Trace a feature through the code");
+    add(reader,"p","Choose a starting point or search by path, symbol or ticket. Open the file outline to see its definitions. Use Source lines to find names inside macros and strings.");
+    const guides=[
+      ["Media import","The editor probes the selected original and creates a private project before accepting an inventory import.",["verified_source","CC-84","CC-32","Editor::finish"]],
+      ["Playback and export","The desktop has separate splice and scene paths. Inspect the chosen encoder and its failure handling.",["Editor::schedule","run_export","render_splices","CC-214"]],
+      ["Narration","The desktop uses the provider broker for transcription. The mapped CPU speech function returns pending.",["CC-107","CC-157","CC-158"]],
+      ["Packaging","The Rust Debian entry point returns pending. The workflow runs the Python packaging script.",["CC-13","package_debian.py","portable-preview.yml"]]
+    ];
+    for(const [title,description,keys] of guides){
+      const block=add(reader,"section");
+      add(block,"strong",title);add(block,"p",description);
+      for(const key of keys) control(block,key,()=>search("names",key,"",""));
+    }
+    control(reader,"All ticket mappings",()=>search("spec","","",""));
+    control(reader,"Direct placeholders",()=>search("names","placeholder body","","function"));
+    control(reader,"File inventory",()=>search("all","","",""));
+    reader.scrollTop=0;
+  }
+  get("clear").textContent="Overview";
+  get("clear").onclick=overview;
+  const target=decodeURIComponent(location.hash.slice(1));
+  if(target) search("names",target,"","");
+  else overview();
+}
+openIndex().catch(error=>{reader.textContent="Cannot open this snapshot. Use a browser with gzip DecompressionStream support or open the TSV files. "+error.message});
+</script>
+</body>
+</html>

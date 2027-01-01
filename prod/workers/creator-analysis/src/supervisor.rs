@@ -229,7 +229,21 @@ fn request(
     .env("OMP_MAX_ACTIVE_LEVELS", "1")
     .env("OMP_DYNAMIC", "FALSE")
     .env("OMP_THREAD_LIMIT", limit.to_string());
+    #[cfg(target_os = "macos")]
+    let mut transfer = None;
     if let Some((p, d, w, h, _)) = media {
+        // The inherited sandbox covers private scratch files. External media
+        // needs a dynamic grant. Never put a bookmark on the command line.
+        #[cfg(target_os = "macos")]
+        let p = if creator_resources::file_access::sandboxed()
+            && !p.starts_with(creator_resources::file_access::scratch_directory())
+            && !creator_resources::Settings::path()?.parent().is_some_and(|dir| p.starts_with(dir))
+        {
+            transfer = Some(creator_resources::file_access::transfer(p)?);
+            Path::new("--granted-source")
+        } else {
+            p
+        };
         c.arg(p)
             .arg(d.to_string())
             .arg(w.to_string())
@@ -245,6 +259,16 @@ fn request(
     }
     let (process, tree) = crate::contain::launch(&mut c)?;
     let mut child = Guard(process, tree);
+    #[cfg(target_os = "macos")]
+    let transfer = if let Some(packet) = transfer {
+        use std::os::fd::AsFd;
+        let denied = "Cannot transfer analysis file access.";
+        let input = child.0.stdin.as_ref().ok_or(denied)?.as_fd()
+            .try_clone_to_owned().map_err(|_| denied)?;
+        Some((std::fs::File::from(input), packet))
+    } else {
+        None
+    };
     let pipe = child
         .0
         .stdout
@@ -254,6 +278,16 @@ fn request(
     thread::Builder::new()
         .name("ccp-events".into())
         .spawn(move || {
+            // Keep the supervisor's cancellation and timeout loop live even
+            // when a slow-starting worker hasn't drained its stdin pipe yet.
+            #[cfg(target_os = "macos")]
+            if let Some((mut input, packet)) = transfer {
+                use std::io::Write;
+                if input.write_all(&packet).is_err() {
+                    let _ = tx.send(Err(Failure::Unavailable("CC-84")));
+                    return;
+                }
+            }
             let mut input = BufReader::new(pipe);
             loop {
                 let mut line = Vec::new();
@@ -318,6 +352,8 @@ fn request(
             Ok(Err(Failure::Invalid("CC-04"))) => {
                 return Err("Incompatible analysis protocol or stale job response.".into());
             }
+            #[cfg(target_os = "macos")]
+            Ok(Err(Failure::Unavailable("CC-84"))) => return Err("Cannot transfer analysis file access.".into()),
             Ok(Err(_)) => return Err("Invalid analysis response.".into()),
             Ok(Ok(Event::Progress {
                 video,

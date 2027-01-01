@@ -101,7 +101,25 @@ fn invoke(path: Option<&Path>) -> Result<String, String> {
     let missing = "Media worker missing. Build creator-render beside the desktop app.";
     let worker = tool("creator-render")?;
     let mut command = Command::new(worker);
+    command.stdin(Stdio::null());
     if let Some(source) = path {
+        // CC-84. The editor owns the picker permission. Pass a seekable
+        // descriptor to the signed helper instead of reopening a pathname.
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let denied = "Select an accessible regular media file.";
+            let input = std::fs::File::options()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(source)
+                .map_err(|_| denied)?;
+            if !input.metadata().is_ok_and(|m| m.is_file()) {
+                return Err(denied.into());
+            }
+            command.arg("--probe").arg("/dev/fd/0").stdin(Stdio::from(input));
+        }
+        #[cfg(not(target_os = "macos"))]
         command.arg("--probe").arg(source);
     } else {
         command.arg("--self-check");
@@ -112,7 +130,6 @@ fn invoke(path: Option<&Path>) -> Result<String, String> {
         command.creation_flags(0x0800_0000);
     }
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

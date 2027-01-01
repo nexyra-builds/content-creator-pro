@@ -105,11 +105,37 @@ pub fn encode_cpu_mp4(
         .map(|at| at.ticks).map_err(|_| "Cannot map the project timing exactly.".to_owned());
     let mut end = 0i64;
     let mut boundaries = std::collections::BTreeSet::from([0i64]);
+    let mut picture_spans = Vec::new();
     for clip in &plan.clips {
         let a = tick(clip.sequence.start, Rounding::ExactOnly)?;
         let b = tick(clip.sequence.end_exclusive, Rounding::ExactOnly)?;
         if a < 0 || b <= a { return Err("The sequence has an invalid clip interval.".into()); }
         boundaries.extend([a, b]); end = end.max(b);
+        if !plan.graphics.is_empty() || !plan.layout.layers.is_empty() {
+            picture_spans.push((a, b));
+        }
+    }
+    // CC-214.01/05. The native compositor needs a base picture. Check
+    // coverage once, including captions after the last clip, before a gap
+    // can turn into black frames or an overlay can be truncated at EOF.
+    picture_spans.sort_unstable();
+    let mut coverage = Vec::<(i64, i64)>::new();
+    for (a, b) in picture_spans {
+        if let Some(last) = coverage.last_mut().filter(|last| a <= last.1) {
+            last.1 = last.1.max(b);
+        } else {
+            coverage.push((a, b));
+        }
+    }
+    for layer in plan.graphics.iter().chain(&plan.layout.layers) {
+        check()?;
+        let span = layer.placement.range;
+        let a = tick(span.start, Rounding::ExactOnly)?;
+        let b = tick(span.end_exclusive, Rounding::ExactOnly)?;
+        let i = coverage.partition_point(|&(_, right)| right <= a);
+        if b <= a || !coverage.get(i).is_some_and(|&(left, right)| left <= a && b <= right) {
+            return Err("This project's graphic or caption extends outside the base picture. Export stopped to preserve its timing.".into());
+        }
     }
     for lane in &plan.mix.tracks {
         boundaries.insert(tick(lane.scope.start, Rounding::ExactOnly)?);
@@ -152,7 +178,10 @@ pub fn encode_cpu_mp4(
     if options.rate_control == "Quality" {
         if encoder == "libvpx-vp9" { cmd.args(["-b:v", "0"]); }
     } else { cmd.arg("-b:v").arg(video_bitrate.to_string()); }
-    cmd.args(["-fps_mode", "cfr", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-f"]).arg(&profile.container).arg("-y")
+    // Raw frames already have the requested cadence on the project clock.
+    cmd.args(["-fps_mode:v", "passthrough", "-enc_time_base:v"])
+        .arg(format!("{}/{}", video.fps.denominator, video.fps.numerator))
+        .args(["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-f"]).arg(&profile.container).arg("-y")
         .arg(&picture_path).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).env_remove("FFREPORT");
     #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000); }
     let mut child = cmd.spawn().map_err(|_| "Cannot start the selected encoder.")?;
@@ -377,8 +406,11 @@ pub fn encode_cpu_mp4(
         if !audio.starts_with("pcm_") && audio != "alac" { mux.arg("-b:a").arg(options.audio_bitrate.to_string()); }
         if audio == "opus" { mux.arg("-compression_level").arg(options.audio_quality.to_string()); }
     } else { mux.args(["-map", "0:v:0", "-c:v", "copy", "-an"]); }
-    if matches!(profile.container.as_str(), "mp4" | "mov") { mux.args(["-movflags", "+faststart"]); }
-    mux.args(["-map_metadata", "-1", "-t"]).arg(format!("{duration:.9}"))
+    if matches!(profile.container.as_str(), "mp4" | "mov") {
+        mux.args(["-movflags", "+faststart", "-movie_timescale"]).arg(plan.mix.sample_rate.to_string());
+    }
+    // Both inputs already end at the scheduled frame/sample counts.
+    mux.args(["-map_metadata", "-1"])
         .arg("-f").arg(&profile.container).arg("-y").arg(staging);
     capture(ctx, mux, 4096, Duration::from_secs(3600), None)?;
     let mut file = File::open(staging).map_err(|_| "The encoder produced no output.")?;

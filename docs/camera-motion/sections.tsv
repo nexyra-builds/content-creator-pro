@@ -1,0 +1,29 @@
+document	sha256	lines	start	end	section
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	1	16	Introduction
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	17	42	1. There are two separate problems to fix
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	43	99	2. Define the integer speed control this way
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	100	131	3. Handle the duration consequence explicitly
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	132	170	4. Make the anchors guide one continuous scan
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	171	227	5. Keep travel speed consistent as anchor spacing and zoom change
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	228	261	6. Preserve fractional coordinates all the way into rendering
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	262	322	7. Use the same Rust motion evaluator for every backend
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	323	362	8. Make motion independent of rendering speed
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	363	391	9. Changing speed during playback must not move the camera instantly
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	392	406	10. This fits your existing Nexyra camera-motion work
+brief	0c3c5d186d92649125bbe937e36b27cb81683ef4c9fa803810d772fab5ea25e0	433	407	433	11. Recommended implementation order
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	1	6	Introduction
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	7	25	1. Recommended change
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	26	52	2. Findings to investigate in the existing implementation
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	53	103	3. Define the speed control precisely
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	104	129	4. Resolve the duration constraint explicitly
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	130	163	5. Build one continuous camera trajectory
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	164	213	6. Use distance to control travel, including the effect of zoom
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	214	235	7. Apply easing at meaningful boundaries
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	236	262	8. Keep the camera inside the source without hard animation clamps
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	263	303	9. Render through fractional inverse sampling
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	304	367	10. Separate presentation time, source-media time, and camera phase
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	368	406	11. Backend implementation
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	407	428	12. Performance plan
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	429	443	13. Integration with the saved Nexyra plan
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	444	479	14. Implementation order and completion criteria
+specification	bbb3e95034f2044a4f2c2d3b4efec89394e19f77c35a8815fcba5c263656a0fc	521	480	521	References

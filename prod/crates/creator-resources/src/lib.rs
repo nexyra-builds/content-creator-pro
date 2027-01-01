@@ -8,6 +8,7 @@
     not(any(target_os = "macos", target_os = "windows")),
     forbid(unsafe_code)
 )]
+pub mod file_access;
 mod preferences;
 pub use preferences::{Mode, Settings};
 use serde::Serialize;

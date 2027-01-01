@@ -72,6 +72,13 @@ enum MonitorMenu {
     Quality,
     Speed(u32, u64),
 }
+// CC-81. Carry exactly the previewed IDs through a deferred Save. A lift
+// stays distinct even when its destination is the original row.
+#[derive(Debug, Clone)]
+enum PieceDrop {
+    Together(std::collections::BTreeSet<u64>),
+    Lift(u8, u64),
+}
 #[derive(Debug, Clone)]
 enum Message {
     Scene(SceneAction),
@@ -292,6 +299,8 @@ enum Message {
     Pulse,
     SetSelection(i64, i64, u8, u32),
     RangeField(usize, String),
+    TimeDilation(String),
+    EndDilation(bool),
     ApplyRange,
     ToggleSnap,
     Precision(creator_contracts::domain::TrimKind, Option<(i64, u64, u64)>),
@@ -317,9 +326,9 @@ enum Message {
     PickPiece(u64, i64, Option<Instant>, bool),
     TimelineClick(Option<u64>),
     SelectTool(bool),
-    DropPiece(Instant, u64, i64, u64, Option<(u8,u64)>),
+    DropPiece(Instant, u64, i64, u64, PieceDrop),
     EndPieceDrag,
-    MovePiece(u64, i64, u64, Option<(u8, u64)>),
+    MovePiece(u64, i64, u64, Option<PieceDrop>),
     CopyRange,
     PasteRange,
     DeleteRange,
@@ -344,6 +353,9 @@ enum Message {
     CameraCurve(creator_contracts::domain::CameraCurve),
     CameraShape(creator_contracts::domain::CameraShape),
     CameraPoint(usize,[u16;2]),
+    CameraResize([u16;2]),
+    CameraSpeed(String),
+    CameraPause(String),
     Depth(usize,usize,u16),
     OrderDepth(u32,u32),
     AddDepth(u32),
@@ -410,6 +422,8 @@ struct Viewer {
     // CC-52.01/.05. One in-flight scrub, with position holding the
     // latest requested tick. Motion never queues a task per pointer event.
     scrub: Option<i64>,
+    // An insertion point in blank ruler space never seeks an unbacked frame.
+    edit_cursor: Option<i64>,
     // CC-40 / CC-52. Only a playing transport interrupted by a pointer seek resumes.
     resume_after_scrub: bool,
     // CC-89. A cold WebM can take longer to preroll than to index.
@@ -428,6 +442,13 @@ struct Viewer {
     canvas_move: Option<(u64,[f32;4])>,
     camera: creator_contracts::domain::CameraMove,
     aiming: bool,
+    scan_input: Option<String>,
+    pause_input: Option<(String, bool)>,
+    pause_default: Option<i64>,
+    pause_ms: bool,
+    pause_max: i64,
+    scan_key: Option<(creator_contracts::domain::CameraMove,[u32;2])>,
+    scan_plan: Option<std::sync::Arc<creator_graphics::cc_093::PanPlan>>,
     depth_slot: usize,
     owner: Option<std::sync::Arc<creator_contracts::TaskContext>>,
     grant: std::sync::Arc<std::sync::Mutex<Option<creator_ui::cc_052::ViewerGrant>>>,
@@ -805,6 +826,10 @@ struct Editor {
     multi: std::sync::Arc<std::collections::BTreeSet<u64>>,
     language_menu: bool,
     sequence_cursor: i64,
+    // CC-53 / CC-81. A view preference in 48 kHz ticks, independent of
+    // playback, export and the lifetimes of individual viewer revisions.
+    time_dilation: i64,
+    dilation_input: Option<String>,
     // CC-49. The viewport belongs to the editor, independent of decoder resets.
     track_scroll: f32,
     divider_drag: Option<u16>,
@@ -814,7 +839,7 @@ struct Editor {
     // Only the latest click can survive a save. Bind it to the exact highlight.
     queued_transition: Option<(creator_contracts::domain::TransitionStyle, u64, (i64,i64,u8), u32)>,
     // CC-81. Keep the proposed geometry visible until the edit owner returns.
-    queued_move: Option<(u64,i64,u64,Option<(u8,u64)>)>,
+    queued_move: Option<(u64,i64,u64,PieceDrop)>,
     pending_cuts: Option<std::sync::Arc<Vec<creator_contracts::domain::Splice>>>,
     media_row: usize,
     browser: MediaBrowser,
@@ -955,7 +980,7 @@ impl Default for Editor {
             viewer: Viewer::default(),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
             guide: false, spotlight: None,
-            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, clipboard_roles: vec![], multi: Default::default(), language_menu:false, sequence_cursor: 0, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, browser: MediaBrowser { collapsed: [[true,false,false,false];2], ..Default::default() }, caption_track:None, caption_target:0, caption_draft:None, caption_page:0, caption_owner:None, caption_note:String::new(), checking_assets: false, track_goal: 0., track_motion: None, piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
+            acoustic:None, tracker_opened:None, tracker_size:None, tracker_scroll:0., tracker_drag:None, pulse: None, clipboard: Vec::new(), clipboard_all: false, clipboard_roles: vec![], multi: Default::default(), language_menu:false, sequence_cursor: 0, time_dilation: 0, dilation_input: None, track_scroll: 0., divider_drag: None, snap: true, select_range: true, transition_style: None, queued_transition: None, pending_cuts: None, queued_move: None, media_row: 0, browser: MediaBrowser { collapsed: [[true,false,false,false];2], ..Default::default() }, caption_track:None, caption_target:0, caption_draft:None, caption_page:0, caption_owner:None, caption_note:String::new(), checking_assets: false, track_goal: 0., track_motion: None, piece_press: None, lifting_piece: false, audio_target: 0, visual_target: [0;2], narration_track: 2, pending_media: Default::default(), drop_deadline: None, selected_layer: None, rename_layer: None, layers: Default::default(),
             fullscreen_titlebar: FullscreenTitlebar {
                 active: false,
                 initial_restore: true,
@@ -1189,6 +1214,8 @@ impl Editor {
         self.clipboard_roles.clear();
         self.multi=Default::default();
         self.sequence_cursor = 0;
+        self.time_dilation = 0;
+        self.dilation_input = None;
         self.selected_layer = None;
         self.rename_layer = None;
         self.audio_target = 0;
@@ -1653,14 +1680,14 @@ impl Editor {
                 _ => String::new(),
             };
         }
-        if matches!(&result, Ok(Change::Imported(_) | Change::Edited(..) | Change::Restored(_) | Change::Reopened(_))) {
+        if matches!(&result, Ok(Change::Imported(..) | Change::Edited(..) | Change::Restored(_) | Change::Reopened(_))) {
             if let Some(operation) = operation { self.history.last_operation = operation; }
         }
         let transition_range=(self.viewer.range,self.viewer.range_track);
         // CC-50.06 / CC-52. Only an accepted replacement retires the
         // current presentation. A dismissed picker leaves it untouched.
         if match &result {
-            Ok(Change::Imported(_)) => true,
+            Ok(Change::Imported(..)) => true,
             Ok(Change::Edited(s, _)) => {
                 s.selected.and_then(|i| s.items.get(i))
                     != self
@@ -1775,7 +1802,8 @@ impl Editor {
                 self.info =
                     "Resolve these dependencies before creating the portable project.".into();
             }
-            Ok(Change::Imported(asset)) => {
+            Ok(Change::Imported(asset, grants)) => {
+                self.session.grants = grants;
                 // CC-33. A repeated import of the same original must not
                 // create duplicate content IDs in the first v2 snapshot.
                 // CC-50.03. Legacy media lists can only append on Save.
@@ -2453,6 +2481,14 @@ impl Editor {
                 | Message::ReportLabelToggle(_)
                 | Message::ReportFinished(Ok(_))
         );
+        let camera_open = matches!(self.panel, Panel::Action(_, "CC-92"));
+        let was_targeting = camera_open && self.viewer.aiming
+            && self.viewer.camera.mode!=creator_contracts::domain::CameraMode::Parallax;
+        let selected = (self.viewer.range, self.viewer.range_track, self.viewer.piece);
+        let camera_gesture = matches!(message, Message::SetSelection(..) | Message::PickPiece(..)
+            | Message::PickLayer(..) | Message::ApplyRange | Message::Show(Panel::Action(_, "CC-92")));
+        let applying_camera = matches!(message, Message::CameraEdit("apply", _));
+        let revision = self.media_revision;
         let mut task = match message {
             // CC-32 / CC-54. Independent completions must reach the
             // save scheduler even under a modal, recording or a live edit.
@@ -2490,6 +2526,59 @@ impl Editor {
                 self.dispatch(message)
             }
         };
+        // Arm once per selection or panel entry. Esc stays disengaged during
+        // subsequent redraws, pointer movement and asynchronous frame arrival.
+        if matches!(self.panel, Panel::Action(_, "CC-92")) {
+            let v = &mut self.viewer;
+            let selection = (v.range, v.range_track, v.piece);
+            let changed = !camera_open || selected != selection || revision != self.media_revision;
+            if !applying_camera && (changed || camera_gesture) && (!v.playing || camera_gesture || !camera_open)
+                && (v.range.is_some_and(|(a,b,mask)| b>a && mask&5!=0)
+                || v.range.is_none() && v.piece.is_some_and(|id|
+                    self.session.occurrence_index.get(&id).and_then(|&index|
+                        self.session.splices.as_ref()?.get(index)).is_some_and(|p|p.lanes&5!=0))) {
+                v.aiming = true;
+                self.pan = false;
+            }
+            let pause = v.aiming && v.playing && (camera_gesture || !camera_open);
+            // Compile the guide only when its inputs change. A hover, frame
+            // delivery or draft keystroke must never rebuild the spline.
+            if v.camera.mode == creator_contracts::domain::CameraMode::KenBurns {
+                let size = self.session.layouts_v1.size;
+                let compile = v.scan_key.as_ref().is_none_or(|(m,s)| m!=&v.camera || *s!=size);
+                if compile {
+                    let aspect = if size[1]==0 {16./9.} else {f64::from(size[0])/f64::from(size[1])};
+                    v.scan_plan = creator_graphics::cc_093::plan_live_pan(
+                        &Default::default(), &v.camera, aspect).ok()
+                        .map(std::sync::Arc::new);
+                    v.scan_key = Some((v.camera.clone(),size));
+                }
+            } else {
+                v.scan_plan = None;
+                v.scan_key = None;
+            }
+            if pause { task = Task::batch([task, self.dispatch(Message::PlayPause)]); }
+        } else if camera_open {
+            self.viewer.aiming = false;
+        }
+        let targeting = matches!(self.panel, Panel::Action(_, "CC-92")) && self.viewer.aiming
+            && self.viewer.camera.mode!=creator_contracts::domain::CameraMode::Parallax;
+        // The playhead may still be on an earlier image. Aim on the selected
+        // picture, once per user selection or panel entry, never during review.
+        let v=&self.viewer;
+        if v.sequence && !v.playing && !self.busy && !self.closing {
+            let seek=(v.aiming && matches!(self.panel,Panel::Action(_, "CC-92"))
+                && (camera_gesture || !camera_open || selected!=(v.range,v.range_track,v.piece) && !applying_camera && revision==self.media_revision))
+                .then(||v.range.or_else(||{
+                    let p=self.session.splices.as_ref()?.get(*self.session.occurrence_index.get(&v.piece?)?)?;
+                    Some((p.start,p.start+p.len,p.lanes))
+                })).flatten().filter(|&(a,b,mask)| mask&5!=0 && b>a && !(a..b).contains(&v.position)
+                    && v.duration.is_some_and(|n|a<n)).map(|r|r.0);
+            if let Some(position)=seek.or_else(||(targeting!=was_targeting && v.owner.is_none()
+                && !self.session.layouts_v1.camera.is_empty()).then_some(v.position)) {
+                task=Task::batch([task,self.dispatch(Message::Scrub(position))]);
+            }
+        }
         // CC-58.06. Keep host, launch and saved preferences independent.
         // A host update can interrupt a press or hover while a dialog is open.
         if refresh_motion {
@@ -2654,7 +2743,7 @@ impl Editor {
         // Only replay the same occurrence against an unchanged timeline.
         if !self.busy && let Some((id,start,rev,target)) = self.queued_move.take()
             && !self.closing && self.confirm.is_none() && rev == self.media_revision && self.viewer.piece == Some(id) {
-            task = Task::batch([task,self.dispatch(Message::MovePiece(id,start,rev,target))]);
+            task = Task::batch([task,self.dispatch(Message::MovePiece(id,start,rev,Some(target)))]);
         }
         if !self.busy && let Some((style,revision,range,track))=self.queued_transition.take()
             && !self.closing && self.confirm.is_none() && !self.perf.open
@@ -2767,6 +2856,12 @@ impl Editor {
                             if !matches!(path.components().next(), Some(std::path::Component::Prefix(p))
                                 if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
                             { continue; }
+                            // Resolve only an existing recent grant, without showing
+                            // a picker or retaining access after this bounded read.
+                            let mut access = creator_resources::file_access::Grants::default();
+                            if access.authorize(&path, creator_resources::file_access::Kind::Document, false).is_err() {
+                                continue;
+                            }
                             // Skip absent files, links, device nodes and special paths.
                             if !path.ancestors().all(|p| p.symlink_metadata().is_ok_and(|m| {
                                 #[cfg(windows)]
@@ -2953,6 +3048,10 @@ impl Editor {
             | PickPiece(..) | SetSelection(..) | SetIn | SetOut | ClearRange | Intent(_))
         {
             self.viewer.resume_after_scrub = false;
+        }
+        if matches!(message, Scrub(_) | PlayPause | Step(_) | StopViewer | PreviewSelection
+            | ReviewTransition(..) | NarrationPlayback(_) | SetIn | SetOut | ClearRange | Select(_)) {
+            self.viewer.edit_cursor = None;
         }
         if matches!(message, EndPieceDrag | MovePiece(..) | Precision(_, Some(_)) | Window(_, window::Event::Unfocused)
             | Sequence | PrepareReview | Select(_) | Undo | Redo | Back | Cancel) {
@@ -6572,8 +6671,14 @@ impl Editor {
                 let retired = std::mem::take(&mut self.viewer);
                 self.layers.clear();
                 self.viewer.inputs = retired.inputs.clone();
+                self.viewer.pause_default=retired.pause_default;
+                self.viewer.pause_ms=retired.pause_ms;
+                self.viewer.pause_max=retired.pause_max;
+                self.viewer.camera.pause_ticks=retired.pause_default;
                 if matches!(self.panel,Panel::Action(_, "CC-92")){
+                    self.viewer.pause_input=retired.pause_input.clone();
                     self.viewer.camera=retired.camera.clone();
+                    self.viewer.scan_input=retired.scan_input.clone();
                     self.viewer.depth_slot=retired.depth_slot;
                 }
                 self.viewer.hovering = retired.hovering;
@@ -6662,7 +6767,7 @@ impl Editor {
             PlaceVideo(mode,sound) => {
                 if self.busy || self.closing {return Task::none();}
                 let mut s=self.session.clone();
-                let mut at=if self.viewer.sequence {self.viewer.position}else{self.sequence_cursor};
+                let mut at=self.viewer.edit_cursor.unwrap_or(if self.viewer.sequence {self.viewer.position}else{self.sequence_cursor});
                 let mut end=None;
                 let mut track=0;
                 if let Some((a,b,mask))=self.viewer.range.filter(|r|r.2&1!=0) {
@@ -6872,7 +6977,7 @@ impl Editor {
                 self.select_range = select;
                 self.piece_press = None;
                 self.info = if select { "Select range · drag across any layer to highlight time" }
-                    else { "Move clip · drag the body to move or an edge to trim. Double-click and hold to change layers." }.into();
+                    else { "Drag to move the whole layer. Double-click and hold to move one clip. Drag an edge to trim." }.into();
             }
             DropPiece(press, id, start, rev, target) => {
                 // CC-81. Validate at dispatch, even when press and release
@@ -6883,7 +6988,7 @@ impl Editor {
                         self.piece_press = None;
                         self.info = "Finishing save before moving clip…".into();
                     } else {
-                        return self.dispatch(MovePiece(id,start,rev,target));
+                        return self.dispatch(MovePiece(id,start,rev,Some(target)));
                     }
                 }
             }
@@ -6891,11 +6996,52 @@ impl Editor {
                 self.snap = !self.snap;
                 self.info = if self.snap { "Snapping on · hold Alt to bypass" } else { "Snapping off" }.into();
             }
+            TimeDilation(input) => {
+                // Keep partial MM:SS input local until Enter or blur. In
+                // particular, typing the colon cannot reflow the tracks.
+                let input=input.trim();
+                if !input.bytes().all(|b|b.is_ascii_digit() || b==b':') || input.matches(':').count()>1 {
+                    self.info="Time dilation accepts minutes or MM:SS.".into();
+                    return Task::none();
+                }
+                self.dilation_input=Some(input.to_owned());
+                if input.is_empty() {
+                    return self.dispatch(EndDilation(true))
+                }
+            }
+            EndDilation(commit) => {
+                let Some(input)=self.dilation_input.take().filter(|_|commit) else{return Task::none()};
+                let value=input.trim();
+                let parse=|| {
+                    if value.is_empty(){return Some(0)}
+                    let (minutes,seconds)=value.split_once(':').unwrap_or((value,"00"));
+                    if !minutes.bytes().all(|c|c.is_ascii_digit()) || seconds.len()!=2
+                        || !seconds.bytes().all(|c|c.is_ascii_digit()) {return None}
+                    let seconds=seconds.parse::<i64>().ok().filter(|&n|n<60)?;
+                    minutes.parse::<i64>().ok()?.checked_mul(60)?.checked_add(seconds)?
+                        .checked_mul(48_000).filter(|&n|n<=i64::MAX/4)
+                };
+                let Some(ticks)=parse() else {
+                    self.info="Time dilation accepts minutes or MM:SS. Seconds must be 00–59.".into();
+                    return Task::none()
+                };
+                self.time_dilation=ticks;
+                // Only a temporary selection outside the new ruler is stale.
+                // Never pass a view change to the cut or ripple commands.
+                let v=&mut self.viewer;
+                let limit=ticks.max(v.duration.unwrap_or(0));
+                if v.range.is_some_and(|(_,end,_)|end>limit) {
+                    v.range=None;
+                    v.range_fields[..2].fill(None);
+                }
+                v.edit_cursor=v.edit_cursor.filter(|&t|t<=limit && ticks>v.duration.unwrap_or(0));
+            }
             RangeField(i, value) => {
                 if i < 5 && value.len() <= 18 { self.viewer.range_fields[i] = Some(value); }
             }
             ApplyRange => {
-                let total = self.viewer.duration.unwrap_or(0);
+                let extent=if self.viewer.sequence || self.session.splices.is_none(){self.time_dilation}else{0};
+                let total = self.viewer.duration.unwrap_or(0).max(extent);
                 let (from, to, mask) = self.viewer.range.unwrap_or((self.viewer.position, self.viewer.position, 7));
                 let field = |i: usize, default| self.viewer.range_fields[i].as_deref()
                     .map_or(Some(default), |v| v.trim().parse::<i64>().ok()?.checked_mul(48));
@@ -6918,7 +7064,8 @@ impl Editor {
                 return self.dispatch(DeleteRange);
             }
             SetSelection(from, to, mask, track) => {
-                if from < 0 || to < from || self.viewer.duration.is_some_and(|n| to > n) { return Task::none(); }
+                let extent=if self.viewer.sequence || self.session.splices.is_none(){self.time_dilation}else{0};
+                if from < 0 || to < from || self.viewer.duration.is_some_and(|n| to > n.max(extent)) { return Task::none(); }
                 self.viewer.selection_revision = Some(self.media_revision);
                 self.viewer.range_fields[..2].fill(None);
                 self.transition_style=None;
@@ -6969,7 +7116,7 @@ impl Editor {
             }
             EndPieceDrag => (),
             PickPiece(id, clicked, pressed, lifting) => {
-                if !self.multi.contains(&id){self.multi=Default::default();}
+                if lifting || !self.multi.contains(&id){self.multi=Default::default();}
                 self.transition_style=None;
                 self.viewer.audition=None;
                 self.viewer.selection_revision = Some(self.media_revision);
@@ -7035,9 +7182,9 @@ impl Editor {
                         self.transition_style=Some(style);
                         if self.file_navigation && !self.closing && self.viewer.range.is_none()
                             && let Some(p)=self.session.splices.iter().flat_map(|s|s.iter())
-                                .find(|p| Some(p.id)==self.viewer.piece && p.lanes & 1 != 0)
+                                .find(|p| Some(p.id)==self.viewer.piece && p.lanes & 5 != 0)
                         {
-                            self.viewer.range=Some((p.start,p.start+p.len,1));
+                            self.viewer.range=Some((p.start,p.start+p.len,p.lanes&5));
                             self.viewer.range_track=p.track.unwrap_or_default();
                             self.viewer.piece=None;
                         }
@@ -7152,6 +7299,7 @@ impl Editor {
                     edited_audio = Some(clip);
                     if start == clip.start { ApplyLevel } else { MovePiece(id, start, self.media_revision, None) }
                 } else { message };
+                let mut lifted_to_layer=None;
                 let result = match message {
                     Precision(mut op, pointer) => {
                         use creator_contracts::domain::TrimKind;
@@ -7187,8 +7335,31 @@ impl Editor {
                         }
                         let limits = self.session.items.iter().filter_map(|a| Some((a.source_id.or_else(|| a.identity.map(|id| id.0))?,
                             i64::try_from(a.duration_ms).ok()?.checked_mul(48)?))).collect();
+                        // CC-82. Move the suffix before validating the new
+                        // edge. A touching cut stays closed in either direction.
+                        // With a gap, only extension beyond it pushes clips.
+                        let mut shifted = None;
+                        if pointer.is_some() && op == TrimKind::Tail && piece.lanes == 4
+                            && self.session.source_index.get(&piece.source)
+                                .and_then(|&i| self.session.items.get(i))
+                                .is_some_and(|item| creator_probe::is_still(&item.format))
+                        {
+                            let end = piece.start + piece.len;
+                            let row = piece.track.unwrap_or_default();
+                            if let Some(next) = current.iter().find(|p| p.lanes == 4
+                                && p.track.unwrap_or_default() == row && p.start >= end)
+                            {
+                                let shift = if next.start == end { delta } else {
+                                    (delta - (next.start - end)).max(0)
+                                };
+                                if shift != 0 {
+                                    shifted = Some(plan_magnetic_trim(current, end, end, 4,
+                                        shift, row, &mut descendants));
+                                }
+                            }
+                        }
                         match creator_timeline::cc_083::plan_precision_trim(&Default::default(),
-                            current, piece.id, op, delta, &mut descendants, &limits) {
+                            shifted.as_deref().unwrap_or(current), piece.id, op, delta, &mut descendants, &limits) {
                             Ok(next) if next != current => next,
                             Ok(_) => return Task::none(),
                             Err(creator_contracts::Failure::Invalid(reason)) => {
@@ -7538,13 +7709,15 @@ impl Editor {
                                 let start=end.saturating_sub(48_000).max(0);
                                 (latest>0).then_some((start,(start+48_000).min(latest),7))
                             });
-                        let Some((start,end,mask))=selected.filter(|(_,_,mask)|mask&1!=0) else {
-                            self.info="Drag a range on video first.".into();
+                        let Some((start,end,mask))=selected.filter(|(_,_,mask)|mask&5!=0) else {
+                            self.info="Select a cut on Graphics, Video or the ruler.".into();
                             return Task::none();
                         };
+                        let row=(mask!=7).then_some((mask&5,if v.range.is_some() {v.range_track}
+                                else {picked.and_then(|p|p.track).unwrap_or_default()}));
+                        let saved=self.session.transitions.iter().find(|t|row.is_none() && t.start==start && t.end==end);
                         let (t,..)=match creator_timeline::cc_089::plan_cut_transition(current,(start,end),
-                            (mask!=7).then_some(if v.range.is_some() {v.range_track}
-                                else {picked.and_then(|p|p.track).unwrap_or_default()}),style,|p| self.session.items.iter().find(|a|
+                            row,saved,style,|p| self.session.items.iter().find(|a|
                                 a.source_id.or_else(||a.identity.map(|i|i.0))==Some(p.source))
                                 .filter(|a|a.inspected && a.unavailable.is_none())
                                 .map(|a|(a.duration_ms as i64).saturating_mul(48))) {
@@ -7553,12 +7726,12 @@ impl Editor {
                         };
                         let source=if v.sequence {None} else {raw};
                         if v.range.is_none() {
-                            let left=current.iter().find(|p|p.id==t.left).and_then(|p|p.track).unwrap_or_default();
-                            let right=current.iter().find(|p|p.id==t.right).and_then(|p|p.track).unwrap_or_default();
+                            let row=|id|current.iter().find(|p|p.id==id).map(|p|(p.lanes&5,p.track.unwrap_or_default()));
+                            let (lane,track)=row(t.left).filter(|r|Some(*r)==row(t.right)).unwrap_or((7,0));
                             self.viewer.piece=None;
                             self.viewer.selection_revision=Some(self.media_revision);
-                            self.viewer.range=Some((start,end,if left==right {1}else{7}));
-                            self.viewer.range_track=if left==right {left}else{0};
+                            self.viewer.range=Some((start,end,lane));
+                            self.viewer.range_track=track;
                         }
                         self.viewer.audition=Some((t,self.media_revision,source));
                         self.info="Preview only · Apply to timeline to keep this transition.".into();
@@ -7570,7 +7743,7 @@ impl Editor {
                             return Task::none();
                         }
                         if revision != self.media_revision || (!v.sequence && self.session.splices.is_some()) {
-                            self.info="Select a current video range first.".into();
+                            self.info="Select a current picture range first.".into();
                             return Task::none();
                         }
                         let mut session=self.session.clone();
@@ -7850,6 +8023,7 @@ impl Editor {
                         return Task::none();
                     }
                     PasteRange => {
+                        if let Some(cursor)=v.edit_cursor {at=cursor;}
                         if self.clipboard.is_empty() {
                             self.info = "Copy a range first.".into();
                             return Task::none();
@@ -7873,7 +8047,7 @@ impl Editor {
                             let mut next=pieces.iter().map(|p|p.id).max().unwrap_or(0);
                             let mut audio=None;
                             let mut video=None;
-                            let at=if v.sequence {v.position} else {self.sequence_cursor};
+                            let at=v.edit_cursor.unwrap_or(if v.sequence {v.position} else {self.sequence_cursor});
                             for (clip,&(role,group)) in self.clipboard.iter().zip(&self.clipboard_roles) {
                                 let (Some(track),Some(id))=(session.audio_rows.checked_add(2),next.checked_add(1)) else{
                                     self.info="No more timeline layers available.".into();return Task::none()
@@ -7964,8 +8138,17 @@ impl Editor {
                             return Task::none();
                         }
                         let Some(mut piece) = edited_audio.or_else(|| picked.copied()) else { return Task::none(); };
-                        if self.multi.len()>1 && self.multi.contains(&id) {
-                            let mut moving=(*self.multi).clone();
+                        if start < 0 || start > i64::MAX / 4 - piece.len {
+                            self.info = "The move exceeds the timeline clock.".into();
+                            return Task::none();
+                        }
+                        if matches!(target, Some(PieceDrop::Together(_)))
+                            || target.is_none() && self.multi.len()>1 && self.multi.contains(&id) {
+                            let mut moving = match target {
+                                Some(PieceDrop::Together(ids)) => ids,
+                                _ => (*self.multi).clone(),
+                            };
+                            if !moving.contains(&id) { return Task::none(); }
                             for p in current {
                                 if let Some(sound)=p.paired_audio && (moving.contains(&p.id)||moving.contains(&sound)) {
                                     moving.insert(p.id);
@@ -7978,6 +8161,10 @@ impl Editor {
                             let mut pieces=current.to_vec();
                             for p in &mut pieces {
                                 if moving.contains(&p.id) {
+                                    if p.start > i64::MAX / 4 - p.len - delta {
+                                        self.info = "The move exceeds the timeline clock.".into();
+                                        return Task::none();
+                                    }
                                     p.start+=delta;
                                 }
                             }
@@ -8004,10 +8191,10 @@ impl Editor {
                         }
                         let linked = piece.paired_audio.or_else(|| current.iter()
                             .find(|p| p.paired_audio == Some(id)).map(|p| p.id));
-                        let partner = current.iter().find(|p| Some(p.id) == linked).copied();
+                        let mut partner = current.iter().find(|p| Some(p.id) == linked).copied();
                         let mut kept: Vec<_> = current.iter()
                             .filter(|p| p.id != id && Some(p.id) != linked).copied().collect();
-                        if let Some((lane, dest)) = target {
+                        if let Some(PieceDrop::Lift(lane, dest)) = target {
                             let from = piece.track.map_or(match lane { 4 => 0, 2 => 2, _ => 1 }, |t| 2 + u64::from(t));
                             let role = |row| self.session.rows.iter().find(|r| r.0 == row).map(|r| r.2);
                             if !matches!(lane, 1 | 2 | 4) || piece.lanes & lane == 0
@@ -8020,18 +8207,40 @@ impl Editor {
                                 if piece.lanes == 3 {
                                     let next = current.iter().map(|p| p.id).max().unwrap_or(0) + 1;
                                     descendants.push((piece.id,next));
+                                    // Keep the original video ID when lifting only sound.
+                                    // Its camera, transitions and visual links stay attached.
+                                    let stays_linked=piece.start==start && piece.source_len.is_none();
                                     kept.push(Splice {
-                                        id: next, lanes: 3 ^ lane,
-                                        paired_audio: (lane == 2 && piece.start == start).then_some(piece.id),
+                                        id: if lane==2 {piece.id}else{next}, lanes: 3 ^ lane,
+                                        paired_audio: (lane == 2 && stays_linked).then_some(next),
                                         gain: if lane == 1 { piece.gain } else { None },
                                         mix: if lane == 1 { piece.mix } else { None },
                                         ..piece
                                     });
-                                    piece.paired_audio = (lane == 1 && piece.start == start).then_some(next);
+                                    if lane==2 {piece.id=next;}
+                                    piece.paired_audio = (lane == 1 && stays_linked).then_some(next);
                                     piece.lanes = lane;
                                     if lane == 1 { piece.gain = None; piece.mix = None; }
                                 }
                                 piece.track = (dest > 2).then(|| (dest - 2) as u32);
+                                lifted_to_layer=Some(piece.id);
+                                piece.gain=None;
+                                piece.mix=None;
+                                // Reset playback rate without losing source in/out.
+                                // Detach a retimed partner rather than retiming it.
+                                if let Some(span)=piece.source_len.take() {
+                                    if start>i64::MAX/4-span {
+                                        self.info="The move exceeds the timeline clock.".into();
+                                        return Task::none()
+                                    }
+                                    piece.len=span;
+                                    piece.paired_audio=None;
+                                    if let Some(mut other)=partner.take() {
+                                        other.paired_audio=None;
+                                        kept.push(other);
+                                        kept.sort_by_key(|p|(p.start,p.id));
+                                    }
+                                }
                             } else if piece.start == start {
                                 return Task::none();
                             }
@@ -8047,9 +8256,8 @@ impl Editor {
                                 return Task::none();
                             }
                         }
-                        // CC-82. Dragging is assembly, never an implicit
-                        // overwrite. Push only colliding followers far enough
-                        // to clear the drop, resolving a linked pair as a unit.
+                        // An explicit lift cannot displace unrelated clips.
+                        // Numeric placement and nudges retain magnetic assembly.
                         let mut frontier = std::collections::BTreeMap::new();
                         for side in std::iter::once(piece).chain(partner) {
                             for mask in [1,2,4] {
@@ -8084,6 +8292,10 @@ impl Editor {
                                 }
                             }
                             if placement != p.start {
+                                if target.is_some() {
+                                    self.info = "Drop the lifted clip in free space on a matching layer.".into();
+                                    return Task::none();
+                                }
                                 if placement > i64::MAX / 4 - p.len {
                                     self.info = "The move exceeds the timeline clock.".into();
                                     return Task::none();
@@ -8110,7 +8322,9 @@ impl Editor {
                 if result == current { return Task::none(); }
                 self.sequence_cursor = if preserve_cursor { old_cursor } else { at };
                 let pending = drag.then(|| std::sync::Arc::new(result.clone()));
-                let task = self.begin(Job::Splices(self.session.clone(), result, None, descendants));
+                let mut session=self.session.clone();
+                session.lifted_to_layer=lifted_to_layer;
+                let task = self.begin(Job::Splices(session, result, None, descendants));
                 if self.busy { self.pending_cuts = pending; }
                 return task;
             }
@@ -8840,7 +9054,7 @@ impl Editor {
                     // timeline before accepting a transition range.
                     if !self.viewer.sequence && self.session.splices.is_some() {
                         self.show(p);
-                        self.info="Select a video range on the timeline.".into();
+                        self.info="Select a cut on Graphics, Video or the ruler.".into();
                         return Task::batch([ui::show_controls(),self.dispatch(Sequence)]);
                     }
                 }
@@ -9058,6 +9272,14 @@ impl Editor {
                 return self.begin(Job::Splices(s,Vec::new(),None,Vec::new()));
             }
             PointerScrub(tick) => {
+                let end=self.viewer.duration.unwrap_or(0);
+                if (self.viewer.sequence || self.session.splices.is_none()) && self.time_dilation>end
+                    && (end..=self.time_dilation).contains(&tick) {
+                    let pause=if self.viewer.playing {self.dispatch(PlayPause)} else {Task::none()};
+                    self.viewer.resume_after_scrub=false;
+                    self.viewer.edit_cursor=Some(tick);
+                    return pause
+                }
                 self.viewer.resume_after_scrub |= self.viewer.playing;
                 return self.dispatch(Scrub(tick));
             }
@@ -9255,7 +9477,7 @@ impl Editor {
                         source: a.source_id.or_else(|| a.identity.map(|s| s.0))?,
                         start: 0,
                         offset: 0,
-                        len: if a.duration_ms==0{(self.export.still_duration.parse::<f64>().ok()?*48000.).round() as i64}else{i64::try_from(a.duration_ms).ok()?.checked_mul(48)?},
+                        len: if a.duration_ms==0{240_000}else{i64::try_from(a.duration_ms).ok()?.checked_mul(48)?},
                         source_len: None,
                         paired_audio: None,
                         lanes:if a.duration_ms==0{4}else{lanes},
@@ -9297,7 +9519,6 @@ impl Editor {
                             ("channels".into(),values.channels.to_string()),
                             ("audio_quality".into(),values.audio_quality.to_string()),
                             ("target_size".into(),values.target_size.to_string()),
-                            ("still_duration".into(),values.still_duration.to_string())
                         ].into_iter().collect(),
                         match_recording:values.match_recording,
                     })
@@ -9609,11 +9830,18 @@ impl Editor {
                         }
                         m
                     });
-                    v.aiming=false;
                 } else if v.camera.mode!=mode {
-                    v.camera=creator_contracts::domain::CameraMove{mode,zoom:if mode==CameraMode::Parallax{118}else{200},..Default::default()};
-                    v.aiming=false;
+                    v.camera=creator_contracts::domain::CameraMove{mode,zoom:if mode==CameraMode::Parallax{118}else{200},
+                        scan_speed:(mode==CameraMode::KenBurns).then_some(100),..Default::default()};
+                    if mode!=CameraMode::Parallax {
+                        v.camera.pause_ticks=v.pause_default;
+                    }
+                    v.pause_input=None;
+                    v.scan_input=None;
                 }
+                v.aiming=true;
+                self.pan=false;
+                if v.playing {return self.dispatch(PlayPause)}
             }
             CameraCurve(curve) => {
                 self.viewer.camera.curve=curve;
@@ -9628,7 +9856,48 @@ impl Editor {
                 if i<points.len(){points[i]=point}
                 else if points.len()<64 && points.last()!=Some(&point){points.push(point)}
             }
-            CameraShape(shape)=>self.viewer.camera.shape=shape,
+            CameraShape(shape)=>{
+                self.viewer.camera.shape=shape;
+                self.viewer.aiming=true;
+                self.pan=false;
+                if self.viewer.playing {return self.dispatch(PlayPause)}
+            }
+            CameraResize(size)=>{
+                let v=&mut self.viewer;
+                if v.aiming && !v.playing && matches!(self.panel,Panel::Action(_, "CC-92"))
+                    && v.camera.mode==creator_contracts::domain::CameraMode::Focus {
+                    v.camera.size=size;
+                }
+            }
+            CameraPause(input)=>{
+                use creator_contracts::domain::CameraMode;
+                let v=&mut self.viewer;
+                if v.camera.mode==CameraMode::Parallax {return Task::none()}
+                // Allow an incomplete decimal while typing. Never apply the
+                // previous value silently after a malformed paste or overflow.
+                let ticks=input.parse::<f64>().ok()
+                    .filter(|_|input.len()<=24 && input.bytes().all(|b|b.is_ascii_digit() || b==b'.'))
+                    .map(|value|value*if v.pause_ms {48.}else{48000.})
+                    .filter(|&t|t==0. || (0.5..=(i64::MAX/256) as f64).contains(&t))
+                    .map(|t|t.round() as i64);
+                if let Some(t)=ticks {
+                    v.camera.pause_ticks=(t>0).then_some(t);
+                    v.pause_default=v.camera.pause_ticks;
+                    // A typed duration expands the slider. Keep its scale
+                    // stable while dragging back toward zero.
+                    v.pause_max=if t==0 {0}else{v.pause_max.max(t)};
+                }
+                v.pause_input=Some((input.chars().take(25).collect(),ticks.is_some()));
+            }
+            CameraSpeed(input)=>{
+                let v=&mut self.viewer;
+                if v.camera.mode!=creator_contracts::domain::CameraMode::KenBurns {return Task::none()}
+                if input.bytes().all(|b|b.is_ascii_digit()) && let Ok(speed)=input.parse::<u16>()
+                    && (1..=1200).contains(&speed) {
+                    v.camera.scan_speed=Some(speed);
+                }
+                v.scan_input=Some(input.chars().take(12).collect());
+            }
             CameraEdit(field,value) if field!="apply"=>{
                 let v=&mut self.viewer;
                 let m=&mut v.camera;
@@ -9641,6 +9910,8 @@ impl Editor {
                     "grain"=>m.grain=value,
                     "warmth"=>m.warmth=value as i16-20,
                     "speed"=>m.speed=value,
+                    "scan"=>{m.scan_speed=Some(value.clamp(1,1200));v.scan_input=None;}
+                    "pause_ms"=>{v.pause_ms=value!=0;v.pause_input=None;}
                     "width"=>m.size[0]=value,
                     "height"=>m.size[1]=value,
                     "glow"=>m.glow=value!=0,
@@ -9656,7 +9927,7 @@ impl Editor {
                     "vb"=>m.tint[2]=value as u8,
                     "undo"=>{m.points.pop();}
                     "finish"=>v.aiming=false,
-                    "clear"=>{m.points.clear();v.aiming=false;}
+                    "clear"=>{m.points.clear();v.aiming=true;self.pan=false;}
                     _=>{}
                 }
             }
@@ -9665,13 +9936,13 @@ impl Editor {
                 if self.busy || self.closing || self.export.busy || self.recorder.commands.is_some(){return Task::none()}
                 let mut session=self.session.clone();
                 let v=&mut self.viewer;
-                let pieces=if let Some(cuts)=&session.splices {
+                let mut pieces=if let Some(cuts)=&session.splices {
                     if !v.sequence {self.info="Select the clip on the timeline first.".into();return Task::none()}
                     (**cuts).clone()
                 }else if let Some(a)=session.selected.and_then(|i|session.items.get(i)).filter(|a|a.inspected && a.width>0) {
                     let Some(source)=a.source_id.or_else(||a.identity.map(|s|s.0)) else{return Task::none()};
                     vec![Splice{id:1,source,start:0,offset:0,len:if a.duration_ms==0 {
-                        (self.export.still_duration.parse::<f64>().unwrap_or_default()*48000.).round() as i64
+                        240_000
                     }else{a.duration_ms as i64*48},lanes:if a.duration_ms==0{4}else{1|(u8::from(a.streams.iter().any(|s|s.kind=="audio"))<<1)},
                     track:None,source_len:None,gain:None,mix:None,paired_audio:None}]
                 }else{self.info="Select a video or image first.".into();return Task::none()};
@@ -9692,6 +9963,12 @@ impl Editor {
                             v.piece=Some(id);
                             v.selection_revision=Some(self.media_revision);
                             v.camera=m.clone();
+                            v.pause_input=None;
+                            v.pause_max=v.pause_max.max(m.pause_ticks.unwrap_or(0));
+                            v.scan_input=None;
+                            if m.mode==CameraMode::KenBurns {
+                                v.camera.scan_speed.get_or_insert(100);
+                            }
                             self.pan=false;
                             v.aiming=true;
                             let start=tick(m.start);
@@ -9705,6 +9982,8 @@ impl Editor {
                         .map(|p|(p.start,p.start+p.len,p.lanes))) else {
                         self.info="Highlight a timeline range or select a clip.".into();return Task::none()};
                     let mut m=v.camera.clone();
+                    let selected_end=b;
+                    let mut b=b;
                     if m.mode==CameraMode::Parallax && m.points.is_empty(){
                         m.points=vec![[0,5000],[10000,5000]];
                     }
@@ -9745,10 +10024,113 @@ impl Editor {
                         self.sequence_cursor=a;
                         return self.begin(Job::Splices(session,pieces,None,Vec::new()))
                     }
-                    let Some(p)=pieces.iter().filter(|p|p.lanes&5!=0 && p.start<=a && b<=p.start+p.len && a<b &&
-                        (mask==7 || mask&p.lanes&5!=0 && p.track.unwrap_or_default()==v.range_track))
-                        .max_by_key(|p|(Some(p.id)==v.piece,p.lanes&1,p.track)) else {
-                        self.info="Highlight a range within one video or image.".into();return Task::none()};
+                    // Resolve the original highlight once. Growing it must
+                    // never switch the edit to a longer clip on another row.
+                    let Some(mut target)=pieces.iter().filter(|p|p.lanes&5!=0 && p.start<=a && a<b
+                        && b<=p.start+p.len && (mask==7 || mask&p.lanes&5!=0
+                            && p.track.unwrap_or_default()==v.range_track))
+                        .max_by_key(|p|(Some(p.id)==v.piece,p.lanes==4,p.track)).copied() else {
+                        self.info="Highlight a range within one video or image.".into();return Task::none()
+                    };
+                    if v.pause_input.as_ref().is_some_and(|(_,valid)| !valid) {
+                        self.info="Enter a non-negative pause in seconds, for example 1.5.".into();
+                        return Task::none()
+                    }
+                    let focus=m.mode==CameraMode::Focus;
+                    let highlighted=v.range.is_some();
+                    m.fit_highlight=highlighted.then_some(true);
+                    let duration=if focus {
+                        if highlighted {
+                            if let Some(hold)=m.pause_ticks {
+                                if hold>=b-a {
+                                    self.info="Shorten the pause or give Focus more time to zoom and return.".into();
+                                    return Task::none()
+                                }
+                                b=b.min((a+hold).saturating_add(38400));
+                            }
+                            None
+                        } else {
+                            m.pause_ticks.map(|t|t+28800)
+                        }
+                    }else{
+                        if !highlighted && v.scan_input.as_ref().is_some_and(|s| !s.bytes().all(|c|c.is_ascii_digit())
+                            || s.parse::<u16>().map_or(true,|x|!(1..=1200).contains(&x))) {
+                            self.info="Enter a whole camera speed from 1 to 1200.".into();return Task::none()
+                        }
+                        let Some(plan)=v.scan_plan.as_ref().filter(|_|v.scan_key.as_ref()
+                            .is_some_and(|(draft,size)|draft==&v.camera && *size==book.size)) else {
+                            self.info="Zoom above 100% and place two distinct anchors.".into();return Task::none()
+                        };
+                        if highlighted {
+                            let hold=m.pause_ticks.unwrap_or(0)*plan.anchors.len() as i64;
+                            if hold>=b-a {
+                                self.info="Shorten the pauses or give Ken Burns more time to move between anchors.".into();
+                                return Task::none()
+                            }
+                            None
+                        } else {
+                            let duration=(plan.seconds*48000.).ceil() as i64;
+                            (duration>b-a).then_some(duration)
+                        }
+                    };
+                    if let Some(duration)=duration {
+                        let Some(end)=a.checked_add(duration).filter(|&end|end<=i64::MAX/4) else {
+                            self.info="Choose a shorter camera path.".into();return Task::none()
+                        };
+                        let required=end+if focus {9600}else{0};
+                        let span=target.source_len.unwrap_or(target.len);
+                        let source=|t:i64|i128::from(target.offset)
+                            + i128::from(t-target.start)*i128::from(span)/i128::from(target.len);
+                        if moves.get(&target.id).is_some_and(|paths|paths.iter()
+                            .any(|path|i128::from(path.start)>=source(b) && i128::from(path.start)<source(required))) {
+                            self.info="Another camera move follows this highlight. Shorten the pause or move that edit.".into();
+                            return Task::none()
+                        }
+                        let old_end=target.start+target.len;
+                        let extra=required-old_end;
+                        if extra>0 {
+                            let limits=session.items.iter().filter_map(|item|Some((
+                                item.source_id.or_else(||item.identity.map(|i|i.0))?,
+                                i64::try_from(item.duration_ms).ok()?.checked_mul(48)?))).collect();
+                            if target.lanes==4 && !session.source_index.get(&target.source)
+                                .and_then(|&i| session.items.get(i)).or_else(||session.items.iter()
+                                    .find(|item|item.source_id.or_else(||item.identity.map(|i|i.0))==Some(target.source)))
+                                .is_some_and(|item|creator_probe::is_still(&item.format)) {
+                                self.info="This graphic has a fixed duration. Shorten the camera move.".into();
+                                return Task::none()
+                            }
+                            // CC-82/83. Consume empty space first. Shift the whole
+                            // following row and only its linked sound. Validate the
+                            // resulting timeline and source handles as one edit.
+                            let follows=|p:&Splice|p.start>=old_end && p.lanes&target.lanes&5!=0
+                                && p.track.unwrap_or_default()==target.track.unwrap_or_default();
+                            if let Some(next)=pieces.iter().filter(|p|follows(p)).map(|p|p.start).min()
+                                && next<required {
+                                let shift=required-next;
+                                let linked:std::collections::BTreeSet<_>=pieces.iter().filter(|p|follows(p))
+                                    .filter_map(|p|p.paired_audio).collect();
+                                for p in &mut pieces {
+                                    if follows(p) || linked.contains(&p.id) {
+                                        let Some(start)=p.start.checked_add(shift).filter(|&t|t<=i64::MAX-p.len) else {
+                                            self.info="Choose a shorter camera path.".into();return Task::none()
+                                        };
+                                        p.start=start;
+                                    }
+                                }
+                            }
+                            let Ok(extended)=creator_timeline::cc_083::plan_precision_trim(&Default::default(),
+                                &pieces,target.id,creator_contracts::domain::TrimKind::Tail,extra,&mut Vec::new(),&limits)
+                            else {
+                                self.info="The move needs more source footage or space for linked sound. Shorten the move or its pause.".into();
+                                return Task::none()
+                            };
+                            let Some(changed)=extended.iter().find(|p|p.id==target.id) else{return Task::none()};
+                            target=*changed;
+                            pieces=extended;
+                        }
+                        b=end;
+                    }
+                    let p=target;
                     let source=|x:i64|p.offset+((x-p.start) as i128*p.source_len.unwrap_or(p.len) as i128/p.len as i128) as i64;
                     m.start=source(a);m.end=source(b);
                     if m.end-m.start<3 {self.info="Choose a longer range.".into();return Task::none()}
@@ -9765,7 +10147,7 @@ impl Editor {
                     let paths=moves.entry(p.id).or_default();
                     paths.retain(|x|x.end<=m.start || x.start>=m.end);
                     v.aiming=false;
-                    v.range=Some((a,b,mask));
+                    v.range=Some((a,if highlighted {selected_end}else{b},mask));
                     v.camera=m.clone();
                     paths.push(m);
                     paths.sort_by_key(|m|m.start);
@@ -9802,7 +10184,7 @@ impl Editor {
                 };
                 let Some(asset) = asset else {
                     if matches!(message, ReviewTransition(..)) {
-                        self.viewer.status=Some("Reconnect the outgoing video to preview this transition.");
+                        self.viewer.status=Some("Reconnect the outgoing picture to preview this transition.");
                     }
                     return Task::none();
                 };
@@ -9871,6 +10253,20 @@ impl Editor {
                     if self.scene.studio || self.busy { return Task::none(); }
                     lo = from;
                     hi = to;
+                    // Review the return to the original framing without moving
+                    // either selection boundary or changing the source trim.
+                    if matches!(self.panel, Panel::Action(_, "CC-92")) && v.sequence
+                        && let Some(cuts)=&self.session.splices {
+                        for p in cuts.iter().filter(|p|p.start<=from && p.start+p.len>to) {
+                            if self.session.layouts_v1.camera.get(&p.id).is_some_and(|paths| paths.iter().any(|m|
+                                m.mode==creator_contracts::domain::CameraMode::Focus &&
+                                (p.start+((m.end-p.offset) as i128*p.len as i128/p.source_len.unwrap_or(p.len) as i128) as i64
+                                    -to).abs()<=1)) {
+                                hi=(to+9600).min(total).min(p.start+p.len);
+                                break
+                            }
+                        }
+                    }
                     let transport = view.transport.as_mut().unwrap();
                     transport.position = at(from);
                     transport.playing = false;
@@ -10059,11 +10455,32 @@ impl Editor {
                 v.scrub = scrub.then_some(target);
                 v.status = Some(if scrub { "Scrubbing…" } else { "Buffering…" });
                 let play = v.playing;
-                let composite = review.is_some() || v.sequence && (play || studio_track.is_none() && (!self.session.band.is_empty() || self.session.transitions.iter()
+                // The direct scrub decoder cannot reproduce authored camera
+                // transforms. While aiming, edit the pre-camera composition
+                // so a saved zoom cannot transform the new target twice.
+                let aiming = !play && v.aiming && matches!(self.panel,Panel::Action(_, "CC-92"))
+                    && v.camera.mode!=creator_contracts::domain::CameraMode::Parallax;
+                let camera_frame = v.sequence && !play && !aiming && studio_track.is_none()
+                    && self.session.layouts_v1.camera.iter().any(|(id,moves)| {
+                        let Some(p)=self.session.occurrence_index.get(id)
+                            .and_then(|&i|self.session.splices.as_ref()?.get(i)) else{return false};
+                        if target<p.start || target>=p.start+p.len {return false}
+                        let scale=p.source_len.unwrap_or(p.len) as i128;
+                        let time=(target-p.start) as i128*scale;
+                        let at=|tick:i64|(tick-p.offset) as i128*p.len as i128;
+                        let n=moves.partition_point(|m|at(m.start)<=time);
+                        n>0 && {
+                            let m=&moves[n-1];
+                            let tail=if m.mode==creator_contracts::domain::CameraMode::Focus {9600*scale}else{0};
+                            time<at(m.end)+tail
+                        }
+                    });
+                let composite = review.is_some() || camera_frame || v.sequence && (play || studio_track.is_none() && (!self.session.band.is_empty() || self.session.transitions.iter()
                     .any(|t|!t.bypass && t.start<=target && target<t.end) || self.session.splices.iter().flat_map(|s| s.iter())
                     .any(|p| p.lanes == 4 && target >= p.start && target < p.start + p.len)));
                 let timeline = composite.then(|| {
                     let mut preview=self.session.clone();
+                    preview.camera_targeting=aiming;
                     if let Some(row)=studio_track && let Some(cuts)=&mut preview.splices {
                         preview.band=Default::default();
                         std::sync::Arc::make_mut(cuts).retain(|p|p.lanes&1!=0 && p.track.unwrap_or_default()==row);

@@ -25,11 +25,12 @@ use creator_contracts::domain::{Splice, Transition, TransitionStyle};
 /// Attach a short reproduction, state assertion and before/after evidence from the native UI. Include a regression test for the failure case and reversal where applicable.
 ///
 /// Resolve the actual visible cut and both decoder windows. The two windows
-/// share the destination clock. Audio stays on the original sequence clock.
+/// retain their authored speed. Missing handles use the boundary picture.
 pub fn plan_cut_transition(
     pieces: &[Splice],
     (start, end): (i64, i64),
-    track: Option<u32>,
+    row: Option<(u8, u32)>,
+    saved: Option<&Transition>,
     style: TransitionStyle,
     duration: impl Fn(&Splice) -> Option<i64>,
 ) -> Result<(Transition, [Splice; 2], Option<(i64, i64)>), &'static str> {
@@ -37,25 +38,27 @@ pub fn plan_cut_transition(
     if start < 0 || end <= start || end - start < 1600 {
         return Err("Select at least two video frames.");
     }
-    if pieces.iter().any(|p| p.lanes & 1 != 0 && (p.start < 0 || p.len <= 0
+    if pieces.iter().any(|p| p.lanes & 5 != 0 && (p.start < 0 || p.len <= 0
         || p.offset < 0 || p.source_len.unwrap_or(p.len) <= 0
         || p.start.checked_add(p.len).is_none()
         || p.offset.checked_add(p.source_len.unwrap_or(p.len)).is_none()))
     {
         return Err("Check the source intervals before previewing a transition.");
     }
-    let visible = |at| {
+    // Graphics and Video both have a track zero. A row selection owns its
+    // endpoints. Saved cuts follow the original IDs even under another overlay.
+    let visible = |at, id: Option<u64>| {
         pieces
             .iter()
-            .filter(|p| p.lanes & 1 != 0 && p.start <= at && at < p.start + p.len)
-            .max_by_key(|p| p.track.unwrap_or_default())
-            .ok_or("Select a continuous video range without gaps.")
+            .filter(|p| p.lanes & 5 != 0 && p.start <= at && at < p.start + p.len)
+            .filter(|p| id.map_or_else(|| row.is_none_or(|(lane,track)|
+                p.lanes & lane != 0 && p.track.unwrap_or_default() == track), |id| p.id == id))
+            .max_by_key(|p| (p.lanes == 4, p.track.unwrap_or_default()))
+            .ok_or("Start and end on pictures. Use the ruler for a cut across rows.")
     };
-    let a = visible(start)?;
-    let b = visible(end - 1)?;
-    if track.is_some_and(|t| [a, b].iter().any(|p| p.track.unwrap_or_default() != t)) {
-        return Err("Select the visible video layer or drag on the ruler.");
-    }
+    let a = visible(start, saved.map(|t|t.left))?;
+    let b = visible(end - 1, saved.map(|t|t.right))?;
+    let graphic = a.lanes == 4 || b.lanes == 4;
     let outgoing_end = a.start + a.len;
     let gap = a.id != b.id && outgoing_end < b.start;
     let cut = if a.id == b.id {
@@ -65,9 +68,12 @@ pub fn plan_cut_transition(
         // on the timeline. Fit the selected pictures across empty time only.
         // Never erase an intervening shot, even on a lower video layer.
         if outgoing_end > b.start || gap && pieces.iter().any(|p| {
-            p.lanes & 1 != 0 && p.start < b.start && p.start + p.len > outgoing_end
+            (if a.lanes == 4 && b.lanes == 4 {
+                p.lanes == 4 && [a,b].iter().any(|side| side.track == p.track)
+            } else { p.lanes & 1 != 0 || graphic && p.lanes == 4 })
+                && p.start < b.start && p.start + p.len > outgoing_end
         }) {
-            return Err("Highlight one video clip or a single change of shot.");
+            return Err("Highlight one clip or a single change of shot.");
         }
         if gap && matches!(style, JCut | LCut | SmashCut) {
             return Err("This cut needs touching clips. Close the gap or choose a blend.");
@@ -75,6 +81,7 @@ pub fn plan_cut_transition(
         outgoing_end + (b.start - outgoing_end) / 2
     };
     for (side, lo, hi) in [(a, start, cut), (b, cut, end)] {
+        if side.lanes == 4 { continue; }
         if pieces.iter().any(|p| {
             p.lanes & 1 != 0
                 && p.start < hi
@@ -91,7 +98,7 @@ pub fn plan_cut_transition(
         return Err("Select across two touching shots for a hard cut.");
     }
     if matches!(style, JCut | LCut) {
-        if a.id == b.id {
+        if graphic || a.id == b.id {
             return Err("Select across a cut with linked sound.");
         }
         let sound = if style == JCut { b } else { a };
@@ -129,19 +136,23 @@ pub fn plan_cut_transition(
     let scale = |n: i64, len: i64, base: i64| {
         i64::try_from(i128::from(n) * i128::from(len) / i128::from(base)).unwrap_or(i64::MAX)
     };
-    let tail = duration(a)
-        .ok_or("Reconnect the outgoing original.")?
+    // Stills have no media duration. Their authored hold is the source
+    // window, including any extension or trim of that occurrence.
+    let available = |p: &Splice| duration(p).map(|n| {
+        if n == 0 && p.lanes == 4 { p.offset + source(p) } else { n }
+    });
+    let tail = available(a).ok_or("Reconnect the outgoing original.")?
         .checked_sub(a.offset + source(a))
         .filter(|x| *x >= 0)
         .ok_or("Check the outgoing clip length.")?;
-    if duration(b).is_none_or(|n| n < b.offset + source(b)) {
+    if available(b).is_none_or(|n| n < b.offset + source(b)) {
         return Err("Reconnect the incoming original.");
     }
     let continuous = a.id == b.id || (a.source == b.source && a.offset + source(a) == b.offset);
     let before = scale(b.offset, b.len, source(b));
     let after = scale(tail, a.len, source(a));
-    // Contiguous halves would show identical frames at normal speed. Fit
-    // just the selected frames instead, and expose that decision in the inspector.
+    // A fitted blend holds the boundary pictures outside their actual spans.
+    // Keep each original time map intact, including a user speed adjustment.
     if !matches!(style, FadeIn | FadeOut | Fade | SmashCut) {
         plan.fit = gap || continuous || before < cut - start || after < end - cut;
         if plan.fit && !gap && !continuous && before >= 800 && after >= 800 {
@@ -164,12 +175,16 @@ pub fn plan_cut_transition(
             return Err(invalid);
         }
     }
-    for (p, size) in [(&mut left, l), (&mut right, r)] {
-        p.start = start;
-        p.len = span;
-        p.source_len = (size != span).then_some(size);
-        p.lanes = 1;
-        p.track = None;
+    for (p, size, at) in [(&mut left, l, start), (&mut right, r, cut.max(b.start))] {
+        if plan.fit {
+            p.start = at;
+        } else {
+            p.start = start;
+            p.len = span;
+            p.source_len = (size != span).then_some(size);
+        }
+        p.lanes &= 5;
+        if p.lanes == 1 { p.track = None; }
         p.paired_audio = None;
     }
     Ok((plan, [left, right], shorter))

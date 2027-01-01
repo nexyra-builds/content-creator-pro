@@ -432,9 +432,11 @@ pub fn snapshot_project_v2(
     let mut previous_end = 0;
     for t in &intent.transitions {
         let pieces = intent.splices.as_deref().ok_or(INVALID)?;
-        let video = |id| pieces.iter().find(|p| p.id == id && p.lanes & 1 != 0).ok_or(INVALID);
-        let a = video(t.left)?;
-        let b = video(t.right)?;
+        let picture = |id| pieces.iter().find(|p| p.id == id && p.lanes & 5 != 0).ok_or(INVALID);
+        let a = picture(t.left)?;
+        let b = picture(t.right)?;
+        let graphic = a.lanes == 4 || b.lanes == 4;
+        if graphic && matches!(t.style,TransitionStyle::JCut|TransitionStyle::LCut) { return Err(INVALID); }
         if t.start < previous_end || t.cut <= t.start || t.end <= t.cut
             || a.start > t.start || b.start.checked_add(b.len).ok_or(INVALID)? < t.end
         {
@@ -450,7 +452,9 @@ pub fn snapshot_project_v2(
                 use TransitionStyle::*;
                 if matches!(t.style, JCut | LCut | SmashCut)
                     || !t.fit && !matches!(t.style, Fade | FadeIn | FadeOut)
-                    || pieces.iter().any(|p| p.lanes & 1 != 0 && p.start < b.start
+                    || pieces.iter().any(|p| (if a.lanes == 4 && b.lanes == 4 {
+                        p.lanes == 4 && [a,b].iter().any(|side|side.track==p.track)
+                    } else {p.lanes & 1 != 0 || graphic && p.lanes==4}) && p.start < b.start
                         && p.start.saturating_add(p.len) > left_end) {
                     return Err(INVALID);
                 }
@@ -487,6 +491,11 @@ pub fn snapshot_project_v2(
                 if m.start<last || m.end.saturating_sub(m.start)<3 || m.end<=p.offset ||
                     m.start>=p.offset.saturating_add(p.source_len.unwrap_or(p.len)) ||
                     !(100..=800).contains(&m.zoom) || !(25..=300).contains(&m.speed) ||
+                    m.scan_speed.is_some_and(|s|m.mode!=CameraMode::KenBurns || !(1..=1200).contains(&s)) ||
+                    m.fit_highlight.is_some() && (m.mode==CameraMode::Parallax
+                        || m.mode==CameraMode::KenBurns && m.scan_speed.is_none()) ||
+                    m.pause_ticks.is_some_and(|t| !(1..=i64::MAX/256).contains(&t)
+                        || m.mode==CameraMode::Parallax || m.mode==CameraMode::KenBurns && m.scan_speed.is_none()) ||
                     m.points.len()>64 || (if m.mode==CameraMode::Focus {m.points.len()!=1}else{m.points.len()<2}) ||
                     m.points.iter().flatten().any(|&x|x>10000) || m.size.iter().any(|x|!(100..=10000).contains(x)) ||
                     !(100..=130).contains(&m.overscan) || m.depth.iter().any(|v|v[0]>400 || !(100..=150).contains(&v[1]) || v[2]>32) ||

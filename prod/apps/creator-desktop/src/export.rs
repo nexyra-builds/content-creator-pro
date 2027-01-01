@@ -57,7 +57,6 @@ pub struct State {
     pub channels: &'static str,
     pub audio_quality: String,
     pub target_size: String,
-    pub still_duration: String,
     pub duration: Option<f64>,
     pub scope: String,
     pub status: String,
@@ -80,18 +79,11 @@ pub struct State {
 impl Default for State {
     fn default()->Self { Self {
         operation:0,preparing:None,preview_file:None,preparation:String::new(),busy:false,match_recording:true,preset:PRESETS[1],container:"MP4",codec:"H.264",width:"1920".into(),height:"1080".into(),fps:"60".into(),aspect:"16:9",
-        rate_control:"Quality",bitrate:"16000".into(),quality:"16".into(),compression:"Balanced",audio:"AAC",audio_rate:"48000",audio_bitrate:"256".into(),channels:"Stereo",audio_quality:"10".into(),target_size:"100".into(),still_duration:"5".into(),duration:None,scope:"Project sequence; selected source when no sequence is authored".into(),status:String::new(),error:String::new(),progress:0.,writing:false,remaining:None,output:None,recent:Default::default(),route:"",requested:"",file_step:"",usage:None,epoch:0,owner:None,
+        rate_control:"Bitrate",bitrate:"16000".into(),quality:"16".into(),compression:"Balanced",audio:"AAC",audio_rate:"48000",audio_bitrate:"256".into(),channels:"Stereo",audio_quality:"10".into(),target_size:"100".into(),duration:None,scope:"Project sequence; selected source when no sequence is authored".into(),status:String::new(),error:String::new(),progress:0.,writing:false,remaining:None,output:None,recent:Default::default(),route:"",requested:"",file_step:"",usage:None,epoch:0,owner:None,
     } }
 }
 impl State {
     pub fn configuration(&self)->Result<(DeliveryProfile,EncodingOptions),String> {
-        // CC-06.03. The still clock stores signed millisecond ticks.
-        if !self.still_duration.parse::<f64>().is_ok_and(|v| {
-            let ticks = (v * 1000.).round();
-            ticks >= 1. && ticks < i64::MAX as f64
-        }) {
-            return Err("Choose a positive still duration that fits the millisecond timeline.".into());
-        }
         let parse=|value:&str,label:&str|value.trim().parse::<u64>().map_err(|_|format!("Enter a valid {label}."));
         let rate=if let Some((n,d))=self.fps.trim().split_once('/') {
             Rate{numerator:u32::try_from(parse(n,"frame-rate numerator")?).ok().and_then(NonZeroU32::new).ok_or("Enter a positive frame-rate numerator.")?,denominator:u32::try_from(parse(d,"frame-rate denominator")?).ok().and_then(NonZeroU32::new).ok_or("Enter a positive frame-rate denominator.")?}
@@ -220,7 +212,7 @@ impl Editor {
                     s.container=choice("container",&["MP4","MOV","WebM"]).unwrap_or("MP4");
                     s.codec=choice("codec",&["H.264","HEVC","VP9"]).unwrap_or("H.264");
                     s.aspect=choice("aspect",&["16:9","9:16","1:1","4:5","4:3","Custom"]).unwrap_or("Custom");
-                    s.rate_control=choice("rate_control",&["Quality","Advanced CRF","Bitrate","Target size"]).unwrap_or("Quality");
+                    s.rate_control=choice("rate_control",&["Quality","Advanced CRF","Bitrate","Target size"]).unwrap_or("Bitrate");
                     s.compression=choice("compression",&["Fast","Balanced","Smallest"]).unwrap_or("Balanced");
                     s.channels=choice("channels",&["Mono","Stereo"]).unwrap_or("Stereo");
                     s.audio=choice("audio",&["AAC","Opus","Vorbis","ALAC","PCM 16-bit","PCM 24-bit","None"]).unwrap_or("AAC");
@@ -233,7 +225,6 @@ impl Editor {
                     s.audio_bitrate=value("audio_bitrate").unwrap_or_default().to_owned();
                     s.audio_quality=value("audio_quality").unwrap_or_default().to_owned();
                     s.target_size=value("target_size").unwrap_or_default().to_owned();
-                    s.still_duration=value("still_duration").unwrap_or_default().to_owned();
                 }else if book.size[1]>0 {
                     // An unconfigured layout starts from defaults, not the last
                     // destination's codec, frame rate or target size.
@@ -248,7 +239,7 @@ impl Editor {
                     self.export.scope = "Project timeline".into();
                 } else if let Some(source) = self.session.selected.and_then(|i| self.session.items.get(i)) {
                     self.export.duration = Some(if source.duration_ms == 0 {
-                        self.export.still_duration.parse().unwrap_or(5.)
+                        5.
                     } else { source.duration_ms as f64 / 1000. });
                     self.export.scope = "Selected source with timeline edits".into();
                 } else {
@@ -262,7 +253,7 @@ impl Editor {
                 if name!=PRESETS[5]{
                     self.export.container="MP4";self.export.codec="H.264";self.export.fps="60".into();
                     self.export.audio="AAC";self.export.audio_rate="48000";self.export.audio_bitrate=if name==PRESETS[0] || name==PRESETS[1] {"256"} else {"192"}.into();
-                    self.export.channels="Stereo";self.export.audio_quality="10".into();self.export.compression="Balanced";self.export.rate_control="Quality";
+                    self.export.channels="Stereo";self.export.audio_quality="10".into();self.export.compression="Balanced";self.export.rate_control="Bitrate";
                 }
                 self.export.preset=name;
                 match name{
@@ -298,9 +289,9 @@ impl Editor {
                         self.export.compression=if self.perf.config.as_ref()
                             .is_some_and(|c| c.settings.mode == creator_resources::Mode::Cpu)
                         { "Fast" } else { "Smallest" };
-                        self.export.rate_control="Quality";self.export.aspect="16:9";
+                        self.export.aspect="16:9";
                     },
-                    "High Quality (1080p)"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.quality="16".into();self.export.bitrate="16000".into();self.export.compression="Balanced";self.export.rate_control="Quality";self.export.aspect="16:9";},
+                    "High Quality (1080p)"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.quality="16".into();self.export.bitrate="16000".into();self.export.compression="Balanced";self.export.aspect="16:9";},
                     "Web Optimized"=>{self.export.width="1920".into();self.export.height="1080".into();self.export.fps="30".into();self.export.quality="23".into();self.export.bitrate="8000".into();self.export.compression="Balanced";self.export.rate_control="Bitrate";self.export.aspect="16:9";},
                     "Social Media Optimized"=>{self.export.width="1080".into();self.export.height="1920".into();self.export.fps="30".into();self.export.quality="21".into();self.export.bitrate="10000".into();self.export.aspect="9:16";},
                     "Small File Size"=>{self.export.width="1280".into();self.export.height="720".into();self.export.fps="30".into();self.export.quality="28".into();self.export.bitrate="2500".into();self.export.compression="Smallest";self.export.rate_control="Bitrate";self.export.aspect="16:9";},_=>()}
@@ -319,13 +310,12 @@ impl Editor {
             }
             Msg::Text(field,value) if !self.export.busy=>{
                 if value.len()>32{return Task::none();}self.export.preset=PRESETS[5];self.export.error.clear();
-                match field{"width"=>{self.export.width=value;self.export.aspect="Custom";},"height"=>{self.export.height=value;self.export.aspect="Custom";},"fps"=>self.export.fps=value,"bitrate"=>self.export.bitrate=value,"quality"=>self.export.quality=value,"audio_bitrate"=>self.export.audio_bitrate=value,"audio_quality"=>self.export.audio_quality=value,"target"=>self.export.target_size=value,"still"=>{self.export.still_duration=value;if self.session.sequence_seconds.is_none()&&self.session.selected.and_then(|i|self.session.items.get(i)).is_some_and(|asset|asset.duration_ms==0){self.export.duration=self.export.still_duration.parse().ok();}},_=>()}
+                match field{"width"=>{self.export.width=value;self.export.aspect="Custom";},"height"=>{self.export.height=value;self.export.aspect="Custom";},"fps"=>self.export.fps=value,"bitrate"=>self.export.bitrate=value,"quality"=>self.export.quality=value,"audio_bitrate"=>self.export.audio_bitrate=value,"audio_quality"=>self.export.audio_quality=value,"target"=>self.export.target_size=value,_=>()}
             }
             Msg::Start if !self.export.busy=>{
                 // Playback and analysis use independent grants. Freeze this revision
                 // and verify it again on disk in the delivery worker.
                 let (profile,options)=match self.export.configuration(){Ok(config)=>config,Err(error)=>{self.export.error=error;return Task::none();}};
-                let Ok(still) = self.export.still_duration.parse::<f64>() else { return Task::none(); };
                 let session=self.session.clone();let original_owner=session.project;
                 let preparation = self.export.preparing.take();
                 self.export.preview_file=None;
@@ -382,6 +372,10 @@ impl Editor {
                     // filename. Atomic staging and verified credit sidecars
                     // require its containing directory as well.
                     #[cfg(target_os="macos")]
+                    let file_access = selected.as_ref().and_then(|file| creator_resources::file_access::picked(file.path(), false));
+                    #[cfg(target_os="macos")]
+                    let mut folder_access = None;
+                    #[cfg(target_os="macos")]
                     let selected=if let Some(file)=selected {
                         let parent=file.path().parent().map(PathBuf::from);
                         let folder=parent.clone();
@@ -393,6 +387,7 @@ impl Editor {
                             let grant=rfd::AsyncFileDialog::new().set_directory(&parent)
                                 .set_title("Select the same export folder to allow temporary files and credits")
                                 .pick_folder().await;
+                            folder_access = grant.as_ref().and_then(|g| creator_resources::file_access::picked(g.path(), true));
                             if grant.is_some_and(|g|g.path()==parent) {Some(file)}else{None}
                         }else{Some(file)}
                     }else{None};
@@ -453,7 +448,9 @@ impl Editor {
                         let final_steps = std::sync::Mutex::new(output.clone());
                         let progress=std::sync::Mutex::new(output.clone());
                         tokio::task::spawn_blocking(move||{
-                            run_export(&owner,session,profile,options,settings,selected.path().to_owned(),still,mode,high_quality,match_recording,recent,pending,false,&|done,total,elapsed,route|{
+                            #[cfg(target_os="macos")]
+                            let _output_access = (file_access, folder_access);
+                            run_export(&owner,session,profile,options,settings,selected.path().to_owned(),mode,high_quality,match_recording,recent,pending,false,&|done,total,elapsed,route|{
                                 if let Ok(mut sender)=progress.try_lock(){let _=sender.try_send(Message::Export(Msg::Progress(epoch,done,total,elapsed,route)));}
                             }, &|step, detail, done, total| {
                                 let update = Message::Export(Msg::Writing(epoch, step, detail, done, total));
@@ -611,7 +608,6 @@ impl Editor {
             self.export.preparing = Some((owner.clone(), rx));
             let recent = self.export.recent.clone();
             let session = self.session.clone();
-            let still=self.export.still_duration.parse::<f64>().unwrap_or(5.);
             let match_recording=self.export.preset==PRESETS[1] && self.export.match_recording
                 && session.sequence_seconds.is_none() && session.selected.and_then(|i|session.items.get(i))
                     .is_some_and(|a|a.name()=="Recording.mp4" && (a.width,a.height)==(1920,1080));
@@ -649,7 +645,6 @@ impl Editor {
                         options,
                         settings,
                         dest,
-                        still,
                         mode,
                         high_quality,
                         match_recording,
@@ -698,7 +693,7 @@ const SNAPSHOT_STORAGE: &str = "Cannot save the temporary export snapshot. Check
 
 /// CC-213 / CC-214 / CC-216 / CC-221. Hold the complete session workspace
 /// through encoding, validate authorized bytes, and publish only a verified output.
-fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,settings:creator_resources::Settings,mut destination:PathBuf,still_seconds:f64,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32],bool,Vec<String>),String>{
+fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut options:EncodingOptions,settings:creator_resources::Settings,mut destination:PathBuf,mode:creator_resources::Mode,high_quality:bool,match_recording:bool,recent:ExportCache,pending:Option<Pending>,preparing:bool,progress:&(dyn Fn(u64,u64,Duration,&'static str)+Sync),writing:&(dyn Fn(u64,&'static str,u64,u64)+Sync))->Result<(FileRecord,[u8;32],bool,Vec<String>),String>{
     use sha2::{Digest as _,Sha256};use std::{fs::File,io::{Read,Seek},sync::Mutex};
     let check=||if ctx.cancelled.load(Ordering::Acquire){Err("Export cancelled.".to_owned())}else{Ok(())};
     check()?;
@@ -778,6 +773,9 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         }
     }
     if !spliced && snapshot.clips.is_empty(){
+        if session.sequence_seconds.is_some() || session.splices.is_some() {
+            return Err("The authored timeline is missing from this export revision. Reopen the project and retry.".into());
+        }
         // A source fallback cannot replace authored audio or graphics.
         if !snapshot.audio.is_empty() || !snapshot.graphics.is_empty()
             || !snapshot.maps.is_empty() || !snapshot.attachments.is_empty()
@@ -925,11 +923,10 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         if match_recording && video.frame_rate_den>0 && [30u32,60].iter().any(|f|f.checked_mul(video.frame_rate_den)==Some(video.frame_rate_num)){
             profile.video.as_mut().unwrap().fps=Rate{numerator:NonZeroU32::new(video.frame_rate_num/video.frame_rate_den).unwrap(),denominator:NonZeroU32::MIN};
         }
-        let millis=if info.duration_ms==0{(still_seconds*1000.).round()as u64}else{info.duration_ms};
+        // Only a loose image without a timeline has no authored interval.
+        let millis=if creator_probe::is_still(&info.format){5000}else{info.duration_ms};
         // CC-26 / CC-30 / CC-214. An occurrence's original span must use
         // the actual stream clock. A millisecond UI duration is not that clock.
-        // A static image has no native presentation interval. Its export-only
-        // hold clock uses milliseconds so fractional durations remain exact.
         let rate = Rate {
             numerator: NonZeroU32::new(video.time_base_den).ok_or("Invalid source clock.")?,
             denominator: NonZeroU32::new(video.time_base_num).ok_or("Invalid source clock.")?,
@@ -1024,6 +1021,17 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     // CC-06.08. Retain this frozen request and its original destination
     // identity on the blocking owner. Speculative previews never wait.
     use creator_platform::cc_006::{evaluate_local_access, LocalRequirement};
+    // CC-214. Helpers inherit the container, not the user's dynamic output
+    // folder grant. Only the editor publishes into that folder after validation.
+    let scratch = if creator_resources::file_access::sandboxed() {
+        creator_resources::file_access::scratch_directory()
+    } else {
+        parent.clone()
+    };
+    let available_space = || {
+        let free = fs4::available_space(&parent)?;
+        if scratch == parent { Ok(free) } else { fs4::available_space(&scratch).map(|v| free.min(v)) }
+    };
     let admit = |required, mut available| -> Result<bool, String> {
         let mut parked = false;
         loop {
@@ -1042,7 +1050,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
                         check()?;
                         std::thread::sleep(Duration::from_millis(100));
                     }
-                    available = fs4::available_space(&parent);
+                    available = available_space();
                 }
                 AccessDecision::Deferred(reason) | AccessDecision::NeedsPermission(reason)
                 | AccessDecision::Unavailable(reason) | AccessDecision::NeedsDevice(reason) => return Err(reason),
@@ -1050,7 +1058,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         }
     };
     let temp = loop {
-        match tempfile::Builder::new().prefix(".ccpro-export-").tempdir_in(&parent) {
+        match tempfile::Builder::new().prefix(".ccpro-export-").tempdir_in(&scratch) {
             Ok(dir) => break dir,
             Err(error) => { admit(1, Err(error))?; }
         }
@@ -1144,7 +1152,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
                 .saturating_add(options.audio_bitrate(&profile));
             (rate as f64 * seconds / 8.).ceil() as u64
         };
-        if admit(bytes.max(1), fs4::available_space(&parent))? {
+        if admit(bytes.max(1), available_space())? {
             available = creator_resources::Hardware::detect().budget(&settings);
         }
         // Use the same eight RGBA surfaces as the CPU fallback. Keep
@@ -1174,7 +1182,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
     let mut encoded=None;
     if let Some((data, digest))=hit.filter(|_|prepared.is_none()) {
         use std::io::Write;
-        admit(data.len() as u64, fs4::available_space(&parent))?;
+        admit(data.len() as u64, available_space())?;
         progress(0, 1, Duration::ZERO, "Verified cache");
         writing(0, "Writing cached media", 0, 0);
         let mut file=File::create_new(&staged).map_err(|_|"Cannot stage a cached export.")?;
@@ -1189,7 +1197,7 @@ fn run_export(ctx:&TaskContext,session:Session,mut profile:DeliveryProfile,mut o
         writing(0, "Writing prepared media", 0, 0);
         if std::fs::rename(&record.path, &staged).is_err() {
             // Independent volumes cannot share a rename. Stream bounded blocks.
-            admit(record.bytes, fs4::available_space(&parent))?;
+            admit(record.bytes, available_space())?;
             use std::io::Write;
             let mut src = File::open(&record.path).map_err(|_| "Cannot open prepared video.")?;
             let mut dst = File::create_new(&staged).map_err(|_| "Cannot stage prepared video.")?;
@@ -1617,19 +1625,23 @@ pub(super) fn render_splices(
         visible.sort_by_key(|p| (p.start, p.id));
         pieces = visible;
     }
-    // CC-89. Replace just the visible picture interval with two synchronized
-    // decode windows. Keep all sound and graphics on their original clocks.
+    // CC-89. Replace just the selected picture interval. Unrelated layers
+    // and sound retain their clocks. Graphics blend before compositing.
     use creator_contracts::domain::TransitionStyle::*;
     let mut blends = std::collections::BTreeMap::new();
+    let mut graphic_blends = std::collections::BTreeMap::new();
+    // (timeline start, occurrence, source offset) identifies each side even
+    // for a transition inside one shot. Only the blend surface spans the
+    // entire highlight. Its source clock stops at the selected edge.
+    let mut edge_holds = std::collections::BTreeMap::new();
     let mut fades = String::new();
     if lanes & 1 != 0 {
         let originals = session.splices.as_deref().ok_or("No video sequence.")?;
         for t in session.transitions.iter().filter(|t| !t.bypass && t.start < end && t.end > begin) {
             let (checked, pair, _) = creator_timeline::cc_089::plan_cut_transition(
-                originals, (t.start,t.end), None, t.style, |p| session.items.iter()
-                    .find(|a| a.source_id.or_else(||a.identity.map(|i|i.0)) == Some(p.source))
+                originals, (t.start,t.end), None, Some(t), t.style, |p| source(p.source)
                     .map(|a| (a.duration_ms as i64).saturating_mul(48)))?;
-            if checked != *t { return Err("Video or handles changed. Review the transition.".into()); }
+            if checked != *t { return Err("Clips or handles changed. Review the transition.".into()); }
             let start = t.start.max(begin) - begin;
             let stop = t.end.min(end) - begin;
             if matches!(t.style, FadeIn|FadeOut|Fade) {
@@ -1651,9 +1663,13 @@ pub(super) fn render_splices(
                 continue;
             }
             if t.style==SmashCut { continue; }
+            let graphic = pair.iter().find(|p|p.lanes==4);
+            let video = pair.iter().any(|p|p.lanes==1);
             let mut next = Vec::with_capacity(pieces.len()+3);
             for p in pieces {
-                if p.lanes & 1 == 0 || p.start >= stop || p.start+p.len <= start {
+                let affected = video && p.lanes & 1 != 0
+                    || p.lanes==4 && (p.id==t.left || p.id==t.right);
+                if !affected || p.start >= stop || p.start+p.len <= start {
                     next.push(p);
                     continue;
                 }
@@ -1662,16 +1678,48 @@ pub(super) fn render_splices(
                     if lo<hi {
                         let part = creator_timeline::cc_081::resolve_selection_drag(
                             std::slice::from_ref(&p),lo,hi,7,0)[0];
-                        next.push(Splice{lanes:1,start:lo,..part});
+                        next.push(Splice{lanes:p.lanes&5,start:lo,..part});
                     }
                 }
             }
-            let windows = creator_timeline::cc_081::resolve_selection_drag(&pair,begin,end,7,0);
+            let mut windows = if t.fit {
+                let mut windows = Vec::with_capacity(2);
+                for side in pair {
+                    let until = side.start + side.len;
+                    // A seek in the held tail needs only the last second of
+                    // preroll. Before the incoming cut keep its first picture.
+                    let lo = if begin >= until { (until - 48_000).max(side.start) }
+                        else { begin.max(side.start) };
+                    let hi = if end <= side.start { side.start.saturating_add(48_000).min(until) }
+                        else { end.min(until) };
+                    let mut part = creator_timeline::cc_081::resolve_selection_drag(
+                        std::slice::from_ref(&side), lo, hi, 7, 0,
+                    )[0];
+                    edge_holds.insert((start, part.id, part.offset), (part.len, lo - begin));
+                    part.source_len = Some(part.source_len.unwrap_or(part.len));
+                    part.start = start;
+                    part.len = stop - start;
+                    windows.push(part);
+                }
+                windows
+            } else {
+                creator_timeline::cc_081::resolve_selection_drag(&pair,begin,end,7,0)
+            };
             if windows.len()!=2 {return Err("Cannot resolve transition inputs.".into());}
+            if let Some(layer)=graphic {
+                // A mixed cut also uses the alpha compositor. Keep both
+                // halves adjacent at the selected graphic's stacking depth.
+                for p in &mut windows {
+                    p.lanes=4;
+                    p.track=layer.track;
+                    graphic_blends.insert((start,p.id),(*t,layer.id));
+                }
+            } else {
+                blends.insert(start,*t);
+            }
             next.extend(windows);
             next.sort_by_key(|p|p.start);
             pieces=next;
-            blends.insert(start,*t);
         }
     }
     let (dw, dh, num, den) = if let Some((profile, opts, ..)) = delivery {
@@ -1858,6 +1906,20 @@ pub(super) fn render_splices(
     let mut graph = Vec::new();
     // Absolute boundaries prevent rounding drift across fractional frame cuts.
     let frame = |ticks: i64| (ticks as u128 * u128::from(num)).div_ceil(48000 * u128::from(den));
+    // Count padding in output frames from absolute boundaries. A seek
+    // into an outgoing hold skips the decoded preroll without replaying it.
+    let picture_clock = |p: &Splice| {
+        let (len, at) = edge_holds.get(&(p.start, p.id, p.offset)).copied()
+            .unwrap_or((p.len, p.start));
+        let lead = frame(at.max(0)).saturating_sub(frame(p.start));
+        let skip = if at < 0 { frame(len).saturating_sub(1) } else { 0 };
+        // Sample at the actual first output instant after the cut. Restarting
+        // each edit at phase zero shifts the source by up to one frame.
+        let at = at.max(0) as u128;
+        let phase = ((at * u128::from(num)).next_multiple_of(48_000 * u128::from(den))
+            - at * u128::from(num)) * 15 / u128::from(num);
+        (len, lead, skip, phase)
+    };
     // CC-41. Index the already trimmed window once. Preserve the edit order
     // within each return, even for linked audio and picture occurrences.
     let mut routed = std::collections::BTreeMap::new();
@@ -1870,7 +1932,7 @@ pub(super) fn render_splices(
         }
     }
     let tracks: Vec<_> = routed.keys().filter_map(|&(lane, track)| (lane == 2).then_some(track)).collect();
-    let mut graphics: Vec<_> = pieces.iter().filter(|p| p.lanes == 4).collect();
+    let mut graphics: Vec<_> = pieces.iter().filter(|p| p.lanes == 4 && frame(p.start)<frame(p.start+p.len)).collect();
     // CC-92/93. Depth groups store Graphics tracks in back-to-front order.
     // Resolve the stack once, independent of the playback window.
     use creator_contracts::domain::{CameraMode,CameraCurve,CameraShape};
@@ -1880,55 +1942,146 @@ pub(super) fn render_splices(
     }
     graphics.sort_by_key(|p|{
         let track=p.track.unwrap_or_default();
-        depths.get(&track).map_or_else(||(session.poses.get(&p.id).map_or(track as i64,|v|i64::from(v.z)),0),
+        let layer=graphic_blends.get(&(p.start,p.id)).map_or(p.id,|entry|entry.1);
+        depths.get(&track).map_or_else(||(session.poses.get(&layer).map_or(track as i64,|v|i64::from(v.z)),0),
             |&(group,slot)|(i64::from(group),slot))
     });
     // Compile the path once. Only the worker evaluates frame time. Keep the
     // original start even on a seek, a split, or a speed-adjusted occurrence.
     let mut cameras=Vec::new();
     if !session.wait_scan && lanes&1!=0 && !session.layouts_v1.camera.is_empty(){
+        // A Focus return may continue past the selection, but cannot zoom
+        // another clip or compete with the next authored camera. Resolve
+        // against original occurrences, independent of the seek window.
+        let mut starts=Vec::new();
+        for (&id,paths) in &session.layouts_v1.camera {
+            let Some(p)=occurrence(id) else {continue};
+            for m in paths.iter().filter(|m|m.mode!=CameraMode::Parallax) {
+                starts.push(((p.start-begin) as f64+(m.start-p.offset) as f64*p.len as f64
+                    /p.source_len.unwrap_or(p.len) as f64)/48000.);
+            }
+        }
+        starts.sort_by(f64::total_cmp);
+        let mut camera_windows = BTreeSet::new();
         for clip in pieces.iter().filter(|p|p.lanes&5!=0){
+            // Both decoder windows of a same-shot blend own one camera.
+            if !camera_windows.insert((clip.id, clip.start, clip.len)) {continue}
             let Some(paths)=session.layouts_v1.camera.get(&clip.id) else {continue};
             let Some(p)=occurrence(clip.id) else {continue};
             let time=|s:i64|((p.start-begin) as f64+(s-p.offset) as f64*p.len as f64/p.source_len.unwrap_or(p.len) as f64)/48000.;
             for m in paths {
                 check()?;
+                if playback.is_some() && session.camera_targeting && m.mode!=CameraMode::Parallax {continue}
                 let (a,b)=(time(m.start),time(m.end));
-                let lo=a.max(clip.start as f64/48000.);
-                let hi=b.min((clip.start+clip.len) as f64/48000.);
+                let bounded_focus=m.mode==CameraMode::Focus && m.fit_highlight==Some(true);
+                let b=if m.mode==CameraMode::Focus && !bounded_focus {
+                    let next=starts.partition_point(|&t| t<=a);
+                    (b+0.2).min((p.start+p.len-begin) as f64/48000.)
+                        .min(starts.get(next).copied().unwrap_or(f64::INFINITY))
+                }else{b};
+                let lo=a.max(clip.start as f64/48000.).max((p.start-begin) as f64/48000.);
+                let hi=b.min((clip.start+clip.len) as f64/48000.).min((p.start+p.len-begin) as f64/48000.);
                 if lo>=hi {continue}
                 let group=depths.get(&p.track.unwrap_or_default()).map(|d|(d.0,p.id));
                 if m.mode==CameraMode::Parallax && group.is_none(){continue}
                 let duration=b-a;
-                let legs=creator_graphics::cc_093::plan_live_pan(ctx,m,w as f64/h as f64)
+                let [cw,ch]=session.layouts_v1.size;
+                let aspect=if m.scan_speed.is_some() {
+                    if ch==0 {16./9.}else{f64::from(cw)/f64::from(ch)}
+                }else{w as f64/h as f64};
+                let plan=creator_graphics::cc_093::plan_live_pan(ctx,m,aspect)
                     .map_err(|_|"Cannot resolve the camera path.")?;
+                let legs=plan.legs;
                 let linear=m.curve==CameraCurve::Linear;
                 let ease=|expr:String|if linear {expr}else{format!("(st(3,{expr});ld(3)*ld(3)*(3-2*ld(3)))")};
                 let burns=m.mode==CameraMode::KenBurns;
                 let ramp=match m.mode {
                     CameraMode::KenBurns=>duration*0.40,
-                    CameraMode::Focus=>0.35f64.min(duration*0.2),
+                    CameraMode::Focus=>{
+                        let hold=m.pause_ticks.unwrap_or(0) as f64/48000.;
+                        let moving=if bounded_focus && hold<duration {duration-hold} else {duration};
+                        0.4f64.min(moving*0.5)
+                    }
                     CameraMode::Parallax=>duration*(0.20*(m.speed as f64/100.).sqrt()).min(0.35),
                 };
                 let gate=format!("gte(TIME,{lo:.10})*lt(TIME,{hi:.10})");
-                let phase=ease(format!("clip(min(TIME-({a:.10}),{b:.10}-TIME)/{ramp:.10},0,1)"));
-                // Overlap the pan with both zoom ramps. Changing pan speed must
-                // never shorten the zoom or push the last point past the cut.
-                let (start,travel)=if burns {
+                let scan=m.scan_speed.is_some();
+                let phase=if scan {"1".to_owned()}else{
+                    ease(format!("clip(min(TIME-({a:.10}),{b:.10}-TIME)/{ramp:.10},0,1)"))
+                };
+                let fit = scan && m.fit_highlight == Some(true);
+                // Legacy moves and speed-based scans keep their authored clocks.
+                let (start,travel)=if scan {(a,if fit {duration} else {duration.min(plan.seconds)})}else if burns {
                     let fraction=if m.speed<=100 {1.-0.0016*m.speed as f64}else{84./m.speed as f64};
                     (a+duration*(1.-fraction)*0.5,duration*fraction)
                 }else{
                     (a+ramp,(duration-2.*ramp)*(100./m.speed as f64).min(1.))
                 };
                 let progress=format!("clip((TIME-({start:.10}))/{travel:.10},0,1)");
-                // Ease once across the distance-weighted path. Quadratic ends
-                // join a constant-speed middle with continuous velocity.
-                let progress=if burns && !linear {
+                // Integrate the quintic velocity ramp at the visible ends
+                // only. The effective area is 0.84, including both 16% ramps.
+                let progress=if scan && let Some(ticks)=m.pause_ticks {
+                    // Gate the existing distance clock on media time. Each leg
+                    // starts after the preceding hold and clamps at its end
+                    // until the next departure. Seeking needs no frame history.
+                    let mut hold=ticks as f64/48000.;
+                    let mut path_travel=plan.travel_seconds;
+                    if fit {
+                        let total_hold = hold * plan.anchors.len() as f64;
+                        if total_hold < duration {
+                            path_travel = duration - total_hold;
+                        } else {
+                            // A later retime can shrink an already applied interval.
+                            // Scale the entire schedule if the original holds fill it.
+                            let scale = duration / plan.seconds;
+                            hold *= scale;
+                            path_travel *= scale;
+                        }
+                    }
+                    let mut clock=Vec::with_capacity(plan.anchors.len());
+                    for (i,pair) in plan.anchors.windows(2).enumerate() {
+                        let span=pair[1]-pair[0];
+                        if span<=0. {continue}
+                        let depart=pair[0]*path_travel+(i+1) as f64*hold;
+                        if !fit && depart>=travel && !clock.is_empty(){break}
+                        let dt=span*path_travel;
+                        clock.push((depart+dt,format!("(st(5,{:.15});st(6,{span:.15});clip((ld(4)-{depart:.15})/{dt:.15},0,1))",pair[0])));
+                    }
+                    while clock.len()>1 {
+                        clock=clock.chunks(2).map(|pair|if let [left,right]=pair{
+                            (right.0,format!("if(lt(ld(4),{:.15}),{},{})",left.0,left.1,right.1))
+                        }else{pair[0].clone()}).collect();
+                    }
+                    let leg=&clock.first().ok_or("Cannot time the camera path.")?.1;
+                    let ease=if linear {"ld(3)"}else{
+                        "(st(1,min(ld(3),1-ld(3))/0.16);st(1,0.16*pow(ld(1),4)*(2.5+ld(1)*(ld(1)-3))/0.84);if(lt(ld(3),0.16),ld(1),if(gt(ld(3),0.84),1-ld(1),(ld(3)-0.08)/0.84)))"
+                    };
+                    format!("(st(4,TIME-({start:.10}));st(3,{leg});ld(5)+ld(6)*{ease})")
+                }else if scan {
+                    let portion=if fit {1.} else {travel/plan.seconds};
+                    if linear {format!("({portion:.15}*{progress})")}else{
+                        format!("(st(3,{progress});st(1,min(ld(3),1-ld(3))/0.16);st(1,0.16*pow(ld(1),4)*(2.5+ld(1)*(ld(1)-3))/0.84);{portion:.15}*if(lt(ld(3),0.16),ld(1),if(gt(ld(3),0.84),1-ld(1),(ld(3)-0.08)/0.84)))")
+                    }
+                }else if burns && !linear {
                     format!("(st(3,{progress});if(lt(ld(3),0.16),ld(3)*ld(3)/0.2688,if(gt(ld(3),0.84),1-(1-ld(3))*(1-ld(3))/0.2688,(ld(3)-0.08)/0.84)))")
                 }else if m.curve==CameraCurve::Spline {ease(progress)}else{progress};
+                // The interval's end is exclusive. Sample the final pose on
+                // its last frame, even with a zero or sub-frame final hold.
+                let progress = if fit {
+                    let last_frame = b - f64::from(den) / f64::from(num);
+                    format!("if(gte(TIME,{last_frame:.15}),1,{progress})")
+                } else {
+                    progress
+                };
                 let axis=|vertical:bool|{
+                    if m.mode==CameraMode::Focus {
+                        return format!("{:.10}",m.points[0][usize::from(vertical)] as f64/10000.);
+                    }
                     let mut terms=Vec::new();
                     for &(start,end,x,y) in &legs{
+                        // perspective parses each active expression per frame.
+                        // Exclude unreachable route segments from fixed cuts.
+                        if scan && !fit && start>=travel/plan.travel_seconds && !terms.is_empty(){break}
                         let [a,b,c,d]=if vertical {y}else{x};
                         let u=format!("(ld(0)-{start:.12})/{:.12}",end-start);
                         let u=if !burns && m.curve==CameraCurve::Smooth{ease(u)}else{u};
@@ -1945,7 +2098,7 @@ pub(super) fn render_splices(
                     }
                     format!("(st(0,{progress});clip({},0,1))",terms[0].1)
                 };
-                cameras.push((m,group,a,b,lo,hi,gate,phase,[axis(false),axis(true)]));
+                cameras.push((m,group,a,b,lo,hi,gate,phase,[axis(false),axis(true)],ramp));
             }
         }
     }
@@ -1964,6 +2117,96 @@ pub(super) fn render_splices(
         let track=(id-2) as u32;
         buses.insert(track,session.buses.get(&track).map_or((kind,false),|(role,clean)|(role.as_str(),*clean)));
     }
+    // CC-89. Video and Graphics use the same transition, phase and output
+    // clock. An alpha pair is a temporary layer over the untouched scene.
+    let blend_side = |graph: &mut Vec<String>, t:&Transition, from:i64, count:u128,
+                      filter:&str, inputs:usize, outgoing:&mut Option<String>,
+                      part:&str, alpha:bool| -> Result<(),String> {
+        let label=format!("[scene_{inputs}]");
+        // xfade accepts at most 60 seconds. Compress only its time
+        // base for longer ranges and restore the frame clock below.
+        let scale=((t.end-t.start-1)/(60*48000)+1) as f64;
+        let native=matches!(t.style,CrossFade|Dissolve|Iris|Wipe|Passing|WhipPan|RadialWipe|Pixelate|Slide|Stretch|RandomDissolve);
+        let format=if alpha {"yuva444p"}else if native {"yuv444p"}else{"yuv420p"};
+        graph.push(format!("{filter},trim=end_frame={count},settb={den}/({num}*{scale}),setpts=N,format={format}{label}"));
+        let Some(first)=outgoing.take() else {
+            *outgoing=Some(label);
+            return Ok(());
+        };
+        let length=(t.end-t.start) as f64 / (48000.*scale);
+        let elapsed=((begin-t.start) as f64 / 48000. + frame(from) as f64 * f64::from(den)/f64::from(num)).max(0.)/scale;
+        let cut=(t.cut-t.start) as f64/(t.end-t.start) as f64;
+        let target=if alpha {"yuva420p"} else {"yuv420p"};
+        let finish=format!("trim=end_frame={count},format={target},settb={den}/{num},setpts=N{part}");
+        let progress=format!("clip((t+{elapsed:.9})/{length:.9},0,1)");
+        // Compute the layout once per frame. swscale and overlay
+        // handle the pixel loops in the original 4:2:0 format.
+        if t.style==PictureArrange {
+            graph.push(format!("{first}split[back{inputs}][left{inputs}]"));
+            graph.push(format!("[left{inputs}]scale=w='max(2,2*ceil(iw*(1-{progress})/2))':h=ih:eval=frame:flags=bilinear,setsar=1[small{inputs}]"));
+            graph.push(format!("{label}scale=w='max(2,2*floor(iw*{progress}/2))':h=ih:eval=frame:flags=bilinear,setsar=1[right{inputs}]"));
+            graph.push(format!("[back{inputs}][small{inputs}]overlay=0:0:shortest=1[placed{inputs}]"));
+            graph.push(format!("[placed{inputs}][right{inputs}]overlay=x='main_w-overlay_w':y=0:shortest=1:enable='gt(t+{elapsed:.9},0)',{finish}"));
+        } else if t.style==PictureInPicture {
+            let factor=format!("(0.22+0.78*{progress})");
+            graph.push(format!("{label}scale=w='max(2,2*round(iw*{factor}/2))':h='max(2,2*round(ih*{factor}/2))':eval=frame:flags=bilinear,setsar=1[inset{inputs}]"));
+            graph.push(format!("{first}[inset{inputs}]overlay=x='main_w*0.08*(1-{progress})':y='main_h*0.1*(1-{progress})':shortest=1,{finish}"));
+        } else if !alpha && matches!(t.style,MatchCut|JCut|LCut) {
+            let boundary=match t.style {JCut=>(1.+cut)*0.5,LCut=>cut*0.5,_=>0.5};
+            graph.push(format!("{first}{label}overlay=shortest=1:enable='gte({progress},{boundary:.9})',{finish}"));
+        } else if native {
+            let mode=match t.style {
+            CrossFade=>"fade",
+            Dissolve=>"distance",
+            Iris=>"circleopen",
+            Wipe=>"wiperight",
+            Passing=>"hlwind",
+            WhipPan=>"hblur",
+            RadialWipe=>"radial",
+            Pixelate=>"pixelize",
+            Slide=>"slideleft",
+            Stretch=>"squeezeh",
+            RandomDissolve=>"dissolve",
+            _=>return Err("Invalid transition pair.".into())
+            };
+            graph.push(format!("{first}{label}xfade=transition={mode}:duration={length:.9}:offset=-{elapsed:.9},{finish}"));
+        } else {
+            // Evaluate one alpha mask, never three expressions per
+            // output pixel. Only the monitor downsamples the mask.
+            let threshold=match t.style {
+            MatchCut=>"0.5",
+            TriangleWipe=>"abs(Y/H-0.5)-abs(X/W-0.5)+0.5",
+            VWipe=>"(Y/H+abs(X/W-0.5)*2)/2",
+            SawtoothWipe=>"(X/W+0.12*abs(mod(Y/H*12,2)-1))/1.12",
+            SpecialWipe=>"2*max(abs(X/W-0.5),abs(Y/H-0.5))",
+            ArrowheadWipe=>"min(1,max(0.001,0.5-Y/H*0.5+abs(X/W-0.5)*1.6))",
+            ShapeWipe=>"hypot(X/W-0.5,Y/H-0.5)*cos(mod(atan2(Y/H-0.5,X/W-0.5)+7.54,1.256637)-0.628319)*1.4",
+            MatrixWipe=>"(floor(Y/H*8)+if(mod(floor(Y/H*8),2),1-X/W,X/W))/8",
+            WaterfallWipe=>"(floor(X/W*10)+if(mod(floor(X/W*10),2),1-Y/H,Y/H))/10",
+            JpegImageWipe=>"(X/W+0.16*mod(abs(sin(floor(X/8)*12.9898+floor(Y/8)*78.233)*43758.5453),1))/1.16",
+            CheckerBoard=>"(mod(floor(X/W*12)+floor(Y/H*8),2)+mod(X/W*12,1))/2",
+            ChromaKeyColor=>"min(1,hypot(cb(X,Y)-54,cr(X,Y)-34)/270)",
+            NonRed=>"cr(X,Y)/255",
+            Luminance=>"lum(X,Y)/255",
+            Hue=>"(atan2(cr(X,Y)-128,cb(X,Y)-128)+PI)/(2*PI)",
+            _=>return Err("Invalid transition mask.".into())
+            };
+            let (mw,mh)=if playback.is_some() {(w.min(224),h.min(126))}else{(w,h)};
+            let threshold=threshold.replace("X/8",&format!("X*{w}/W/8")).replace("Y/8",&format!("Y*{h}/H/8"));
+            graph.push(format!("{first}split[back{inputs}][key{inputs}]"));
+            graph.push(format!("[key{inputs}]scale={mw}:{mh},format=yuv444p,geq=lum='if(lte({threshold},(T+{elapsed:.9})/{length:.9}),255,0)':cb=128:cr=128:interpolation=nearest,extractplanes=y,scale={w}:{h}:flags=bilinear[alpha{inputs}]"));
+            if alpha {
+                // Use the same reveal for color and opacity. Never overwrite
+                // the source alpha with the wipe mask on a transparent layer.
+                graph.push(format!("[alpha{inputs}]split[gray{inputs}][opacity{inputs}];[gray{inputs}]format=gbrp[rgb{inputs}];[rgb{inputs}][opacity{inputs}]alphamerge,format=gbrap[mask{inputs}]"));
+                graph.push(format!("[back{inputs}]format=gbrap[out{inputs}];{label}format=gbrap[in{inputs}];[out{inputs}][in{inputs}][mask{inputs}]maskedmerge,{finish}"));
+            } else {
+                graph.push(format!("{label}[alpha{inputs}]alphamerge[fg{inputs}]"));
+                graph.push(format!("[back{inputs}][fg{inputs}]overlay=shortest=1,{finish}"));
+            }
+        }
+        Ok(())
+    };
     let mut mix = Vec::new();
     for (mask, kind, track) in [(1, "v", 0)].into_iter().chain(
         tracks
@@ -2011,6 +2254,10 @@ pub(super) fn render_splices(
                     let shard = indexed.get(&p.source);
                     let offset = if shard.is_some() { p.offset % 240_000 } else { p.offset };
                     let from_head = sequential.contains(&p.source) || shard.is_some();
+                    // Retain the picture already on screen at a non-keyframe
+                    // cut. Input seeking otherwise discards it and rebases the
+                    // following picture to the start of every interval.
+                    let preroll = if mask == 1 && !from_head {p.offset.min(4800)} else {0};
                     cmd.arg("-threads").arg(if mask == 1 { decode_threads } else { 1 }.to_string());
                     if let Some(dir) = shard {
                         // Start the demuxer at the actual five-second file. Seeking
@@ -2038,9 +2285,9 @@ pub(super) fn render_splices(
                         // the head and select on the original clock, including cuts
                         // in gaps between variable-rate pictures and animated frames.
                         if !from_head {
-                            cmd.arg("-ss").arg(format!("{:.9}", p.offset as f64 / 48000.));
+                            cmd.arg("-ss").arg(format!("{:.9}", (p.offset-preroll) as f64 / 48000.));
                         }
-                        let limit = if from_head { p.offset + source_len } else { source_len };
+                        let limit = if from_head { p.offset + source_len } else { source_len + preroll };
                         cmd.arg("-t")
                         .arg(format!("{:.9}", limit as f64 / 48000.))
                         .arg(if mask == 1 { "-an" } else { "-vn" })
@@ -2056,18 +2303,15 @@ pub(super) fn render_splices(
                     inputs += 1;
                     // CC-87. Both the monitor and final delivery use original
                     // samples. Scale presentation timestamps before frame sampling.
-                    let timing = if p.source_len.is_some() {
-                        format!("*{}/{source_len}", p.len)
-                    } else {
-                        String::new()
-                    };
-                    if mask == 1 && from_head {
+                    if mask == 1 {
+                        let (visible, lead, skip, phase) = picture_clock(p);
+                        let origin = if from_head {offset} else {preroll};
+                        let timing = if visible == source_len {String::new()} else {format!("*{visible}/{source_len}")};
+                        // One sample grid for the monitor and all encoders.
+                        // Extend a short decode by holding its edge, never by
+                        // changing speed or letting later cuts start early.
                         format!(
-                            "{label}settb=1/720000,setpts=(PTS-{}*15){timing},fps={num}/{den}:start_time=0:round=up:eof_action=pass,tpad=stop_mode=clone:stop=-1,{framing}", offset
-                        )
-                    } else if mask == 1 {
-                        format!(
-                            "{label}settb=1/720000,setpts=(PTS-STARTPTS){timing},{framing},tpad=stop_mode=clone:stop_duration=1,fps={num}/{den}"
+                            "{label}settb=1/720000,setpts=(PTS-{origin}*15){timing}-{phase},fps={num}/{den}:start_time=0:round=up:eof_action=pass,{framing},tpad=start_mode=clone:start={lead}:stop_mode=clone:stop=-1,trim=start_frame={skip}:end_frame={},setpts=N",skip+count
                         )
                     } else {
                         let start = if from_head { format!("atrim=start_sample={},", p.offset) } else { String::new() };
@@ -2216,10 +2460,11 @@ pub(super) fn render_splices(
                         zoom as f32/100.).map_err(|_|"Invalid focus target.")?;
                     let (enter,crop)=&path.keyframes[1];
                     let ramp=enter.ticks-lo;
-                    let delta=p.offset-lo;
+                    let owner=occurrence(p.id).ok_or("Missing focus occurrence.")?;
+                    let delta=owner.offset-lo;
                     let total=hi-lo;
-                    let span=p.source_len.unwrap_or(p.len);
-                    let time=format!("({delta}+on*48000*{den}/{num}*{span}/{})",p.len);
+                    let span=owner.source_len.unwrap_or(owner.len);
+                    let time=format!("({delta}+({}+({}+on)*48000*{den}/{num})*{span}/{})",begin-owner.start,frame(from),owner.len);
                     let u=format!("clip(min({time},{total}-{time})/{ramp},0,1)");
                     let phase=if smooth {format!("st(0,{u});ld(0)*ld(0)*(3-2*ld(0))")} else {u};
                     let shrink=1.-crop.width;
@@ -2232,82 +2477,9 @@ pub(super) fn render_splices(
                 // output joins the timeline. Negative offsets retain the phase
                 // when a paused seek lands partway through a transition.
                 if mask==1 && segment.is_some() && let Some(t)=blends.get(&from) {
-                    let label=format!("[scene_{inputs}]");
-                    // xfade accepts at most 60 seconds. Compress only its time
-                    // base for longer ranges and restore the frame clock below.
-                    let scale=((t.end-t.start-1)/(60*48000)+1) as f64;
-                    let native=matches!(t.style,CrossFade|Dissolve|Iris|Wipe|Passing|WhipPan|RadialWipe|Pixelate|Slide|Stretch|RandomDissolve);
-                    let format=if native {"yuv444p"}else{"yuv420p"};
-                    graph.push(format!("{filter},trim=end_frame={count},settb={den}/({num}*{scale}),setpts=N,format={format}{label}"));
-                    if let Some(first)=outgoing.take() {
-                        let part=format!("[v0_{}]",parts.len());
-                        let length=(t.end-t.start) as f64 / (48000.*scale);
-                        let elapsed=(begin+from-t.start) as f64 / (48000.*scale);
-                        let cut=(t.cut-t.start) as f64/(t.end-t.start) as f64;
-                        let finish=format!("trim=end_frame={count},format=yuv420p,settb={den}/{num},setpts=N{part}");
-                        let progress=format!("clip((t+{elapsed:.9})/{length:.9},0,1)");
-                        // Compute the layout once per frame. swscale and overlay
-                        // handle the pixel loops in the original 4:2:0 format.
-                        if t.style==PictureArrange {
-                            graph.push(format!("{first}split[base{inputs}][left{inputs}]"));
-                            graph.push(format!("[left{inputs}]scale=w='max(2,2*ceil(iw*(1-{progress})/2))':h=ih:eval=frame:flags=bilinear,setsar=1[small{inputs}]"));
-                            graph.push(format!("{label}scale=w='max(2,2*floor(iw*{progress}/2))':h=ih:eval=frame:flags=bilinear,setsar=1[right{inputs}]"));
-                            graph.push(format!("[base{inputs}][small{inputs}]overlay=0:0:shortest=1[placed{inputs}]"));
-                            graph.push(format!("[placed{inputs}][right{inputs}]overlay=x='main_w-overlay_w':y=0:shortest=1:enable='gt(t+{elapsed:.9},0)',{finish}"));
-                        } else if t.style==PictureInPicture {
-                            let factor=format!("(0.22+0.78*{progress})");
-                            graph.push(format!("{label}scale=w='max(2,2*round(iw*{factor}/2))':h='max(2,2*round(ih*{factor}/2))':eval=frame:flags=bilinear,setsar=1[inset{inputs}]"));
-                            graph.push(format!("{first}[inset{inputs}]overlay=x='main_w*0.08*(1-{progress})':y='main_h*0.1*(1-{progress})':shortest=1,{finish}"));
-                        } else if matches!(t.style,MatchCut|JCut|LCut) {
-                            let boundary=match t.style {JCut=>(1.+cut)*0.5,LCut=>cut*0.5,_=>0.5};
-                            graph.push(format!("{first}{label}overlay=shortest=1:enable='gte({progress},{boundary:.9})',{finish}"));
-                        } else if native {
-                            let mode=match t.style {
-                            CrossFade=>"fade",
-                            Dissolve=>"distance",
-                            Iris=>"circleopen",
-                            Wipe=>"wiperight",
-                            Passing=>"hlwind",
-                            WhipPan=>"hblur",
-                            RadialWipe=>"radial",
-                            Pixelate=>"pixelize",
-                            Slide=>"slideleft",
-                            Stretch=>"squeezeh",
-                            RandomDissolve=>"dissolve",
-                            _=>return Err("Invalid transition pair.".into())
-                            };
-                            graph.push(format!("{first}{label}xfade=transition={mode}:duration={length:.9}:offset=-{elapsed:.9},{finish}"));
-                        } else {
-                            // Evaluate one alpha mask, never three expressions per
-                            // output pixel. Only the monitor downsamples the mask.
-                            let threshold=match t.style {
-                            TriangleWipe=>"abs(Y/H-0.5)-abs(X/W-0.5)+0.5",
-                            VWipe=>"(Y/H+abs(X/W-0.5)*2)/2",
-                            SawtoothWipe=>"(X/W+0.12*abs(mod(Y/H*12,2)-1))/1.12",
-                            SpecialWipe=>"2*max(abs(X/W-0.5),abs(Y/H-0.5))",
-                            ArrowheadWipe=>"min(1,max(0.001,0.5-Y/H*0.5+abs(X/W-0.5)*1.6))",
-                            ShapeWipe=>"hypot(X/W-0.5,Y/H-0.5)*cos(mod(atan2(Y/H-0.5,X/W-0.5)+7.54,1.256637)-0.628319)*1.4",
-                            MatrixWipe=>"(floor(Y/H*8)+if(mod(floor(Y/H*8),2),1-X/W,X/W))/8",
-                            WaterfallWipe=>"(floor(X/W*10)+if(mod(floor(X/W*10),2),1-Y/H,Y/H))/10",
-                            JpegImageWipe=>"(X/W+0.16*mod(abs(sin(floor(X/8)*12.9898+floor(Y/8)*78.233)*43758.5453),1))/1.16",
-                            CheckerBoard=>"(mod(floor(X/W*12)+floor(Y/H*8),2)+mod(X/W*12,1))/2",
-                            ChromaKeyColor=>"min(1,hypot(cb(X,Y)-54,cr(X,Y)-34)/270)",
-                            NonRed=>"cr(X,Y)/255",
-                            Luminance=>"lum(X,Y)/255",
-                            Hue=>"(atan2(cr(X,Y)-128,cb(X,Y)-128)+PI)/(2*PI)",
-                            _=>return Err("Invalid transition mask.".into())
-                            };
-                            let (mw,mh)=if playback.is_some() {(w.min(224),h.min(126))}else{(w,h)};
-                            let threshold=threshold.replace("X/8",&format!("X*{w}/W/8")).replace("Y/8",&format!("Y*{h}/H/8"));
-                            graph.push(format!("{first}split[base{inputs}][key{inputs}]"));
-                            graph.push(format!("[key{inputs}]scale={mw}:{mh},format=yuv444p,geq=lum='if(lte({threshold},(T+{elapsed:.9})/{length:.9}),255,0)':cb=128:cr=128:interpolation=nearest,extractplanes=y,scale={w}:{h}:flags=bilinear[alpha{inputs}]"));
-                            graph.push(format!("{label}[alpha{inputs}]alphamerge[fg{inputs}]"));
-                            graph.push(format!("[base{inputs}][fg{inputs}]overlay=shortest=1,{finish}"));
-                        }
-                        parts.push(part);
-                    } else {
-                        outgoing=Some(label);
-                    }
+                    let part=format!("[v0_{}]",parts.len());
+                    blend_side(&mut graph,t,from,count,&filter,inputs,&mut outgoing,&part,false)?;
+                    if outgoing.is_none() { parts.push(part); }
                     continue;
                 }
                 let part = format!("[{kind}{track}_{}]", parts.len());
@@ -2360,6 +2532,7 @@ pub(super) fn render_splices(
     }
     // CC-84/85. Decode verified stills with the bounded image reader once
     // per preview workspace. Only raw pixels reach the overlay filter.
+    let mut outgoing = None;
     for (i, piece) in graphics.iter().enumerate() {
         check()?;
         let asset = source(piece.source).ok_or("Missing graphic.")?;
@@ -2422,7 +2595,7 @@ pub(super) fn render_splices(
         // Parallax uses one clock for both axes and scale. Keep each
         // alpha layer independent until the existing compositor blends it.
         let layer=depths.get(&piece.track.unwrap_or_default());
-        for (m,group,_,_,_,_,gate,phase,axes) in &cameras {
+        for (m,group,_,_,_,_,gate,phase,axes,_) in &cameras {
             let (Some(&(stack,index)),Some((owner,id)))=(layer,group) else{continue};
             if m.mode!=CameraMode::Parallax || stack!=*owner {continue}
             let mut gate=gate.replace("TIME","t");
@@ -2437,7 +2610,7 @@ pub(super) fn render_splices(
                 // Preserve legacy group moves except where a row has its own edit.
                 let rank=session.layouts_v1.parallax[&stack].len()-1-index;
                 if rank>=3 {continue}
-                for (other,target,_,_,_,_,active,_,_) in &cameras {
+                for (other,target,_,_,_,_,active,_,_,_) in &cameras {
                     if other.layer_only == Some(true) && *target==Some((stack,piece.id)) {
                         gate=format!("({gate})*(1-({}))",active.replace("TIME","t"));
                     }
@@ -2473,70 +2646,82 @@ pub(super) fn render_splices(
         if !scale_expr.is_empty(){
             fx.push_str(&format!(",scale=w='max(2,2*round(iw*({scale_expr})/2))':h='max(2,2*round(ih*({scale_expr})/2))':eval=frame,setsar=1"));
         }
+        let start=frame(piece.start);
+        let end=frame(piece.start+piece.len);
+        let count=end-start;
+        let transition=graphic_blends.get(&(piece.start,piece.id));
+        let interval=format!("gte(n,{start})*lt(n,{end})");
+        let mut enable=interval.clone();
+        let scale=format!("scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p");
+        if asset.duration_ms>0 {
+            let read=piece.source_len.unwrap_or(piece.len);
+            let preroll=piece.offset.min(4800);
+            cmd.args(["-threads","1","-protocol_whitelist","file","-ss"])
+                .arg(format!("{:.9}",(piece.offset-preroll) as f64/48000.)).arg("-t")
+                .arg(format!("{:.9}",(read+preroll) as f64/48000.)).arg("-i").arg(original);
+            if let Some(row)=session.scene_placements.get(&piece.id).and_then(|v|v.4) {
+                enable=String::from("0");
+                for &(track,a,b) in &windows {
+                    if track==row && frame(a)<end && frame(b)>start {
+                        enable.push_str(&format!("+gte(n,{})*lt(n,{})",frame(a).max(start),frame(b).min(end)));
+                    }
+                }
+            }
+            let (visible,lead,skip,phase)=picture_clock(piece);
+            graph.push(format!("[{inputs}:v:0]{scale},settb=1/720000,setpts=(PTS-{preroll}*15)*{visible}/{read}-{phase},fps={num}/{den}:start_time=0:round=up:eof_action=pass,tpad=start_mode=clone:start={lead}:stop_mode=clone:stop=-1,trim=start_frame={skip}:end_frame={},setpts=N+{start}{fx}[item{i}]",skip+count));
+        } else {
+            let raw = original.with_extension("rgba");
+            if !raw.exists() {
+                let info = creator_probe::MediaInfo {
+                    width: asset.width, height: asset.height, duration_ms: 0,
+                    format: asset.format.clone(), streams: Vec::new(),
+                };
+                let mut file = File::open(original).map_err(|_| "Cannot open graphic.")?;
+                let pixels = creator_probe::decode_still(&mut file, &info, &ctx.cancelled)?;
+                let mut staged = tempfile::NamedTempFile::new_in(scratch.path()).map_err(|_| "Cannot stage graphic.")?;
+                staged.write_all(&pixels).map_err(|_| "Insufficient space for graphic.")?;
+                staged.persist_noclobber(&raw).map_err(|_| "Cannot cache graphic.")?;
+            }
+            cmd.args(["-threads", "1", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size"])
+                .arg(format!("{}x{}", asset.width, asset.height)).arg("-i").arg(raw);
+            if fx.len()>static_end {
+                fx.insert_str(static_end,&format!(",loop=loop={count}:size=1:start=0,settb={den}/{num},setpts=N+{start}"));
+            }
+            graph.push(format!("[{inputs}:v:0]{scale}{fx}[item{i}]"));
+        }
+        inputs+=1;
+        let next=if i+1<graphics.len(){format!("base{}",i+1)}
+            else if fades.is_empty(){"video".into()}else{"scene".into()};
+        let base_index=if let Some((t,_))=transition {
+            // Give each side a finite transparent surface in canvas coordinates.
+            // Only the selected frames pass through the blend. No prefix buffering.
+            let local=enable.replace("(n,", &format!("(n+{start},"));
+            let filter=format!("color=black@0:s={w}x{h}:r={num}/{den},format=yuva420p,trim=end_frame={count},settb={den}/{num},setpts=N+{start}[canvas{i}];[canvas{i}][item{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':enable='{local}',format=yuva420p");
+            blend_side(&mut graph,t,piece.start,count,&filter,inputs,&mut outgoing,&format!("[pair{i}]"),true)?;
+            if outgoing.is_some() {continue}
+            graph.push(format!("[pair{i}]setpts=N+{start}[placed_pair{i}]"));
+            i-1
+        } else {i};
         // Blend the already alpha-composited picture against its original.
         // Outside the overlay both inputs are identical. Normal incurs no split.
         let blend=session.poses.get(&piece.id).map_or(0,|v|v.blend);
-        let base=if blend==0 {format!("base{i}")}else{
-            graph.push(format!("[base{i}]split[under{i}][plain{i}]"));
+        let base=if blend==0 {format!("base{base_index}")}else{
+            graph.push(format!("[base{base_index}]split[under{i}][plain{i}]"));
             format!("plain{i}")
         };
         let finish=if blend==0 {String::new()}else{
             let mode=if blend==1{"lighten"}else{"darken"};
             format!(",format=gbrp[mixed{i}];[under{i}]format=gbrp[ref{i}];[ref{i}][mixed{i}]blend=all_mode={mode},format=yuv420p")
         };
-        if asset.duration_ms>0 {
-            // CC-156. Keep alpha and timestamps through the same compositor for
-            // playback, seeks and delivery. Never repeat the final overlay frame.
-            cmd.args(["-threads","1","-protocol_whitelist","file","-ss"])
-                .arg(format!("{:.9}",piece.offset as f64/48000.)).arg("-t")
-                .arg(format!("{:.9}",piece.len as f64/48000.)).arg("-i").arg(original);
-            let next=if i+1<graphics.len(){format!("base{}",i+1)}
-                else if fades.is_empty(){"video".into()}else{"scene".into()};
-            let start=frame(piece.start);
-            let end=frame(piece.start+piece.len);
-            let target=session.scene_placements.get(&piece.id).and_then(|v|v.4.as_ref());
-            // The selected video can be covered by a higher row or absent in a gap.
-            let enable = if let Some(row)=target {
-                let mut expr=String::from("0");
-                for &(track,a,b) in &windows {
-                    if track==*row && frame(a)<end && frame(b)>start {
-                        expr.push_str(&format!("+gte(n,{})*lt(n,{})",frame(a).max(start),frame(b).min(end)));
-                    }
-                }
-                expr
-            } else {format!("gte(n,{start})*lt(n,{end})")};
-            graph.push(format!(
-                "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p,settb=1/48000,setpts=PTS-STARTPTS+{}{fx}[anim{i}];[{base}][anim{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':eof_action=pass:repeatlast=0:enable='{enable}'{finish}[{next}]",piece.start
-            ));
-            inputs+=1;
-            continue;
-        }
-        let raw = original.with_extension("rgba");
-        if !raw.exists() {
-            let info = creator_probe::MediaInfo {
-                width: asset.width, height: asset.height, duration_ms: 0,
-                format: asset.format.clone(), streams: Vec::new(),
-            };
-            let mut file = File::open(original).map_err(|_| "Cannot open graphic.")?;
-            let pixels = creator_probe::decode_still(&mut file, &info, &ctx.cancelled)?;
-            let mut staged = tempfile::NamedTempFile::new_in(scratch.path()).map_err(|_| "Cannot stage graphic.")?;
-            staged.write_all(&pixels).map_err(|_| "Insufficient space for graphic.")?;
-            staged.persist_noclobber(&raw).map_err(|_| "Cannot cache graphic.")?;
-        }
-        cmd.args(["-threads", "1", "-f", "rawvideo", "-pixel_format", "rgba", "-video_size"])
-            .arg(format!("{}x{}", asset.width, asset.height)).arg("-i").arg(raw);
-        let next = if i + 1 < graphics.len() {format!("base{}",i+1)}
-            else if fades.is_empty() {"video".into()} else {"scene".into()};
-        let start = frame(piece.start);
-        let end = frame(piece.start + piece.len);
-        if fx.len()>static_end {
-            fx.insert_str(static_end,&format!(",loop=loop={}:size=1:start=0,settb={den}/{num},setpts=N+{start}",end-start));
-        }
-        graph.push(format!(
-            "[{inputs}:v:0]scale={aw}:{ah}:force_original_aspect_ratio=decrease,setsar=1,format=yuva420p{fx}[still{i}];[{base}][still{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':enable='gte(n,{start})*lt(n,{end})'{finish}[{next}]"
-        ));
-        inputs += 1;
+        let overlay=if transition.is_some() {
+            format!("[placed_pair{i}]overlay=eof_action=pass:repeatlast=0:enable='{interval}'")
+        } else {
+            let eof=if asset.duration_ms>0 {"eof_action=pass:repeatlast=0:"} else {""};
+            format!("[item{i}]overlay=x='W*({x_expr})-w/2':y='H*({y_expr})-h/2':{eof}enable='{enable}'")
+        };
+        graph.push(format!("[{base}]{overlay}{finish}[{next}]"));
     }
+    if outgoing.is_some() {return Err("Missing graphics transition input.".into());}
     // CC-89. Fade the actual scene. An opaque opening graphic could
     // otherwise cover every frame of the animation. Both monitor and
     // delivery use the same absolute timeline clock, also on a mid-fade seek.
@@ -2577,16 +2762,17 @@ pub(super) fn render_splices(
         } else {
             String::new()
         };
-        let resample = if let Some((_, _, _, rate, _, _)) = playback {
+        let resample = if let Some(rate) = playback.map(|p| p.3)
+            .or_else(|| delivery.and_then(|d| d.0.audio_rate.map(NonZeroU32::get))) {
             let sample = |t: i64| (t as u128 * rate as u128).div_ceil(48000);
             let len = sample(end) - sample(begin);
             // Pad the storage tail only. The occurrence retains its exact sample count.
-            let len = if output.is_some() {
+            let len = if playback.is_some() && output.is_some() {
                 len.next_multiple_of(48)
             } else {
                 len
             };
-            format!(",aresample={rate},apad,atrim=end_sample={len}")
+            format!(",aresample={rate},apad,atrim=end_sample={len},asetpts=N/SR/TB")
         } else {
             String::new()
         };
@@ -2604,11 +2790,10 @@ pub(super) fn render_splices(
     let mut picture_label="[video]".to_owned();
     let mut zooms=Vec::new();
     let mut pivots=[Vec::new(),Vec::new()];
-    let subpixel=cameras.iter().any(|(m,..)|m.mode==CameraMode::KenBurns && m.zoom>100);
     let mut active_moves=Vec::new();
-    // perspective counts frames from one, zoompan from zero.
-    let clock=if subpixel {format!("((on-1)*{den}/{num})")}else{format!("(on*{den}/{num})")};
-    for (i,(m,_,a,b,lo,hi,gate,phase,axes)) in cameras.iter().enumerate(){
+    // The compositor has normalized frame cadence. Perspective counts from one.
+    let clock=format!("((on-1)*{den}/{num})");
+    for (i,(m,_,a,b,lo,hi,gate,phase,axes,ramp)) in cameras.iter().enumerate(){
         check()?;
         let depth=m.mode==CameraMode::Parallax;
         if depth {
@@ -2626,7 +2811,7 @@ pub(super) fn render_splices(
         }
         let z=m.zoom as f64/100.;
         if z>1. {
-            if subpixel {active_moves.push(gate.replace("TIME","t"));}
+            active_moves.push(gate.replace("TIME","t"));
             let active=gate.replace("TIME",&clock);
             let amount=if m.curve==CameraCurve::Linear {format!("({:.9}*{phase})",z-1.)}
                 else{format!("(pow({z:.9},{phase})-1)")}.replace("TIME",&clock);
@@ -2634,7 +2819,13 @@ pub(super) fn render_splices(
             for (path,axis) in axes.iter().zip(&mut pivots) {
                 // Resolve the pivot in source space, without accumulating deltas.
                 let path=path.replace("TIME",&clock);
-                axis.push(format!("if({active},clip(({path}*{z:.9}-0.5)/{:.9},0,1),0)",z-1.));
+                if m.scan_speed.is_some() {
+                    // CC-93 already supplies a normalized pivot. The perspective
+                    // transform below maps it to the available crop travel once.
+                    axis.push(format!("if({active},{path},0)"));
+                } else {
+                    axis.push(format!("if({active},clip(({path}*{z:.9}-0.5)/{:.9},0,1),0)",z-1.));
+                }
             }
         }
         if m.mode!=CameraMode::Focus || m.shape==CameraShape::None {continue}
@@ -2648,7 +2839,6 @@ pub(super) fn render_splices(
         let width=(short/540.).max(1.);
         let fade=if m.fade{
             let delay=(-a).max(0.);
-            let ramp=((b-a)*0.25).min(0.25);
             format!(",setpts=PTS+{delay}/TB,fade=in:st={}:d={ramp}:alpha=1,fade=out:st={}:d={ramp}:alpha=1,setpts=PTS-{delay}/TB",a+delay,b+delay-ramp)
         }else{String::new()};
         let active=format!("gte(t,{lo:.10})*lt(t,{hi:.10})");
@@ -2680,19 +2870,15 @@ pub(super) fn render_splices(
     if !zooms.is_empty(){
         let z=zooms.join("+");
         let [x,y]=pivots.map(|v|v.join("+"));
-        if subpixel {
-            // zoompan rounds the crop to chroma boundaries. Map a floating
-            // source rectangle instead, without upscaling the whole movie.
-            let edge=|size:&str,pivot:&str,far:u8|
-                format!("(st(2,1/(1+{z}));{size}*((1-ld(2))*({pivot})+{far}*ld(2)))");
-            let (left,right)=(edge("W",&x,0),edge("W",&x,1));
-            let (top,bottom)=(edge("H",&y,0),edge("H",&y,1));
-            let active=active_moves.join("+");
-            let sampling=if delivery.is_some() {"cubic"}else{"linear"};
-            graph.push(format!("{picture_label}perspective=sense=source:eval=frame:interpolation={sampling}:x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':enable='{active}',setsar=1[camera]"));
-        }else{
-            graph.push(format!("{picture_label}zoompan=z='1+{z}':x='(iw-iw/zoom)*({x})':y='(ih-ih/zoom)*({y})':d=1:s={w}x{h}:fps={num}/{den},setsar=1[camera]"));
-        }
+        // zoompan rounds the crop to chroma boundaries. Map a floating
+        // source rectangle instead, without upscaling the whole movie.
+        let edge=|size:&str,pivot:&str,far:u8|
+            format!("(st(2,1/(1+{z}));{size}*((1-ld(2))*({pivot})+{far}*ld(2)))");
+        let (left,right)=(edge("W",&x,0),edge("W",&x,1));
+        let (top,bottom)=(edge("H",&y,0),edge("H",&y,1));
+        let active=active_moves.join("+");
+        let sampling=if delivery.is_some() {"cubic"}else{"linear"};
+        graph.push(format!("{picture_label}perspective=sense=source:eval=frame:interpolation={sampling}:x0='{left}':y0='{top}':x1='{right}':y1='{top}':x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':enable='{active}',setsar=1[camera]"));
         picture_label="[camera]".into();
     }
     // CC-112. Keep the complete composited picture inside the output canvas.
@@ -2714,8 +2900,17 @@ pub(super) fn render_splices(
         }
         let mut manifest=String::from("ffconcat version 1.0\n");
         let mut cursor=begin;
-        let mut append=|name:&str,len:i64|{
-            if len>0{manifest.push_str(&format!("file {name}\nduration {:.9}\n",len as f64/48000.));}
+        // PNG streams otherwise impose their own 25 fps clock. Compute
+        // each boundary once from the same frame grid as the picture.
+        // Subtract absolute microseconds so concat rounding cannot accumulate.
+        let mut previous_us=0u128;
+        let mut append=|name:&str,until:i64|{
+            let stop=frame(until-begin)*u128::from(den)*1_000_000/u128::from(num);
+            if stop>previous_us {
+                let us=stop-previous_us;
+                manifest.push_str(&format!("file {name}\noption framerate {num}/{den}\nduration {us}us\n"));
+                previous_us=stop;
+            }
         };
         let start=session.band.partition_point(|line|line.1<=begin);
         for (a,b,value) in &session.band[start..] {
@@ -2761,19 +2956,21 @@ pub(super) fn render_splices(
                 std::fs::write(marker,count.to_string()).map_err(|_|"Cannot index captions.")?;
                 count
             };
-            append(&blank,*a-cursor);
+            append(&blank,(*a).max(cursor));
             cursor=cursor.max(*a);
             for i in 0..count {
                 let until=(*a+(*b-*a)*(i+1) as i64/count as i64).min(end);
-                append(&format!("{stem}-{i}.png"),until-cursor);
+                append(&format!("{stem}-{i}.png"),until.max(cursor));
                 cursor=cursor.max(until);
             }
         }
-        append(&blank,end-cursor);
-        manifest.push_str(&format!("file {blank}\n"));
+        append(&blank,end);
+        manifest.push_str(&format!("file {blank}\noption framerate {num}/{den}\n"));
         let file=dir.join("captions.ffconcat");
         std::fs::write(&file,manifest).map_err(|_|"Cannot stage caption timing.")?;
-        cmd.args(["-threads","1","-protocol_whitelist","file","-f","concat","-safe","1","-i"]).arg(file);
+        // Per-file demux options require safe=0. This private manifest
+        // contains only generated hash/size names, never cue text or paths.
+        cmd.args(["-threads","1","-protocol_whitelist","file","-f","concat","-safe","0","-i"]).arg(file);
         graph.push(format!("{picture_label}scale={w}:{top}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:({top}-ih)/2:black,setsar=1[above]"));
         graph.push(format!("[{inputs}:v]format=yuv420p[band]"));
         graph.push(format!("[above][band]overlay=x=0:y={top}:eof_action=repeat[captioned]"));
@@ -2906,8 +3103,10 @@ pub(super) fn render_splices(
         }
         return Ok((cmd, observed));
     }
-    cmd.args(["-map", mapped, "-r"])
-        .arg(format!("{num}/{den}"))
+    // The graph has already sampled the entire timeline. Do not run a
+    // second output-rate conversion that can drop or duplicate frames.
+    cmd.args(["-map", mapped, "-fps_mode:v", "passthrough", "-enc_time_base:v"])
+        .arg(format!("{den}/{num}"))
         .arg("-threads:v")
         .arg(threads.max(1).to_string());
     if audio {

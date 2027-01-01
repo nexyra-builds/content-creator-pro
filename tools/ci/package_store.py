@@ -113,6 +113,7 @@ else:
                 "com.apple.application-identifier": app_id, "com.apple.developer.team-identifier": team,
                 "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
                 "com.apple.security.files.user-selected.read-write": True,
+                "com.apple.security.files.bookmarks.app-scope": True,
                 "com.apple.security.device.audio-input": True, "com.apple.security.device.camera": True,
             }))
             child.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True, "com.apple.security.inherit": True}))
@@ -154,6 +155,13 @@ else:
             command("codesign", "--verify", "--deep", "--strict", str(app))
             signed = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", app]))
             require(signed.get("com.apple.security.app-sandbox") is True, "Missing App Sandbox")
+            require(signed.get("com.apple.security.files.user-selected.read-write") is True
+                    and signed.get("com.apple.security.files.bookmarks.app-scope") is True,
+                    "Missing user-selected file access or application bookmarks")
+            for helper in ("creator-render", "creator-analysis", "ffmpeg", "ffprobe"):
+                executable = contents / "MacOS" / helper
+                scope = plistlib.loads(subprocess.check_output(["codesign", "-d", "--entitlements", "-", executable]))
+                require(scope == plistlib.loads(child.read_bytes()), f"Unexpected file access entitlements for {helper}")
             result = out / f"Nexyra-{version}-macos-arm64-store.pkg"
             command("productbuild", "--component", str(app), "/Applications", "--sign", installer,
                     "--keychain", keychain, str(result))

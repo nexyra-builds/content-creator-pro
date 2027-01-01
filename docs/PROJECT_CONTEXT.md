@@ -1,5 +1,7 @@
 # Content Creator Pro project context
 
+The [repository code index](code-index/README.md) maps the checkout and its archives to source lines, functions, dispatch branches, ticket outcomes and observed implementation details. Open the [offline browser](code-index/index.html) locally to search the snapshot.
+
 Source study: 2026-12-12, repository HEAD `9103e24`. This document maps the three user-supplied project notes to the checked-out source. It is a navigation aid and recorded baseline, not a new implementation or full ticket acceptance audit. Future task reports follow [AGENTS.md](../AGENTS.md).
 
 The subsequent [complete JIRA study](JIRA_REFERENCE.md) indexes every JIRA file and both archive levels, adds domain-specific requirement analysis, and records review concerns such as CC-43's verified-range publication requirement. Consult it and the original ticket before relying on the recorded implementation classifications below.

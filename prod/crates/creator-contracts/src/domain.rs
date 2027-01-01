@@ -489,6 +489,17 @@ pub struct CameraMove {
     /// reproduce the original bytes of both snapshots and embedded undo data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_only: Option<bool>,
+    /// Absent on legacy, interval-fitted moves. New scans use projected
+    /// camera speed independently of source playback and selection length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scan_speed: Option<u16>,
+    /// Use the authored interval to time the entire Ken Burns path or Focus return.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit_highlight: Option<bool>,
+    /// Hold at each target, in 48 kHz timeline ticks. Omit for the original
+    /// selection-length Focus or uninterrupted Ken Burns schedule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_ticks: Option<i64>,
     /// Background, middle and foreground. Travel at 1920px, zoom %, blur.
     pub depth: [[u16;3];3],
     /// Virtual camera over front-facing planes. Distances in camera units.
@@ -524,7 +535,7 @@ pub enum CameraShape { None, Circle, Square, Rectangle }
 impl Default for CameraMove {
     fn default() -> Self {
         Self {
-            layer_only:Some(false),perspective:false,distance:[1500,500,0],travel:150,grain:0,warmth:0,
+            layer_only:Some(false),scan_speed:None,fit_highlight:None,pause_ticks:None,perspective:false,distance:[1500,500,0],travel:150,grain:0,warmth:0,
             depth:[[20,102,0],[60,108,0],[150,118,0]], overscan:110,
             start: 0, end: 0, mode: CameraMode::Focus, curve: CameraCurve::Smooth,
             points: Vec::new(), zoom: 200, speed: 100, shape: CameraShape::None,
@@ -1351,7 +1362,7 @@ pub enum TransitionStyle {
     Luminance,
     Hue,
 }
-/// Half-open range in 48 kHz sequence ticks, anchored to video occurrences.
+/// Half-open range in 48 kHz sequence ticks, anchored to Video or Graphics occurrences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Transition {
