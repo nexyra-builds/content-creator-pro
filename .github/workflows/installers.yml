@@ -81,7 +81,7 @@ jobs:
           pathlib.Path('dist').mkdir()
           subprocess.run(['git', 'archive', '--format=tar.gz', '--prefix=content-creator-pro/',
                           '-o', f'dist/content-creator-pro-{version}-source.tar.gz', 'HEAD',
-                          'prod', 'tools/ci', 'snapcraft.yaml', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
+                          'prod', 'tools/ci', 'snapcraft.yaml', 'snap/gui', 'README.md', '.github/workflows', 'CONTRIBUTORS.md', 'AGENTS.md'], check=True)
           PY
       - name: Generate SPDX inventory for the release source
         if: steps.identity.outputs.version != ''

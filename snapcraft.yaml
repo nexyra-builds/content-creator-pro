@@ -1,6 +1,6 @@
 name: nexyra
 base: core22
-version: git
+adopt-info: editor
 summary: Record and edit video with Content Creator Pro
 description: |
   Nexyra Content Creator Pro is a desktop recording and video editing application.
@@ -8,7 +8,7 @@ grade: stable
 confinement: strict
 architectures: [amd64]
 license: GPL-3.0-or-later
-icon: payload/opt/nexyra/resources/icon.png
+icon: prod/assets/brand/cc-pro-v7.png
 
 apps:
   nexyra:
@@ -25,8 +25,48 @@ apps:
 
 parts:
   editor:
-    plugin: dump
-    source: payload
+    plugin: nil
+    build-packages: [ca-certificates, curl]
+    override-pull: |
+      set -eu
+      if [ -f "$CRAFT_PROJECT_DIR/payload/version" ]; then
+        # Actions supplies the verified runtime from the current build.
+        version=$(cat "$CRAFT_PROJECT_DIR/payload/version")
+        test -x "$CRAFT_PROJECT_DIR/payload/opt/nexyra/creator-desktop"
+      else
+        # Launchpad checks out Git only. Use the published release selected
+        # by the README updater, including prereleases, without Store credentials.
+        url=$(sed -n 's/^\[ubuntu-deb\]: //p' "$CRAFT_PROJECT_DIR/README.md")
+        version=$(basename "$url" | sed -n 's/^.*_Nexyra-\([0-9]\+\.[0-9]\+\.[0-9]\+\)\.deb$/\1/p')
+        name="Ubuntu-22.04-and-newer-including-26.04_64-bit-amd64_Nexyra-$version.deb"
+        if [ -z "$version" ] || [ "$url" != "https://github.com/nexyra-builds/content-creator-pro/releases/download/v$version/$name" ]; then
+          echo "Missing or unexpected Ubuntu release link in README.md" >&2
+          exit 1
+        fi
+        cd "$CRAFT_PART_SRC"
+        curl -fsSL --proto '=https' --retry 3 -o checksum "$url.sha256"
+        read -r digest filename < checksum
+        test "$filename" = "$name"
+        curl -fsSL --proto '=https' --retry 3 -o editor.deb "$url"
+        printf '%s  editor.deb\n' "$digest" | sha256sum --strict -c -
+        test "$(dpkg-deb -f editor.deb Package)" = content-creator-pro
+        test "$(dpkg-deb -f editor.deb Architecture)" = amd64
+        test "$(dpkg-deb -f editor.deb Version)" = "$version"
+      fi
+      craftctl set version="$version"
+    override-build: |
+      set -euo pipefail
+      dest="$CRAFT_PART_INSTALL/opt/nexyra"
+      mkdir -p "$dest"
+      if [ -f "$CRAFT_PROJECT_DIR/payload/version" ]; then
+        cp -a "$CRAFT_PROJECT_DIR/payload/opt/nexyra/." "$dest/"
+      else
+        # Only unpack the Jammy tree for core22. Never run DEB install scripts.
+        dpkg-deb --fsys-tarfile "$CRAFT_PART_SRC/editor.deb" |
+          tar -x -C "$dest" --strip-components=5 ./usr/lib/content-creator-pro/ubuntu-22.04
+      fi
+      test -x "$dest/creator-desktop"
+      test -s "$dest/runtime-manifest.json"
     build-attributes: [no-patchelf]
     stage-packages:
       - ca-certificates

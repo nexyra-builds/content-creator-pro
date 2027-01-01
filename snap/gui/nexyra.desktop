@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Content Creator Pro
+Icon=${SNAP}/meta/gui/icon.png
+Exec=nexyra
+Categories=AudioVideo;Video;AudioVideoEditing;
+Terminal=false

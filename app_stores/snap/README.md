@@ -8,6 +8,13 @@ to send the same strictly confined AMD64 package to
 confinement. This makes them eligible for promotion later. The publishing
 credential remains restricted to beta.
 
+GitHub Actions packages the current build's verified Ubuntu 22.04 runtime.
+Snapcraft on Launchpad starts from a clean checkout and repackages the
+published DEB linked in that checkout's README. It checks the SHA-256,
+package name, architecture and version before extracting the same Jammy
+runtime. Unreleased source changes reach this path after the GitHub
+release and README update.
+
 ## Set up or rotate credentials
 
 From the repository root on Ubuntu, run this command in a private terminal
