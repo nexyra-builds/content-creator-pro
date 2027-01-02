@@ -21,16 +21,16 @@ Content Creator Pro brings screen recording, multitrack editing, and animation i
 ## Download the best open source video editing software, Ignite your passion for photography and master the techniques to become a professional.
 
 <!-- installer-downloads:start -->
-### Download Content Creator Pro v0.0.6 installer for your computer
+### Download Content Creator Pro v0.0.7 installer for your computer
 
 - [**Windows 10 or 11, 64-bit (.exe)**][windows-exe] — use the EXE for standard setup or the [**MSI for managed installation (.msi)**][windows-msi]. Compatible NVIDIA GPUs support CUDA processing and NVENC video encoding.
 - [**Ubuntu 22.04 or newer, 64-bit (.deb)**][ubuntu-deb] — the DEB selects the runtime automatically, including on Ubuntu 26.04. Compatible NVIDIA GPUs support CUDA and NVENC. The alternative Snap on the releases page is a local build without a Snap Store assertion.
 - [**Mac with Apple silicon (M1 or later), macOS 14 or newer (.dmg)**][mac-dmg] — open the DMG and drag Content Creator Pro into Applications. Supported tasks can use Apple MLX and VideoToolbox.
 
-[windows-exe]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.6/Windows-10-and-11_64-bit-x64_Standard-Setup_Nexyra-0.0.6.exe
-[windows-msi]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.6/Windows-10-and-11_64-bit-x64_Managed-Setup_Nexyra-0.0.6.msi
-[ubuntu-deb]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.6/Ubuntu-22.04-and-newer-including-26.04_64-bit-amd64_Nexyra-0.0.6.deb
-[mac-dmg]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.6/macOS-14-and-newer_Apple-Silicon-M1-and-newer_Nexyra-0.0.6.dmg
+[windows-exe]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.7/Windows-10-and-11_64-bit-x64_Standard-Setup_Nexyra-0.0.7.exe
+[windows-msi]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.7/Windows-10-and-11_64-bit-x64_Managed-Setup_Nexyra-0.0.7.msi
+[ubuntu-deb]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.7/Ubuntu-22.04-and-newer-including-26.04_64-bit-amd64_Nexyra-0.0.7.deb
+[mac-dmg]: https://github.com/nexyra-builds/content-creator-pro/releases/download/v0.0.7/macOS-14-and-newer_Apple-Silicon-M1-and-newer_Nexyra-0.0.7.dmg
 <!-- installer-downloads:end -->
 
 **No dedicated GPU required.** CPU processing is available on all three platforms. Open **Settings → Performance** to review your hardware and adjust resource limits. For preview status, signing details, and checksums, see [GitHub Releases](https://github.com/nexyra-builds/content-creator-pro/releases).
